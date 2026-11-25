@@ -56,6 +56,9 @@ void UnsetEnv(const char* name);
 
 std::uint64_t CommitLimitMb();
 unsigned long PoolRefused(std::uint64_t mib);
+/// bbport: the video memory this process may use now (DXGI's budget of the adapter with the most dedicated memory),
+/// in MiB; 0 when unknown. BB_VRAM_BUDGET_MB gives it (tests), BB_VRAM_LIMIT_MB lowers it (as the texture cache's).
+std::uint64_t VideoBudgetMib();
 void PoolHandOff(std::uint64_t mib);
 /// Closes the pools made so far: the next start makes a new one, as a first start does (a crash
 /// restart got the crashed game's pool back, every page it had touched still committed and filled).

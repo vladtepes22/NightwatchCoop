@@ -3,6 +3,7 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <dxgi1_4.h>
 #include <zlib.h>
 
 #include <algorithm>
@@ -151,6 +152,44 @@ std::uint64_t CommitLimitMb() {
     MEMORYSTATUSEX status{};
     status.dwLength = sizeof(status);
     return GlobalMemoryStatusEx(&status) ? status.ullTotalPageFile >> 20 : 0;
+}
+
+std::uint64_t VideoBudgetMib() {
+    if (const auto given = Env("BB_VRAM_BUDGET_MB"))
+        return std::strtoull(given->c_str(), nullptr, 10);
+    std::uint64_t mib = 0;
+    if (const HMODULE dxgi = LoadLibraryW(L"dxgi.dll")) {
+        using Create = HRESULT(WINAPI*)(REFIID, void**);
+        if (const auto create = reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1")))) {
+            IDXGIFactory1* factory = nullptr;
+            if (SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
+                std::uint64_t best_dedicated = 0;
+                IDXGIAdapter1* adapter = nullptr;
+                for (UINT i = 0; factory->EnumAdapters1(i, &adapter) == S_OK; ++i) {
+                    DXGI_ADAPTER_DESC1 desc{};
+                    IDXGIAdapter3* adapter3 = nullptr;
+                    if (SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
+                        desc.DedicatedVideoMemory > best_dedicated &&
+                        SUCCEEDED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter3)))) {
+                        DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+                        if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) &&
+                            info.Budget) {
+                            best_dedicated = desc.DedicatedVideoMemory;
+                            mib = info.Budget >> 20;
+                        }
+                    }
+                    if (adapter3) adapter3->Release();
+                    adapter->Release();
+                }
+                factory->Release();
+            }
+        }
+    }
+    if (const auto limit = Env("BB_VRAM_LIMIT_MB")) {
+        const std::uint64_t cap = std::strtoull(limit->c_str(), nullptr, 10);
+        if (cap && (!mib || cap < mib)) mib = cap;
+    }
+    return mib;
 }
 
 namespace {

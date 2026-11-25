@@ -17,6 +17,15 @@ int main() {
     assert(WantedSkip(Full, 1 * GB) == 0);
     assert(WantedSkip(Half, 16 * GB) == 1);
     assert(WantedSkip(Quarter, 16 * GB) == 2);
+    // A tight driver budget with mods that replace models or textures: auto is half (8 GB card, 4.7 GB budget).
+    const uint64_t MB = 1ull << 20;
+    assert(WantedSkip(Auto, 8 * GB, 4700 * MB, true) == 1);
+    assert(WantedSkip(Auto, 8 * GB, kTightBudgetMiB * MB, true) == 1);
+    assert(WantedSkip(Auto, 8 * GB, (kTightBudgetMiB + 1) * MB, true) == 0);
+    assert(WantedSkip(Auto, 8 * GB, 4700 * MB, false) == 0);   // no mods: the game's own textures fit
+    assert(WantedSkip(Auto, 8 * GB, 0, true) == 0);            // budget unknown
+    assert(WantedSkip(Full, 8 * GB, 4700 * MB, true) == 0);    // an explicit choice wins
+    assert(WantedSkip(Quarter, 8 * GB, 7000 * MB, false) == 2);
 
     // Names round-trip; anything else reads as auto.
     for (int q = 0; q < Count; ++q) {

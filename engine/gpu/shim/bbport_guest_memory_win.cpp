@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef _WIN32
 #include "bbport_guest_memory.h"
+#include "bbport_preload_rules.h"
 
 #include <algorithm>
 #include <array>
@@ -245,13 +246,14 @@ void ImportChunk(u64 n) {
 // game first touches a chunk (the same streaming points every run). So after the first touch at
 // start-up one thread imports every chunk in turn. A chunk is left to first use when Windows'
 // commit would drop under a margin: with the pool committed as it is mapped, an import commits
-// memory the game has not asked for yet. Free RAM is not a gate: a route imports nearly every
-// chunk within minutes anyway, so holding back only moves the hitches back into play.
+// memory the game has not asked for yet. bbport: nor does it leave the PC under GuestPreload::kRamMargin of free RAM
+// (the pages of an imported chunk are locked): the rest wait for first use, a hitch where RAM is short only.
 constexpr u64 PreloadMargin = u64(2) << 30;
 
 bool PreloadFits(u64 size) {
     MEMORYSTATUSEX st{.dwLength = sizeof(st)};
-    return GlobalMemoryStatusEx(&st) && st.ullAvailPageFile > size + PreloadMargin;
+    return GlobalMemoryStatusEx(&st) &&
+           GuestPreload::Fits(size, st.ullAvailPageFile, st.ullAvailPhys);  // bbport: free RAM is a gate too
 }
 
 void Preload(u64 direct_size) {
