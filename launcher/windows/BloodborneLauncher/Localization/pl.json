@@ -3085,5 +3085,9 @@
   "Could not open the merge log: ": "Nie można otworzyć dziennika scalania:",
   "That cannot be a folder name.": "To nie może być nazwa folderu.",
   "That name is too long.": "Ta nazwa jest za długa.",
-  "A mod with that name already exists.": "Mod o tej nazwie już istnieje."
+  "A mod with that name already exists.": "Mod o tej nazwie już istnieje.",
+  "Recover from full VRAM": "Odzyskiwanie przy pełnej VRAM",
+  "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "Gdy gra potrzebuje więcej pamięci wideo, niż ma karta, przenosi dane buforów poza VRAM, aż znów się zmieszczą, aby liczba klatek mogła wrócić. Dla kart z 8 GB lub mniej. Zalecane: włączone",
+  "Keep GPU-drawn textures": "Zachowuj tekstury rysowane przez GPU",
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "Gdy brakuje pamięci wideo, zachowuje tekstury narysowane przez GPU zamiast je odrzucać, aby nie wracały zniekształcone. Zalecane: włączone"
 }

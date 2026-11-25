@@ -3085,5 +3085,9 @@
   "Could not open the merge log: ": "無法開啟合併記錄：",
   "That cannot be a folder name.": "這不能作為資料夾名稱。",
   "That name is too long.": "名稱過長。",
-  "A mod with that name already exists.": "已有同名的模組。"
+  "A mod with that name already exists.": "已有同名的模組。",
+  "Recover from full VRAM": "顯示記憶體用滿時恢復",
+  "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "當遊戲需要的顯示記憶體超過顯示卡容量時，會把緩衝區資料移出 VRAM 直到再次放得下，讓影格率得以恢復。適用於 8 GB 以下的顯示卡。建議：開啟",
+  "Keep GPU-drawn textures": "保留 GPU 繪製的紋理",
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "顯示記憶體不足時，保留 GPU 繪製的紋理而不丟棄，避免它們重新出現時花屏。建議：開啟"
 }

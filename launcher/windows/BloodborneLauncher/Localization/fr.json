@@ -3085,5 +3085,9 @@
   "Could not open the merge log: ": "Impossible d'ouvrir le journal de fusion :",
   "That cannot be a folder name.": "Ce ne peut pas être un nom de dossier.",
   "That name is too long.": "Ce nom est trop long.",
-  "A mod with that name already exists.": "Un mod portant ce nom existe déjà."
+  "A mod with that name already exists.": "Un mod portant ce nom existe déjà.",
+  "Recover from full VRAM": "Récupérer quand la VRAM est pleine",
+  "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "Quand le jeu demande plus de mémoire vidéo que la carte n'en a, sort des données de tampon de la VRAM jusqu'à ce que tout tienne à nouveau, pour que la fréquence d'images remonte. Pour les cartes de 8 Go ou moins. Recommandé : activé",
+  "Keep GPU-drawn textures": "Garder les textures dessinées par le GPU",
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "Quand la mémoire vidéo manque, garde les textures dessinées par le GPU au lieu de les jeter, pour qu'elles ne reviennent pas corrompues. Recommandé : activé"
 }

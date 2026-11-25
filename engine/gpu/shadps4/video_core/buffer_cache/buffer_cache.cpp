@@ -1797,6 +1797,17 @@ std::pair<vk::DeviceMemory, u64> BufferCache::AllocateResidency(u64 bytes) {
     return {residency_memory, offset};
 }
 
+// bbport: a driver count over the budget is full until it is back under, and full evacuates the
+// sparsest chunk (GcPolicy::GuestLevelOverBudget). BB_VRAM_OVER_BUDGET=0 (launcher: Engine >
+// Experimental) returns to the discounted level and the free-slot rule.
+static bool VramOverBudgetFull() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_VRAM_OVER_BUDGET");
+        return !(env && env[0] == '0');
+    }();
+    return enabled;
+}
+
 void BufferCache::UpdateVramLevel(u32 now) {
     // bbport: by default the texture collector's marks (GcPolicy::GuestLevelFor): textures leave
     // VRAM before the game's data does, on the collector's usage less our free VRAM slots
@@ -1825,7 +1836,9 @@ void BufferCache::UpdateVramLevel(u32 now) {
             const int discounted = GcPolicy::GuestLevelFor(used, marks);
             const int was_level = vram_level.load(std::memory_order_relaxed);
             level = GcPolicy::GuestLevelOnDriver(discounted, was_level, raw, marks);
-            level = GcPolicy::GuestLevelOverBudget(level, was_level, raw, marks);
+            if (VramOverBudgetFull()) {
+                level = GcPolicy::GuestLevelOverBudget(level, was_level, raw, marks);
+            }
             if (level != discounted) {
                 used = raw; // the report shows the driver's count that made it tight
             }
@@ -2046,7 +2059,7 @@ void BufferCache::ProcessIdleBlocks() {
         // hold. Waiting for the slots left all 19 chunks (637 MiB) in VRAM for good with 0 free
         // ("no evacuation at level 2" in both 8 GB logs) and the driver 760 MiB over its budget.
         if (sparsest != residency_chunks.end() &&
-            (sparsest->second.used <= free_elsewhere || level >= 2)) {
+            (sparsest->second.used <= free_elsewhere || (level >= 2 && VramOverBudgetFull()))) {
             sparsest->second.evacuated_second = now;
             last_evacuation = now;
             BbStats::evacuations.fetch_add(1, std::memory_order_relaxed);

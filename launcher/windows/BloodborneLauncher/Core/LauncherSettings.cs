@@ -85,6 +85,8 @@ namespace BloodborneLauncher.Core
             ["app_icon"] = "auto", // auto only (AppIcon)
             ["fsr4_balanced"] = false,
             ["exp_vram_cleanup"] = true,
+            ["exp_vram_over_budget"] = true,
+            ["exp_keep_gpu_textures"] = true,
             // 0.9.37 beta 4: the dev setup, measured faster (PerfDefaults below switches older files once).
             ["exp_frame_pacing"] = true,
             ["exp_thread_priority"] = true,

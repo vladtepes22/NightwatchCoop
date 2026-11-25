@@ -175,6 +175,8 @@ namespace BloodborneLauncher.Core
             // Experimental engine features: on by default, each can be turned off.
             env["BB_PRECISE_PACING"] = s.Bool("exp_frame_pacing") ? "1" : "0";
             env["BB_IMAGE_WRITEBACK_GC"] = s.Bool("exp_vram_cleanup") ? "1" : "0";
+            env["BB_VRAM_OVER_BUDGET"] = s.Bool("exp_vram_over_budget") ? "1" : "0";
+            env["BB_GC_KEEP_GPU_WRITTEN"] = s.Bool("exp_keep_gpu_textures") ? "1" : "0";
             // Gamepads (SDL3 reads its hints from the environment): DualShock 3 through SDL's own
             // driver (with DsHidMini or Sony's sixaxis driver installed), and the community
             // mapping database for third-party pads when the package ships it.

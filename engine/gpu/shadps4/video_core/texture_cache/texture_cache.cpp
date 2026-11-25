@@ -50,6 +50,17 @@ static bool GcVerify() {
     return enabled;
 }
 
+// bbport: GPU-written images the guest also wrote into are kept instead of freed without a
+// write-back (GcEvict::Decide). BB_GC_KEEP_GPU_WRITTEN=0 (launcher: Engine > Experimental) frees
+// them as before.
+static bool GcKeepGpuWritten() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_GC_KEEP_GPU_WRITTEN");
+        return !(env && env[0] == '0');
+    }();
+    return enabled;
+}
+
 // Counts of the verification's decisions, printed with the collector's pressure report.
 static struct GcVerifyStats {
     std::atomic<u64> gated{0};        // write-back refused: CanBeDownloaded false
@@ -318,7 +329,8 @@ bool TextureCache::ReliefForImageAlloc(int round) {
             auto& image = slot_images[image_id];
             // bbport: GPU-written images stay, dirty or not (a guest write into one leaves
             // texels only the GPU held: GcEvict::Decide).
-            if (True(image.flags & ImageFlagBits::GpuModified) ||
+            if ((GcKeepGpuWritten() ? True(image.flags & ImageFlagBits::GpuModified)
+                                    : image.SafeToDownload()) ||
                 (recent_tick != 0 && (image.tick_accessed_last >= recent_tick ||
                                       !scheduler.IsFree(image.tick_accessed_last)))) {
                 lru_cache.Touch(image.lru_id, gc_tick);
@@ -2077,7 +2089,7 @@ void TextureCache::GarbageCollectImages() {
         }
         // bbport: GPU-written but not clean (the guest wrote into its memory): freeing it would
         // restore stale guest bytes over what only the GPU held (GcEvict::Decide).
-        {
+        if (GcKeepGpuWritten()) {
             const bool gpu_written = True(image.flags & ImageFlagBits::GpuModified);
             const GcEvict::Verdict verdict = GcEvict::Decide(
                 {.gpu_modified = gpu_written,

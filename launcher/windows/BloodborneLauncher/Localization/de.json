@@ -3085,5 +3085,9 @@
   "Could not open the merge log: ": "Das Zusammenführungsprotokoll konnte nicht geöffnet werden:",
   "That cannot be a folder name.": "Das kann kein Ordnername sein.",
   "That name is too long.": "Der Name ist zu lang.",
-  "A mod with that name already exists.": "Eine Mod mit diesem Namen existiert bereits."
+  "A mod with that name already exists.": "Eine Mod mit diesem Namen existiert bereits.",
+  "Recover from full VRAM": "Bei vollem VRAM erholen",
+  "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "Braucht das Spiel mehr Videospeicher, als die Karte hat, werden Pufferdaten aus dem VRAM ausgelagert, bis wieder alles passt, damit sich die Bildrate erholen kann. Für Karten mit 8 GB oder weniger. Empfohlen: an",
+  "Keep GPU-drawn textures": "Von der GPU gezeichnete Texturen behalten",
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "Wird der Videospeicher knapp, bleiben von der GPU gezeichnete Texturen erhalten, statt verworfen zu werden, damit sie nicht verfälscht zurückkommen. Empfohlen: an"
 }

@@ -3085,5 +3085,9 @@
   "Could not open the merge log: ": "マージログを開けませんでした:",
   "That cannot be a folder name.": "フォルダー名として使えません。",
   "That name is too long.": "名前が長すぎます。",
-  "A mod with that name already exists.": "その名前の Mod はすでにあります。"
+  "A mod with that name already exists.": "その名前の Mod はすでにあります。",
+  "Recover from full VRAM": "VRAM不足からの回復",
+  "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "ゲームがカードの容量を超えるビデオメモリを必要とした場合、収まるまでバッファデータをVRAMの外に移し、フレームレートを回復させます。8 GB以下のカード向け。推奨：オン",
+  "Keep GPU-drawn textures": "GPUが描画したテクスチャを保持",
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "ビデオメモリが不足したとき、GPUが描画したテクスチャを破棄せずに保持し、崩れて表示されるのを防ぎます。推奨：オン"
 }
