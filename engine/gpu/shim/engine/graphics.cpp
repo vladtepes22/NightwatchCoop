@@ -361,8 +361,14 @@ bool InstallDirectionalShadowResolution(std::uint8_t* image, std::size_t size) {
         std::printf("Engine: directional shadow resolution unavailable: allocation code differs from 1.09\n");
         return false;
     }
-    const int quality = std::clamp(
+    int quality = std::clamp(
         BbSettings::Get().graphics_shadow_resolution.load(std::memory_order_relaxed), 0, 2);
+    // bbport: bb-start holds the atlas to the driver's budget (BB_SUN_SHADOW_MAX, game_heaps.h SunQualityForBudget).
+    if (const char* cap = std::getenv("BB_SUN_SHADOW_MAX"); cap && quality > std::clamp(std::atoi(cap), 0, 2)) {
+        quality = std::clamp(std::atoi(cap), 0, 2);
+        std::printf("Engine: directional shadow atlas held to %ux%u by the video memory budget (BB_SUN_SHADOW_CAP=0: off)\n",
+                    2048u << quality, 2048u << quality);
+    }
     if (quality == 0) return false;
     const std::uint32_t atlas = 2048u << quality;
     const std::array<std::uint32_t, 4> sizes{atlas, atlas, atlas, atlas};

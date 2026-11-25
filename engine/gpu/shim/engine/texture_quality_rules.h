@@ -61,11 +61,19 @@ inline uint32_t KeptMinLod(uint32_t min_lod, uint32_t skip) {
     return min_lod > skip * 256 ? min_lod - skip * 256 : 0;
 }
 
+/// A card whose driver budget is this or less (MiB) cannot hold a mod's textures at full size: Auto asks for half.
+inline constexpr uint64_t kTightBudgetMiB = 5632;
+
 /// Levels the setting asks for: 0 full, 1 half, 2 quarter. Auto is half on a card whose own
-/// device-local memory is 3 GB or less, else full.
-inline uint32_t WantedSkip(int quality, uint64_t device_memory) {
+/// device-local memory is 3 GB or less, else full. bbport (8 GB card with a 4.7 GB driver budget, Nocturne and a
+/// randomized world: images 2.2 GB, then the budget was gone within a minute and the game ran at 8 FPS): also half
+/// while mods replace models or textures (`mod_textures`) and the driver's budget (`budget`, 0 unknown) is
+/// kTightBudgetMiB or less. Never a reason on its own for a game without such mods, and an explicit quality wins.
+inline uint32_t WantedSkip(int quality, uint64_t device_memory, uint64_t budget = 0, bool mod_textures = false) {
     if (quality == Auto) {
-        quality = device_memory != 0 && device_memory <= (3ull << 30) ? Half : Full;
+        const bool small_card = device_memory != 0 && device_memory <= (3ull << 30);
+        const bool tight = mod_textures && budget != 0 && budget <= (kTightBudgetMiB << 20);
+        quality = small_card || tight ? Half : Full;
     }
     return quality == Quarter ? 2 : quality == Half ? 1 : 0;
 }

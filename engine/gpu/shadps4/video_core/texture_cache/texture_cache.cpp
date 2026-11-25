@@ -220,12 +220,19 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
         if (std::getenv("BB_VRAM_LIMIT_MB")) {
             decide_mem = std::min(decide_mem, instance.GetTotalMemoryBudget());
         }
-        texture_skip_wanted = TextureQuality::WantedSkip(quality, decide_mem);
+        // bbport: mods that replace models or textures (BB_MOD_MODELS, start/mods.cpp) on a small driver budget:
+        // auto asks for half (TextureQuality::kTightBudgetMiB).
+        const char* mod_models = std::getenv("BB_MOD_MODELS");
+        const bool mod_textures = mod_models && std::strtoull(mod_models, nullptr, 10) > 0;
+        texture_skip_wanted = TextureQuality::WantedSkip(quality, decide_mem, instance.GetTotalMemoryBudget(),
+                                                         mod_textures);
         // A plain line (LOG_INFO does not reach players' logs): reports show the setting used.
-        std::printf("Textures: quality %s, effective %s (device memory %.2f GB, texture_quality)\n",
+        std::printf("Textures: quality %s, effective %s (device memory %.2f GB, driver budget %.2f GB, mod "
+                    "textures %s, texture_quality)\n",
                     TextureQuality::Name(quality),
                     texture_skip_wanted == 0 ? "full" : texture_skip_wanted == 1 ? "half" : "quarter",
-                    double(decide_mem) / double(1ull << 30));
+                    double(decide_mem) / double(1ull << 30),
+                    double(instance.GetTotalMemoryBudget()) / double(1ull << 30), mod_textures ? "yes" : "no");
     }
 
     u32 max_samplers = instance.GetMaxSamplerAllocationCount();
