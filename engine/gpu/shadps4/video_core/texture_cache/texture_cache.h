@@ -22,6 +22,7 @@
 #include "shader_recompiler/resource.h"
 #include "video_core/multi_level_page_table.h"
 #include "video_core/texture_cache/blit_helper.h"
+#include "video_core/texture_cache/gc_evict_rules.h"
 #include "video_core/texture_cache/gc_policy.h"
 #include "video_core/texture_cache/image.h"
 #include "video_core/texture_cache/image_view.h"
@@ -607,6 +608,7 @@ private:
     };
     std::deque<GraveImage> image_graveyard;
     std::mutex graveyard_mutex;
+    u64 gc_kept_dirty = 0, gc_dropped_dirty = 0; ///< bbport: GPU-written with guest writes (GcEvict)
     u64 gc_recent_kept = 0; ///< bbport: images kept because used in the last frames
     Common::LeastRecentlyUsedCache<ImageId, u64> lru_cache;
     Common::LeastRecentlyUsedCache<u64, u64> sampler_lru_cache;
