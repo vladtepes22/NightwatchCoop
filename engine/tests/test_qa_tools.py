@@ -238,8 +238,9 @@ class Scenarios(unittest.TestCase):
             self.assertTrue(row.get('about'), name)
             self.assertTrue(row['expect'], name)
             roles = ['host'] + coop.guest_roles(row.get('guests', 1))
-            for role, pattern in row['expect']:
+            for role, pattern, *flags in row['expect']:
                 self.assertIn(role, roles, name)
+                self.assertLessEqual(set(flags), {'anywhere'}, name)
                 re.compile(pattern)
             for role, pattern in row.get('forbid', []):
                 self.assertIn(role, roles + ['any'], name)

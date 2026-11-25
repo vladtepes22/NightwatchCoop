@@ -48,12 +48,15 @@ def load_scenario(name, path=None):
 
 
 def check_expects(expects, text):
-    """Each (role, regex) must match that role's log after the previous match of the same role."""
+    """Each (role, regex) must match that role's log after the previous match of the same role. A third element
+    "anywhere" matches the whole log and leaves the order alone (a line logged at start-up, racing the party's lines)."""
     results, cursor = [], {}
-    for role, pattern in expects:
-        found = re.compile(pattern).search(text.get(role, ''), cursor.get(role, 0))
+    for role, pattern, *flags in expects:
+        anywhere = 'anywhere' in flags
+        found = re.compile(pattern).search(text.get(role, ''), 0 if anywhere else cursor.get(role, 0))
         if found:
-            cursor[role] = found.end()
+            if not anywhere:
+                cursor[role] = found.end()
             line_start = text[role].rfind('\n', 0, found.start()) + 1
             line = text[role][line_start:text[role].find('\n', found.end())].strip()
         results.append({'role': role, 'expect': pattern, 'passed': bool(found), 'line': line[:200] if found else None,
