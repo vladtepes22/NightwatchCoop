@@ -128,6 +128,23 @@ int main() {
     assert(GuestLevelOnDriver(0, 1, 1968 * MiB, MarksFor(2048 * MiB)) == 1);
     assert(GuestLevelOnDriver(0, 1, 1967 * MiB, MarksFor(2048 * MiB)) == 0);
 
+    {
+        // The 8 GB laptop logs (25 Nov): driver 5438 of 4679 MiB, the discounted level fell to 1.
+        const Marks m = MarksFor(4679 * MiB);
+        assert(GuestLevelOverBudget(1, 1, 5438 * MiB, m) == 2);
+        assert(GuestLevelOverBudget(0, 0, 5438 * MiB, m) == 2);
+        // Just over the budget (a sixteenth, 292 MiB here) is still tight only.
+        assert(GuestLevelOverBudget(1, 1, 4679 * MiB + 291 * MiB, m) == 1);
+        assert(GuestLevelOverBudget(1, 1, 4679 * MiB + 293 * MiB, m) == 2);
+        // Full holds until the driver's count is under the budget, then tight (GuestLevelOnDriver).
+        assert(GuestLevelOverBudget(1, 2, 4679 * MiB, m) == 2);
+        assert(GuestLevelOverBudget(1, 2, 4679 * MiB - 1, m) == 1);
+        // Under the budget, or without one, nothing changes; a higher level is never lowered.
+        assert(GuestLevelOverBudget(0, 0, 4000 * MiB, m) == 0);
+        assert(GuestLevelOverBudget(1, 1, 9000 * MiB, MarksFor(0)) == 1);
+        assert(GuestLevelOverBudget(2, 0, 100 * MiB, m) == 2);
+    }
+
     // Levels.
     {
         const Marks m = MarksFor(5835 * MiB);

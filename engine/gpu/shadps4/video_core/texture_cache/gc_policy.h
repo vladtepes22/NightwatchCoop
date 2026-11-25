@@ -109,6 +109,20 @@ constexpr int GuestLevelOnDriver(int level, int was, u64 raw, const Marks& m) {
     return tight ? std::max(level, 1) : level;
 }
 
+/// bbport (8 GB laptop, 25 Nov: 5342-5611 of 4679 MiB for the rest of the session, 8 FPS): the
+/// driver's count far past its budget is full (2) whatever the collector's discounted usage says.
+/// The discount (VMA slack, pending frees, free slots) brought the level from 2 down to 1 with the
+/// driver 760 MiB over, and at 1 the chunk evacuation needs free slots elsewhere (0 there): the
+/// game's VRAM copies could not shrink, the driver paged our memory out itself and the GPU read
+/// it over PCIe. Past the budget by a sixteenth: full; back to tight only once under the budget.
+constexpr int GuestLevelOverBudget(int level, int was, u64 raw, const Marks& m) {
+    if (m.budget == 0 || level >= 2) {
+        return level;
+    }
+    const bool full = raw >= m.budget + m.budget / 16 || (was >= 2 && raw >= m.budget);
+    return full ? 2 : level;
+}
+
 enum class Level : u32 { None = 0, Idle = 1, Soft = 2, Hard = 3, Over = 4 };
 
 constexpr Level LevelFor(u64 used, const Marks& m) {

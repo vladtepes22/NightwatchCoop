@@ -1810,7 +1810,12 @@ void BufferCache::UpdateVramLevel(u32 now) {
     u64 used = 0, budget = 0;
     if (percent != 0 && instance.CanReportMemoryUsage()) {
         used = instance.GetDeviceMemoryUsage();
-        budget = GcPolicy::BudgetFor(instance.GetDeviceMemoryBudgetNow(),
+        // BB_GC_BUDGET_MB=N: the same fixed budget as the texture collector's (tests).
+        static const u64 forced_budget = [] {
+            const char* env = std::getenv("BB_GC_BUDGET_MB");
+            return (env ? std::strtoull(env, nullptr, 10) : 0ull) << 20;
+        }();
+        budget = GcPolicy::BudgetFor(forced_budget ? forced_budget : instance.GetDeviceMemoryBudgetNow(),
                                      instance.IsIntegrated() ? 0 : instance.GetDeviceLocalMemory());
         if (budget != 0 && percent == ~u64{0}) {
             const u64 raw = used;
@@ -1818,8 +1823,9 @@ void BufferCache::UpdateVramLevel(u32 now) {
             used = GcPolicy::GuestUsage(raw, instance.GetDeviceBlockSlack(),
                                         texture_cache.PendingFreeBytes(), VramResidencyUnused());
             const int discounted = GcPolicy::GuestLevelFor(used, marks);
-            level = GcPolicy::GuestLevelOnDriver(
-                discounted, vram_level.load(std::memory_order_relaxed), raw, marks);
+            const int was_level = vram_level.load(std::memory_order_relaxed);
+            level = GcPolicy::GuestLevelOnDriver(discounted, was_level, raw, marks);
+            level = GcPolicy::GuestLevelOverBudget(level, was_level, raw, marks);
             if (level != discounted) {
                 used = raw; // the report shows the driver's count that made it tight
             }
@@ -2035,7 +2041,12 @@ void BufferCache::ProcessIdleBlocks() {
             sparsest == residency_chunks.end()
                 ? 0
                 : (free_slot_count - sparsest->second.free_offsets.size()) * block_size;
-        if (sparsest != residency_chunks.end() && sparsest->second.used <= free_elsewhere) {
+        // bbport: full (level 2) no longer waits for free slots elsewhere: no block returns to VRAM
+        // then (VramEligible), so the chunk empties and goes back to the driver whatever the others
+        // hold. Waiting for the slots left all 19 chunks (637 MiB) in VRAM for good with 0 free
+        // ("no evacuation at level 2" in both 8 GB logs) and the driver 760 MiB over its budget.
+        if (sparsest != residency_chunks.end() &&
+            (sparsest->second.used <= free_elsewhere || level >= 2)) {
             sparsest->second.evacuated_second = now;
             last_evacuation = now;
             BbStats::evacuations.fetch_add(1, std::memory_order_relaxed);
