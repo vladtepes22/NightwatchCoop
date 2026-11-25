@@ -1050,18 +1050,6 @@ PatchResult CompilePatches(const PatchRequest& request) {
         writes.insert(writes.end(), resolution.begin(), resolution.end());
         Log("Patches: scene %dx%d; UI %dx%d", size->w, size->h, ui.w, ui.h);
     }
-    // bbport: the sun shadow atlas held to the driver's budget (game_heaps::SunQualityForBudget); the engine reads
-    // BB_SUN_SHADOW_MAX and draws no larger one. BB_SUN_SHADOW_CAP=0 draws what the setting says.
-    int sun_cap = game_heaps::kSunShadowMax;
-    if (Env("BB_SUN_SHADOW_CAP", "") != "0") {
-        const std::uint64_t budget = VideoBudgetMib();
-        sun_cap = game_heaps::SunQualityForBudget(game_heaps::kSunShadowMax, budget);
-        if (sun_cap < game_heaps::kSunShadowMax)
-            Log("Patches: video memory budget %llu MiB: the sun shadow atlas is held to %llux%llu (BB_SUN_SHADOW_CAP=0: as chosen)",
-                (unsigned long long)budget, (unsigned long long)game_heaps::SunAtlasSide(sun_cap),
-                (unsigned long long)game_heaps::SunAtlasSide(sun_cap));
-    }
-    SetEnv("BB_SUN_SHADOW_MAX", std::to_string(sun_cap));
     bool enlarge_wanted = false;
     {
         const bool large_scene = size && std::int64_t(size->w) * size->h > std::int64_t(kOutput.w) * kOutput.h;
@@ -1226,7 +1214,7 @@ PatchResult CompilePatches(const PatchRequest& request) {
         const std::string chosen = Setting(settings, "graphics_shadow_resolution").value_or("0");
         const int sun = Env("BB_SUN_SHADOW_HEAP", "") == "0"
                             ? game_heaps::kSunShadowGame
-                            : std::min(game_heaps::SunShadowQuality(std::strtol(chosen.c_str(), nullptr, 10)), sun_cap);
+                            : game_heaps::SunShadowQuality(std::strtol(chosen.c_str(), nullptr, 10));
         const game_heaps::Decision heaps = DecideHeaps({.table_is_ps4 = HeapsArePs4(elf),
                                                         .table_written_by_patch = table_written_by_patch,
                                                         .enlarge_wanted = enlarge_wanted,

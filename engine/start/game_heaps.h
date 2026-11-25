@@ -67,22 +67,6 @@ constexpr std::uint64_t SunAtlasSide(int quality) {
     return kSunAtlasGameSide << std::clamp(quality, kSunShadowGame, kSunShadowMax);
 }
 
-// bbport: the sun atlas is a depth image the GPU holds (4096: 64 MiB, 8192: 256 MiB) on top of the game's own 16 MiB.
-// An 8 GB laptop card with a 4.7 GB driver budget, Nocturne and a randomized world, ran its budget out within a
-// minute (8 FPS) with the 8192 atlas drawn: the atlas is held to a share of the driver's budget (`budget_mib`, 0 =
-// unknown: the chosen one). Only the GPU side and the heap room follow: the atlas is cosmetic, host and guests need
-// not agree on it (graphics_shadow_resolution is not a party setting).
-constexpr std::uint64_t kSunAtlasFullBudgetMib = 6144;   // 8192 only from a 6 GiB budget on (4 % of it)
-constexpr std::uint64_t kSunAtlasMidBudgetMib = 3072;    // 4096 only from a 3 GiB budget on (2 %)
-
-GAME_HEAPS_CONSTEXPR int SunQualityForBudget(int quality, std::uint64_t budget_mib) {
-    if (budget_mib == 0) return quality;
-    const int cap = budget_mib >= GAME_HEAPS_PICK(12, kSunAtlasFullBudgetMib, kSunAtlasMidBudgetMib) ? kSunShadowMax
-                    : budget_mib >= kSunAtlasMidBudgetMib                                          ? 1
-                                                                                                   : kSunShadowGame;
-    return std::min(quality, cap);
-}
-
 GAME_HEAPS_CONSTEXPR std::uint64_t RoundUpToMiB(std::uint64_t bytes) {
     return GAME_HEAPS_PICK(2, (bytes + kMiB - 1) / kMiB * kMiB, bytes / kMiB * kMiB);
 }
@@ -174,6 +158,6 @@ GAME_HEAPS_CONSTEXPR Decision Decide(const Inputs& in) {
     return d;
 }
 
-constexpr int kTrials = 12;
+constexpr int kTrials = 11;
 
 }

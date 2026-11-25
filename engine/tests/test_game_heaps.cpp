@@ -91,19 +91,6 @@ int Failures() {
     d = Decide({.table_is_ps4 = false, .enlarge_wanted = true, .sun_quality = 2});
     expect(d.outcome == Outcome::TableDiffers && !d.write_private && !d.heap_patch,
            "an executable with another table is left alone");
-    // The sun atlas follows the driver's budget (an 8 GB laptop card with 4.7 GB of budget ran out at 8192).
-    expect(SunQualityForBudget(2, 0) == 2 && SunQualityForBudget(1, 0) == 1, "an unknown budget keeps the chosen atlas");
-    expect(SunQualityForBudget(2, 4700) == 1, "4700 MiB of budget: 8192 becomes 4096");
-    expect(SunQualityForBudget(2, 6143) == 1 && SunQualityForBudget(2, 6144) == 2, "8192 from 6144 MiB on");
-    expect(SunQualityForBudget(2, 7046) == 2, "an 8 GB card's usual budget keeps 8192");
-    expect(SunQualityForBudget(1, 4700) == 1, "4096 stays on 4700 MiB");
-    expect(SunQualityForBudget(2, 2500) == 0 && SunQualityForBudget(1, 3071) == 0 && SunQualityForBudget(1, 3072) == 1,
-           "under 3072 MiB the game's own atlas");
-    expect(SunQualityForBudget(0, 16000) == 0, "a lower choice is never raised");
-    // The capped atlas also asks for less heap room (60 instead of 252 MiB).
-    d = Decide({.enlarge_wanted = true, .sun_quality = SunQualityForBudget(2, 4700)});
-    expect(d.sun_quality == 1 && d.sizes.graphics_private == kGraphicsPrivateEnlarged + 60 * kMiB,
-           "4700 MiB budget, enlarged heaps: 4096 atlas room, 192 MiB less than 8192");
     return failures;
 }
 }
