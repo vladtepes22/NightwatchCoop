@@ -190,7 +190,7 @@ int main() {
         Run(m, Idle(0), 0, 10.0);
         assert(m.alpha() == 0.0);
     }
-    // The opt-in hidden floor (BB_AUTO_HUD_FLOOR=1): never fully transparent.
+    // The hidden floor the game side uses (BB_AUTO_HUD_FLOOR=0: none): never fully transparent.
     {
         Tuning t;
         t.min_alpha = kHiddenFloor;

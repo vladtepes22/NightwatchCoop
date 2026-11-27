@@ -56,8 +56,8 @@ u64 g_hidden_comp = 0;  // the clip we made invisible (alpha 0); 0 = none
 double g_last_a = 1.0;  // the last alpha we wrote
 Tuning MakeTuning() {
     Tuning t;
-    const char* e = std::getenv("BB_AUTO_HUD_FLOOR");  // 1 = opt-in: hide at 0.02, never gone (the visibility hide below makes it unneeded)
-    t.min_alpha = e && e[0] == '1' ? kHiddenFloor : 0.0;  // opt-in fallback: never fully transparent
+    const char* e = std::getenv("BB_AUTO_HUD_FLOOR");  // 0 = hide fully (crashes with a buildup gauge up; tests only)
+    t.min_alpha = e && e[0] == '0' ? 0.0 : kHiddenFloor;  // hidden = drawn at 2%: never skipped by the UI renderer
     return t;
 }
 Machine g_machine{MakeTuning()};
@@ -133,6 +133,7 @@ void InitInfo(u8* info) {
 /// At 0 the clip is made invisible instead, the game's own way to hide a clip (0x1ACB760): a visible clip at
 /// alpha 0 crashed the game's UI mask clear with no pixel shader bound (+0x33e2b0 -> +0x109a992; NW-c679fc2,
 /// NW-38b6c6f, NW-cdb2308). Visibility is given back only if we took it. From Nightwatch 52bd3d51c (vladtepes22).
+/// That still crashed there with a buildup gauge up; 0 is now reached only with BB_AUTO_HUD_FLOOR=0 (kHiddenFloor).
 bool SetAlpha(u64 comp, double a01, double* read_back) {
     const u64 iface = Rd(comp + kIface), pdata = Rd(comp + kPdata);
     const u64 get = Rd(Rd(iface) + kInfoGet), set = Rd(Rd(iface) + kInfoSet);

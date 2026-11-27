@@ -54,12 +54,13 @@ struct Tuning {
     double fade_in_s = 0.2;      // hidden -> shown
     double fade_out_s = 1.0;     // shown -> hidden
     double low_hp_fraction = 0.5;
-    double min_alpha = 0.0;      // the hidden level (0 = gone, the default; the game hides the clip by visibility at 0)
+    double min_alpha = 0.0;      // the hidden level (0 = gone; the game side uses kHiddenFloor, see below)
 };
 
 inline constexpr double kEnemyRadiusM = 8.0;
-// Opt-in fallback (BB_AUTO_HUD_FLOOR=1): the game side never makes the clip fully transparent. Off by default:
-// at 0 the clip is made invisible instead (Nightwatch 52bd3d51c).
+// The game side's hidden level (BB_AUTO_HUD_FLOOR=0: fully hidden): the clip stays drawn at 2%, unseen in play.
+// A clip the UI renderer skips (alpha 0, or made invisible as 52bd3d51c did) crashed its mask pass at +0x109a992
+// (no shader in slot 2) when a status buildup gauge was up (frenzy; NW-c679fc2, NW-38b6c6f, NW-cdb2308).
 inline constexpr double kHiddenFloor = 0.02;
 
 class Machine {
