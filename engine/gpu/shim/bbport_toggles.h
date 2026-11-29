@@ -166,6 +166,9 @@ inline std::atomic<std::uint64_t> gc_kept_images{0};
 inline std::atomic<std::uint64_t> gc_freed_total{0};
 inline std::atomic<std::uint64_t> gc_freed_bytes_total{0}, gc_write_backs_total{0}, gc_ns_total{0};
 inline std::atomic<std::uint32_t> gc_level{0};
+/// Images the collector's background rule freed with room in VRAM (GcPolicy::BackgroundRule),
+/// since the start; they count in gc_freed_total / gc_freed_bytes_total too.
+inline std::atomic<std::uint64_t> gc_background_freed{0}, gc_background_freed_bytes{0};
 struct WaitTimer {
     std::atomic<std::uint64_t>& total;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();

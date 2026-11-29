@@ -424,21 +424,29 @@ static void LogRam() {
         Vulkan::DriverDeviceUsage(driver_used, driver_budget);
         // Since the last line: the game's data that left VRAM and came back, and the time binding
         // it back (a stutter that set in after long sessions, GPU and CPU mostly idle: 27 Oct).
-        static u64 last_evicted, last_restored, last_bind_ns;
+        static u64 last_evicted, last_restored, last_bind_ns, last_idle_images, last_idle_bytes;
         const u64 evicted = BbStats::vram_evicted_bytes.load(),
                   restored = BbStats::vram_restored_bytes.load(), bind_ns = BbStats::t_resident.load();
+        // bbport: and the textures unused for long that the collector freed with room in VRAM
+        // (GcPolicy::BackgroundRule; the pressure report has the ones freed under pressure).
+        const u64 idle_images = BbStats::gc_background_freed.load(),
+                  idle_bytes = BbStats::gc_background_freed_bytes.load();
         std::printf("GPU memory: Vulkan %llu MiB allocated (VMA blocks %llu MiB, %llu MiB of them used); the "
                     "game's data in VRAM %llu MiB (%llu MiB unused); driver %llu of %llu MiB budget; since "
                     "the last line %llu MiB of the game's data left VRAM, %llu MiB came back (%.0f ms "
-                    "binding)\n",
+                    "binding), %llu textures unused for long freed (%llu MiB)\n",
                     mib(BbStats::device_alloc_bytes.load() - BbStats::device_free_bytes.load()), mib(vma_blocks),
                     mib(vma_used), mib(BbStats::residency_alloc_bytes.load()),
                     mib(BbStats::residency_unused_bytes.load()), mib(driver_used), mib(driver_budget),
                     mib(evicted - last_evicted), mib(restored - last_restored),
-                    double(bind_ns - last_bind_ns) / 1e6);
+                    double(bind_ns - last_bind_ns) / 1e6,
+                    static_cast<unsigned long long>(idle_images - last_idle_images),
+                    mib(idle_bytes - last_idle_bytes));
         last_evicted = evicted;
         last_restored = restored;
         last_bind_ns = bind_ns;
+        last_idle_images = idle_images;
+        last_idle_bytes = idle_bytes;
     }
 #endif
     // Where that RAM is: on the first report, then every five minutes. Listing every resident page

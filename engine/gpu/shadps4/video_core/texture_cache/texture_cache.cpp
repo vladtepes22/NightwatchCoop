@@ -1915,7 +1915,7 @@ void TextureCache::GarbageCollectImages() {
     };
     const u32 frame = BbStats::frame_number.load(std::memory_order_relaxed);
     gc_frame_ticks.Note(frame, gc_tick);
-    // gc_tick (one per guest submission, hundreds a second) at each of the last 64 seconds, for
+    // gc_tick (one per guest submission, hundreds a second) at each of the last 256 seconds, for
     // ages in seconds.
     const u64 second = u64(std::chrono::duration_cast<std::chrono::seconds>(
                                std::chrono::steady_clock::now().time_since_epoch())
@@ -1923,7 +1923,7 @@ void TextureCache::GarbageCollectImages() {
     if (second != gc_second) {
         gc_second = second;
         BbStats::coarse_second.store(u32(second), std::memory_order_relaxed);
-        gc_tick_at_second[second % gc_tick_at_second.size()] = gc_tick;
+        gc_tick_at_second.Note(second, gc_tick);
     }
     // The usage once a frame (and every 64 submissions while no frame is shown): two driver
     // queries at each of the tens of submissions a frame cost more than they told. In between,
@@ -2005,9 +2005,25 @@ void TextureCache::GarbageCollectImages() {
     const GcPolicy::Level level =
         std::max(GcPolicy::LevelFor(total_used_memory, gc_marks), driver_floor);
     BbStats::gc_level.store(u32(level), std::memory_order_relaxed);
-    if (level == GcPolicy::Level::None) {
-        return;
-    }
+    // bbport: under the trigger mark the background rule (GcPolicy::BackgroundRule): textures
+    // unused for BB_GC_BACKGROUND_SECONDS (default 120; 0: nothing goes there, as before) go a
+    // couple per frame. Only images the GPU never wrote, never a write-back.
+    static const u32 background_seconds = [] {
+        const char* env = std::getenv("BB_GC_BACKGROUND_SECONDS");
+        const u32 seconds = GcPolicy::BackgroundSeconds(
+            env && *env ? std::strtoull(env, nullptr, 10) : GcPolicy::BackgroundIdleSeconds);
+        if (seconds != 0) {
+            std::printf("Texture cache: with room in video memory too, textures unused for %u s "
+                        "are freed, %u a frame at most (BB_GC_BACKGROUND_SECONDS=0: only under "
+                        "memory pressure)\n",
+                        seconds, GcPolicy::BackgroundRule(seconds).images_per_frame);
+        } else {
+            std::printf("Texture cache: textures are freed only under memory pressure "
+                        "(BB_GC_BACKGROUND_SECONDS=0)\n");
+        }
+        return seconds;
+    }();
+    const bool background = level == GcPolicy::Level::None;
     static const u32 idle_seconds = [] {
         const char* env = std::getenv("BB_GC_IDLE_SECONDS");
         return u32(std::clamp<u64>(env ? std::strtoull(env, nullptr, 10) : 20, 1, 63));
@@ -2016,19 +2032,19 @@ void TextureCache::GarbageCollectImages() {
         const char* env = std::getenv("BB_GC_PRESSURE_IDLE_SECONDS");
         return u32(std::clamp<u64>(env ? std::strtoull(env, nullptr, 10) : 5, 1, 63));
     }();
-    const GcPolicy::Rule rule = GcPolicy::RuleFor(level, idle_seconds, pressure_seconds);
+    const GcPolicy::Rule rule =
+        GcPolicy::RuleAt(level, idle_seconds, pressure_seconds, background_seconds);
     gc_quota.Begin(frame, gc_tick);
     if (!gc_quota.Left(rule)) {
         return;
     }
     // Unused for the rule's seconds (the tick at the start of that second; 0 while the game has
     // not run that long: nothing that old) and not used in its last frames, whichever is older.
-    const u64 seconds_tick =
-        rule.idle_seconds == 0
-            ? gc_tick
-            : gc_tick_at_second[(second - rule.idle_seconds) % gc_tick_at_second.size()];
+    const u64 seconds_tick = rule.idle_seconds == 0
+                                 ? gc_tick
+                                 : gc_tick_at_second.TickSecondsAgo(second, rule.idle_seconds);
     const u64 below_tick =
-        std::min(seconds_tick, gc_frame_ticks.TickFramesAgo(rule.protect_frames));
+        GcPolicy::BelowTick(seconds_tick, gc_frame_ticks.TickFramesAgo(rule.protect_frames));
     if (below_tick == 0) {
         return;
     }
@@ -2054,10 +2070,8 @@ void TextureCache::GarbageCollectImages() {
                                    1)
                    : ~0ull);
     // bbport: the tick at the start of the second GcEvict's idle_long counts from (0: unknown yet).
-    constexpr u64 StaleSeconds = 60;
-    const u64 idle_long_tick = second >= StaleSeconds
-                                   ? gc_tick_at_second[(second - StaleSeconds) % gc_tick_at_second.size()]
-                                   : 0;
+    constexpr u32 StaleSeconds = 60;
+    const u64 idle_long_tick = gc_tick_at_second.TickSecondsAgo(second, StaleSeconds);
     u32 visited = 0;
     lru_cache.ForEachItemBelow(below_tick, [&](ImageId image_id) {
         // Images that cannot go now (bound, in use, GPU-written) are passed over but still count
@@ -2079,7 +2093,15 @@ void TextureCache::GarbageCollectImages() {
         }
         if (recent_tick != 0 && (image.tick_accessed_last >= recent_tick ||
                                  !scheduler.IsFree(image.tick_accessed_last))) {
-            ++gc_recent_kept;
+            if (!background) {
+                ++gc_recent_kept; // the pressure report's
+            }
+            return keep();
+        }
+        // bbport: the background rule frees only what the GPU never wrote (render and depth
+        // targets, compute outputs stay), before anything below can touch the image's flags.
+        if (background &&
+            !GcPolicy::BackgroundMayFree(True(image.flags & ImageFlagBits::GpuModified))) {
             return keep();
         }
         // bbport (visy 080567ecc): an edge write means the guest reused the memory since: nothing
@@ -2205,8 +2227,14 @@ void TextureCache::GarbageCollectImages() {
         }
         const u64 bytes = image.backing ? image.GetHostImageSize() : 0;
         gc_quota.Take(bytes);
-        ++gc_evictions;
-        gc_freed_bytes += bytes;
+        if (background) {
+            // Not the pressure report's: the per-minute "GPU memory:" line's.
+            BbStats::gc_background_freed.fetch_add(1, std::memory_order_relaxed);
+            BbStats::gc_background_freed_bytes.fetch_add(bytes, std::memory_order_relaxed);
+        } else {
+            ++gc_evictions;
+            gc_freed_bytes += bytes;
+        }
         BbStats::gc_freed_images.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_total.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_bytes_total.fetch_add(bytes, std::memory_order_relaxed);

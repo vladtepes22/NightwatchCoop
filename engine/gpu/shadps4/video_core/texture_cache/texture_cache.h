@@ -570,8 +570,9 @@ private:
     /// the budget, write-back refused or failed) since the last pressure report.
     u64 gc_tiled_written = 0, gc_kept_gpu = 0;
     std::chrono::steady_clock::time_point gc_report_time{};
-    /// bbport: gc_tick at each of the last 64 seconds (GarbageCollectImages).
-    std::array<u64, 64> gc_tick_at_second{};
+    /// bbport: gc_tick at each of the last 256 seconds (GarbageCollectImages; 64 until the
+    /// background rule's 120 s).
+    GcPolicy::SecondTicks<> gc_tick_at_second{};
     u64 gc_second = 0;
     /// bbport (visy 90a18103, docs/TEXTURE_GC_BACKPORT.md): the collector's marks
     /// (GcPolicy::MarksFor), the gc tick at each recent frame, what this frame may still evict,
