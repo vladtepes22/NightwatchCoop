@@ -6,18 +6,29 @@ changed is told against hks_base.json: per unit, a hash of the community decomp'
 collapsed), made by gen_hks_base.py from a local copy of the decomp. Only the hashes ship, never the decomp. For a
 script that table does not cover, the first mod's text stands for the game's (its own changes then count as the
 game's, and the log says so).
+
+The game keys env() / act() by Japanese strings; the decomp names them (`ActionRequest = "アクションリクエスト"`) and
+some mods write the strings themselves. Before hashing, a string the name table knows is read as its name, so both
+spellings are the same code. A mod that leaves out those name assignments does not delete them.
+
+A unit two mods change differently merges line by line against the base (per-line hashes in the table): changes on
+different lines both stay; where both change the same lines, the later mod's lines win with a CONFLICT line.
 """
+import difflib
 import hashlib
 import json
 import os
 import re
 
-from common import MergeError
+from common import MergeError, show_text
 
 _OPEN = frozenset(("function", "do", "if", "repeat"))
 _CLOSE = frozenset(("end", "until"))
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _LONG = re.compile(r"\[(=*)\[")
+_STRING = re.compile(r'"([^"\\\n]*)"')
+_NAME = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"\\\n]*)"$')
+_LINE_HASH = 8  # hex digits of a line hash: only lines of one unit are compared
 _BASE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hks_base.json")
 _base_cache = {}
 
@@ -101,7 +112,34 @@ def _key_of(code):
     return "statement " + re.sub(r"\s+", " ", code)[:50]
 
 
-def units(text):
+def name_table(text):
+    """{game string: name} from a script's top-level `Name = "..."` assignments whose string is not ASCII (the decomp's
+    env / act name tables)."""
+    names = {}
+    for _, starts, code in scan(text):
+        m = _NAME.match(code.strip()) if starts else None
+        if m and not m.group(2).isascii():
+            names.setdefault(m.group(2), m.group(1))
+    return names
+
+
+def norm(code, names):
+    """A line's code as compared: strings the name table knows read as their names, white space collapsed."""
+    if names:
+        code = _STRING.sub(lambda m: names.get(m.group(1), m.group(0)), code)
+    return re.sub(r"\s+", " ", code).strip()
+
+
+def code_hash(code_lines, names=None):
+    normed = "\n".join(n for n in (norm(c, names) for c in code_lines) if n)
+    return hashlib.sha256(normed.encode("utf-8")).hexdigest()[:20]
+
+
+def line_hash(normed):
+    return hashlib.sha256(normed.encode("utf-8")).hexdigest()[:_LINE_HASH]
+
+
+def units(text, names=None):
     """[(key, text, hash)] of a script in order; the lines before the first statement are the unit "(file start)".
     A key that repeats gets " #2", " #3"... ."""
     out = []
@@ -123,24 +161,47 @@ def units(text):
         body = "".join(lines)
         if body and not body.endswith("\n"):
             body += "\n"
-        result.append((key, body, code_hash(codes)))
+        result.append((key, body, code_hash(codes, names)))
     return result
 
 
-def code_hash(code_lines):
-    norm = "\n".join(re.sub(r"\s+", " ", c).strip() for c in code_lines if c.strip())
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:20]
+def line_items(body, names):
+    """A unit's code lines: ([(hash, text)], tail). A line's text carries the blank and comment-only lines before it;
+    the tail is what follows the last code line."""
+    items, pending = [], []
+    for line, _, code in scan(body):
+        pending.append(line)
+        normed = norm(code, names)
+        if normed:
+            items.append((line_hash(normed), "".join(pending)))
+            pending = []
+    return items, "".join(pending)
 
 
-def base_hashes(name):
-    """{unit key: hash} of the community decomp of `name` (c0000.hks), or None."""
+def base_table(name):
+    """The table of the community decomp of `name` (c0000.hks): {"units": {key: hash}, "lines": {key: [line hash]},
+    "names": {game string: name}}, or None."""
     if "table" not in _base_cache:
         try:
             with open(_BASE_FILE, encoding="utf-8") as f:
                 _base_cache["table"] = json.load(f)
         except (OSError, ValueError):
             _base_cache["table"] = {}
-    return _base_cache["table"].get(name.lower())
+    entry = _base_cache["table"].get(name.lower())
+    if not isinstance(entry, dict) or not isinstance(entry.get("units"), dict):
+        return None
+    lines = {key: [joined[i:i + _LINE_HASH] for i in range(0, len(joined), _LINE_HASH)]
+             for key, joined in entry.get("lines", {}).items()}
+    return {"units": entry["units"], "lines": lines, "names": entry.get("names", {})}
+
+
+def table_of(text):
+    """The table base_table returns, made from a script's text."""
+    names = name_table(text)
+    own = units(text, names)
+    return {"units": {key: h for key, _, h in own},
+            "lines": {key: [h for h, _ in line_items(body, names)[0]] for key, body, _ in own},
+            "names": names}
 
 
 def decode(mod, data):
@@ -152,38 +213,97 @@ def decode(mod, data):
         raise MergeError("%s's hks is not UTF-8 text" % mod)
 
 
+def merge_lines(label, key, base, values, names, report):
+    """One unit that several mods changed differently, merged line by line against `base` (its line hashes).
+    `values`: [(mod, hash, text)] in merge order. A change only one mod makes is kept; where mods change the same or
+    touching lines differently, the later mod's lines win with a CONFLICT line."""
+    sides = []  # (mod, {base line: (hash, text)} for the lines it keeps, tail)
+    hunks = []  # (base start, base end, side, [(hash, text)])
+    for mod, _, body in values:
+        items, tail = line_items(body, names)
+        keep = {}
+        matcher = difflib.SequenceMatcher(None, base, [h for h, _ in items], autojunk=False)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                keep.update((i1 + k, items[j1 + k]) for k in range(i2 - i1))
+            else:
+                hunks.append((i1, i2, len(sides), items[j1:j2]))
+        sides.append((mod, keep, tail))
+    hunks.sort(key=lambda h: (h[0], h[1], h[2]))
+    clusters = []  # [base start, base end, hunks]; an insertion touching a change joins it (the order is unclear)
+    for hunk in hunks:
+        last = clusters[-1] if clusters else None
+        if last and (hunk[0] < last[1] or hunk[0] == last[1] and
+                     (hunk[0] == hunk[1] or any(h[0] == h[1] == last[1] for h in last[2]))):
+            last[1] = max(last[1], hunk[1])
+            last[2].append(hunk)
+        else:
+            clusters.append([hunk[0], hunk[1], [hunk]])
+
+    def version(side, start, end, own):
+        keep, out, pos = sides[side][1], [], start
+        for i1, i2, _, items in own:
+            out += [keep[i] for i in range(pos, i1)] + items
+            pos = i2
+        return out + [keep[i] for i in range(pos, end)]
+
+    out, pos = [], 0
+    for start, end, own in clusters:
+        out += version(-1, pos, start, [])
+        owners = sorted({h[2] for h in own})
+        versions = [(side, version(side, start, end, [h for h in own if h[2] == side])) for side in owners]
+        if len({tuple(h for h, _ in v) for _, v in versions}) > 1:
+            line = sum(text.count("\n") for _, text in out) + 1
+            report.conflict("%s %s, line %d" % (label, key, line),
+                            [(sides[side][0], "%d line%s %s" % (len(v), "" if len(v) == 1 else "s",
+                                                                show_text(v[0][1].strip().splitlines()[-1] if v else "")))
+                             for side, v in versions], sides[owners[-1]][0])
+        out += versions[-1][1]
+        pos = end
+    out += version(-1, pos, len(base), [])
+    return "".join(text for _, text in out) + sides[-1][2]
+
+
 def merge_hks(label, file_name, vanilla, mods, report):
     """`vanilla`: the game's file (bytecode, or text when a game copy holds text) or None; `mods`: [(mod, bytes)].
     Returns (bytes, units taken)."""
+    texts = [(mod,) + decode(mod, data) for mod, data in mods]
+    if vanilla is not None and vanilla[:1] != b"\x1b":
+        table = table_of(decode("the game", vanilla)[0])
+    else:
+        table = base_table(file_name)
+        if table is None:
+            table = table_of(texts[0][1])
+            report.info("no function table for the game's compiled %s: %s's text stands for the game's, so its own "
+                        "changes count as the game's" % (file_name, texts[0][0]))
+    base, names = table["units"], table["names"]
+    named = set(names.values())
     parsed = []
-    for mod, data in mods:
-        text, bom = decode(mod, data)
+    for mod, text, bom in texts:
         try:
-            parsed.append((mod, units(text), bom))
+            parsed.append((mod, units(text, names), bom))
         except MergeError as error:
             raise MergeError("%s's hks cannot be split into functions: %s" % (mod, error))
-    if vanilla is not None and vanilla[:1] != b"\x1b":
-        base = {key: h for key, _, h in units(decode("the game", vanilla)[0])}
-    else:
-        base = base_hashes(file_name)
-        if base is None:
-            base = {key: h for key, _, h in parsed[0][1]}
-            report.info("no function table for the game's compiled %s: %s's text stands for the game's, so its own "
-                        "changes count as the game's" % (file_name, parsed[0][0]))
     changes = {}  # key -> [(mod, hash or None, text)]
     for mod, own, _ in parsed:
         have = {key: (h, body) for key, body, h in own}
-        for key in list(have) + [k for k in base if k not in have and k != "(file start)"]:
+        # A name assignment a mod leaves out is not a deletion: such a mod writes the game's strings itself.
+        gone = [k for k in base if k not in have and k != "(file start)" and k not in named]
+        for key in list(have) + gone:
             h, body = have.get(key, (None, None))
             if h != base.get(key):
                 changes.setdefault(key, []).append((mod, h, body))
     final = {}
     for key, values in changes.items():
-        if len({h for _, h, _ in values}) > 1:
+        if len({h for _, h, _ in values}) == 1:
+            final[key] = values[-1][2]
+        elif key in table["lines"] and all(h is not None for _, h, _ in values):
+            final[key] = merge_lines(label, key, table["lines"][key], values, names, report)
+        else:
             report.conflict("%s %s" % (label, key),
                             [(m, "deletes it" if h is None else "%d lines" % body.count("\n")) for m, h, body in values],
                             values[-1][0])
-        final[key] = values[-1]
+            final[key] = values[-1][2]
     # The order: the last mod's, with units only earlier mods have placed after the unit before them in their file.
     order = [key for key, _, _ in parsed[-1][1]]
     for _, own, _ in reversed(parsed[:-1]):
@@ -193,19 +313,15 @@ def merge_hks(label, file_name, vanilla, mods, report):
                 continue
             before = next((k for k in reversed(keys[:index]) if k in order), None)
             order.insert(order.index(before) + 1 if before else 0, key)
-    texts = {}
+    bodies = {}
     for _, own, _ in parsed:
-        for key, body, h in own:
-            texts[key] = body  # unchanged units: the last mod's text
+        for key, body, _ in own:
+            bodies[key] = body  # unchanged units: the last mod's text
     out = []
     for key in order:
-        if key in final:
-            body = final[key][2]
-            if body is None:
-                continue
-        else:
-            body = texts[key]
-        out.append(body)
+        body = final[key] if key in final else bodies[key]
+        if body is not None:
+            out.append(body)
     result = "".join(out)
     scan(result)
     data = result.encode("utf-8")

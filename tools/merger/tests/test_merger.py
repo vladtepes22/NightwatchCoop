@@ -415,8 +415,34 @@ class HksTests(unittest.TestCase):
         out, report = self.merge([("A", a), ("B", b)])
         self.assertIn("return 22", out)
         self.assertNotIn("return 21", out)
-        self.assertEqual(report.lines, ["CONFLICT action\\script\\c0000.hks function Beta: A 4 lines, B 5 lines -> "
+        self.assertEqual(report.lines, ['CONFLICT action\\script\\c0000.hks function Beta, line 2: A 1 line '
+                                        '"return 21", B 1 line "return 22" -> B wins'])
+
+    def test_line_merge_inside_a_function(self):
+        a = HKS_BASE.replace("    if x then", "    if y then")
+        b = HKS_BASE.replace("        return 1", "        return 100\n        -- B note\n        act(Extra)")
+        out, report = self.merge([("A", a), ("B", b)])
+        self.assertEqual(report.conflicts, 0)
+        self.assertIn("function Alpha()\n    if y then\n        return 100\n        -- B note\n        act(Extra)\n    end",
+                      out)
+
+    def test_function_deleted_and_changed(self):
+        a = HKS_BASE.replace("function Beta()\n    return 2\nend\n", "")
+        b = HKS_BASE.replace("return 2", "return 22")
+        out, report = self.merge([("A", a), ("B", b)])
+        self.assertEqual(report.lines, ["CONFLICT action\\script\\c0000.hks function Beta: A deletes it, B 4 lines -> "
                                         "B wins"])
+        self.assertIn("return 22", out)
+
+    def test_game_strings_read_as_names(self):
+        """A mod that writes the game's env/act strings instead of the decomp's names, and leaves out the name table."""
+        base = 'Wait = "待機"\nfunction Alpha()\n    act(Wait, 1)\n    return 1\nend\n'
+        a = 'function Alpha()\n    act("待機", 1)\n    return 2\nend\n'
+        b = base.replace("act(Wait, 1)", "act(Wait, 5)")
+        out, report = self.merge([("A", a), ("B", b)], base)
+        self.assertEqual(report.conflicts, 0)
+        self.assertIn('Wait = "待機"', out)
+        self.assertIn("act(Wait, 5)\n    return 2", out)
 
     def test_whitespace_and_comments_are_no_change(self):
         a = HKS_BASE.replace("    return 2", "\treturn   2 -- same")
