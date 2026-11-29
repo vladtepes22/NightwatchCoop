@@ -5,6 +5,7 @@
 #include "change_appearance.h"
 #include "cheats.h"
 #include "effect_timing.h"
+#include "play_time.h"
 #include "engine_state.h"
 #include "frame_rate.h"
 #include "live_clock.h"
@@ -154,6 +155,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const bool slots = JobSlots::Install(image, size);
     const bool status = GameStatus::Install(image, size);
     CameraTiming::Install(image, size);
+    PlayTime::Install(image, size);
     if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || menus ||
           rebirth || cheats || online || guard || timing ||
           frame_rate || slots || status)) {

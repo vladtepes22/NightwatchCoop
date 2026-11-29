@@ -319,6 +319,16 @@ int Main(std::vector<std::wstring> arguments) {
         Log("Performance: this folder is synced by OneDrive (%s); OneDrive uploads its logs and "
             "shader cache while you play. A folder outside OneDrive (C:\\Games, for example) avoids that",
             Utf8(folders.package).c_str());
+    // Steam adds its Vulkan layers to every program it starts. Its shader capture layer (Fossilize) cannot record
+    // this renderer's pipelines ("Cannot copy unknown pNext sType") and a game started from Steam crashed inside the
+    // AMD driver with it loaded. The renderer keeps its own pipeline cache, so the layer stays out of the game; the
+    // Steam overlay is another layer and is not touched. A value the user set (0 included) is left as it is.
+    if (const auto layer = Env("DISABLE_VK_LAYER_VALVE_steam_fossilize_1"))
+        Log("Vulkan: Steam's shader capture layer left as set (DISABLE_VK_LAYER_VALVE_steam_fossilize_1=%s)", layer->c_str());
+    else {
+        SetEnv("DISABLE_VK_LAYER_VALVE_steam_fossilize_1", "1");
+        Log("Vulkan: Steam's shader capture layer off for the game (DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1)");
+    }
     if (!Env("BB_CONFIG")) SetEnv("BB_CONFIG", Utf8(data / "bbport.ini"));
     const fs::path config = Path(*Env("BB_CONFIG"));
     const auto settings = ReadSettings(config);

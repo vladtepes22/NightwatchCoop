@@ -1040,3 +1040,21 @@ target_include_directories(gpu-pacing-test PRIVATE ..)
 target_compile_options(gpu-pacing-test PRIVATE -UNDEBUG -Wall -Wextra)
 add_test(NAME gpu-pacing-test COMMAND gpu-pacing-test)
 add_dependencies(seamless-tests gpu-pacing-test)
+
+# The play time above 30 FPS (gpu/shim/engine/play_time_rules.h, header only): the parts of a millisecond the game
+# drops each frame are carried. ninja -C out/gpu play-time-test
+add_executable(play-time-test EXCLUDE_FROM_ALL ../tests/test_play_time.cpp)
+target_include_directories(play-time-test PRIVATE ..)
+target_compile_options(play-time-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(play-time-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME play-time-test COMMAND play-time-test)
+add_dependencies(seamless-tests play-time-test)
+
+# The light grid's tile for a scene size (start/light_grid.h, header only): sizes to tiles, BB_LIGHT_GRID.
+# ninja -C out/gpu light-grid-test
+add_executable(light-grid-test EXCLUDE_FROM_ALL ../tests/test_light_grid.cpp)
+target_include_directories(light-grid-test PRIVATE ..)
+target_compile_options(light-grid-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(light-grid-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME light-grid-test COMMAND light-grid-test)
+add_dependencies(seamless-tests light-grid-test)
