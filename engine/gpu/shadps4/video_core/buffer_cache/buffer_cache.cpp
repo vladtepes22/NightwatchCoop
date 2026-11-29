@@ -702,6 +702,26 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     bda_pagetable_buffer = std::make_unique<Buffer>(
         instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
     runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+    {
+        // bbport: the page table's size, which no line told: one device address per block of the
+        // whole 40-bit address space, so it follows the driver's sparse block size (512 MiB at
+        // 16 KiB blocks, 128 MiB at 64 KiB), and where the driver put it.
+        VmaAllocationInfo info{};
+        vmaGetAllocationInfo(instance.GetAllocator(), bda_pagetable_buffer->buffer.allocation,
+                             &info);
+        const auto& props = instance.GetMemoryProperties();
+        const bool known = info.memoryType < props.memoryTypeCount;
+        const bool device_local =
+            known && bool(props.memoryHeaps[props.memoryTypes[info.memoryType].heapIndex].flags &
+                          vk::MemoryHeapFlagBits::eDeviceLocal);
+        std::printf("Guest memory: page table of %llu entries, %llu MiB (block_size %llu KiB, "
+                    "%llu-bit addresses), %s (memory type %u)\n",
+                    (unsigned long long)(blocks_per_arena_page * num_arena_pages),
+                    (unsigned long long)(bda_pagetable_size >> 20),
+                    (unsigned long long)(block_size >> 10), (unsigned long long)ADDRESS_SPACE_BITS,
+                    !known ? "memory unknown" : device_local ? "device-local" : "not device-local",
+                    info.memoryType);
+    }
 }
 
 BufferCache::~BufferCache() = default;
@@ -1797,6 +1817,17 @@ std::pair<vk::DeviceMemory, u64> BufferCache::AllocateResidency(u64 bytes) {
     return {residency_memory, offset};
 }
 
+// bbport: a driver count over the budget is full until it is back under, and full evacuates the
+// sparsest chunk (GcPolicy::GuestLevelOverBudget). BB_VRAM_OVER_BUDGET=0 (launcher: Engine >
+// Experimental) returns to the discounted level and the free-slot rule.
+static bool VramOverBudgetFull() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_VRAM_OVER_BUDGET");
+        return !(env && env[0] == '0');
+    }();
+    return enabled;
+}
+
 void BufferCache::UpdateVramLevel(u32 now) {
     // bbport: by default the texture collector's marks (GcPolicy::GuestLevelFor): textures leave
     // VRAM before the game's data does, on the collector's usage less our free VRAM slots
@@ -1810,7 +1841,12 @@ void BufferCache::UpdateVramLevel(u32 now) {
     u64 used = 0, budget = 0;
     if (percent != 0 && instance.CanReportMemoryUsage()) {
         used = instance.GetDeviceMemoryUsage();
-        budget = GcPolicy::BudgetFor(instance.GetDeviceMemoryBudgetNow(),
+        // BB_GC_BUDGET_MB=N: the same fixed budget as the texture collector's (tests).
+        static const u64 forced_budget = [] {
+            const char* env = std::getenv("BB_GC_BUDGET_MB");
+            return (env ? std::strtoull(env, nullptr, 10) : 0ull) << 20;
+        }();
+        budget = GcPolicy::BudgetFor(forced_budget ? forced_budget : instance.GetDeviceMemoryBudgetNow(),
                                      instance.IsIntegrated() ? 0 : instance.GetDeviceLocalMemory());
         if (budget != 0 && percent == ~u64{0}) {
             const u64 raw = used;
@@ -1818,8 +1854,11 @@ void BufferCache::UpdateVramLevel(u32 now) {
             used = GcPolicy::GuestUsage(raw, instance.GetDeviceBlockSlack(),
                                         texture_cache.PendingFreeBytes(), VramResidencyUnused());
             const int discounted = GcPolicy::GuestLevelFor(used, marks);
-            level = GcPolicy::GuestLevelOnDriver(
-                discounted, vram_level.load(std::memory_order_relaxed), raw, marks);
+            const int was_level = vram_level.load(std::memory_order_relaxed);
+            level = GcPolicy::GuestLevelOnDriver(discounted, was_level, raw, marks);
+            if (VramOverBudgetFull()) {
+                level = GcPolicy::GuestLevelOverBudget(level, was_level, raw, marks);
+            }
             if (level != discounted) {
                 used = raw; // the report shows the driver's count that made it tight
             }
@@ -2035,7 +2074,12 @@ void BufferCache::ProcessIdleBlocks() {
             sparsest == residency_chunks.end()
                 ? 0
                 : (free_slot_count - sparsest->second.free_offsets.size()) * block_size;
-        if (sparsest != residency_chunks.end() && sparsest->second.used <= free_elsewhere) {
+        // bbport: full (level 2) no longer waits for free slots elsewhere: no block returns to VRAM
+        // then (VramEligible), so the chunk empties and goes back to the driver whatever the others
+        // hold. Waiting for the slots left all 19 chunks (637 MiB) in VRAM for good with 0 free
+        // ("no evacuation at level 2" in both 8 GB logs) and the driver 760 MiB over its budget.
+        if (sparsest != residency_chunks.end() &&
+            (sparsest->second.used <= free_elsewhere || (level >= 2 && VramOverBudgetFull()))) {
             sparsest->second.evacuated_second = now;
             last_evacuation = now;
             BbStats::evacuations.fetch_add(1, std::memory_order_relaxed);
@@ -2152,14 +2196,18 @@ void BufferCache::EvictIdleCopies(u32 now) {
     }
     // Longer than the PC memory model's 15 s and 3 s: an evicted block costs an upload and can show
     // as late geometry when it comes back.
-    // bbport: with room in VRAM too, copies unused for BB_VRAM_CLEANUP_SECONDS (default 180; 0:
+    // bbport: with room in VRAM too, copies unused for BB_VRAM_CLEANUP_SECONDS (default 60; 0:
     // only while VRAM is tight) go: without it every block the game's GPU work ever touched kept
     // its copy, and long sessions on 8 GB cards (laptops, RTX 4060) went from 2.6 to 5 GB of VRAM
     // in 90 minutes until a crash or a lost device. A block is used again within seconds of its
-    // area loading, so three minutes unused is an area left behind.
+    // area loading, so a minute unused is an area left behind.
+    // 180 s until 0.3.3: a 3-minute benchmark on an 8 GB laptop card never reached it (1472 MiB of
+    // the game's data in VRAM at the end, nothing left). The wait is only a cost: an evicted block
+    // comes back whole with its 2 MiB group at its next request (EnsureResident) and is uploaded
+    // again, as under pressure, where the wait is 10-30 s. Never under BB_VRAM_IDLE_SECONDS (60).
     static const u32 cleanup = [] {
         const char* env = std::getenv("BB_VRAM_CLEANUP_SECONDS");
-        return env && env[0] ? u32(std::strtoul(env, nullptr, 10)) : 180u;
+        return env && env[0] ? u32(std::strtoul(env, nullptr, 10)) : 60u;
     }();
     if (level == 0 && (cleanup == 0 || now - last_cleanup_scan < 10)) {
         return;

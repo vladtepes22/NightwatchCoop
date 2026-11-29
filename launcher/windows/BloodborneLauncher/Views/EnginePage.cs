@@ -71,6 +71,12 @@ namespace BloodborneLauncher.Views
             SettingToggle(SymbolRegular.Broom24, L.T("VRAM cleanup"),
                 L.T("Frees video memory held by textures the GPU drew, so long sessions don't fill up VRAM and slow down. Recommended: on"),
                 "exp_vram_cleanup", exp);
+            SettingToggle(SymbolRegular.ArrowDownload24, L.T("Recover from full VRAM"),
+                L.T("When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on"),
+                "exp_vram_over_budget", exp);
+            SettingToggle(SymbolRegular.Image24, L.T("Keep GPU-drawn textures"),
+                L.T("When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on"),
+                "exp_keep_gpu_textures", exp);
             SettingToggle(SymbolRegular.Timer24, L.T("Precise frame pacing"),
                 L.T("A high-resolution timer and even spacing between frames: steadier frame times and less VRR flicker. Uses a little CPU. On by default"),
                 "exp_frame_pacing", exp);

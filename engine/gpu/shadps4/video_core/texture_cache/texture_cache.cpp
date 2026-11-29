@@ -50,6 +50,17 @@ static bool GcVerify() {
     return enabled;
 }
 
+// bbport: GPU-written images the guest also wrote into are kept instead of freed without a
+// write-back (GcEvict::Decide). BB_GC_KEEP_GPU_WRITTEN=0 (launcher: Engine > Experimental) frees
+// them as before.
+static bool GcKeepGpuWritten() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_GC_KEEP_GPU_WRITTEN");
+        return !(env && env[0] == '0');
+    }();
+    return enabled;
+}
+
 // Counts of the verification's decisions, printed with the collector's pressure report.
 static struct GcVerifyStats {
     std::atomic<u64> gated{0};        // write-back refused: CanBeDownloaded false
@@ -316,7 +327,10 @@ bool TextureCache::ReliefForImageAlloc(int round) {
                 return true;
             }
             auto& image = slot_images[image_id];
-            if (image.SafeToDownload() ||
+            // bbport: GPU-written images stay, dirty or not (a guest write into one leaves
+            // texels only the GPU held: GcEvict::Decide).
+            if ((GcKeepGpuWritten() ? True(image.flags & ImageFlagBits::GpuModified)
+                                    : image.SafeToDownload()) ||
                 (recent_tick != 0 && (image.tick_accessed_last >= recent_tick ||
                                       !scheduler.IsFree(image.tick_accessed_last)))) {
                 lru_cache.Touch(image.lru_id, gc_tick);
@@ -1901,7 +1915,7 @@ void TextureCache::GarbageCollectImages() {
     };
     const u32 frame = BbStats::frame_number.load(std::memory_order_relaxed);
     gc_frame_ticks.Note(frame, gc_tick);
-    // gc_tick (one per guest submission, hundreds a second) at each of the last 64 seconds, for
+    // gc_tick (one per guest submission, hundreds a second) at each of the last 256 seconds, for
     // ages in seconds.
     const u64 second = u64(std::chrono::duration_cast<std::chrono::seconds>(
                                std::chrono::steady_clock::now().time_since_epoch())
@@ -1909,7 +1923,7 @@ void TextureCache::GarbageCollectImages() {
     if (second != gc_second) {
         gc_second = second;
         BbStats::coarse_second.store(u32(second), std::memory_order_relaxed);
-        gc_tick_at_second[second % gc_tick_at_second.size()] = gc_tick;
+        gc_tick_at_second.Note(second, gc_tick);
     }
     // The usage once a frame (and every 64 submissions while no frame is shown): two driver
     // queries at each of the tens of submissions a frame cost more than they told. In between,
@@ -1991,9 +2005,25 @@ void TextureCache::GarbageCollectImages() {
     const GcPolicy::Level level =
         std::max(GcPolicy::LevelFor(total_used_memory, gc_marks), driver_floor);
     BbStats::gc_level.store(u32(level), std::memory_order_relaxed);
-    if (level == GcPolicy::Level::None) {
-        return;
-    }
+    // bbport: under the trigger mark the background rule (GcPolicy::BackgroundRule): textures
+    // unused for BB_GC_BACKGROUND_SECONDS (default 120; 0: nothing goes there, as before) go a
+    // couple per frame. Only images the GPU never wrote, never a write-back.
+    static const u32 background_seconds = [] {
+        const char* env = std::getenv("BB_GC_BACKGROUND_SECONDS");
+        const u32 seconds = GcPolicy::BackgroundSeconds(
+            env && *env ? std::strtoull(env, nullptr, 10) : GcPolicy::BackgroundIdleSeconds);
+        if (seconds != 0) {
+            std::printf("Texture cache: with room in video memory too, textures unused for %u s "
+                        "are freed, %u a frame at most (BB_GC_BACKGROUND_SECONDS=0: only under "
+                        "memory pressure)\n",
+                        seconds, GcPolicy::BackgroundRule(seconds).images_per_frame);
+        } else {
+            std::printf("Texture cache: textures are freed only under memory pressure "
+                        "(BB_GC_BACKGROUND_SECONDS=0)\n");
+        }
+        return seconds;
+    }();
+    const bool background = level == GcPolicy::Level::None;
     static const u32 idle_seconds = [] {
         const char* env = std::getenv("BB_GC_IDLE_SECONDS");
         return u32(std::clamp<u64>(env ? std::strtoull(env, nullptr, 10) : 20, 1, 63));
@@ -2002,19 +2032,19 @@ void TextureCache::GarbageCollectImages() {
         const char* env = std::getenv("BB_GC_PRESSURE_IDLE_SECONDS");
         return u32(std::clamp<u64>(env ? std::strtoull(env, nullptr, 10) : 5, 1, 63));
     }();
-    const GcPolicy::Rule rule = GcPolicy::RuleFor(level, idle_seconds, pressure_seconds);
+    const GcPolicy::Rule rule =
+        GcPolicy::RuleAt(level, idle_seconds, pressure_seconds, background_seconds);
     gc_quota.Begin(frame, gc_tick);
     if (!gc_quota.Left(rule)) {
         return;
     }
     // Unused for the rule's seconds (the tick at the start of that second; 0 while the game has
     // not run that long: nothing that old) and not used in its last frames, whichever is older.
-    const u64 seconds_tick =
-        rule.idle_seconds == 0
-            ? gc_tick
-            : gc_tick_at_second[(second - rule.idle_seconds) % gc_tick_at_second.size()];
+    const u64 seconds_tick = rule.idle_seconds == 0
+                                 ? gc_tick
+                                 : gc_tick_at_second.TickSecondsAgo(second, rule.idle_seconds);
     const u64 below_tick =
-        std::min(seconds_tick, gc_frame_ticks.TickFramesAgo(rule.protect_frames));
+        GcPolicy::BelowTick(seconds_tick, gc_frame_ticks.TickFramesAgo(rule.protect_frames));
     if (below_tick == 0) {
         return;
     }
@@ -2039,6 +2069,9 @@ void TextureCache::GarbageCollectImages() {
                                                     sched_tick_at_gc.size()],
                                    1)
                    : ~0ull);
+    // bbport: the tick at the start of the second GcEvict's idle_long counts from (0: unknown yet).
+    constexpr u32 StaleSeconds = 60;
+    const u64 idle_long_tick = gc_tick_at_second.TickSecondsAgo(second, StaleSeconds);
     u32 visited = 0;
     lru_cache.ForEachItemBelow(below_tick, [&](ImageId image_id) {
         // Images that cannot go now (bound, in use, GPU-written) are passed over but still count
@@ -2060,13 +2093,41 @@ void TextureCache::GarbageCollectImages() {
         }
         if (recent_tick != 0 && (image.tick_accessed_last >= recent_tick ||
                                  !scheduler.IsFree(image.tick_accessed_last))) {
-            ++gc_recent_kept;
+            if (!background) {
+                ++gc_recent_kept; // the pressure report's
+            }
+            return keep();
+        }
+        // bbport: the background rule frees only what the GPU never wrote (render and depth
+        // targets, compute outputs stay), before anything below can touch the image's flags.
+        if (background &&
+            !GcPolicy::BackgroundMayFree(True(image.flags & ImageFlagBits::GpuModified))) {
             return keep();
         }
         // bbport (visy 080567ecc): an edge write means the guest reused the memory since: nothing
         // of the GPU's to keep there.
         if (GcVerify()) {
             MarkDirtyIfEdgesModified(image);
+        }
+        // bbport: GPU-written but not clean (the guest wrote into its memory): freeing it would
+        // restore stale guest bytes over what only the GPU held (GcEvict::Decide).
+        if (GcKeepGpuWritten()) {
+            const bool gpu_written = True(image.flags & ImageFlagBits::GpuModified);
+            const GcEvict::Verdict verdict = GcEvict::Decide(
+                {.gpu_modified = gpu_written,
+                 .is_depth = image.info.props.is_depth,
+                 .clean = image.SafeToDownload(),
+                 .gpu_dirty = True(image.flags & ImageFlagBits::GpuDirty),
+                 .cpu_dirty = True(image.flags & (ImageFlagBits::CpuDirty |
+                                                  ImageFlagBits::MaybeCpuDirty)),
+                 .idle_long = idle_long_tick != 0 && image.lru_touched_tick < idle_long_tick});
+            if (verdict == GcEvict::Verdict::Keep) {
+                ++gc_kept_dirty;
+                return keep();
+            }
+            if (gpu_written && !image.info.props.is_depth && !image.SafeToDownload()) {
+                ++gc_dropped_dirty;
+            }
         }
         // Depth/stencil targets and shadow maps are GPU-only and never read back by the CPU: they
         // go without a write-back (from Mrsuss60/bloodborne_pc_windows_port PR #89 by ALuaNegra).
@@ -2166,8 +2227,14 @@ void TextureCache::GarbageCollectImages() {
         }
         const u64 bytes = image.backing ? image.GetHostImageSize() : 0;
         gc_quota.Take(bytes);
-        ++gc_evictions;
-        gc_freed_bytes += bytes;
+        if (background) {
+            // Not the pressure report's: the per-minute "GPU memory:" line's.
+            BbStats::gc_background_freed.fetch_add(1, std::memory_order_relaxed);
+            BbStats::gc_background_freed_bytes.fetch_add(bytes, std::memory_order_relaxed);
+        } else {
+            ++gc_evictions;
+            gc_freed_bytes += bytes;
+        }
         BbStats::gc_freed_images.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_total.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_bytes_total.fetch_add(bytes, std::memory_order_relaxed);
@@ -2185,7 +2252,8 @@ void TextureCache::GarbageCollectImages() {
             std::printf("Texture cache: memory pressure, %llu of %llu MiB budget (driver %llu%s; "
                         "gradual from %llu, hard %llu): %llu images evicted (%llu MiB), %llu "
                         "written back, %llu tiled written back, %llu GPU-written kept, %llu in use "
-                        "kept since the last report\n",
+                        "kept since the last report; GPU-written with guest writes: %llu kept, "
+                        "%llu freed after 60 s idle\n",
                         (unsigned long long)(total_used_memory >> 20),
                         (unsigned long long)(gc_marks.budget >> 20),
                         (unsigned long long)(gc_driver_usage >> 20),
@@ -2195,7 +2263,8 @@ void TextureCache::GarbageCollectImages() {
                         (unsigned long long)gc_evictions,
                         (unsigned long long)(gc_freed_bytes >> 20),
                         (unsigned long long)gc_downloads, (unsigned long long)gc_tiled_written,
-                        (unsigned long long)gc_kept_gpu, (unsigned long long)gc_recent_kept);
+                        (unsigned long long)gc_kept_gpu, (unsigned long long)gc_recent_kept,
+                        (unsigned long long)gc_kept_dirty, (unsigned long long)gc_dropped_dirty);
             if (GcVerify()) {
                 std::printf("Texture cache: verify (BB_GC_VERIFY) totals: %llu marked "
                             "maybe-GPU-dirty, %llu write-backs refused (not downloadable), %llu "
@@ -2213,7 +2282,7 @@ void TextureCache::GarbageCollectImages() {
             }
             gc_report_time = now;
             gc_evictions = gc_downloads = gc_tiled_written = gc_kept_gpu = gc_recent_kept =
-                gc_freed_bytes = 0;
+                gc_freed_bytes = gc_kept_dirty = gc_dropped_dirty = 0;
         }
     }
 }

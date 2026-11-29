@@ -109,6 +109,20 @@ constexpr int GuestLevelOnDriver(int level, int was, u64 raw, const Marks& m) {
     return tight ? std::max(level, 1) : level;
 }
 
+/// bbport (8 GB laptop, 25 Nov: 5342-5611 of 4679 MiB for the rest of the session, 8 FPS): the
+/// driver's count far past its budget is full (2) whatever the collector's discounted usage says.
+/// The discount (VMA slack, pending frees, free slots) brought the level from 2 down to 1 with the
+/// driver 760 MiB over, and at 1 the chunk evacuation needs free slots elsewhere (0 there): the
+/// game's VRAM copies could not shrink, the driver paged our memory out itself and the GPU read
+/// it over PCIe. Past the budget by a sixteenth: full; back to tight only once under the budget.
+constexpr int GuestLevelOverBudget(int level, int was, u64 raw, const Marks& m) {
+    if (m.budget == 0 || level >= 2) {
+        return level;
+    }
+    const bool full = raw >= m.budget + m.budget / 16 || (was >= 2 && raw >= m.budget);
+    return full ? 2 : level;
+}
+
 enum class Level : u32 { None = 0, Idle = 1, Soft = 2, Hard = 3, Over = 4 };
 
 constexpr Level LevelFor(u64 used, const Marks& m) {
@@ -170,6 +184,73 @@ constexpr Rule RuleFor(Level level, u32 idle_seconds = 20, u32 pressure_seconds 
     default:
         return {idle_seconds, 600, 0, 0, false, false};
     }
+}
+
+/// bbport: the background rule, under the trigger mark (Level::None), where nothing went before:
+/// a 3-minute run on an 8 GB laptop card (budget 7131 MiB) peaked at 5.1 GB, 2138 MiB of it host
+/// images, without one eviction: textures of areas left behind stayed until the usage reached
+/// 70 % of the budget, and the driver's budget can fall under the usage in one step (another
+/// program, a second game). Images unused for BackgroundIdleSeconds go a couple per frame with
+/// room too. BB_GC_BACKGROUND_SECONDS=N: N seconds (up to BackgroundSecondsMax), 0: off.
+/// It never writes back, and only images the GPU never wrote may go (BackgroundMayFree).
+inline constexpr u32 BackgroundIdleSeconds = 120;
+inline constexpr u32 BackgroundSecondsMax = 255; ///< what SecondTicks holds
+
+constexpr u32 BackgroundSeconds(u64 asked) {
+    return u32(std::min<u64>(asked, BackgroundSecondsMax));
+}
+
+constexpr Rule BackgroundRule(u32 seconds = BackgroundIdleSeconds) {
+    if (seconds == 0) {
+        return {0, 600, 0, 0, false, false};
+    }
+    return {seconds, 600, 2, 16 * MiB, false, false};
+}
+
+/// The rule of a collector pass: the background rule under the trigger mark, RuleFor from it on.
+constexpr Rule RuleAt(Level level, u32 idle_seconds = 20, u32 pressure_seconds = 5,
+                      u32 background_seconds = BackgroundIdleSeconds) {
+    return level == Level::None ? BackgroundRule(background_seconds)
+                                : RuleFor(level, idle_seconds, pressure_seconds);
+}
+
+/// What the background rule may free: an image the GPU never wrote (a texture the game uploaded:
+/// made again from the game's memory when drawn). Render targets, depth targets and anything else
+/// the GPU wrote stay whatever their flags say: with room in VRAM nothing is worth the pressured
+/// path's guesses about them (GcEvict::Decide: write-backs, "idle so long its memory is reused").
+constexpr bool BackgroundMayFree(bool gpu_written) {
+    return !gpu_written;
+}
+
+/// The gc tick at the start of each of the last seconds, for "unused for N seconds".
+template <std::size_t N = 256>
+struct SecondTicks {
+    std::array<u64, N> ticks{};
+
+    void Note(u64 second, u64 tick) {
+        ticks[second % N] = tick;
+    }
+    /// The tick at the start of the second `seconds` ago: an image last used at or before it has
+    /// been unused that long. 0 (nothing that old) while the collector has not run that long. A
+    /// second without a pass keeps an older tick: fewer images count as old, never more.
+    u64 TickSecondsAgo(u64 second, u32 seconds) const {
+        if (seconds >= N || seconds > second) {
+            return 0;
+        }
+        return ticks[(second - seconds) % N];
+    }
+};
+
+/// The tick a pass frees up to: unused for the rule's seconds and not used in its last frames,
+/// whichever is older. 0: nothing may go yet.
+constexpr u64 BelowTick(u64 seconds_tick, u64 frames_tick) {
+    return std::min(seconds_tick, frames_tick);
+}
+
+/// Whether an image last used at `image_tick` is old enough for a pass that frees up to
+/// `below_tick` (Common::LeastRecentlyUsedCache::ForEachItemBelow).
+constexpr bool OldEnough(u64 image_tick, u64 below_tick) {
+    return below_tick != 0 && image_tick <= below_tick;
 }
 
 /// What one presented frame may still evict (the collector runs at every guest submission, tens a

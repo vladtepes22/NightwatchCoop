@@ -22,6 +22,7 @@
 #include "shader_recompiler/resource.h"
 #include "video_core/multi_level_page_table.h"
 #include "video_core/texture_cache/blit_helper.h"
+#include "video_core/texture_cache/gc_evict_rules.h"
 #include "video_core/texture_cache/gc_policy.h"
 #include "video_core/texture_cache/image.h"
 #include "video_core/texture_cache/image_view.h"
@@ -569,8 +570,9 @@ private:
     /// the budget, write-back refused or failed) since the last pressure report.
     u64 gc_tiled_written = 0, gc_kept_gpu = 0;
     std::chrono::steady_clock::time_point gc_report_time{};
-    /// bbport: gc_tick at each of the last 64 seconds (GarbageCollectImages).
-    std::array<u64, 64> gc_tick_at_second{};
+    /// bbport: gc_tick at each of the last 256 seconds (GarbageCollectImages; 64 until the
+    /// background rule's 120 s).
+    GcPolicy::SecondTicks<> gc_tick_at_second{};
     u64 gc_second = 0;
     /// bbport (visy 90a18103, docs/TEXTURE_GC_BACKPORT.md): the collector's marks
     /// (GcPolicy::MarksFor), the gc tick at each recent frame, what this frame may still evict,
@@ -607,6 +609,7 @@ private:
     };
     std::deque<GraveImage> image_graveyard;
     std::mutex graveyard_mutex;
+    u64 gc_kept_dirty = 0, gc_dropped_dirty = 0; ///< bbport: GPU-written with guest writes (GcEvict)
     u64 gc_recent_kept = 0; ///< bbport: images kept because used in the last frames
     Common::LeastRecentlyUsedCache<ImageId, u64> lru_cache;
     Common::LeastRecentlyUsedCache<u64, u64> sampler_lru_cache;

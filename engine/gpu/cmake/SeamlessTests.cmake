@@ -740,6 +740,13 @@ target_compile_options(gc-policy-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME gc-policy-test COMMAND gc-policy-test)
 add_dependencies(seamless-tests gc-policy-test)
 
+# The texture collector's eviction verdicts (texture_cache/gc_evict_rules.h).
+add_executable(gc-evict-rules-test EXCLUDE_FROM_ALL ../tests/test_gc_evict_rules.cpp)
+target_include_directories(gc-evict-rules-test PRIVATE ..)
+target_compile_options(gc-evict-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME gc-evict-rules-test COMMAND gc-evict-rules-test)
+add_dependencies(seamless-tests gc-evict-rules-test)
+
 # The WAIT_REG_MEM can-never-pass rule (video_core/amdgpu/wait_reg_mem_logic.h; visy 5d7918142).
 add_executable(wait-reg-mem-test EXCLUDE_FROM_ALL ../tests/test_wait_reg_mem.cpp)
 target_include_directories(wait-reg-mem-test PRIVATE ..)
@@ -827,6 +834,14 @@ target_include_directories(texture-quality-test PRIVATE shim)
 set_target_properties(texture-quality-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME texture-quality-test COMMAND texture-quality-test)
 add_dependencies(seamless-tests texture-quality-test)
+
+# Start-up import of the game's memory chunks leaves some to first use when free RAM is short (shim/bbport_preload_rules.h).
+add_executable(preload-rules-test EXCLUDE_FROM_ALL ../tests/test_preload_rules.cpp)
+target_compile_options(preload-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(preload-rules-test PRIVATE shim)
+set_target_properties(preload-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME preload-rules-test COMMAND preload-rules-test)
+add_dependencies(seamless-tests preload-rules-test)
 
 add_executable(scene-proxy-release-test EXCLUDE_FROM_ALL ../tests/test_scene_proxy_release.cpp)
 target_compile_options(scene-proxy-release-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

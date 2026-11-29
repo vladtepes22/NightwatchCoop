@@ -128,6 +128,23 @@ int main() {
     assert(GuestLevelOnDriver(0, 1, 1968 * MiB, MarksFor(2048 * MiB)) == 1);
     assert(GuestLevelOnDriver(0, 1, 1967 * MiB, MarksFor(2048 * MiB)) == 0);
 
+    {
+        // The 8 GB laptop logs (25 Nov): driver 5438 of 4679 MiB, the discounted level fell to 1.
+        const Marks m = MarksFor(4679 * MiB);
+        assert(GuestLevelOverBudget(1, 1, 5438 * MiB, m) == 2);
+        assert(GuestLevelOverBudget(0, 0, 5438 * MiB, m) == 2);
+        // Just over the budget (a sixteenth, 292 MiB here) is still tight only.
+        assert(GuestLevelOverBudget(1, 1, 4679 * MiB + 291 * MiB, m) == 1);
+        assert(GuestLevelOverBudget(1, 1, 4679 * MiB + 293 * MiB, m) == 2);
+        // Full holds until the driver's count is under the budget, then tight (GuestLevelOnDriver).
+        assert(GuestLevelOverBudget(1, 2, 4679 * MiB, m) == 2);
+        assert(GuestLevelOverBudget(1, 2, 4679 * MiB - 1, m) == 1);
+        // Under the budget, or without one, nothing changes; a higher level is never lowered.
+        assert(GuestLevelOverBudget(0, 0, 4000 * MiB, m) == 0);
+        assert(GuestLevelOverBudget(1, 1, 9000 * MiB, MarksFor(0)) == 1);
+        assert(GuestLevelOverBudget(2, 0, 100 * MiB, m) == 2);
+    }
+
     // Levels.
     {
         const Marks m = MarksFor(5835 * MiB);
@@ -159,6 +176,100 @@ int main() {
         assert(RuleFor(Level::None).images_per_frame == 0);
         assert(RuleFor(Level::Soft, 20, 3).idle_seconds == 3);
         assert(RuleFor(Level::Hard, 20, 1).idle_seconds == 1);
+    }
+
+    // The background rule (under the trigger mark, where nothing went before): images unused for
+    // 120 s, a quarter of the idle level's quota, the most protected frames, never a write-back.
+    {
+        const Marks m = MarksFor(7131 * MiB); // the 8 GB laptop run: peak 5.1 GB, level None all along
+        assert(LevelFor(m.trigger - 1, m) == Level::None);
+        const Rule idle = RuleFor(Level::Idle);
+        const Rule bg = RuleAt(LevelFor(m.trigger - 1, m));
+        assert(BackgroundIdleSeconds == 120 && bg.idle_seconds == 120);
+        assert(bg.idle_seconds > idle.idle_seconds && bg.protect_frames >= idle.protect_frames);
+        assert(bg.images_per_frame == 2 && bg.images_per_frame < idle.images_per_frame);
+        assert(bg.bytes_per_frame == 16 * MiB && bg.bytes_per_frame < idle.bytes_per_frame);
+        assert(!bg.write_back && !bg.drop_old_tiled);
+        // BB_GC_BACKGROUND_SECONDS: another age; 0: off (no quota, as before the rule).
+        assert(RuleAt(Level::None, 20, 5, 300).idle_seconds == 300);
+        assert(BackgroundSeconds(300) == BackgroundSecondsMax && BackgroundSeconds(45) == 45);
+        assert(BackgroundSeconds(0) == 0 && BackgroundSeconds(~u64{0}) == BackgroundSecondsMax);
+        const Rule off = RuleAt(Level::None, 20, 5, 0);
+        assert(off.images_per_frame == 0 && off.bytes_per_frame == 0 && !off.write_back);
+        FrameQuota q;
+        q.Begin(1, 100);
+        assert(!q.Left(off));
+        // Within the quota: two images a frame, or one past 16 MiB.
+        u32 taken = 0;
+        while (q.Left(bg)) {
+            q.Take(1 * MiB);
+            ++taken;
+        }
+        assert(taken == 2);
+        q.Begin(2, 200);
+        q.Take(40 * MiB);
+        assert(!q.Left(bg));
+        // The pressured levels are what they were: RuleAt is RuleFor from the trigger mark on,
+        // whatever the background seconds, and RuleFor(None) still frees nothing.
+        for (const Level level : {Level::Idle, Level::Soft, Level::Hard, Level::Over}) {
+            for (const u32 background : {0u, 120u, 255u}) {
+                const Rule a = RuleAt(level, 20, 5, background), b = RuleFor(level, 20, 5);
+                assert(a.idle_seconds == b.idle_seconds && a.protect_frames == b.protect_frames);
+                assert(a.images_per_frame == b.images_per_frame);
+                assert(a.bytes_per_frame == b.bytes_per_frame);
+                assert(a.write_back == b.write_back && a.drop_old_tiled == b.drop_old_tiled);
+            }
+        }
+        assert(RuleFor(Level::None).images_per_frame == 0);
+        assert(RuleAt(Level::Idle, 30, 5, 120).idle_seconds == 30);
+        // Only what the GPU never wrote: render / depth targets and compute outputs stay.
+        assert(BackgroundMayFree(false) && !BackgroundMayFree(true));
+    }
+
+    // Ages in seconds (SecondTicks) and the tick a pass frees up to: 500 submissions a second, an
+    // image last used in second 10. Not old enough before 120 s have passed, old enough from then
+    // on; the protected frames can only make the pass free less.
+    {
+        SecondTicks<> s;
+        assert(s.TickSecondsAgo(5, 120) == 0); // fewer seconds than asked: nothing that old
+        const u64 start = 100000;              // the clock does not start at 0
+        u64 noted = start;
+        s.Note(start, 1);
+        const u64 image_tick = 1 + 10 * 500 + 250; // halfway through second 10
+        const u64 frames_tick = ~u64{0};           // no frame protection in the way
+        // The collector at `second` (the seconds up to it noted, in order).
+        const auto old_at = [&](u64 second, u32 seconds) {
+            for (; noted < start + second; ++noted) {
+                s.Note(noted + 1, 1 + (noted + 1 - start) * 500);
+            }
+            assert(noted == start + second);
+            return OldEnough(image_tick,
+                             BelowTick(s.TickSecondsAgo(start + second, seconds), frames_tick));
+        };
+        assert(!old_at(11, 120));
+        assert(!old_at(30, 20));
+        assert(old_at(31, 20)); // the idle level's 20 s, as before: second 11 started 20 s ago
+        assert(!old_at(100, 120));
+        assert(!old_at(130, 120));
+        assert(old_at(131, 120)); // second 11 started 120 s ago
+        assert(old_at(200, 120));
+        assert(!old_at(400, 256)); // more than the ring holds: nothing
+        assert(s.TickSecondsAgo(start + 400, 255) == 1 + (400 - 255) * 500);
+        const u64 below = BelowTick(s.TickSecondsAgo(start + 400, 120), frames_tick);
+        assert(below == 1 + 280 * 500 && OldEnough(image_tick, below));
+        // Used again in second 300 (the LRU tick moves): young again.
+        assert(!OldEnough(1 + 300 * 500, below));
+        // Used in the rule's last frames: the frame tick is the older one and wins.
+        assert(BelowTick(s.TickSecondsAgo(start + 400, 120), 4000) == 4000);
+        assert(!OldEnough(image_tick, BelowTick(s.TickSecondsAgo(start + 400, 120), 4000)));
+        // Nothing known yet (the game has not run that long): nothing goes.
+        assert(!OldEnough(0, BelowTick(0, frames_tick)) && !OldEnough(image_tick, 0));
+        // A second without a pass keeps an older tick: fewer images old, never more.
+        SecondTicks<> gap;
+        gap.Note(start, 7);
+        gap.Note(start + 300, 9000);
+        assert(gap.TickSecondsAgo(start + 300, 120) == 0);
+        assert(gap.TickSecondsAgo(start + 300, 44) == 7); // slot of second start + 256
     }
 
     // The frame quota: shared by all submissions of a frame, new with the next frame or after 64

@@ -164,7 +164,7 @@ visy sent a list of every memory fix in his tree. Checked against ours:
   and `QueryWorkingSet` may count shared pages per view. Not verified; the MEM_RESET change above is
   the real reduction either way.
 - The "cleanup" line (`Guest memory: cleanup, ...`) is the buffer cache's idle copy release
-  (`buffer_cache.cpp` `EvictIdleCopies`, default 180 s). Different code, unchanged here.
+  (`buffer_cache.cpp` `EvictIdleCopies`, default 60 s). Different code, unchanged here.
 - Our direct memory pool is 5056 MiB by default (visy's is 6144); we only raise it to 9152 MiB for
   scenes above 1080p, Highest model detail or screen space reflections.
 
