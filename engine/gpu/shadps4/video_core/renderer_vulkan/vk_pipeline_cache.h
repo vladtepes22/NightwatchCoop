@@ -192,7 +192,10 @@ public:
 
 private:
     void CreateNativeCache();
-    void SaveNativeCache();
+    /// Copies the driver cache (the caller holds native_cache_mutex); empty when off or unreadable.
+    std::vector<u8> ReadNativeCache();
+    /// Writes a copy to disk without the lock, so pipeline compiles never wait on the disk.
+    void WriteNativeCache(std::span<const u8> payload);
     /// bbport (visy 2223309b8): writes the driver cache about once a minute while new pipelines
     /// exist, on a saver thread (never the GPU thread), so a crashed or killed session leaves the
     /// pipelines it compiled behind. The first new pipeline is written at once. BB_DRIVER_CACHE_SAVE=0

@@ -835,7 +835,7 @@ void PipelineCache::Sync() {
     StopDriverCacheSaver();
     std::scoped_lock lock{native_cache_mutex};
     try {
-        SaveNativeCache();
+        WriteNativeCache(ReadNativeCache());
         Storage::DataBase::Instance().Close();
     } catch (const std::exception& error) {
         LOG_WARNING(Render, "Pipeline cache shutdown save failed: {}", error.what());

@@ -113,15 +113,15 @@ void PipelineCache::CreateNativeCache() {
     pipeline_cache = std::move(cache);
 }
 
-void PipelineCache::SaveNativeCache() {
+std::vector<u8> PipelineCache::ReadNativeCache() {
     if (!pipeline_cache || !EmulatorSettings.IsPipelineCacheEnabled()) {
-        return;
+        return {};
     }
     // Caller holds native_cache_mutex. No queue/GPU wait is needed: this is host cache data.
     size_t size{};
     const auto device = instance.GetDevice();
     if (device.getPipelineCacheData(*pipeline_cache, &size, nullptr) != vk::Result::eSuccess) {
-        return;
+        return {};
     }
     size = std::min(size, DriverCache::MaxBytes);
     std::vector<u8> payload(size);
@@ -130,9 +130,18 @@ void PipelineCache::SaveNativeCache() {
     // Bounding the snapshot avoids unbounded disk/allocation growth on long sessions.
     if (result != vk::Result::eSuccess && result != vk::Result::eIncomplete) {
         LOG_WARNING(Render_Vulkan, "Cannot read Vulkan driver cache: {}", vk::to_string(result));
-        return;
+        return {};
     }
     payload.resize(size);
+    return payload;
+}
+
+void PipelineCache::WriteNativeCache(std::span<const u8> payload) {
+    // Needs no lock: it works on a copy. The file write can take seconds when the PC pages
+    // (NW-d605229), and a pipeline compile waiting on native_cache_mutex meanwhile froze the game.
+    if (payload.empty()) {
+        return;
+    }
     const auto file_data = DriverCache::Encode(payload, DriverIdentity(instance));
     if (!file_data.empty() && !Storage::ReplaceCacheFile(DriverCachePath(), file_data)) {
         LOG_WARNING(Render_Vulkan, "Cannot save Vulkan driver cache; keeping the previous file");
@@ -667,8 +676,12 @@ void PipelineCache::DriverCacheSaveLoop() {
         driver_save_pending = false;
         lk.unlock();
         try {
-            std::scoped_lock cache_lock{native_cache_mutex};
-            SaveNativeCache();
+            std::vector<u8> payload;
+            {
+                std::scoped_lock cache_lock{native_cache_mutex};
+                payload = ReadNativeCache();
+            }
+            WriteNativeCache(payload);
             LOG_INFO(Render_Vulkan, "Driver pipeline cache saved (periodic)");
         } catch (const std::exception& error) {
             LOG_WARNING(Render_Vulkan, "Periodic driver cache save failed: {}", error.what());
