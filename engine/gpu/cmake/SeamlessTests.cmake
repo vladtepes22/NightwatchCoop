@@ -1073,3 +1073,12 @@ target_compile_options(light-grid-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(light-grid-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME light-grid-test COMMAND light-grid-test)
 add_dependencies(seamless-tests light-grid-test)
+
+# The hkp world's expected step under Live FPS (start/physics_hints.h, header only): kept at the game's 1/30.
+# ninja -C out/gpu physics-hints-test
+add_executable(physics-hints-test EXCLUDE_FROM_ALL ../tests/test_physics_hints.cpp)
+target_include_directories(physics-hints-test PRIVATE ..)
+target_compile_options(physics-hints-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(physics-hints-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME physics-hints-test COMMAND physics-hints-test)
+add_dependencies(seamless-tests physics-hints-test)
