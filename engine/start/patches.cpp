@@ -2,6 +2,7 @@
 #include "patches.h"
 #include "elf.h"
 #include "game_heaps.h"
+#include "light_grid.h"
 #include "party.h"
 #include "party_wins.h"
 #include "xml.h"
@@ -1191,6 +1192,39 @@ PatchResult CompilePatches(const PatchRequest& request) {
                w.first + w.second.size() > game_heaps::kHeapTable;
     });
     result.heap_patch = table_written_by_patch;
+    // The light grid's tile from the scene size (light_grid.h). Off unless BB_LIGHT_GRID asks for it: no light is
+    // dropped and nothing else reads the tile, but that the picture is the same is not yet checked in the game.
+    // A patch that writes the tile (the XML's "Light Grid" entries or an external one) owns it.
+    if (Env("BB_OTHER_EDITION", "") != "1") {
+        const std::string asked = Env("BB_LIGHT_GRID", "");
+        const std::optional<unsigned> a_side = lightgrid::TilesASide(asked);
+        const bool tile_written_by_patch = std::any_of(writes.begin(), writes.end(), [&](const Write& w) {
+            return w.first < lightgrid::kSitesEnd && w.first + w.second.size() > lightgrid::kTileWidth;
+        });
+        const Size scene = size ? *size : kOutput;
+        if (!a_side) {
+            if (!asked.empty() && asked != "0")
+                Log("Patches: light grid as the game has it: BB_LIGHT_GRID=%s is not 1 or a count of tiles a side", asked.c_str());
+            else
+                Log("Patches: light grid as the game has it, 128x128 tiles (BB_LIGHT_GRID=1 sizes the tiles to a "
+                    "quarter of the scene: fewer light draws)");
+        } else if (tile_written_by_patch) {
+            Log("Patches: light grid left to the patch that sets its tile (BB_LIGHT_GRID=%s not applied)", asked.c_str());
+        } else if (OriginalBytes(elf, lightgrid::kTileWidth, 10) != FromHex(lightgrid::kWidthCode) ||
+                   OriginalBytes(elf, lightgrid::kTileHeight, 10) != FromHex(lightgrid::kHeightCode)) {
+            Log("Patches: light grid left at the game's tiles: this executable differs there");
+        } else {
+            const lightgrid::Tile tile = lightgrid::TileFor(scene.w, scene.h, *a_side);
+            writes.emplace_back(lightgrid::kTileWidth + 6, Le<std::uint32_t>(tile.w));
+            writes.emplace_back(lightgrid::kTileHeight + 6, Le<std::uint32_t>(tile.h));
+            Log("Patches: light grid tiles %ux%u for the %dx%d scene, %u x %u of them (the game's 128x128: %u x %u; "
+                "BB_LIGHT_GRID=0 off)",
+                tile.w, tile.h, scene.w, scene.h, lightgrid::TilesAcross(std::uint32_t(scene.w), tile.w),
+                lightgrid::TilesAcross(std::uint32_t(scene.h), tile.h),
+                lightgrid::TilesAcross(std::uint32_t(scene.w), lightgrid::kGameTile),
+                lightgrid::TilesAcross(std::uint32_t(scene.h), lightgrid::kGameTile));
+        }
+    }
     if (Env("BB_OTHER_EDITION", "") != "1") {
         std::uint64_t gx_region_extra = 0;
         const std::string value = Env("BB_GX_REGION_MB", "");

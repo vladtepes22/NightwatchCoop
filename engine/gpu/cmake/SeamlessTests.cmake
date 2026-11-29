@@ -1049,3 +1049,12 @@ target_compile_options(play-time-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(play-time-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME play-time-test COMMAND play-time-test)
 add_dependencies(seamless-tests play-time-test)
+
+# The light grid's tile for a scene size (start/light_grid.h, header only): sizes to tiles, BB_LIGHT_GRID.
+# ninja -C out/gpu light-grid-test
+add_executable(light-grid-test EXCLUDE_FROM_ALL ../tests/test_light_grid.cpp)
+target_include_directories(light-grid-test PRIVATE ..)
+target_compile_options(light-grid-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(light-grid-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME light-grid-test COMMAND light-grid-test)
+add_dependencies(seamless-tests light-grid-test)
