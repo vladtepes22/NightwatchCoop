@@ -2,14 +2,22 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
 using BloodborneLauncher.Core;
 using Wpf.Ui.Controls;
+using Button = Wpf.Ui.Controls.Button;
+using DataObject = System.Windows.DataObject;
+using DragDropEffects = System.Windows.DragDropEffects;
+using DragEventArgs = System.Windows.DragEventArgs;
+using RichTextBox = System.Windows.Controls.RichTextBox;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace BloodborneLauncher.Views
 {
-    /// <summary>Mod folders with their load order, the port's built-in optional patches, and the player's
-    /// own (third-party) eboot patches from the patches folder, each in a section of its own.</summary>
+    /// <summary>Mod folders with their load order (dragged by the grip), the merger (the ticked mods, in load order, written
+    /// into one new mod folder), and the player's own (third-party) eboot patches from the patches folder.</summary>
     public sealed class ModsPage : LauncherPage
     {
         private readonly StackPanel _modList = new();
@@ -23,6 +31,21 @@ namespace BloodborneLauncher.Views
         private readonly ProgressRing _modeRing = new() { IsIndeterminate = true, Width = 18, Height = 18, Margin = new Thickness(0, 0, 10, 0), Visibility = Visibility.Collapsed };
         private readonly TextBlock _modeHint;
         private bool _modeSetting;
+
+        // The merger: the ticked mods, in load order, go into one new mod folder. It does not turn the new mod on.
+        private const int ShownLines = 3000; // the most log lines the box keeps; the log file has them all
+        private const string DragFormat = "nightwatch.mod-row";
+        private readonly HashSet<string> _picked = new();
+        private readonly CheckBox _allBox = TickBox(L.T("Select all mods"));
+        private readonly List<FrameworkElement> _rows = new();
+        private readonly Border _dropLine = new() { Height = 2, Margin = new Thickness(24, -3, 0, -3), IsHitTestVisible = false };
+        private readonly Wpf.Ui.Controls.TextBox? _nameBox;
+        private readonly Button? _merge;
+        private readonly TextBlock? _mergeStatus;
+        private readonly RichTextBox? _log;
+        private readonly Paragraph _lines = new() { Margin = new Thickness(0) };
+        private int _shown;
+        private bool _busy;
 
         public ModsPage() : base(L.T("Mods & patches"),
             L.T("Extract each mod into its own folder (with dvdroot_ps4, or straight chr/, parts/ and so on). Applied when the game starts."))
@@ -46,7 +69,46 @@ namespace BloodborneLauncher.Views
                 }),
                 IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.ModsDir(S))),
                 IconButton(SymbolRegular.ArrowClockwise24, L.T("Refresh the list"), (_, _) => RefreshMods())), out _modsHint));
+            Body.Children.Add(ListHeader());
             Body.Children.Add(_modList);
+            _dropLine.SetResourceReference(Border.BackgroundProperty, "AccentTextFillColorPrimaryBrush");
+            _modList.AllowDrop = true;
+            _modList.DragOver += (_, e) => DragOverList(e);
+            _modList.DragLeave += (_, _) => _modList.Children.Remove(_dropLine);
+            _modList.Drop += (_, e) => DropOnList(e);
+
+            if (Merger.Supported)
+            {
+                Group(L.T("Merger"));
+                _nameBox = new Wpf.Ui.Controls.TextBox
+                {
+                    PlaceholderText = L.T("Name of the new mod"), PlaceholderEnabled = true, Width = 240, MaxLength = Merger.MaxName,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                _nameBox.TextChanged += (_, _) => SyncMerge();
+                _merge = SmallButton(L.T("Merge"), SymbolRegular.Merge24, async (_, _) => await MergeNow(), ControlAppearance.Primary);
+                Add(Card(SymbolRegular.Box24, L.T("Merge into one mod"),
+                    L.T("Mod order decides the winner when two mods change the same thing.") + "\n" +
+                    L.T("Writes a new folder in the Mods folder. Turn it on in the Mods tab afterwards."), Row(_nameBox, _merge), out _mergeStatus));
+                _log = new RichTextBox
+                {
+                    IsReadOnly = true, IsDocumentEnabled = false, Height = 200, Padding = new Thickness(8),
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    BorderThickness = new Thickness(1), FontSize = 12, Document = new FlowDocument(_lines) { PageWidth = 4000 },
+                };
+                _log.Document.SetResourceReference(FlowDocument.FontFamilyProperty, "MonoFont"); // a FlowDocument has its own default font
+                _log.Document.FontSize = 12;
+                _log.SetResourceReference(Control.ForegroundProperty, "TextFillColorPrimaryBrush");
+                _log.SetResourceReference(Control.BackgroundProperty, "PanelDeepBrush");
+                _log.SetResourceReference(Control.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+                var open = SmallButton(L.T("Open full log"), SymbolRegular.Open24, (_, _) => OpenLog(), ControlAppearance.Transparent);
+                open.HorizontalAlignment = HorizontalAlignment.Left;
+                open.Margin = new Thickness(0, 6, 0, 6);
+                Body.Children.Add(open);
+                Body.Children.Add(_log);
+                ShowPrevious();
+                SyncMerge();
+            }
 
             Group(L.T("Third-party patches"));
             Body.Children.Add(Text(L.T("shadPS4-format XML patches for version 01.09 that you put in the patches folder. Put each in a file of its own: Bloodborne.xml is replaced on every update."), "Faint"));
@@ -86,7 +148,7 @@ namespace BloodborneLauncher.Views
             _modeSetting = true;
             _modeBox.SelectedIndex = Array.FindIndex(ModeChoices(), c => c.Value == mode);
             _modeSetting = false;
-            _modList.IsEnabled = mode == "my";
+            if (_modsShown != null && ModsKey() != _modsShown) DrawMods(); // order and on/off are My mods'; the merge ticks work in every mode
             // A randomized world is picked on the Randomizer page (or by joining one): its choice only shows while it plays.
             if (_modeBox.Items[^1] is ComboBoxItem worldItem) worldItem.Visibility = mode == "world" ? Visibility.Visible : Visibility.Collapsed;
             var locked = Ws.Game.Running;
@@ -292,6 +354,7 @@ namespace BloodborneLauncher.Views
             _mods = mods;
             _clashes = clashes;
             _manifests = manifests;
+            _picked.IntersectWith(_mods.Where(Listed).Select(m => m.Name));
             var count = _mods.Count(Listed);
             var worlds = _mods.Count - count;
             SetHint(_modsHint, (count == 0 ? L.F($"{dir} — no mods") : count == 1 ? L.F($"{dir} — 1 mod") : L.F($"{dir} — {count} mods")) +
@@ -304,7 +367,7 @@ namespace BloodborneLauncher.Views
         /// loads one (CuratedMods.Apply). They keep their place in mods.json.</summary>
         private static bool Listed(Mods.Entry mod) => !Randomizer.IsWorld(mod.Name);
 
-        private string ModsKey() => string.Join("|", _mods.Select(m => $"{m.Name}={m.Enabled}{ClashText(m)}{ManifestText(m)}"));
+        private string ModsKey() => (Switching ?? CuratedMods.Mode(S)) + "|" + string.Join("|", _mods.Select(m => $"{m.Name}={m.Enabled}{ClashText(m)}{ManifestText(m)}"));
 
         /// <summary>The lines under an enabled mod that shares files with another enabled one.</summary>
         private string ClashText(Mods.Entry mod) =>
@@ -363,43 +426,247 @@ namespace BloodborneLauncher.Views
             }
         }
 
+        private const double OrderWidth = 76; // the load order column, in the header and in each row
+
+        private static CheckBox TickBox(string tip) => new()
+        {
+            MinWidth = 0, Width = 24, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, ToolTip = tip,
+            Visibility = Merger.Supported ? Visibility.Visible : Visibility.Collapsed,
+        };
+
+        /// <summary>A list line: the merge tick's column, then the rest.</summary>
+        private static Grid Line(UIElement tick, FrameworkElement rest)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.Children.Add(tick);
+            Grid.SetColumn(rest, 1);
+            grid.Children.Add(rest);
+            return grid;
+        }
+
+        /// <summary>The line over the list: the box that ticks every mod, Name, Load order.</summary>
+        private Grid ListHeader()
+        {
+            _allBox.Click += (_, _) =>
+            {
+                _picked.Clear();
+                if (_allBox.IsChecked == true) _picked.UnionWith(_mods.Where(Listed).Select(m => m.Name));
+                DrawMods();
+            };
+            var name = Text(L.T("Name"), "Faint");
+            name.Margin = new Thickness(14, 0, 0, 0);
+            var order = Text(L.T("Load order"), "Faint");
+            order.Width = OrderWidth;
+            order.TextAlignment = TextAlignment.Center;
+            order.HorizontalAlignment = HorizontalAlignment.Right;
+            order.Margin = new Thickness(0, 0, 14 + 48, 0); // over the numbers: the row's padding and its switch are to the right
+            var titles = new Grid { Margin = new Thickness(0, 6, 0, 2) };
+            titles.Children.Add(name);
+            titles.Children.Add(order);
+            return Line(_allBox, titles);
+        }
+
         private void DrawMods()
         {
             _modsShown = ModsKey();
             _modList.Children.Clear();
+            _rows.Clear();
+            var mine = (Switching ?? CuratedMods.Mode(S)) == "my";
             var listed = Enumerable.Range(0, _mods.Count).Where(i => Listed(_mods[i])).ToList();
             for (var at = 0; at < listed.Count; at++)
             {
                 var index = listed[at];
+                var row = at;
                 var mod = _mods[index];
-                var toggle = new ToggleSwitch { IsChecked = mod.Enabled, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+                var tick = TickBox(L.T("Include in the merge"));
+                tick.IsChecked = _picked.Contains(mod.Name);
+                tick.Click += (_, _) =>
+                {
+                    if (tick.IsChecked == true) _picked.Add(mod.Name); else _picked.Remove(mod.Name);
+                    SyncMerge();
+                };
+                var toggle = new ToggleSwitch { IsChecked = mod.Enabled, IsEnabled = mine, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
                 toggle.Click += (_, _) =>
                 {
                     _mods[index] = mod with { Enabled = toggle.IsChecked == true };
                     SaveMods();
                     RefreshClashes();
                 };
-                var before = at > 0 ? listed[at - 1] : -1;
-                var after = at < listed.Count - 1 ? listed[at + 1] : -1;
-                var up = IconButton(SymbolRegular.ArrowUp24, L.T("Load earlier"), (_, _) => Move(index, before));
-                var down = IconButton(SymbolRegular.ArrowDown24, L.T("Load later"), (_, _) => Move(index, after));
-                up.IsEnabled = before >= 0;
-                down.IsEnabled = after >= 0;
+                // The grip starts the drag; the list shows a line where the mod will land.
+                var grip = new Border
+                {
+                    Child = new SymbolIcon { Symbol = SymbolRegular.ReOrderDotsVertical24, FontSize = 18 }, Background = Brushes.Transparent,
+                    Padding = new Thickness(6), Cursor = Cursors.SizeAll, IsEnabled = mine, Opacity = mine ? 1 : 0.4,
+                    VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("Drag to change the load order"),
+                };
+                grip.MouseLeftButtonDown += (_, e) =>
+                {
+                    e.Handled = true;
+                    DragDrop.DoDragDrop(grip, new DataObject(DragFormat, row), DragDropEffects.Move);
+                    _modList.Children.Remove(_dropLine);
+                };
+                var number = new TextBlock { Text = (at + 1).ToString(CultureInfo.CurrentCulture), Width = OrderWidth, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
                 var clash = ClashText(mod);
-                var card = Card(SymbolRegular.Box24, mod.Name, L.F($"Load order {at + 1}") + (clash.Length > 0 ? "\n" + clash : ""), Row(up, down, toggle), out _);
-                card.Margin = new Thickness(24, 0, 0, 4);
-                _modList.Children.Add(card);
+                var card = Card(SymbolRegular.Box24, mod.Name, clash.Length > 0 ? clash : null, Row(grip, number, toggle), out _);
+                var line = Line(tick, card);
+                _rows.Add(line);
+                _modList.Children.Add(line);
             }
+            SyncMerge();
         }
 
-        /// <summary>Swaps a mod with the listed mod next to it (a world between them stays where it is).</summary>
-        private void Move(int index, int target)
+        /// <summary>The place a dragged mod would land at: before the first row whose middle is under the pointer, else last.</summary>
+        private int DropSlot(DragEventArgs e)
         {
-            if (target < 0 || target >= _mods.Count) return;
-            (_mods[index], _mods[target]) = (_mods[target], _mods[index]);
+            var y = e.GetPosition(_modList).Y;
+            for (var i = 0; i < _rows.Count; i++)
+                if (y < _rows[i].TranslatePoint(new Point(0, _rows[i].ActualHeight / 2), _modList).Y) return i;
+            return _rows.Count;
+        }
+
+        private void DragOverList(DragEventArgs e)
+        {
+            e.Handled = true;
+            e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+            if (e.Effects == DragDropEffects.None) return;
+            var slot = DropSlot(e);
+            var target = slot < _rows.Count ? _rows[slot] : null;
+            var at = _modList.Children.IndexOf(_dropLine);
+            var next = at >= 0 && at + 1 < _modList.Children.Count ? _modList.Children[at + 1] : null;
+            if (at < 0 || next != target)
+            {
+                _modList.Children.Remove(_dropLine);
+                _modList.Children.Insert(target == null ? _modList.Children.Count : _modList.Children.IndexOf(target), _dropLine);
+            }
+            // A drag does not scroll the page by itself.
+            var top = e.GetPosition(Scroller).Y;
+            if (top < 40) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset - 14);
+            else if (top > Scroller.ActualHeight - 40) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + 14);
+        }
+
+        private void DropOnList(DragEventArgs e)
+        {
+            e.Handled = true;
+            var slot = DropSlot(e);
+            _modList.Children.Remove(_dropLine);
+            if (e.Data.GetData(DragFormat) is int from) MoveTo(from, slot);
+        }
+
+        /// <summary>Moves the listed mod at <paramref name="from"/> to before the one at <paramref name="slot"/>. Only the listed
+        /// mods change places: a randomized world between them stays where it is.</summary>
+        private void MoveTo(int from, int slot)
+        {
+            var places = Enumerable.Range(0, _mods.Count).Where(i => Listed(_mods[i])).ToList();
+            if (from < 0 || from >= places.Count || slot == from || slot == from + 1) return;
+            var order = places.Select(i => _mods[i]).ToList();
+            var mod = order[from];
+            order.RemoveAt(from);
+            order.Insert(slot > from ? slot - 1 : slot, mod);
+            for (var i = 0; i < places.Count; i++) _mods[places[i]] = order[i];
             SaveMods();
             DrawMods();
+        }
+
+        /// <summary>The ticked mods in load order: what the merge takes.</summary>
+        private List<string> Picked() => _mods.Where(m => Listed(m) && _picked.Contains(m.Name)).Select(m => m.Name).ToList();
+
+        /// <summary>The select-all box, the Merge button and the line under the name: 2+ mods, and a name that can be a new folder.</summary>
+        private void SyncMerge()
+        {
+            var listed = _mods.Count(Listed);
+            var ticked = Picked().Count;
+            _allBox.IsChecked = ticked == 0 ? false : ticked == listed ? true : null;
+            _allBox.IsEnabled = listed > 0 && !_busy;
+            _modList.IsEnabled = !_busy;
+            if (_nameBox == null || _merge == null || _mergeStatus == null) return;
+            var valid = Merger.ValidName(_nameBox.Text, GameEnvironment.ModsDir(S), out var error);
+            _merge.IsEnabled = !_busy && ticked >= 2 && valid;
+            _nameBox.IsEnabled = !_busy;
+            if (_busy) return;
+            SetHint(_mergeStatus, error.Length > 0 ? error : ticked < 2 ? L.T("Tick at least two mods to merge.") : valid ? "" : L.T("Type a name for the new mod."));
+        }
+
+        private async Task MergeNow()
+        {
+            if (_nameBox == null || _mergeStatus == null) return;
+            var name = _nameBox.Text.Trim();
+            var mods = Picked();
+            if (_busy || mods.Count < 2 || !Merger.ValidName(name, GameEnvironment.ModsDir(S), out _)) return;
+            _busy = true;
+            SyncMerge();
+            SetHint(_mergeStatus, L.T("Merging…"));
+            _lines.Inlines.Clear();
+            _shown = 0;
+            string? error;
+            try
+            {
+                error = await Merger.Merge(S, name, mods, line => AddLine(line));
+            }
+            catch (Exception e)
+            {
+                error = e.Message; // never takes the launcher down
+            }
+            _busy = false;
+            var done = L.F($"Merged into {name}. It is in the Mods folder: turn it on in the Mods tab.");
+            if (error == null)
+            {
+                AddLine("");
+                AddLine(done);
+                _nameBox.Text = "";
+            }
+            else
+            {
+                AddLine(error.StartsWith("ERROR", StringComparison.Ordinal) ? error : "ERROR " + error);
+            }
+            SyncMerge();
+            SetHint(_mergeStatus, error == null ? done : L.T("The merge failed."));
+            RefreshMods(); // the new mod joins the list, turned off
+        }
+
+        /// <summary>One log line, tinted by its prefix. Past ShownLines the box says so once; the file has the rest.</summary>
+        private void AddLine(string text)
+        {
+            if (_shown == ShownLines) _lines.Inlines.Add(new Run("\n…") { FontStyle = FontStyles.Italic });
+            if (_shown++ >= ShownLines) return;
+            var run = new Run((_lines.Inlines.Count > 0 ? "\n" : "") + text);
+            if (text.StartsWith("CONFLICT ", StringComparison.Ordinal)) run.SetResourceReference(TextElement.ForegroundProperty, "WarningTextBrush");
+            else if (text.StartsWith("NOT MERGED ", StringComparison.Ordinal))
+            {
+                run.SetResourceReference(TextElement.ForegroundProperty, "WarningTextBrush");
+                run.FontStyle = FontStyles.Italic;
+            }
+            else if (text.StartsWith("ERROR", StringComparison.Ordinal)) run.SetResourceReference(TextElement.ForegroundProperty, "DangerTextBrush");
+            _lines.Inlines.Add(run);
+            _log?.ScrollToEnd();
+        }
+
+        /// <summary>The log of an earlier merge, so the box is not empty after a restart.</summary>
+        private void ShowPrevious()
+        {
+            try
+            {
+                if (!File.Exists(Merger.LogFile)) return;
+                foreach (var line in File.ReadLines(Merger.LogFile).Take(ShownLines + 1)) AddLine(line.TrimEnd('\r'));
+                _log?.ScrollToHome();
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void OpenLog()
+        {
+            try
+            {
+                if (!File.Exists(Merger.LogFile)) return;
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Merger.LogFile) { UseShellExecute = true });
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+            {
+                Ws.Log(L.T("Could not open the merge log: ") + e.Message, LogLevel.Warn);
+            }
         }
 
         private void SaveMods()
