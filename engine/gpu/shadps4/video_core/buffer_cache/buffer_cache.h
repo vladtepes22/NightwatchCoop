@@ -559,6 +559,12 @@ private:
     std::shared_ptr<SpareBlock> spare_residency;
     u32 spare_residency_timeouts = 0;
     vk::DeviceMemory TakeSpareResidency();
+    /// bbport: the spare block (a 64 MiB chunk allocated ahead so a streaming burst does not wait
+    /// for vkAllocateMemory) goes back to the driver once no VRAM copy was asked for in
+    /// SpareIdleSeconds; AllocateResidency makes the next one as before, once the current chunk is
+    /// half used (ProcessIdleBlocks).
+    void DropIdleSpareResidency(u32 now);
+    u32 residency_alloc_second = 0; ///< bbport: when AllocateResidency last ran
     /// bbport: VRAM blocks no longer needed. Per 2 MiB of guest addresses, the second
     /// (BbStats::coarse_second) it was last bound: blocks in VRAM unused for BB_VRAM_IDLE_SECONDS
     /// (60, 0: never) go back to the game's memory, and residency chunks left without blocks

@@ -1679,6 +1679,7 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
 }
 
 std::pair<vk::DeviceMemory, u64> BufferCache::AllocateResidency(u64 bytes) {
+    residency_alloc_second = BbStats::coarse_second.load(std::memory_order_relaxed);
     if (bytes == block_size && free_slot_count != 0) {
         // bbport: a slot of the fullest chunk: the emptier ones drain and go back to the driver.
         auto best = residency_chunks.end();
@@ -1915,6 +1916,38 @@ vk::DeviceMemory BufferCache::TakeSpareResidency() {
     return spare->memory;
 }
 
+void BufferCache::DropIdleSpareResidency(u32 now) {
+    // bbport: the spare only saves an allocation hitch in a streaming burst; one kept through a
+    // long quiet time (a menu, a cutscene, a pause) is 64 MiB of VRAM for nothing. Idle means no
+    // VRAM copy asked for in a minute, nothing queued (binds, promotions, demotions) and the block
+    // already allocated: one still being made, or any request in between, keeps it. Taking it
+    // never waits.
+    constexpr u32 SpareIdleSeconds = 60;
+    if (!spare_residency || now - residency_alloc_second < SpareIdleSeconds ||
+        !pending_binds.empty() || !promote_candidates.Empty() || !promote_fills.empty() ||
+        !demotions_waiting.empty()) {
+        return;
+    }
+    vk::DeviceMemory memory{};
+    {
+        std::unique_lock lk{spare_residency->mutex, std::try_to_lock};
+        if (!lk.owns_lock() || !spare_residency->done) {
+            return;
+        }
+        memory = spare_residency->memory;
+    }
+    spare_residency.reset();
+    if (memory) {
+        instance.GetDevice().freeMemory(memory);
+        BbStats::residency_alloc_bytes.fetch_sub(64_MB, std::memory_order_relaxed);
+        BbStats::device_free_bytes.fetch_add(64_MB, std::memory_order_relaxed);
+        std::printf("Guest memory: the spare 64 MiB VRAM block was unused for %u s and went back "
+                    "to the driver (made again when VRAM copies are needed)\n",
+                    SpareIdleSeconds);
+    }
+    NoteResidencyUnused();
+}
+
 void BufferCache::NoteResidencyUnused() {
     const u64 unused = free_slot_count * block_size + (residency_size - residency_used) +
                        (spare_residency ? 64_MB : 0);
@@ -2022,6 +2055,7 @@ void BufferCache::ProcessIdleBlocks() {
     }
     idle_scan_second = now;
     UpdateVramLevel(now);
+    DropIdleSpareResidency(now);
     if (GuestInPlace()) {
         ProcessDynamicRetries(now);
         ReportResidency(now);
