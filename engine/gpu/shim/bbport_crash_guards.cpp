@@ -157,6 +157,13 @@ struct Emitter {
         ok &= Rel32(at + size + 4, target, rel);
         U32(u32(rel));
     }
+    /// jz rel32 to an absolute address (in the image).
+    void JzTo(u64 target) {
+        Bytes({0x0f, 0x84});
+        std::int32_t rel = 0;
+        ok &= Rel32(at + size + 4, target, rel);
+        U32(u32(rel));
+    }
     void SkipRedZone() { Bytes({0x48, 0x8d, 0xa4, 0x24, 0x80, 0xff, 0xff, 0xff}); } // lea rsp, [rsp - 128]
     void BackRedZone() { Bytes({0x48, 0x8d, 0xa4, 0x24, 0x80, 0x00, 0x00, 0x00}); } // lea rsp, [rsp + 128]
     /// Saves the caller-saved registers (the handler may change them), aligns the stack.
@@ -885,6 +892,51 @@ bool InstallNpcTalkGuard() {
     return true;
 }
 
+// ======================================================================================
+// 6. Online event without its data (Supermedo f1999924d). The game's event description (+0x1eb3d10,
+// called from +0x1e8a920) returns whether it could describe the event: r13 is the event, r12 its
+// data, and the low byte of r12 the answer; an event type it does not know goes to +0x1eb3dd0
+// (xor r12d, r12d: "could not"). Case 0 of its switch (+0x1eb3de8: add r12, 0x80; lea rdi,
+// [rbp-0xa0]) copies a string from the data + 0x80 with no check of the data, which was null after
+// an ss.info request timed out (read at +0x1eb56b7). A stub tests r12 first and, with no data, goes
+// the way an unknown event goes; with data it runs the case's own first two instructions and
+// carries on at +0x1eb3df3. Case 0 is the jump table's only entry into the 11 replaced bytes (the
+// 37 entries and the function's branches checked). BB_EVENT_DATA_GUARD=0: off.
+// ======================================================================================
+constexpr u64 kEventCase = 0x1eb3de8, kEventUnknown = 0x1eb3dd0, kEventCaseRest = 0x1eb3df3;
+constexpr u8 kEventCaseBytes[] = {0x49, 0x83, 0xec, 0x80, 0x48, 0x8d, 0xbd, 0x60, 0xff, 0xff, 0xff};
+constexpr u8 kEventUnknownBytes[] = {0x45, 0x31, 0xe4, 0xe9};
+constexpr u8 kEventRestBytes[] = {0x4c, 0x89, 0xe6, 0xe8}; // mov rsi, r12; call
+static_assert(kEventCase + sizeof(kEventCaseBytes) == kEventCaseRest);
+
+bool InstallEventDataGuard() {
+    if (!MatchesBytes(kEventCase, kEventCaseBytes, sizeof(kEventCaseBytes)) ||
+        !MatchesBytes(kEventUnknown, kEventUnknownBytes, sizeof(kEventUnknownBytes)) ||
+        !MatchesBytes(kEventCaseRest, kEventRestBytes, sizeof(kEventRestBytes))) {
+        std::printf("Stability: event data: guest +0x%llx is not the expected code; left alone\n", ull(kEventCase));
+        return false;
+    }
+    const u64 base = reinterpret_cast<u64>(image);
+    Emitter e = NewStub();
+    e.Bytes({0x4d, 0x85, 0xe4}); // test r12, r12
+    e.JzTo(base + kEventUnknown);
+    for (const u8 b : kEventCaseBytes) {
+        e.Bytes({b});
+    }
+    e.JmpTo(base + kEventCaseRest);
+    const u64 stub = PlaceStub(e);
+    if (!stub) {
+        std::printf("Stability: event data: no stub space; left alone\n");
+        return false;
+    }
+    if (!WriteBranch(kEventCase, 0xe9, stub, sizeof(kEventCaseBytes) - 5)) {
+        std::printf("Stability: event data: the stub is out of reach; left alone\n");
+        return false;
+    }
+    std::printf("Stability: event data: an online event with no data counts as not described (guard installed)\n");
+    return true;
+}
+
 } // namespace
 
 void PatchImage(unsigned char* guest_image, std::uint64_t size) {
@@ -905,6 +957,8 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     note(std::string("sf-mesh-guard ") + (mesh_guard ? "on" : "off"));
     const bool npc_talk = On("BB_NPC_TALK_GUARD") && InstallNpcTalkGuard();
     note(std::string("npc-talk-guard ") + (npc_talk ? "on" : "off"));
+    const bool event_data = On("BB_EVENT_DATA_GUARD") && stub_page && InstallEventDataGuard();
+    note(std::string("event-data-guard ") + (event_data ? "on" : "off"));
     if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard) {
         std::atexit([] {
             SfReport();
