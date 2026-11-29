@@ -156,7 +156,9 @@ inline std::atomic<std::uint64_t> gc_used_bytes{0}, gc_trigger_bytes{0}, gc_free
 inline std::atomic<std::uint32_t> coarse_second{0};
 inline std::atomic<std::uint64_t> vram_idle_bytes{0}, vram_unmapped_bytes{0}, vram_chunks_freed_bytes{0};
 /// The game's data that left VRAM unused (EvictIdleCopies) and came back with a request
-/// (EnsureResident) since the start: both climbing together is the cleanup thrashing.
+/// (EnsureResident) since the start: both climbing together is the cleanup thrashing. With the
+/// in-place model "came back" also counts the promotions after an idle demotion or an evacuation
+/// (QueuePromotions), and "left" the blocks demoted when idle or evacuated (ProcessDemotions).
 inline std::atomic<std::uint64_t> vram_evicted_bytes{0}, vram_restored_bytes{0};
 inline std::atomic<std::uint64_t> residency_chunk_count{0}, evacuations{0}, evac_kept_gpu{0}, evac_kept_other{0};
 inline std::atomic<std::uint64_t> gc_kept_images{0};

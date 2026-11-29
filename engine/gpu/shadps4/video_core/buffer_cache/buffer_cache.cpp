@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <magic_enum/magic_enum.hpp>
+#include "video_core/buffer_cache/vram_idle_rule.h"
 #include "bbport_copy.h"
 #include "bbport_platform.h"
 #include "bbport_toggles.h"
@@ -1679,6 +1680,7 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
 }
 
 std::pair<vk::DeviceMemory, u64> BufferCache::AllocateResidency(u64 bytes) {
+    residency_alloc_second = BbStats::coarse_second.load(std::memory_order_relaxed);
     if (bytes == block_size && free_slot_count != 0) {
         // bbport: a slot of the fullest chunk: the emptier ones drain and go back to the driver.
         auto best = residency_chunks.end();
@@ -1915,6 +1917,38 @@ vk::DeviceMemory BufferCache::TakeSpareResidency() {
     return spare->memory;
 }
 
+void BufferCache::DropIdleSpareResidency(u32 now) {
+    // bbport: the spare only saves an allocation hitch in a streaming burst; one kept through a
+    // long quiet time (a menu, a cutscene, a pause) is 64 MiB of VRAM for nothing. Idle means no
+    // VRAM copy asked for in a minute, nothing queued (binds, promotions, demotions) and the block
+    // already allocated: one still being made, or any request in between, keeps it. Taking it
+    // never waits.
+    constexpr u32 SpareIdleSeconds = 60;
+    if (!spare_residency || now - residency_alloc_second < SpareIdleSeconds ||
+        !pending_binds.empty() || !promote_candidates.Empty() || !promote_fills.empty() ||
+        !demotions_waiting.empty()) {
+        return;
+    }
+    vk::DeviceMemory memory{};
+    {
+        std::unique_lock lk{spare_residency->mutex, std::try_to_lock};
+        if (!lk.owns_lock() || !spare_residency->done) {
+            return;
+        }
+        memory = spare_residency->memory;
+    }
+    spare_residency.reset();
+    if (memory) {
+        instance.GetDevice().freeMemory(memory);
+        BbStats::residency_alloc_bytes.fetch_sub(64_MB, std::memory_order_relaxed);
+        BbStats::device_free_bytes.fetch_add(64_MB, std::memory_order_relaxed);
+        std::printf("Guest memory: the spare 64 MiB VRAM block was unused for %u s and went back "
+                    "to the driver (made again when VRAM copies are needed)\n",
+                    SpareIdleSeconds);
+    }
+    NoteResidencyUnused();
+}
+
 void BufferCache::NoteResidencyUnused() {
     const u64 unused = free_slot_count * block_size + (residency_size - residency_used) +
                        (spare_residency ? 64_MB : 0);
@@ -1936,6 +1970,11 @@ u64 BufferCache::VramResidencyUnused() const {
         }
     }
     return unused;
+}
+
+bool BufferCache::VramIdleOverridden() {
+    static const bool overridden = std::getenv("BB_VRAM_IDLE_SECONDS") != nullptr;
+    return overridden;
 }
 
 u32 BufferCache::VramIdleSeconds() {
@@ -2022,6 +2061,7 @@ void BufferCache::ProcessIdleBlocks() {
     }
     idle_scan_second = now;
     UpdateVramLevel(now);
+    DropIdleSpareResidency(now);
     if (GuestInPlace()) {
         ProcessDynamicRetries(now);
         ReportResidency(now);
@@ -2040,8 +2080,28 @@ void BufferCache::ProcessIdleBlocks() {
                                     : VramIdleSeconds();
     // Blocks in VRAM whose 2 MiB were not bound for the idle time go back in place
     // (ProcessDemotions: only blocks of the game's direct memory without GPU-written data).
+    // bbport (visy 0.8.2): on cards with more than 8 GiB of budget not while VRAM has room (level
+    // 0): they keep their copies and send them away only under pressure (levels 1 and 2), as the
+    // copies model of visy's does; BB_VRAM_IDLE_SECONDS set applies the idle rule on any card.
+    const u64 total_budget = instance.GetTotalMemoryBudget();
+    const bool idle_rule = VramIdleRule::IdleDemotion(total_budget, VramIdleOverridden(), level);
+    static bool rule_logged = false;
+    if (!rule_logged) {
+        rule_logged = true;
+        std::printf("Guest memory: driver budget %llu MiB: %s\n",
+                    static_cast<unsigned long long>(total_budget >> 20),
+                    VramIdleOverridden()
+                        ? "copies unused for BB_VRAM_IDLE_SECONDS leave VRAM on any card"
+                    : VramIdleRule::SmallCard(total_budget)
+                        ? "copies unused for 60 s leave VRAM (a card up to 8 GiB)"
+                        : "copies stay in VRAM while it has room (a card over 8 GiB); under pressure "
+                          "the pressure rule applies as on any card");
+    }
     const u64 tick = scheduler.CurrentTick();
     for (const auto& range : resident_ranges) {
+        if (!idle_rule) {
+            break;
+        }
         if (!residency_chunks.contains(static_cast<VkDeviceMemory>(range.memory))) {
             continue; // in place
         }
@@ -2503,6 +2563,9 @@ void BufferCache::ProcessDemotions() {
         memory_tracker->MarkRegionAsCpuModified(address, block_size);
         if (idle) {
             BbStats::vram_idle_bytes.fetch_add(block_size, std::memory_order_relaxed);
+            // bbport: the "GPU memory:" line's "left VRAM" (driver.cpp LogRam), in this model too;
+            // its numbers match the "idle" and "evacuated" ones of the "Guest memory" line.
+            BbStats::vram_evicted_bytes.fetch_add(block_size, std::memory_order_relaxed);
             idle_demoted.Add({block, block + 1});
             group_demoted[address >> USE_GROUP_BITS] = 1;
             if (force) {
@@ -3248,6 +3311,10 @@ void BufferCache::QueuePromotions(u64 submitted) {
         const auto source = promote_source.find(block);
         const u8 why = source != promote_source.end() ? source->second : PromoteAsset;
         promoted_by[why] += block_size;
+        if (why == PromoteIdle || why == PromoteEvacuated) {
+            // bbport: the "GPU memory:" line's "came back" (driver.cpp LogRam), in this model too.
+            BbStats::vram_restored_bytes.fetch_add(block_size, std::memory_order_relaxed);
+        }
         // Uploaded whole at the next packet (ProcessPromoteFills): only the ranges later bindings
         // name were, and a reused slot kept another block's bytes for the rest, read by shaders
         // through the page table and by vertex fetch past a binding (as EnsureResident clears).

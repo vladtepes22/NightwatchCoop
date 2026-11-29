@@ -371,6 +371,9 @@ private:
     /// Residency chunks without blocks for 5 s, the rebinds away from them done: back to the driver.
     void FreeEmptyChunks(u32 now);
     [[nodiscard]] static u32 VramIdleSeconds();
+    /// bbport: BB_VRAM_IDLE_SECONDS is set (any value): the idle rule applies on any card
+    /// (vram_idle_rule.h).
+    [[nodiscard]] static bool VramIdleOverridden();
     /// BB_CHUNK_TEXTURES: texture data read by the GPU straight from the guest memory chunk it is
     /// in (no CPU copy, no VRAM buffer copy), when the range is contiguous there.
     std::optional<std::pair<const Buffer*, u64>> GuestChunkSource(VAddr address, u64 size);
@@ -559,6 +562,12 @@ private:
     std::shared_ptr<SpareBlock> spare_residency;
     u32 spare_residency_timeouts = 0;
     vk::DeviceMemory TakeSpareResidency();
+    /// bbport: the spare block (a 64 MiB chunk allocated ahead so a streaming burst does not wait
+    /// for vkAllocateMemory) goes back to the driver once no VRAM copy was asked for in
+    /// SpareIdleSeconds; AllocateResidency makes the next one as before, once the current chunk is
+    /// half used (ProcessIdleBlocks).
+    void DropIdleSpareResidency(u32 now);
+    u32 residency_alloc_second = 0; ///< bbport: when AllocateResidency last ran
     /// bbport: VRAM blocks no longer needed. Per 2 MiB of guest addresses, the second
     /// (BbStats::coarse_second) it was last bound: blocks in VRAM unused for BB_VRAM_IDLE_SECONDS
     /// (60, 0: never) go back to the game's memory, and residency chunks left without blocks
