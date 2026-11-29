@@ -2176,14 +2176,18 @@ void BufferCache::EvictIdleCopies(u32 now) {
     }
     // Longer than the PC memory model's 15 s and 3 s: an evicted block costs an upload and can show
     // as late geometry when it comes back.
-    // bbport: with room in VRAM too, copies unused for BB_VRAM_CLEANUP_SECONDS (default 180; 0:
+    // bbport: with room in VRAM too, copies unused for BB_VRAM_CLEANUP_SECONDS (default 60; 0:
     // only while VRAM is tight) go: without it every block the game's GPU work ever touched kept
     // its copy, and long sessions on 8 GB cards (laptops, RTX 4060) went from 2.6 to 5 GB of VRAM
     // in 90 minutes until a crash or a lost device. A block is used again within seconds of its
-    // area loading, so three minutes unused is an area left behind.
+    // area loading, so a minute unused is an area left behind.
+    // 180 s until 0.3.3: a 3-minute benchmark on an 8 GB laptop card never reached it (1472 MiB of
+    // the game's data in VRAM at the end, nothing left). The wait is only a cost: an evicted block
+    // comes back whole with its 2 MiB group at its next request (EnsureResident) and is uploaded
+    // again, as under pressure, where the wait is 10-30 s. Never under BB_VRAM_IDLE_SECONDS (60).
     static const u32 cleanup = [] {
         const char* env = std::getenv("BB_VRAM_CLEANUP_SECONDS");
-        return env && env[0] ? u32(std::strtoul(env, nullptr, 10)) : 180u;
+        return env && env[0] ? u32(std::strtoul(env, nullptr, 10)) : 60u;
     }();
     if (level == 0 && (cleanup == 0 || now - last_cleanup_scan < 10)) {
         return;
