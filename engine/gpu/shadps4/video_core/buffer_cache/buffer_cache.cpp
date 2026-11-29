@@ -702,6 +702,26 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     bda_pagetable_buffer = std::make_unique<Buffer>(
         instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
     runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+    {
+        // bbport: the page table's size, which no line told: one device address per block of the
+        // whole 40-bit address space, so it follows the driver's sparse block size (512 MiB at
+        // 16 KiB blocks, 128 MiB at 64 KiB), and where the driver put it.
+        VmaAllocationInfo info{};
+        vmaGetAllocationInfo(instance.GetAllocator(), bda_pagetable_buffer->buffer.allocation,
+                             &info);
+        const auto& props = instance.GetMemoryProperties();
+        const bool known = info.memoryType < props.memoryTypeCount;
+        const bool device_local =
+            known && bool(props.memoryHeaps[props.memoryTypes[info.memoryType].heapIndex].flags &
+                          vk::MemoryHeapFlagBits::eDeviceLocal);
+        std::printf("Guest memory: page table of %llu entries, %llu MiB (block_size %llu KiB, "
+                    "%llu-bit addresses), %s (memory type %u)\n",
+                    (unsigned long long)(blocks_per_arena_page * num_arena_pages),
+                    (unsigned long long)(bda_pagetable_size >> 20),
+                    (unsigned long long)(block_size >> 10), (unsigned long long)ADDRESS_SPACE_BITS,
+                    !known ? "memory unknown" : device_local ? "device-local" : "not device-local",
+                    info.memoryType);
+    }
 }
 
 BufferCache::~BufferCache() = default;
