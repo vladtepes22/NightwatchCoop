@@ -2503,6 +2503,9 @@ void BufferCache::ProcessDemotions() {
         memory_tracker->MarkRegionAsCpuModified(address, block_size);
         if (idle) {
             BbStats::vram_idle_bytes.fetch_add(block_size, std::memory_order_relaxed);
+            // bbport: the "GPU memory:" line's "left VRAM" (driver.cpp LogRam), in this model too;
+            // its numbers match the "idle" and "evacuated" ones of the "Guest memory" line.
+            BbStats::vram_evicted_bytes.fetch_add(block_size, std::memory_order_relaxed);
             idle_demoted.Add({block, block + 1});
             group_demoted[address >> USE_GROUP_BITS] = 1;
             if (force) {
@@ -3248,6 +3251,10 @@ void BufferCache::QueuePromotions(u64 submitted) {
         const auto source = promote_source.find(block);
         const u8 why = source != promote_source.end() ? source->second : PromoteAsset;
         promoted_by[why] += block_size;
+        if (why == PromoteIdle || why == PromoteEvacuated) {
+            // bbport: the "GPU memory:" line's "came back" (driver.cpp LogRam), in this model too.
+            BbStats::vram_restored_bytes.fetch_add(block_size, std::memory_order_relaxed);
+        }
         // Uploaded whole at the next packet (ProcessPromoteFills): only the ranges later bindings
         // name were, and a reused slot kept another block's bytes for the rest, read by shaders
         // through the page table and by vertex fetch past a binding (as EnsureResident clears).

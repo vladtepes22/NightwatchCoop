@@ -425,6 +425,9 @@ static void LogRam() {
         // Since the last line: the game's data that left VRAM and came back, and the time binding
         // it back (a stutter that set in after long sessions, GPU and CPU mostly idle: 27 Oct).
         static u64 last_evicted, last_restored, last_bind_ns, last_idle_images, last_idle_bytes;
+        // bbport: with the in-place model these count the blocks sent back to the game's memory
+        // when idle or evacuated and the promotions after those (the "idle" and "evacuated" numbers
+        // of the "Guest memory, last 60 s" line), not only the copies model's evictions.
         const u64 evicted = BbStats::vram_evicted_bytes.load(),
                   restored = BbStats::vram_restored_bytes.load(), bind_ns = BbStats::t_resident.load();
         // bbport: and the textures unused for long that the collector freed with room in VRAM
