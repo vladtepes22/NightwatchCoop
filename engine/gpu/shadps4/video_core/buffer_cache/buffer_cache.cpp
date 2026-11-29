@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <magic_enum/magic_enum.hpp>
+#include "video_core/buffer_cache/vram_idle_rule.h"
 #include "bbport_copy.h"
 #include "bbport_platform.h"
 #include "bbport_toggles.h"
@@ -1971,6 +1972,11 @@ u64 BufferCache::VramResidencyUnused() const {
     return unused;
 }
 
+bool BufferCache::VramIdleOverridden() {
+    static const bool overridden = std::getenv("BB_VRAM_IDLE_SECONDS") != nullptr;
+    return overridden;
+}
+
 u32 BufferCache::VramIdleSeconds() {
     static const u32 seconds = [] {
         const char* env = std::getenv("BB_VRAM_IDLE_SECONDS");
@@ -2074,8 +2080,28 @@ void BufferCache::ProcessIdleBlocks() {
                                     : VramIdleSeconds();
     // Blocks in VRAM whose 2 MiB were not bound for the idle time go back in place
     // (ProcessDemotions: only blocks of the game's direct memory without GPU-written data).
+    // bbport (visy 0.8.2): on cards with more than 8 GiB of budget not while VRAM has room (level
+    // 0): they keep their copies and send them away only under pressure (levels 1 and 2), as the
+    // copies model of visy's does; BB_VRAM_IDLE_SECONDS set applies the idle rule on any card.
+    const u64 total_budget = instance.GetTotalMemoryBudget();
+    const bool idle_rule = VramIdleRule::IdleDemotion(total_budget, VramIdleOverridden(), level);
+    static bool rule_logged = false;
+    if (!rule_logged) {
+        rule_logged = true;
+        std::printf("Guest memory: driver budget %llu MiB: %s\n",
+                    static_cast<unsigned long long>(total_budget >> 20),
+                    VramIdleOverridden()
+                        ? "copies unused for BB_VRAM_IDLE_SECONDS leave VRAM on any card"
+                    : VramIdleRule::SmallCard(total_budget)
+                        ? "copies unused for 60 s leave VRAM (a card up to 8 GiB)"
+                        : "copies stay in VRAM while it has room (a card over 8 GiB); under pressure "
+                          "the pressure rule applies as on any card");
+    }
     const u64 tick = scheduler.CurrentTick();
     for (const auto& range : resident_ranges) {
+        if (!idle_rule) {
+            break;
+        }
         if (!residency_chunks.contains(static_cast<VkDeviceMemory>(range.memory))) {
             continue; // in place
         }

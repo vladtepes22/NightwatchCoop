@@ -371,6 +371,9 @@ private:
     /// Residency chunks without blocks for 5 s, the rebinds away from them done: back to the driver.
     void FreeEmptyChunks(u32 now);
     [[nodiscard]] static u32 VramIdleSeconds();
+    /// bbport: BB_VRAM_IDLE_SECONDS is set (any value): the idle rule applies on any card
+    /// (vram_idle_rule.h).
+    [[nodiscard]] static bool VramIdleOverridden();
     /// BB_CHUNK_TEXTURES: texture data read by the GPU straight from the guest memory chunk it is
     /// in (no CPU copy, no VRAM buffer copy), when the range is contiguous there.
     std::optional<std::pair<const Buffer*, u64>> GuestChunkSource(VAddr address, u64 size);

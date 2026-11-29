@@ -747,6 +747,13 @@ target_compile_options(view-clamp-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME view-clamp-test COMMAND view-clamp-test)
 add_dependencies(seamless-tests view-clamp-test)
 
+# Which cards demote idle VRAM copies with room in VRAM (buffer_cache/vram_idle_rule.h; visy 0.8.2).
+add_executable(vram-idle-rule-test EXCLUDE_FROM_ALL ../tests/test_vram_idle_rule.cpp)
+target_include_directories(vram-idle-rule-test PRIVATE ..)
+target_compile_options(vram-idle-rule-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME vram-idle-rule-test COMMAND vram-idle-rule-test)
+add_dependencies(seamless-tests vram-idle-rule-test)
+
 # The texture collector's eviction verdicts (texture_cache/gc_evict_rules.h).
 add_executable(gc-evict-rules-test EXCLUDE_FROM_ALL ../tests/test_gc_evict_rules.cpp)
 target_include_directories(gc-evict-rules-test PRIVATE ..)
