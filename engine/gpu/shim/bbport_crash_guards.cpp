@@ -856,6 +856,35 @@ bool InstallMeshGuard() {
     return WriteBranch(kMeshFillAdd, 0xe9, stub, sizeof(kMeshFillAddBytes) - 5);
 }
 
+// ======================================================================================
+// 5. NPC talk target (Supermedo 1a4ba07ad "NPC Talk Crash Fix"). The event / NPC talk routine at
+// +0x17bca.. walks a list of talk entries and, for each, looks the target up (call +0x2045bc0 on
+// the entry's pointer) and calls virtual method 0x470 on the result with no null check; a missing
+// target faults at +0x17bcb59 (mov rcx, [rax]). The nop padding at +0x17bcb33 takes a check
+// (test rax, rax; je loop head at +0x17bcb40; mov rcx, [rax]; jmp back to +0x17bcb5c) and the
+// load becomes a jump to it, so a missing target counts as "not matching" and the loop goes on.
+// BB_NPC_TALK_GUARD=0: off.
+// ======================================================================================
+constexpr u64 kTalkPad = 0x17bcb33, kTalkLoad = 0x17bcb59, kTalkCall = 0x17bcb54, kTalkLookup = 0x2045bc0;
+
+bool InstallNpcTalkGuard() {
+    const bool ok = CallsTo(kTalkCall, kTalkLookup) && Matches(kTalkLoad, {0x48, 0x8b, 0x08}) &&
+                    Matches(kTalkPad, {0x66, 0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00}) &&
+                    Matches(0x17bcb40, {0x41, 0xff, 0xc4}) && Matches(0x17bcb5c, {0x48, 0x89, 0xc7});
+    if (!ok) {
+        std::printf("Stability: npc talk: guest +0x%llx is not the expected code; left alone\n", ull(kTalkLoad));
+        return false;
+    }
+    // Both sites are written whole or not at all (the checks above cover both).
+    static const u8 pad[13] = {0xeb, 0x0b, 0x48, 0x85, 0xc0, 0x74, 0x06, 0x48, 0x8b, 0x08, 0xeb, 0x1d, 0x90};
+    std::memcpy(image + kTalkPad, pad, sizeof(pad));
+    image[kTalkLoad] = 0xeb;
+    image[kTalkLoad + 1] = 0xda;
+    image[kTalkLoad + 2] = 0x90;
+    std::printf("Stability: npc talk: a missing talk target counts as not matching (guard installed)\n");
+    return true;
+}
+
 } // namespace
 
 void PatchImage(unsigned char* guest_image, std::uint64_t size) {
@@ -874,6 +903,8 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     note(std::string("movie-wait ") + (movie_wait_on ? "on" : "off"));
     const bool mesh_guard = On("BB_SF_MESH_GUARD") && stub_page && InstallMeshGuard();
     note(std::string("sf-mesh-guard ") + (mesh_guard ? "on" : "off"));
+    const bool npc_talk = On("BB_NPC_TALK_GUARD") && InstallNpcTalkGuard();
+    note(std::string("npc-talk-guard ") + (npc_talk ? "on" : "off"));
     if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard) {
         std::atexit([] {
             SfReport();
