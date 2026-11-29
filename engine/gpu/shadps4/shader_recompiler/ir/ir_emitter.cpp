@@ -106,6 +106,11 @@ void IREmitter::Barrier() {
     Inst(Opcode::Barrier);
 }
 
+// bbport: a memory barrier over a subgroup, no execution barrier (SharedMemoryBarrierPass).
+void IREmitter::SubgroupBarrier() {
+    Inst(Opcode::SubgroupBarrier);
+}
+
 void IREmitter::WorkgroupMemoryBarrier() {
     Inst(Opcode::WorkgroupMemoryBarrier);
 }
