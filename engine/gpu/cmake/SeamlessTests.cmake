@@ -1040,3 +1040,12 @@ target_include_directories(gpu-pacing-test PRIVATE ..)
 target_compile_options(gpu-pacing-test PRIVATE -UNDEBUG -Wall -Wextra)
 add_test(NAME gpu-pacing-test COMMAND gpu-pacing-test)
 add_dependencies(seamless-tests gpu-pacing-test)
+
+# The play time above 30 FPS (gpu/shim/engine/play_time_rules.h, header only): the parts of a millisecond the game
+# drops each frame are carried. ninja -C out/gpu play-time-test
+add_executable(play-time-test EXCLUDE_FROM_ALL ../tests/test_play_time.cpp)
+target_include_directories(play-time-test PRIVATE ..)
+target_compile_options(play-time-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(play-time-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME play-time-test COMMAND play-time-test)
+add_dependencies(seamless-tests play-time-test)
