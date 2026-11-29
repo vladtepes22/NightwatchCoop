@@ -4,7 +4,6 @@
 #include "game_heaps.h"
 #include "light_grid.h"
 #include "party.h"
-#include "physics_hints.h"
 #include "party_wins.h"
 #include "xml.h"
 
@@ -1022,24 +1021,6 @@ PatchResult CompilePatches(const PatchRequest& request) {
         writes = CorrectFrameRate(writes, fps, elf, tuning != "fps++");
         if (fps) Log("Patches: follow camera %s", tuning != "fps++" ? "as the game has it, its eases converted from 30 FPS"
                                                                    : "with the FPS++ retune (camera_tuning=fps++)");
-    }
-    if (live) {
-        // The hkp world's expected shortest step stays the game's 1/30 under Live FPS (physics_hints.h).
-        const std::uint64_t at = physicshints::kExpectedStepAt - kBase;
-        const auto listed = std::find_if(writes.begin(), writes.end(), [&](const Write& w) {
-            return w.first == at && w.second.size() == physicshints::kListed.size();
-        });
-        const std::optional<Bytes> original = OriginalBytes(elf, at, physicshints::kListed.size());
-        const physicshints::Plan plan = physicshints::Decide(
-            Env("BB_PHYSICS_HINTS", "") == "0", listed == writes.end() ? nullptr : listed->second.data(),
-            original ? original->data() : nullptr);
-        if (plan == physicshints::Plan::Keep) {
-            writes.erase(listed);
-            Log("Patches: physics hint: the world's expected shortest step stays the game's 1/30 under Live FPS "
-                "(BB_PHYSICS_HINTS=0 writes 1/60)");
-        } else if (plan == physicshints::Plan::Differs) {
-            Log("Patches: physics hint left as the list has it: this executable differs there");
-        }
     }
     if (Env("BB_DLC", "") == "1") OldHuntersEdition(elf, writes);
     BrazilianPortuguese(elf, writes);
