@@ -236,6 +236,9 @@ std::vector<EmevdSkipRule> GuestServicesSkipRules();
 /// Director tick (main thread): opens / closes the gate, logs the guest's record changes; guest:
 /// sends lamp requests; host: runs accepted ones.
 void GuestServicesTick(const GameSnapshot& s, party::PartyLink* link);
+/// Lamp repair (BB_PARTY_LAMP_REPAIR): a lamp-lit flag without its lamp object's flags gets them, in the own world. Run by
+/// GuestServicesTick in a party and by the lamp travel tick in a solo game.
+void HostLampRepairTick(const GameSnapshot& s);
 /// Host: EVENT "lamp_request" from guest `slot` (PartyLink callback thread). False + why: refused.
 bool GuestServicesOnLampRequest(int slot, const std::string& body, std::string* why);
 /// Guest: a lamp / headstone warp `id` becomes a request to the host (the party travels together;

@@ -108,11 +108,10 @@ FirewallQuery g_query;
 bool (*g_enabled)() = nullptr;
 void (*g_log)(const char*) = nullptr;
 
-// Test aids: BB_PARTY_CONNWARN_UDP_N (failures in a row per guest), BB_PARTY_CONNWARN_NOGUEST_S (seconds).
+// Test aid: BB_PARTY_CONNWARN_UDP_N (failures in a row per guest).
 Thresholds EnvThresholds() {
     Thresholds t;
     if (const char* v = std::getenv("BB_PARTY_CONNWARN_UDP_N")) t.guest_udp_n = std::max(1, std::atoi(v));
-    if (const char* v = std::getenv("BB_PARTY_CONNWARN_NOGUEST_S")) t.no_guest_s = std::max(1, std::atoi(v));
     return t;
 }
 Tracker g_tracker(EnvThresholds());
@@ -144,27 +143,21 @@ std::string FirewallText(FwState s, int port) {
            "\nGuests cannot join until the game is allowed. In the launcher, open the Co-op tab and press Fix firewall "
            "issues (it opens UDP and TCP " + p + " and removes rules that block the game).";
 }
-std::string NoGuestsText(int port) {
-    const std::string p = std::to_string(port);
-    return "Nobody has reached your party yet\nGuests probably cannot reach this PC: your router has no open port. Turn UPnP "
-           "on in the router, or forward UDP and TCP " + p + " to this PC, or play over a VPN (Radmin, ZeroTier). Also press "
-           "Fix firewall issues on the launcher's Co-op tab.";
-}
 std::string GuestUdpText(const std::string& guest, int port) {
     const std::string p = std::to_string(port);
     return (guest.empty() ? std::string("A guest") : guest) +
-           " is in the party but its game is not heard\nOn both PCs, press Fix firewall issues on the launcher's Co-op "
-           "tab (UDP and TCP " + p + "). On a VPN both players set BB_PARTY_LOCAL_IP to their own VPN address.";
+           " joined, but their game can't reach yours\nOn both PCs, press Fix firewall issues on the launcher's Co-op "
+           "tab (it opens port " + p + "). Playing over a VPN? Both of you pick that VPN on the Co-op tab.";
 }
 std::string HostGoneText(const std::string& host_addr) {
     return "Cannot reach the host" + (host_addr.empty() ? std::string() : " at " + host_addr) +
-           "\nCheck that the host is hosting, that you are on the same VPN network, and that the host has pressed Fix "
-           "firewall issues on the launcher's Co-op tab.";
+           "\nCheck that the host's game is running and hosting, that you both use the same VPN if you play over one, "
+           "and that the host has pressed Fix firewall issues on the launcher's Co-op tab.";
 }
 std::string OwnSummonText(int port) {
     const std::string p = std::to_string(port);
-    return "The host cannot hear your game\nOn both PCs, press Fix firewall issues on the launcher's Co-op tab (UDP and "
-           "TCP " + p + "). On a VPN both players set BB_PARTY_LOCAL_IP to their own VPN address.";
+    return "The host cannot hear your game\nOn both PCs, press Fix firewall issues on the launcher's Co-op tab (it "
+           "opens port " + p + "). Playing over a VPN? Both of you pick that VPN on the Co-op tab.";
 }
 
 // ---- tracker ----
@@ -187,23 +180,6 @@ std::string Tracker::FirewallVerdict(const FwReport& r, int port, double now) {
     if (!Due("fw", now)) return {};
     Mark("fw", now);
     return FirewallText(r.state, port);
-}
-
-void Tracker::HostStarted(bool port_open, bool vpn, double now) {
-    hosting_ = true;
-    port_open_ = port_open;
-    vpn_ = vpn;
-    host_start_ = now;
-}
-void Tracker::GuestOnLink() {
-    guest_seen_ = true;
-}
-std::string Tracker::HostTick(double now, int port) {
-    if (!hosting_ || guest_seen_ || port_open_ || vpn_) return {};
-    if (now - host_start_ < t_.no_guest_s) return {};
-    if (!Due("noguests", now)) return {};
-    Mark("noguests", now);
-    return NoGuestsText(port);
 }
 
 std::string Tracker::GuestUdpUnheard(const std::string& guest, int port, double now) {
@@ -321,22 +297,6 @@ void HostCheckFirewall(int port) {
         if (!On()) return;
         Raise(Locked([&](Tracker& t) { return t.FirewallVerdict(r, port, NowS()); }));
     }).detach();
-}
-void HostStarted(bool port_open, bool vpn) {
-    Locked([&](Tracker& t) {
-        t.HostStarted(port_open, vpn, NowS());
-        return std::string();
-    });
-}
-void HostTick(int port) {
-    if (!On()) return;
-    Raise(Locked([&](Tracker& t) { return t.HostTick(NowS(), port); }));
-}
-void HostGuestOnLink() {
-    Locked([&](Tracker& t) {
-        t.GuestOnLink();
-        return std::string();
-    });
 }
 void HostGuestUdpUnheard(const std::string& guest, int port) {
     if (!On()) return;

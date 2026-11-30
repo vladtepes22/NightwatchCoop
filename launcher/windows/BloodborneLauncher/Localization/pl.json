@@ -2502,6 +2502,8 @@
   "Nocturne": "Nocturne",
   "My mods": "Moje mody",
   "Downloading Nocturne: {0}%": "Pobieranie Nocturne: {0}%",
+  "Downloading Nocturne…": "Pobieranie Nocturne…",
+  "Installing Nocturne…": "Instalowanie Nocturne…",
   "Nocturne is not installed and its download could not be reached: {0}": "Nocturne nie jest zainstalowany, a jego pobieranie jest nieosiągalne: {0}",
   "Nocturne is not installed and no download is set up.": "Nocturne nie jest zainstalowany i nie skonfigurowano pobierania.",
   "Nocturne {0} is downloaded once ({1} MB) and kept in your mods folder. Continue?": "Nocturne {0} jest pobierany jednorazowo ({1} MB) i zapisywany w folderze modów. Kontynuować?",

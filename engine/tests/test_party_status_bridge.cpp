@@ -94,10 +94,10 @@ static int test_map_state() {
     // Guest, link up: the game decides.
     f = up(Role::Guest);
     f.world_up = false;
-    CHECK(MapState(f).state == State::WaitingForWorld && MapState(f).detail == "connected; title / menu");
+    CHECK(MapState(f).state == State::WaitingForWorld && MapState(f).detail == "In the party: load your character to play together");
     f.world_up = true;
     f.loading = true;
-    CHECK(MapState(f).state == State::WaitingForWorld && MapState(f).detail == "connected; loading");
+    CHECK(MapState(f).state == State::WaitingForWorld && MapState(f).detail == "In the party: loading");
     f.loading = false;
     CHECK(MapState(f).state == State::WaitingForWorld);
     f.bell_recent = true;
@@ -114,7 +114,7 @@ static int test_map_state() {
     f = up(Role::Host);
     CHECK(MapState(f).state == State::Hosting && MapState(f).detail == "2/3");
     f.world_up = false;
-    CHECK(MapState(f).state == State::Hosting && MapState(f).detail == "2/3, title / menu");
+    CHECK(MapState(f).state == State::Hosting && MapState(f).detail == "2/3, at the title");
     f.world_up = true;
     f.session_role = 1;
     CHECK(MapState(f).state == State::RingingBell && MapState(f).detail == "2/3");
@@ -280,16 +280,16 @@ static int test_prologue() {
     f.session_role = 0;
     f.prologue = true;
     f.prologue_step = "clinic";
-    CHECK(MapState(f).state == State::WaitingForWorld && MapState(f).detail == "prologue (clinic), solo until ready");
+    CHECK(MapState(f).state == State::WaitingForWorld && MapState(f).detail == "You play alone until you finish the prologue");
     f.prologue = false;
-    CHECK(MapState(f).detail == "connected; waiting for the host's bell");
+    CHECK(MapState(f).detail == "In the party: waiting for the host to summon you");
     f.role = Role::Host;
     f.link = LinkState::Hosting;
     f.members_connected = 2;
     f.max_players = 3;
     f.prologue = true;
     f.prologue_step = "first-dream";
-    CHECK(MapState(f).state == State::Hosting && MapState(f).detail == "2/3, prologue (first-dream), solo until ready");
+    CHECK(MapState(f).state == State::Hosting && MapState(f).detail == "2/3, you play alone until you finish the prologue");
     f.session_role = 6;  // already summoned: the session wins
     f.role = Role::Guest;
     f.link = LinkState::Connected;
@@ -304,7 +304,7 @@ static int test_prologue() {
     f.others_prologue = "Hunter1 and Hunter2";
     CHECK(MapState(f).state == State::Hosting && MapState(f).detail == "2/3, Waiting: Hunter1 and Hunter2 are in the prologue");
     f.prologue = true;  // its own prologue comes first
-    CHECK(MapState(f).detail == "2/3, prologue (first-dream), solo until ready");
+    CHECK(MapState(f).detail == "2/3, you play alone until you finish the prologue");
     f.prologue = false;
     f.others_prologue.clear();
     f.session_role = 6;

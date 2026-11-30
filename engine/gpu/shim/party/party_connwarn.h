@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Connection warnings (0.7.6): on-screen notices that tell a player in the game that something
 // (the Windows Firewall, the router, a wrong address) keeps the party from working. Before, these
-// cases were silent and players waited forever. Five causes, each shown at most once per session
+// cases were silent and players waited forever. Four causes, each shown at most once per session
 // (and per guest where it names one), again only after kRepeatS when it is still true:
 //   1 Firewall   host, at start: the Windows Firewall has no inbound allow rule for the game (or
 //                the party port) on the active profile, or a block rule.
-//   2 NoGuests   host: nobody reached the party link for kNoGuestS while the port is not open (no
-//                UPnP / forward / public address) and no VPN address is in use.
+//   (2 NoGuests, the host's "nobody has reached your party yet", removed in 0.3.4: it fired on every
+//   quiet solo session.)
 //   3 GuestUdp   host: a guest is on the link but its game UDP is not heard (the "direct summon: ...
 //                its UDP is not heard on the party port" failure) kGuestUdpN times in a row.
 //   4 HostGone   guest: the link lost its host kHostLostN times without ever connecting.
@@ -70,14 +70,12 @@ FwReport QueryFirewallWindows(const std::string& exe, int port);
 
 // ---- the texts (title on the first line, the fix after it) ----
 std::string FirewallText(FwState s, int port);
-std::string NoGuestsText(int port);
 std::string GuestUdpText(const std::string& guest, int port);
 std::string HostGoneText(const std::string& host_addr);
 std::string OwnSummonText(int port);
 
 // ---- the decisions (pure) ----
 struct Thresholds {
-    double no_guest_s = 180.0;     // the host waited this long with nobody on the link
     int guest_udp_n = 2;           // failures in a row per guest
     int host_lost_n = 3;           // losses without ever connecting
     int own_summon_n = 2;          // own failed summons in a row
@@ -88,13 +86,6 @@ public:
     explicit Tracker(Thresholds t = {}) : t_(t) {}
     /// Host, at start: the firewall verdict. Text to show (empty: nothing).
     std::string FirewallVerdict(const FwReport& r, int port, double now);
-    /// Host: hosting began; `port_open` the NAT result (UPnP / forward / public address worked),
-    /// `vpn` a VPN address is in use (BB_PARTY_LOCAL_IP or an adapter pick).
-    void HostStarted(bool port_open, bool vpn, double now);
-    /// Host: a guest reached the party link (once is enough: the waiting warning is over).
-    void GuestOnLink();
-    /// Host, every few seconds.
-    std::string HostTick(double now, int port);
     /// Host: a guest's failure report whose UDP is not heard / a guest that joined or is heard.
     std::string GuestUdpUnheard(const std::string& guest, int port, double now);
     void GuestUdpFine(const std::string& guest);
@@ -115,8 +106,6 @@ private:
     void Mark(const std::string& key, double now);
     Thresholds t_;
     std::vector<Shown> shown_;
-    bool hosting_ = false, port_open_ = true, vpn_ = false, guest_seen_ = false;
-    double host_start_ = 0;
     struct Count {
         std::string who;
         int n = 0;
@@ -133,10 +122,6 @@ void SetEnabledProvider(bool (*enabled)());
 void SetLogger(void (*log)(const char* line));
 /// Host start: checks the firewall for this game on a background thread and raises the notice.
 void HostCheckFirewall(int port);
-/// Host: hosting began with this NAT result / VPN use; HostTick (every few seconds) decides NoGuests.
-void HostStarted(bool port_open, bool vpn);
-void HostTick(int port);
-void HostGuestOnLink();
 void HostGuestUdpUnheard(const std::string& guest, int port);
 void HostGuestUdpFine(const std::string& guest);
 void GuestHostLost(const std::string& host_addr);

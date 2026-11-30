@@ -143,6 +143,11 @@ namespace BloodborneLauncher.Views
             var mode = Switching ?? CuratedMods.Mode(S);
             var busy = Switching != null;
             _modeRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            // A download of known size fills the ring with the same percentage the hint shows; before the first byte, with no size,
+            // and while the zip is unpacked it spins (no number it could show).
+            var fraction = busy && SwitchDownloads ? DownloadFraction() : null;
+            _modeRing.IsIndeterminate = fraction == null;
+            _modeRing.Progress = (fraction ?? 0) * 100;
             _modeSetting = true;
             _modeBox.SelectedIndex = Array.FindIndex(ModeChoices(), c => c.Value == mode);
             _modeSetting = false;
@@ -265,7 +270,11 @@ namespace BloodborneLauncher.Views
         /// <summary>The switch running downloads Nocturne (Nocturne mode, or an update from the Workshop popup).</summary>
         internal static bool SwitchDownloads { get; private set; }
         internal static event Action? SwitchChanged;
-        internal static string DownloadText() => L.F($"Downloading Nocturne: {(int)(SwitchProgress * 100)}%");
+        /// <summary>The download's share done while it is under way and its size is known; null before its first report (or with no size
+        /// from the server) and once it is complete (the zip is being unpacked).</summary>
+        internal static double? DownloadFraction() => SwitchProgress is > 0 and < 1 ? SwitchProgress : null;
+        internal static string DownloadText() => DownloadFraction() is { } f ? L.F($"Downloading Nocturne: {(int)(f * 100)}%")
+            : SwitchProgress >= 1 ? L.T("Installing Nocturne…") : L.T("Downloading Nocturne…");
 
         private static async Task<string?> SwitchCoreAsync(Workspace ws, string mode, IProgress<double> progress, bool asked, bool update)
         {

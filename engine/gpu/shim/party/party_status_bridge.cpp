@@ -244,7 +244,7 @@ std::string RejectText(RejectCode code, const std::string& reason) {
     case RejectCode::Shutdown: return reason.empty() ? "the host ended the party" : reason;
     case RejectCode::Auth: return reason.empty() ? "wrong password or party code" : reason;
     case RejectCode::Full: return reason.empty() ? "the party is full" : reason;
-    case RejectCode::Version: return reason.empty() ? "different party protocol version" : reason;
+    case RejectCode::Version: return reason.empty() ? "the host has a different Nightwatch version" : reason;
     case RejectCode::Mismatch: return "host refused: " + (reason.empty() ? std::string("different game") : reason);
     case RejectCode::Name: return reason.empty() ? "name refused" : reason;
     case RejectCode::Invasion:
@@ -357,15 +357,15 @@ Mapped MapState(const Facts& f) {
     // The link is up: the game decides.
     if (f.travelling) return {State::Travelling, {}};
     if (!f.world_up || f.loading) {
-        const std::string why = f.loading ? "loading" : "title / menu";
-        return {host ? State::Hosting : State::WaitingForWorld, host ? count + ", " + why : "connected; " + why};
+        if (host) return {State::Hosting, count + (f.loading ? ", loading" : ", at the title")};
+        return {State::WaitingForWorld, f.loading ? "In the party: loading" : "In the party: load your character to play together"};
     }
-    if (f.session_role == kRoleLeaving) return {State::WaitingForWorld, "leaving the session"};
+    if (f.session_role == kRoleLeaving) return {State::WaitingForWorld, "Leaving the host's world"};
     // C1: no summons before this player finished its prologue (party_start.h).
     if (f.prologue && f.session_role == kRoleIdle) {
-        const std::string why = "prologue" + (f.prologue_step.empty() ? std::string() : " (" + f.prologue_step + ")") +
-                                ", solo until ready";
-        return {host ? State::Hosting : State::WaitingForWorld, host ? count + ", " + why : why};
+        // The step (f.prologue_step) is for the log; the panel says what to do.
+        return {host ? State::Hosting : State::WaitingForWorld,
+                host ? count + ", you play alone until you finish the prologue" : "You play alone until you finish the prologue"};
     }
     // #19: nobody is summoned while another member is still in its prologue (whoever finished
     // first waits; the Party page says for whom).
@@ -388,7 +388,7 @@ Mapped MapState(const Facts& f) {
     if (!f.host_busy.empty()) return {State::WaitingForWorld, f.host_busy};  // A11: the summon follows
     if (f.session_role == kRoleTryingToJoin || (f.bell_recent && f.session_role == kRoleIdle))
         return {State::RingingBell, {}};
-    return {State::WaitingForWorld, "connected; waiting for the host's bell"};
+    return {State::WaitingForWorld, "In the party: waiting for the host to summon you"};
 }
 
 std::vector<status::Member> MapMembers(const std::vector<RosterEntry>& roster, const std::string& local_name,
@@ -472,7 +472,7 @@ void OnRuntimeStart(bool host, const std::string& name) {
     });
     if (const char* world = std::getenv("BB_WORLD_CODE"); world != nullptr && world[0] != '\0') {
         Log("world: %s", world);
-        status::SetLastEvent(std::string("Randomizer ") + world);
+        status::SetLastEvent(std::string("Randomized world ") + world);
     }
 }
 
