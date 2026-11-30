@@ -4,13 +4,13 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using BloodborneLauncher.Core;
 using Wpf.Ui.Controls;
 using Button = Wpf.Ui.Controls.Button;
-using DataObject = System.Windows.DataObject;
-using DragDropEffects = System.Windows.DragDropEffects;
-using DragEventArgs = System.Windows.DragEventArgs;
 using RichTextBox = System.Windows.Controls.RichTextBox;
 using TextBlock = System.Windows.Controls.TextBlock;
 
@@ -34,11 +34,12 @@ namespace BloodborneLauncher.Views
 
         // The merger: the ticked mods, in load order, go into one new mod folder. It does not turn the new mod on.
         private const int ShownLines = 3000; // the most log lines the box keeps; the log file has them all
-        private const string DragFormat = "nightwatch.mod-row";
         private readonly HashSet<string> _picked = new();
         private readonly CheckBox _allBox = TickBox(L.T("Select all mods"));
         private readonly List<FrameworkElement> _rows = new();
-        private readonly List<Border> _shades = new(); // one per row: the grey layer over the mod a drag is on
+        private readonly List<Border> _shades = new(); // one per row: the grey layer over the mod being dragged
+        private RowDrag? _drag;
+        private readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(16) };
         private Grid? _header;
         private readonly Wpf.Ui.Controls.TextBox? _nameBox;
         private readonly Button? _merge;
@@ -72,10 +73,7 @@ namespace BloodborneLauncher.Views
                 IconButton(SymbolRegular.ArrowClockwise24, L.T("Refresh the list"), (_, _) => RefreshMods())), out _modsHint));
             Body.Children.Add(_header = ListHeader());
             Body.Children.Add(_modList);
-            _modList.AllowDrop = true;
-            _modList.DragOver += (_, e) => DragOverList(e);
-            _modList.DragLeave += (_, _) => Shade(-1);
-            _modList.Drop += (_, e) => DropOnList(e);
+            _dragScroll.Tick += (_, _) => DragScroll();
 
             if (Merger.Supported)
             {
@@ -498,19 +496,26 @@ namespace BloodborneLauncher.Views
                     SaveMods();
                     RefreshClashes();
                 };
-                // The grip starts the drag; the mod under the pointer turns grey, and the half the pointer is on says above or below.
+                // The grip starts the drag (the mouse is captured, no OLE drag: the list never leaves the page).
                 var grip = new Border
                 {
                     Child = new SymbolIcon { Symbol = SymbolRegular.ReOrderDotsVertical24, FontSize = 18 }, Background = Brushes.Transparent,
                     Padding = new Thickness(6), Cursor = Cursors.SizeAll, IsEnabled = mine, Opacity = mine ? 1 : 0.4,
                     VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("Drag to change the load order"),
+                    Focusable = true, FocusVisualStyle = null,
                 };
                 grip.MouseLeftButtonDown += (_, e) =>
                 {
                     e.Handled = true;
-                    DragDrop.DoDragDrop(grip, new DataObject(DragFormat, row), DragDropEffects.Move);
-                    Shade(-1);
+                    if (_busy || _drag != null) return;
+                    _drag = new RowDrag(grip, row, e.GetPosition(_modList).Y);
+                    grip.Focus();
+                    grip.CaptureMouse();
                 };
+                grip.MouseMove += (_, e) => { if (_drag?.Grip == grip) DragTo(e.GetPosition(_modList).Y); };
+                grip.MouseLeftButtonUp += (_, e) => { if (_drag?.Grip == grip) { e.Handled = true; EndDrag(true); } };
+                grip.LostMouseCapture += (_, _) => { if (_drag?.Grip == grip) EndDrag(false); }; // alt-tab, another window
+                grip.KeyDown += (_, e) => { if (e.Key == Key.Escape && _drag?.Grip == grip) { e.Handled = true; EndDrag(false); } };
                 var number = new TextBlock { Text = (at + 1).ToString(CultureInfo.CurrentCulture), Width = OrderWidth, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
                 var clash = ClashText(mod);
@@ -531,44 +536,85 @@ namespace BloodborneLauncher.Views
             SyncMerge();
         }
 
-        /// <summary>The mod a drag is on (the first whose bottom is below the pointer, else the last) and where the dragged mod
-        /// lands: before it when the pointer is on its upper half, after it on the lower half.</summary>
-        private (int Row, int Slot) DropTarget(DragEventArgs e)
+        /// <summary>A drag of the mod at <see cref="From"/>: where the press was, the rows' places when it began (their layout
+        /// slots, which the moving transforms do not change), and where the mod would land now.</summary>
+        private sealed class RowDrag(FrameworkElement grip, int from, double startY)
         {
-            var y = e.GetPosition(_modList).Y;
-            for (var i = 0; i < _rows.Count; i++)
+            public FrameworkElement Grip { get; } = grip;
+            public int From { get; } = from;
+            public double StartY { get; } = startY;
+            public bool Live { get; set; }
+            public Rect[] Slots { get; set; } = Array.Empty<Rect>();
+            public int Final { get; set; } = from;
+            public double[] Shift { get; set; } = Array.Empty<double>();
+        }
+
+        /// <summary>Follows the pointer. The drag starts only past the system's drag distance (a click is not a drag). The
+        /// dragged mod rides under the pointer, greyed; the others slide out of the way, so the gap is where it lands: past
+        /// the middle of a mod (upper half: above it, lower half: below it).</summary>
+        private void DragTo(double y)
+        {
+            var d = _drag!;
+            if (!d.Live)
             {
-                var top = _rows[i].TranslatePoint(new Point(0, 0), _modList).Y;
-                if (y < top + _rows[i].ActualHeight) return (i, y < top + _rows[i].ActualHeight / 2 ? i : i + 1);
+                if (Math.Abs(y - d.StartY) < SystemParameters.MinimumVerticalDragDistance) return;
+                d.Live = true;
+                d.Slots = _rows.Select(r => LayoutInformation.GetLayoutSlot(r)).ToArray();
+                d.Shift = new double[_rows.Count];
+                foreach (var r in _rows) r.RenderTransform = new TranslateTransform();
+                Panel.SetZIndex(_rows[d.From], 1);
+                _shades[d.From].Visibility = Visibility.Visible;
+                _dragScroll.Start();
             }
-            return (_rows.Count - 1, _rows.Count);
+            var own = d.Slots[d.From];
+            var offset = Math.Clamp(y - d.StartY, d.Slots[0].Top - own.Top, d.Slots[^1].Bottom - own.Bottom);
+            ((TranslateTransform)_rows[d.From].RenderTransform).Y = offset;
+            d.Final = Enumerable.Range(0, _rows.Count).Count(j => j != d.From && d.Slots[j].Top + d.Slots[j].Height / 2 < y);
+            for (var j = 0; j < _rows.Count; j++)
+            {
+                if (j == d.From) continue;
+                var shift = j > d.From && j <= d.Final ? -own.Height : j < d.From && j >= d.Final ? own.Height : 0;
+                if (shift == d.Shift[j]) continue;
+                d.Shift[j] = shift;
+                _rows[j].RenderTransform.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(shift, TimeSpan.FromMilliseconds(140)) { EasingFunction = new QuadraticEase() });
+            }
         }
 
-        /// <summary>Greys the row at <paramref name="row"/> only (-1: none).</summary>
-        private void Shade(int row)
+        /// <summary>Scrolls the page while the pointer is near its top or bottom edge, faster the closer it is.</summary>
+        private void DragScroll()
         {
-            for (var i = 0; i < _shades.Count; i++) _shades[i].Visibility = i == row ? Visibility.Visible : Visibility.Collapsed;
+            if (_drag is not { Live: true }) return;
+            const double edge = 48;
+            var top = Mouse.GetPosition(Scroller).Y;
+            var step = top < edge ? -(edge - top) / edge * 18
+                : top > Scroller.ActualHeight - edge ? (top - Scroller.ActualHeight + edge) / edge * 18 : 0;
+            if (step == 0) return;
+            Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + step);
+            Scroller.UpdateLayout();
+            DragTo(Mouse.GetPosition(_modList).Y);
         }
 
-        private void DragOverList(DragEventArgs e)
+        /// <summary>Drops (<paramref name="commit"/>) or cancels (Escape, lost capture): a cancel puts every mod back.</summary>
+        private void EndDrag(bool commit)
         {
-            e.Handled = true;
-            e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move : DragDropEffects.None;
-            if (e.Effects == DragDropEffects.None) return;
-            var (row, _) = DropTarget(e);
-            Shade(e.Data.GetData(DragFormat) is int from && from == row ? -1 : row); // on itself the drop does nothing
-            // A drag does not scroll the page by itself.
-            var top = e.GetPosition(Scroller).Y;
-            if (top < 40) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset - 14);
-            else if (top > Scroller.ActualHeight - 40) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + 14);
-        }
-
-        private void DropOnList(DragEventArgs e)
-        {
-            e.Handled = true;
-            var (_, slot) = DropTarget(e);
-            Shade(-1);
-            if (e.Data.GetData(DragFormat) is int from) MoveTo(from, slot);
+            var d = _drag;
+            if (d == null) return;
+            _drag = null; // first: releasing the capture comes back through LostMouseCapture
+            _dragScroll.Stop();
+            d.Grip.ReleaseMouseCapture();
+            if (!d.Live) return;
+            if (commit && d.Final != d.From)
+            {
+                MoveTo(d.From, d.Final < d.From ? d.Final : d.Final + 1); // draws the list again
+                return;
+            }
+            foreach (var r in _rows)
+            {
+                r.RenderTransform = Transform.Identity;
+                Panel.SetZIndex(r, 0);
+            }
+            foreach (var shade in _shades) shade.Visibility = Visibility.Collapsed;
         }
 
         /// <summary>Moves the listed mod at <paramref name="from"/> to before the one at <paramref name="slot"/>. Only the listed
