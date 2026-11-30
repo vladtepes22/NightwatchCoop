@@ -87,7 +87,7 @@ namespace BloodborneLauncher.Views
                 _merge = SmallButton(L.T("Merge"), SymbolRegular.Merge24, async (_, _) => await MergeNow(), ControlAppearance.Primary);
                 Add(Card(SymbolRegular.Box24, L.T("Merge into one mod"),
                     L.T("Mod order decides the winner when two mods change the same thing.") + "\n" +
-                    L.T("Writes a new folder in the Mods folder. Turn it on in the Mods tab afterwards."), Row(_nameBox, _merge), out _mergeStatus));
+                    L.T("Writes a new folder in the Mods folder. Turn it on in the list above afterwards."), Row(_nameBox, _merge), out _mergeStatus));
                 _log = new RichTextBox
                 {
                     IsReadOnly = true, IsDocumentEnabled = false, Height = 200, Padding = new Thickness(8),

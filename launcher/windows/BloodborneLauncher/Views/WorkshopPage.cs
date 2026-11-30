@@ -9,7 +9,7 @@ namespace BloodborneLauncher.Views
     {
         public WorkshopPage() : base(L.T("Workshop"), new (string, string, Type?)[]
         {
-            ("mods", L.T("Mods"), typeof(ModsPage)),
+            ("mods", L.T("Mods & patches"), typeof(ModsPage)),
             ("randomizer", L.T("Randomizer"), typeof(RandomizerPage)),
             ("saveeditor", L.T("Save editor"), null),
         }.Where(s => s.Item1 != "randomizer" || Randomizer.Supported).ToArray()) { }
