@@ -270,16 +270,25 @@ class OnNocturne(unittest.TestCase):
         Noc.census()
         spec = arenas.FOUND_HELPERS.get(HOST)
         self.assertIsNotNone(spec)
-        self.assertTrue({2700803, 2700804, 2700805, 2701966} <= set(spec["travel"]), spec["travel"])
+        # Nocturne from Coiled Host test80 (v7.0.0) removed his pools (user 26 Nov): 12704851 / 12704852 are one label line
+        # there, so only the snake balls travel; older Nocturne carries the pool producers, their owner and both events
+        pools = 12704851 in spec["moved"]
+        self.assertTrue({2700803, 2700804, 2700805} <= set(spec["travel"]), spec["travel"])
+        self.assertEqual(2701966 in spec["travel"], pools, spec["travel"])
         self.assertTrue(not set(spec["travel"]) & set(arenas.BY_ENTITY), spec["travel"])
         self.assertTrue({12704813, 12704830} <= set(spec["moved"]), spec["moved"])
         # his pools ("amygdala puddles", user 23 Nov): bullet 2770001 shot from the producers 2701968-970 (owner 2701966)
         # by 12704851, their look (effect 651207) renewed by 12704852 (snake-ball NOTES 22-23 Nov)
-        self.assertTrue({2701968, 2701969, 2701970} <= set(spec["travel"]), spec["travel"])
-        self.assertTrue({12704851, 12704852} <= set(spec["moved"]), spec["moved"])
+        if pools:
+            self.assertTrue({2701968, 2701969, 2701970} <= set(spec["travel"]), spec["travel"])
+            self.assertTrue({12704851, 12704852} <= set(spec["moved"]), spec["moved"])
+        else:
+            self.assertFalse({2701968, 2701969, 2701970} & set(spec["travel"]), spec["travel"])
+            self.assertFalse({12704851, 12704852} & set(spec["moved"]), spec["moved"])
         self.assertEqual(sorted(slot for slot, _ in spec["runs"][12704813]), [0, 1, 2])
-        self.assertIn(12704808, spec["as_started"])
-        self.assertEqual(spec["init"], ((2004, 7, (2701966,)),))  # event 0 makes the owner a bullet owner
+        if pools:  # the flag the pool events read
+            self.assertIn(12704808, spec["as_started"])
+        self.assertEqual(spec["init"], ((2004, 7, (2701966,)),) if pools else ())  # event 0 makes the owner a bullet owner
         self.assertIs(helpers.FIGHTS[HOST].home, False)  # his own arena under another boss is not dismissed
         body = 2300800  # the Blood-starved Beast's (LIVE 23 Nov)
         arena = arenas.arena_of(body)
@@ -301,14 +310,15 @@ class OnNocturne(unittest.TestCase):
             self.assertEqual(events.restart(t), 1)
         self.assertTrue(all(w[3] == 0 for w in calls))  # the generator argument
         started = arenas.arena_of(body).flags[1]
-        pools = [e for e in events.event_ids() if any((b, i) == (2003, 5) and w[3] == 2770001 and w[0] == new[2701966]
-                                                      for b, i, w in events.instructions(e))]
-        self.assertEqual(len(pools), 1)
-        shot = sorted(w[1] for b, i, w in events.instructions(pools[0]) if (b, i) == (2003, 5))
-        self.assertEqual(shot, sorted(new[e] for e in (2701968, 2701969, 2701970)))
-        looks = [e for e in events.event_ids() if any((b, i) == (2006, 3) and w[3] == 651207
-                                                      for b, i, w in events.instructions(e))]
-        self.assertEqual(len(looks), 1)
+        if pools:
+            shooters = [e for e in events.event_ids() if any((b, i) == (2003, 5) and w[3] == 2770001 and w[0] == new[2701966]
+                                                             for b, i, w in events.instructions(e))]
+            self.assertEqual(len(shooters), 1)
+            shot = sorted(w[1] for b, i, w in events.instructions(shooters[0]) if (b, i) == (2003, 5))
+            self.assertEqual(shot, sorted(new[e] for e in (2701968, 2701969, 2701970)))
+            looks = [e for e in events.event_ids() if any((b, i) == (2006, 3) and w[3] == 651207
+                                                          for b, i, w in events.instructions(e))]
+            self.assertEqual(len(looks), 1)
         for t in sorted(template):
             first = next(w for b, i, w in events.instructions(t) if b < 1000)
             self.assertEqual(tuple(first), (256, started), t)
