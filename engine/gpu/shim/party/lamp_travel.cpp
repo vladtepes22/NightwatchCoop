@@ -1047,9 +1047,14 @@ void Tick() {
     warper::Tick();  // the world warper (solo; nothing while it is off)
     mirror::Tick();  // the Dream mirror's editor frame (solo and party)
     autohud::Tick();  // the auto-hide HUD (solo and party; nothing while the setting is off)
+    // Whole lamps in a solo game too (in a party GuestServicesTick runs it): a lamp lit by the save editor in a map this character
+    // never entered loses its object flags on the first load there (travel list yes, the lamp itself dead).
+    const bool solo = !bb_party_enabled();
+    if (!g_on.load(std::memory_order_relaxed) && !solo) return;
+    const GameSnapshot s = ReadGameState(false);
+    if (solo) HostLampRepairTick(s);
     if (!g_on.load(std::memory_order_relaxed)) return;
     const double now = Now();
-    const GameSnapshot s = ReadGameState(false);
     MapWatchTick(s, now);
     TestTick(s, now);
     if (g_boss_watch && (!s.world_up || s.loading)) BossBarReset();  // a load ends a boss fight (as the party director)
