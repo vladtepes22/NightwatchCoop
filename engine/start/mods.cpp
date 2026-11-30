@@ -925,10 +925,15 @@ fs::path BuildModsOverlay(const fs::path& game, const fs::path& out, const fs::p
     RemoveIfThere(out / nwfeatures::kSoundsOut);  // and the game's own sounds
     RemoveIfThere(out / nwfeatures::kAnimatedAttachmentsOut);  // and no attachments
     std::vector<std::pair<std::wstring, fs::path>> layers;
+    // Only the launcher's Mods folder counts. A shadPS4-style "<game>-mods" folder beside the dump is not loaded: other
+    // mod tools leave one there, and loading it unseen broke co-op with a "mods differ" refusal (NW-0fc8658).
+    fs::path side = fs::canonical(game);
+    side += L"-mods";
+    if (IsDir(side)) {
+        Log("Mods: %s next to the game folder is not loaded: only the launcher's Mods folder counts (move it there to use it)",
+            Utf8(side.filename()).c_str());
+    }
     if (enabled) {
-        fs::path legacy = fs::canonical(game);
-        legacy += L"-mods";
-        if (IsDir(legacy)) layers.emplace_back(legacy.filename().native(), legacy);
         if (IsDir(Child(mods_dir, L"dvdroot_ps4"))) {
             layers.emplace_back(mods_dir.filename().native(), mods_dir);
         } else {
