@@ -112,39 +112,15 @@ static void test_firewall_notice() {
     assert(mt.find("Fix firewall issues") != std::string::npos);  // Nightwatch: the Missing text points at the launcher's button
 }
 
-static void test_no_guests() {
-    Tracker t;
-    assert(t.HostTick(1000, 9307).empty());  // not hosting yet
-    t.HostStarted(false, false, 100);
-    assert(t.HostTick(100 + 179, 9307).empty());
-    const std::string s = t.HostTick(100 + 180, 9307);
-    assert(s.find("Nobody has reached your party") == 0 && s.find("UPnP") != std::string::npos);
-    assert(t.HostTick(100 + 200, 9307).empty());          // once
-    assert(!t.HostTick(100 + 180 + 1800, 9307).empty());  // again after a long time, still true
-    // The port is open: never.
-    Tracker open;
-    open.HostStarted(true, false, 0);
-    assert(open.HostTick(5000, 9307).empty());
-    // A VPN address in use: never.
-    Tracker vpn;
-    vpn.HostStarted(false, true, 0);
-    assert(vpn.HostTick(5000, 9307).empty());
-    // A guest reached the link: never (also later).
-    Tracker seen;
-    seen.HostStarted(false, false, 0);
-    seen.GuestOnLink();
-    assert(seen.HostTick(5000, 9307).empty());
-}
-
 static void test_guest_udp() {
     Tracker t;
     assert(t.GuestUdpUnheard("Ann", 9307, 0).empty());  // the first failure: not yet
     const std::string s = t.GuestUdpUnheard("Ann", 9307, 5);
-    assert(s.find("Ann is in the party") == 0 && s.find("BB_PARTY_LOCAL_IP") != std::string::npos);
+    assert(s.find("Ann joined, but") == 0 && s.find("Fix firewall issues") != std::string::npos);
     assert(t.GuestUdpUnheard("Ann", 9307, 10).empty() && t.GuestUdpUnheard("Ann", 9307, 15).empty());  // once
     // Another guest has its own count and notice.
     assert(t.GuestUdpUnheard("Bob", 9307, 20).empty());
-    assert(t.GuestUdpUnheard("Bob", 9307, 21).find("Bob is in the party") == 0);
+    assert(t.GuestUdpUnheard("Bob", 9307, 21).find("Bob joined, but") == 0);
     // A heard/joined guest in between resets the count: failures must be in a row.
     Tracker u;
     assert(u.GuestUdpUnheard("Cy", 9307, 0).empty());
@@ -161,7 +137,7 @@ static void test_guest_side() {
     assert(t.HostLost("203.0.113.5:9307", 0).empty());
     assert(t.HostLost("203.0.113.5:9307", 11).empty());
     const std::string s = t.HostLost("203.0.113.5:9307", 22);
-    assert(s.find("Cannot reach the host at 203.0.113.5:9307") == 0 && s.find("same VPN network") != std::string::npos);
+    assert(s.find("Cannot reach the host at 203.0.113.5:9307") == 0 && s.find("same VPN") != std::string::npos);
     for (int i = 0; i < 6; ++i) assert(t.HostLost("203.0.113.5:9307", 30 + i).empty());  // once
     // Having connected once: a later outage is not this warning.
     Tracker c;
@@ -219,7 +195,7 @@ static void test_glue_and_seam() {
     g_on = true;
     HostGuestUdpUnheard("Ann", 9307);
     HostGuestUdpUnheard("Ann", 9307);
-    assert(party::status::AlertSeq() == 2 && party::status::Snapshot().alert.find("Ann is in the party") == 0);
+    assert(party::status::AlertSeq() == 2 && party::status::Snapshot().alert.find("Ann joined, but") == 0);
     ResetForTest();
 }
 
@@ -227,7 +203,6 @@ int main() {
     test_ports_and_paths();
     test_classify();
     test_firewall_notice();
-    test_no_guests();
     test_guest_udp();
     test_guest_side();
     test_glue_and_seam();

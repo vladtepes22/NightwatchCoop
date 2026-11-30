@@ -2350,21 +2350,7 @@ void start_host(LinkConfig cfg) {
              port_open ? "port open" : !blocked.empty() ? nat::outside_name(outside) : "no open port", adv.c_str());
         if (has_code6) plog("IPv6: the Internet code carries this PC's IPv6 address (the IPv4 port is not open)");
         if (!lb) {
-            // Connection warnings: the firewall, and nobody reaching a host with no open port.
-            const bool vpn = !bbnet::vpn_in_use().empty() || env("BB_PARTY_LOCAL_IP") != nullptr;
-            connwarn::HostStarted(port_open, vpn);
-            connwarn::HostCheckFirewall(port);
-            std::thread([port] {
-                while (!stopping()) {
-                    std::this_thread::sleep_for(std::chrono::seconds(5));
-                    PartyLink* l = runtime_link();
-                    if (l) {
-                        for (const RosterEntry& e : l->roster())
-                            if (e.slot > 0 && e.connected) connwarn::HostGuestOnLink();
-                    }
-                    connwarn::HostTick(port);
-                }
-            }).detach();
+            connwarn::HostCheckFirewall(port);  // connection warnings: the firewall
         }
         {
             std::lock_guard<std::mutex> lk(r.mu);

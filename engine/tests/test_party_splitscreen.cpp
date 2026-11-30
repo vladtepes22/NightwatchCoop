@@ -39,8 +39,8 @@ static void Mapping() {
     assert(IsErrorNotice("Connection to the host lost"));
     assert(IsErrorNotice("Connection to Hunter unstable"));
     assert(IsErrorNotice("Party error: bind failed"));
-    assert(IsErrorNotice("UDP to the host is blocked: no answer"));
-    assert(IsErrorNotice("Hunter can't reach you (UDP blocked)"));
+    assert(IsErrorNotice("Can't reach the host yet: you are summoned once"));
+    assert(IsErrorNotice("Hunter can't reach you yet (firewall or router)"));
     assert(IsErrorNotice("The host did not come back"));
     assert(IsErrorNotice("Waiting for the host to come back (12 s)..."));
     assert(IsErrorNotice("Summon stuck: session restarted"));

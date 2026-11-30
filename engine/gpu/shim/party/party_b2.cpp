@@ -11613,7 +11613,7 @@ void DirectSummonTick(const GameSnapshot& s, double now) {
                     "party port since%s: nothing from its game reaches this host's party port, no summon until it does; "
                     "its signs are held too: an unreachable joiner in the room makes the members in the session leave)", slot, name.c_str(), probe ? "; probing it now" : "");
                 // Short for the toast; the log line above has the why.
-                party::status::SetLastEvent(name + " can't reach you (UDP blocked)");
+                party::status::SetLastEvent(name + " can't reach you yet (firewall or router)");
                 continue;
             }
         }

@@ -3858,9 +3858,8 @@ void UdpReachTick(State& st, PartyRole role, party::PartyLink* link, Clock::time
                         "the STUN on our party port gave it no answer); no bell or summon for it until it has one "
                         "(it retries in the background)",
                         e.name.c_str(), where.empty() ? "(test)" : where.c_str());
-                    party::status::SetLastEvent("UDP to " + e.name +
-                                                " is blocked: their game has no public UDP address yet; no summon "
-                                                "until it has one (retrying)");
+                    party::status::SetLastEvent("Can't reach " + e.name +
+                                                " yet: they are summoned once their connection gets through (still trying)");
                 } else {
                     Log("summon: %s has no public UDP endpoint of its own (its game has only the LAN address %s; no STUN "
                         "answer): summoning it at the address we hear it from (connect-back)",
@@ -3871,7 +3870,7 @@ void UdpReachTick(State& st, PartyRole role, party::PartyLink* link, Clock::time
         for (const std::string& n : st.unreach_noted) {
             if (std::find(names.begin(), names.end(), n) == names.end()) {
                 Log("summon: %s has a public UDP endpoint now (its STUN answered)", n.c_str());
-                if (UnreachableHold()) party::status::SetLastEvent("UDP to " + n + " works again: summoning");
+                if (UnreachableHold()) party::status::SetLastEvent(n + " can be reached again: summoning them");
                 st.rung_ever = false;
             }
         }
@@ -3903,11 +3902,11 @@ void UdpReachTick(State& st, PartyRole role, party::PartyLink* link, Clock::time
         if (blocked) {
             Log("summon: UDP to the host is blocked: the host's party port gives no STUN answer, so this game has no "
                 "public UDP address; no bell until it answers (retrying every 40 s)");
-            party::status::SetLastEvent("UDP to the host is blocked: no answer from the host's party port; no summon "
-                                        "until it answers (retrying)");
+            party::status::SetLastEvent("Can't reach the host yet: you are summoned once the connection gets through "
+                                        "(still trying)");
         } else {
             Log("summon: UDP to the host works again (STUN answered): ringing resumes");
-            party::status::SetLastEvent("UDP to the host works again: joining");
+            party::status::SetLastEvent("The host can be reached again: joining");
             st.rung_ever = false;
         }
     }
