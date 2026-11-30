@@ -400,6 +400,9 @@ def plan(slots, candidates, sizes, groups, group_limits, seed, options, animatio
     if norm["scorched_beast"] and not _in_play(BY_KEY["lesser_demon"], index, norm):
         norm["scorched_beast"] = 0  # no Scorched Beast in the inputs (user: then the option does nothing)
         skipped["scorched_beast"] = "no Scorched Beast in the inputs (needs Nocturne v5.0.0 or later)"
+    if norm["cainhurst_king"] and not _in_play(BY_KEY["cainhurst_king"], index, norm):
+        norm["cainhurst_king"] = 0  # no Cainhurst King in the inputs (user: then the option does nothing)
+        skipped["cainhurst_king"] = "no Cainhurst King in the inputs (needs Nocturne v7.0.0 or later)"
     moon_two = FIGHTS.get(MOON) is MOON_PRESENCE_TWO and MOON_TWO in index  # helpers.found_mod_fights found her
     if norm["moon_presence_two"] and not moon_two:
         norm["moon_presence_two"] = 0  # the world of it off

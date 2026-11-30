@@ -15,8 +15,8 @@ STEMS = ("m21_00", "m21_01", "m22_00", "m23_00", "m24_00", "m24_01", "m24_02", "
 # Every part of a boss fight (bodies, extras, HP pools; arenas.py): pinned in the census, the planner alone gives a body a
 # boss, by this world's modes. A fight's escorts (One Reborn's bell maidens) are pinned too unless an option frees them.
 BOSS_ENTITIES = frozenset(arenas.BY_ENTITY)
-# the one-body arenas of round 1 (no extras), kept as a name for older callers
-ONE_BODY_ARENAS = frozenset(a.bodies[0] for a in arenas.ARENAS if a.kind == arenas.SOLO and a.fighters and not a.extras)
+# the one-body arenas of round 1 (no extras) of the game alone (a base mod's fight is no always-moving boss), kept as a name for older callers
+ONE_BODY_ARENAS = frozenset(a.bodies[0] for a in arenas.ARENAS_OF_GAME if a.kind == arenas.SOLO and a.fighters and not a.extras)
 ESCORT = "escort"  # the kept reason of an escort whose row is otherwise free: bell_maidens 1/2 frees it (planner)
 # The Shadows' summoned snakes (user, 8 Nov): with option shadows_summons off nothing is summoned (generate._no_summons);
 # on, the summons are random enemies. Their row joins the pool either way. {entity: the marker SpEffect their summon event wants}. DATA m27 12704807 (run per

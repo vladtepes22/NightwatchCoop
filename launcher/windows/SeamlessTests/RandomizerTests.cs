@@ -152,6 +152,39 @@ internal static class RandomizerTests
         }
         finally { Directory.Delete(noMods, true); }
         ScorchedBeast();
+        CainhurstKing();
+    }
+
+    /// <summary>Option cainhurst_king's row: a ticked mod must place entity 2500820 of model c2310 in its m25 map (the model
+    /// name is stored as UTF-16, as the map stores it).</summary>
+    private static void CainhurstKing()
+    {
+        var mods = Path.Combine(Path.GetTempPath(), "seamless-king-" + Guid.NewGuid().ToString("N"));
+        void Map(string mod, string stem, int entity, string? model)
+        {
+            var dir = Path.Combine(mods, mod, "dvdroot_ps4", "map", "MapStudio");
+            Directory.CreateDirectory(dir);
+            var data = new byte[64];
+            BitConverter.GetBytes(entity).CopyTo(data, 20);
+            if (model != null) Encoding.Unicode.GetBytes(model).CopyTo(data, 32);
+            File.WriteAllBytes(Path.Combine(dir, stem + ".msb.dcx"), data);
+        }
+        try
+        {
+            Check(!Randomizer.HasCainhurstKing(mods, Array.Empty<string>()), "no mods ticked: no Cainhurst King");
+            Map("nocturne", "m25_00_00_00", Randomizer.CainhurstKingEntity, "c2310");
+            Check(Randomizer.HasCainhurstKing(mods, new[] { "missing", "nocturne" }), "a mod whose m25 map places the Cainhurst King has him");
+            Map("older", "m25_00_00_00", Randomizer.CainhurstKingEntity + 1, "c2310");
+            Check(!Randomizer.HasCainhurstKing(mods, new[] { "older" }), "an m25 map without his entity id has no Cainhurst King");
+            Map("other model", "m25_00_00_00", Randomizer.CainhurstKingEntity, "c2320");
+            Check(!Randomizer.HasCainhurstKing(mods, new[] { "other model" }), "his entity id on another model (an older world's helper) does not count");
+            Map("other map", "m26_00_00_00", Randomizer.CainhurstKingEntity, "c2310");
+            Check(!Randomizer.HasCainhurstKing(mods, new[] { "other map" }), "his id in another map does not count");
+            if (Environment.GetEnvironmentVariable("SAVEEDIT_NOCTURNE") is { Length: > 0 } real && Directory.Exists(real) &&
+                Path.GetFileName(real).StartsWith("Nocturne v7", StringComparison.Ordinal))
+                Check(Randomizer.PlacesCainhurstKing(real), "the real Nocturne 7 build places the Cainhurst King: " + Path.GetFileName(real));
+        }
+        finally { Directory.Delete(mods, true); }
     }
 
     /// <summary>Option scorched_beast's row: a ticked mod must place entity 2300820 in its m23 map.</summary>
@@ -203,7 +236,7 @@ internal static class RandomizerTests
                   options.TreasureByType == (I("treasure_by_type") == 1) &&
                   options.ChaliceMaterials == (I("chalice_materials") == 1) &&
                   options.Scaling == (I("scaling") switch { 1 => "off", 2 => "fixed", _ => "slot" }) &&
-                  options.Rewards == (I("rewards") == 1 ? "replacement" : "slot") &&
+                  options.Rewards == (I("rewards") == 1 ? "replacement" : "slot") && options.CainhurstKing == (I("cainhurst_king") == 1) &&
                   options.Exclude.SequenceEqual(o["exclude"]!.AsArray().Select(x => x!.GetValue<int>())) &&
                   (options.IncludeOnly ?? Array.Empty<int>()).SequenceEqual(o["include_only"]!.AsArray().Select(x => x!.GetValue<int>())), "a code fills the page's options: " + name);
             var expectHidden = o["area_chance"]!.AsArray().Count > 0 || I("oops_all") != 0 || I("fixed_effect") != 0 || I("variety") != 0 ||

@@ -91,7 +91,7 @@ class Table(unittest.TestCase):
     def test_the_option_is_53_and_late(self):
         import seedcode
         self.assertEqual(seedcode._BY_ID[53][1:], (OPTION, "int", 0))
-        self.assertEqual(seedcode.BOOL_OPTIONS_R2[-1], OPTION)  # appended: older codes keep their bits
+        self.assertEqual(seedcode.BOOL_OPTIONS_R2[-2], OPTION)  # appended: older codes keep their bits
         self.assertIn(53, seedcode.EXTRAS)
         self.assertEqual(seedcode.LATE_OPTIONS[OPTION], 0)
         a, b = {"boss_swap": 1}, {"boss_swap": 1, OPTION: 0}

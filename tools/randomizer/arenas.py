@@ -143,6 +143,13 @@ ARENAS = (
                 "2302820, 12304820); 2300821 c5501 the second head, carried on the body's dummy poly 100 by 12304823, immortal, "
                 "its damage linked to the body, killed with him by 12301820; the Cinder Orb and the echoes come from 12301820 "
                 "(2003[4], 2003[12]), the arena's, not the body's"),
+    Arena("cainhurst_king", "m25_00", SOLO, (2500820,), (12501820, 12504820), None,
+          option="cainhurst_king", model="c2310",
+          notes="Nocturne v7.0.0 (DATA, its m25 events): the cut King in Blue in the Cainhurst dining hall, one body; the fight "
+                "starts from the hall's own events (12504831/33/36/38 set 12504820 from the chairs), 12504822 holds his AI, "
+                "dopes him and shows his bar (231010) once 12504820 is on; 12501820 ends it on his death and gives the "
+                "echoes (2003[12]) and King's Grudge (2003[4]) as the arena's, not the body's; 12504850-12504852 are the "
+                "hall's music and the servants' mute"),
 )
 
 # Option bosses_as_enemies (user, 7 Nov: "bosses can replace enemies"): the fighters (by fighter key) that never stand in an
