@@ -38,7 +38,8 @@ namespace BloodborneLauncher.Views
         private readonly HashSet<string> _picked = new();
         private readonly CheckBox _allBox = TickBox(L.T("Select all mods"));
         private readonly List<FrameworkElement> _rows = new();
-        private readonly Border _dropLine = new() { Height = 2, Margin = new Thickness(24, -3, 0, -3), IsHitTestVisible = false };
+        private readonly List<Border> _shades = new(); // one per row: the grey layer over the mod a drag is on
+        private Grid? _header;
         private readonly Wpf.Ui.Controls.TextBox? _nameBox;
         private readonly Button? _merge;
         private readonly TextBlock? _mergeStatus;
@@ -69,12 +70,11 @@ namespace BloodborneLauncher.Views
                 }),
                 IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.ModsDir(S))),
                 IconButton(SymbolRegular.ArrowClockwise24, L.T("Refresh the list"), (_, _) => RefreshMods())), out _modsHint));
-            Body.Children.Add(ListHeader());
+            Body.Children.Add(_header = ListHeader());
             Body.Children.Add(_modList);
-            _dropLine.SetResourceReference(Border.BackgroundProperty, "AccentTextFillColorPrimaryBrush");
             _modList.AllowDrop = true;
             _modList.DragOver += (_, e) => DragOverList(e);
-            _modList.DragLeave += (_, _) => _modList.Children.Remove(_dropLine);
+            _modList.DragLeave += (_, _) => Shade(-1);
             _modList.Drop += (_, e) => DropOnList(e);
 
             if (Merger.Supported)
@@ -331,6 +331,9 @@ namespace BloodborneLauncher.Views
         {
             var read = ++_modReads;
             var dir = GameEnvironment.ModsDir(S);
+            // The default folder is made so players have a place to drop mods; a picked folder that is gone stays gone.
+            if (S.Str("mods_dir") is not { Length: > 0 })
+                try { Directory.CreateDirectory(dir); } catch (Exception) { }
             List<Mods.Entry> mods;
             Dictionary<string, List<Mods.Conflict>> clashes;
             Dictionary<string, ModFeatureManifest.Verdict> manifests;
@@ -473,6 +476,7 @@ namespace BloodborneLauncher.Views
             _modsShown = ModsKey();
             _modList.Children.Clear();
             _rows.Clear();
+            _shades.Clear();
             var mine = (Switching ?? CuratedMods.Mode(S)) == "my";
             var listed = Enumerable.Range(0, _mods.Count).Where(i => Listed(_mods[i])).ToList();
             for (var at = 0; at < listed.Count; at++)
@@ -494,7 +498,7 @@ namespace BloodborneLauncher.Views
                     SaveMods();
                     RefreshClashes();
                 };
-                // The grip starts the drag; the list shows a line where the mod will land.
+                // The grip starts the drag; the mod under the pointer turns grey, and the half the pointer is on says above or below.
                 var grip = new Border
                 {
                     Child = new SymbolIcon { Symbol = SymbolRegular.ReOrderDotsVertical24, FontSize = 18 }, Background = Brushes.Transparent,
@@ -505,26 +509,45 @@ namespace BloodborneLauncher.Views
                 {
                     e.Handled = true;
                     DragDrop.DoDragDrop(grip, new DataObject(DragFormat, row), DragDropEffects.Move);
-                    _modList.Children.Remove(_dropLine);
+                    Shade(-1);
                 };
                 var number = new TextBlock { Text = (at + 1).ToString(CultureInfo.CurrentCulture), Width = OrderWidth, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
                 var clash = ClashText(mod);
                 var card = Card(SymbolRegular.Box24, mod.Name, clash.Length > 0 ? clash : null, Row(grip, number, toggle), out _);
                 var line = Line(tick, card);
+                var shade = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(0x55, 0x9A, 0x9A, 0x9A)), CornerRadius = new CornerRadius(14),
+                    IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+                };
+                Grid.SetColumn(shade, 1);
+                line.Children.Add(shade);
+                _shades.Add(shade);
                 _rows.Add(line);
                 _modList.Children.Add(line);
             }
+            if (_header != null) _header.Visibility = listed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             SyncMerge();
         }
 
-        /// <summary>The place a dragged mod would land at: before the first row whose middle is under the pointer, else last.</summary>
-        private int DropSlot(DragEventArgs e)
+        /// <summary>The mod a drag is on (the first whose bottom is below the pointer, else the last) and where the dragged mod
+        /// lands: before it when the pointer is on its upper half, after it on the lower half.</summary>
+        private (int Row, int Slot) DropTarget(DragEventArgs e)
         {
             var y = e.GetPosition(_modList).Y;
             for (var i = 0; i < _rows.Count; i++)
-                if (y < _rows[i].TranslatePoint(new Point(0, _rows[i].ActualHeight / 2), _modList).Y) return i;
-            return _rows.Count;
+            {
+                var top = _rows[i].TranslatePoint(new Point(0, 0), _modList).Y;
+                if (y < top + _rows[i].ActualHeight) return (i, y < top + _rows[i].ActualHeight / 2 ? i : i + 1);
+            }
+            return (_rows.Count - 1, _rows.Count);
+        }
+
+        /// <summary>Greys the row at <paramref name="row"/> only (-1: none).</summary>
+        private void Shade(int row)
+        {
+            for (var i = 0; i < _shades.Count; i++) _shades[i].Visibility = i == row ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void DragOverList(DragEventArgs e)
@@ -532,15 +555,8 @@ namespace BloodborneLauncher.Views
             e.Handled = true;
             e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move : DragDropEffects.None;
             if (e.Effects == DragDropEffects.None) return;
-            var slot = DropSlot(e);
-            var target = slot < _rows.Count ? _rows[slot] : null;
-            var at = _modList.Children.IndexOf(_dropLine);
-            var next = at >= 0 && at + 1 < _modList.Children.Count ? _modList.Children[at + 1] : null;
-            if (at < 0 || next != target)
-            {
-                _modList.Children.Remove(_dropLine);
-                _modList.Children.Insert(target == null ? _modList.Children.Count : _modList.Children.IndexOf(target), _dropLine);
-            }
+            var (row, _) = DropTarget(e);
+            Shade(e.Data.GetData(DragFormat) is int from && from == row ? -1 : row); // on itself the drop does nothing
             // A drag does not scroll the page by itself.
             var top = e.GetPosition(Scroller).Y;
             if (top < 40) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset - 14);
@@ -550,8 +566,8 @@ namespace BloodborneLauncher.Views
         private void DropOnList(DragEventArgs e)
         {
             e.Handled = true;
-            var slot = DropSlot(e);
-            _modList.Children.Remove(_dropLine);
+            var (_, slot) = DropTarget(e);
+            Shade(-1);
             if (e.Data.GetData(DragFormat) is int from) MoveTo(from, slot);
         }
 
