@@ -158,8 +158,6 @@ ENEMY_OUT = {
     "one_reborn": "its upper body and caster are separate parts, its HP an arena pool (helpers.py)",
     "orphan_2": "phase two commands its bullet dummy 3600803, a part of its arena (helpers.py)",
     "lesser_demon": "his head is a separate part (helpers.py) and his arena is a walk-in set-up the plain row lacks",
-    "blood_starved_beast": "LIKELY like its model's other row (gamedata.HOME_ONLY_MODELS, LIVE 6 Nov): placed away from home "
-                           "it sees the player but never attacks",
 }
 
 ARENAS_OF_GAME = tuple(a for a in ARENAS if a.option is None)  # the fights the game itself has (tests of the game alone)

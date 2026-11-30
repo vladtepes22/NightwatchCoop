@@ -72,13 +72,11 @@ NPC_ENTITIES = {
     3500911: "c4160, m35_00 (talk 350512, NPC think 6560; flags 1750-1769)",
     3600920: "c4051, the Fishing Hamlet Priest, m36_00 (talk 360507; flags 1770-1789)",
 }
-# Kinds that do not fight away from home (LIVE, user, 6 Nov): placed elsewhere they see the player and flinch when hit
-# but never attack. They are no replacement elsewhere; their own slots stay free like any other. Cause NOT found offline
-# (rows, think fields, scripts, luainfo/luagnl registration all match kinds that do fight); the Blood-starved Beast row
-# 209010 is the pool's only one on team 24 (the others 23).
+# Kinds that are never a replacement elsewhere (user, 30 Nov, for 0.3.4: the Wandering Nightmares); their own slots stay
+# free like any other.
 HOME_ONLY_MODELS = {
-    "c2090": "Blood-starved Beast (its normal placement m34_00 3400650, row 209010)",
-    "c2130": "Cainhurst Bloodlicker (rows 213500 / 213510)",
+    "c1180": "Wandering Nightmare, small (Hemwick Charnel Lane)",
+    "c1190": "Wandering Nightmare (Nightmare Frontier)",
 }
 # The human model c0000: a hunter that talks (an MSB talk id), has a name (NpcParam nameId > 0: Alfred, Valtr, Henriett,
 # Yamamura, the Madaras twin ...) or is named by an event that writes NPC quest flags (2003[22], 1000-1999) is an NPC and
