@@ -217,8 +217,8 @@ internal static class Program
         Require(button.MouseOverBackground is SolidColorBrush { Color.A: >= 0xB0 }, look + ": action button hover is see-through");
     }
 
-    /// <summary>The Randomizer page on a fixture Mods folder (one world, one plain mod): as it opens (on Play, since a world
-    /// is there), then Create world new, with a pasted code (rows locked), with every section open, and the spoiler window. Nothing outside the output folder is written.</summary>
+    /// <summary>The Mods page on a fixture Mods folder (three mods): the merge ticks, select all, the Merge button, and a
+    /// drop that changes the load order. Nothing outside the output folder is written.</summary>
     private static void MergeShots(string output)
     {
         Environment.SetEnvironmentVariable("BB_LAUNCHER_CONFIG_DIR", Path.Combine(output, "fixture-config"));
@@ -226,11 +226,19 @@ internal static class Program
         var mods = Path.Combine(output, "fixture-mods");
         foreach (var name in new[] { "Nocturne", "Vacuous Rite", "Param tweaks" }) Directory.CreateDirectory(Path.Combine(mods, name, "dvdroot_ps4"));
         settings.Set("mods_dir", mods);
+        // The merger part shows only with the merger tool and a Python beside the port.
+        var port = Path.Combine(output, "fixture-port");
+        Directory.CreateDirectory(Path.Combine(port, "merger", "source"));
+        Directory.CreateDirectory(Path.Combine(port, "seamless", "python"));
+        File.WriteAllText(Path.Combine(port, "merger", "source", "merger.py"), "");
+        File.WriteAllText(Path.Combine(port, "seamless", "python", "python.exe"), "");
+        Paths.PortDir = port;
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var page = new MergePage();
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext()); // awaits come back to this thread, as in the app
+        var page = new ModsPage();
         typeof(LauncherPage).GetMethod("Sectionize", flags)!.Invoke(page, null);
         page.OnShown();
-        var add = typeof(MergePage).GetMethod("AddLine", flags)!;
+        var add = typeof(ModsPage).GetMethod("AddLine", flags)!;
         foreach (var line in new[]
         {
             "INFO 3 mods, game files read from the game folder", "MERGED param/GameParam/EquipParamWeapon.parambnd.dcx: 214 rows from 2 mods",
@@ -242,15 +250,32 @@ internal static class Program
         var root = new Border { Child = content, Width = 860, Height = 1000 };
         root.SetResourceReference(Border.BackgroundProperty, "DialogBackgroundBrush");
         root.SetResourceReference(TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+        // The mods folder is read on a worker thread: 3 mod ticks and the select-all box once it is drawn.
+        List<System.Windows.Controls.CheckBox> ticks = new();
+        for (var until = DateTime.UtcNow.AddSeconds(20); ticks.Count != 4 && DateTime.UtcNow < until; Thread.Sleep(10))
+        {
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Layout(root, 860, 1000);
+            ticks = Descendants(root).OfType<System.Windows.Controls.CheckBox>().ToList();
+        }
+        Require(ticks.Count == 4, "one merge tick per mod and the select-all box");
+        var merge = (Wpf.Ui.Controls.Button)typeof(ModsPage).GetField("_merge", flags)!.GetValue(page)!;
+        var click = new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent);
+        ((Wpf.Ui.Controls.TextBox)typeof(ModsPage).GetField("_nameBox", flags)!.GetValue(page)!).Text = "My merge";
+        Require(!merge.IsEnabled, "no ticked mod: Merge is off");
+        ticks[0].IsChecked = true; ticks[0].RaiseEvent(click); // select all
         Layout(root, 860, 1000);
-        var toggles = Descendants(root).OfType<Wpf.Ui.Controls.ToggleSwitch>().ToList();
-        Require(toggles.Count == 3, "one include switch per mod");
-        toggles[0].IsChecked = true; toggles[2].IsChecked = true;
-        foreach (var t in toggles.Where(t => t.IsChecked == true)) t.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        ((Wpf.Ui.Controls.TextBox)typeof(MergePage).GetField("_nameBox", flags)!.GetValue(page)!).Text = "My merge";
-        var merge = (Wpf.Ui.Controls.Button)typeof(MergePage).GetField("_merge", flags)!.GetValue(page)!;
+        ticks = Descendants(root).OfType<System.Windows.Controls.CheckBox>().ToList();
+        Require(ticks.Count == 4 && ticks.All(t => t.IsChecked == true), "select all ticks every mod");
+        ticks[2].IsChecked = false; ticks[2].RaiseEvent(click);
+        Require(ticks[0].IsChecked == null, "some mods ticked: the select-all box is in between");
         Require(merge.IsEnabled, "two mods and a name enable Merge");
+        // A drag's drop: the first mod to the end; the numbers follow, the ticks stay with their mods.
+        typeof(ModsPage).GetMethod("MoveTo", flags)!.Invoke(page, new object[] { 0, 3 });
         Layout(root, 860, 1000);
+        var saved = Mods.Load(mods).Select(m => m.Name).ToList();
+        Require(saved.Count == 3 && saved[2] == "Nocturne", "the dropped mod is last in mods.json: " + string.Join(", ", saved));
+        Require(Descendants(root).OfType<Wpf.Ui.Controls.ToggleSwitch>().Count() == 3, "one on/off switch per mod");
         Render(root, 860, 1000, 1, Path.Combine(output, "merge.png"));
     }
 

@@ -69,7 +69,12 @@ class BossEvents(unittest.TestCase):
             others = {e: events.instructions(e) for e in events.event_ids() if e != intro}
             self.assertEqual(boss_events.retry_starts(events, {arena}), [(arena, intro)])
             again = Emevd(events.bytes())
-            self.assertEqual(again.instructions(intro), [(2003, 2, (intro, 1))])
+            # what vanilla runs on a second attempt (the boss's dead check), then the event marks itself done
+            dead = {2300800: 12301800, 2400800: 12401800, 3300800: 13301800, 3400850: 13401850}.get(arena)
+            ahead = [(1003, 2, (256, dead))] if dead else []
+            if arena == 2400800:  # Vicar Amelia's praying human (object 2400801) leaves, as on a second attempt
+                ahead.append((2005, 3, (2400801, 0)))
+            self.assertEqual(again.instructions(intro), ahead + [(2003, 2, (intro, 1))], arena)
             self.assertEqual({e: again.instructions(e) for e in again.event_ids() if e != intro}, others)
         self.assertEqual(boss_events.retry_starts(self._events("m21_00"), {2100800, 2100810}), [])
         self.assertIsNone(boss_events.intro_event(self._events("m32_00"), 3200800))  # no fog wall: a walk-in

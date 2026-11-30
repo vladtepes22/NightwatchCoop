@@ -91,6 +91,9 @@ BODY_PHASES = {2410811: (12414809,)}
 # A second-attempt start that keeps these lines of the first-meeting event (DATA m27: the three Shadows warp to their
 # places, the intro SFX goes).
 RETRY_KEEP = {12701802: (2, 3, 4, 5)}
+# [end, on, this event]: a first-meeting event ends here once its own flag is on; the lines before it are what a second
+# attempt runs (DATA m24_00 12401802: Vicar Amelia's praying human, object 2400801, goes; m35 13501851: two map sounds go)
+END_IF_DONE = (1003, 2, (65792, 0))
 
 
 # A fight's defeat event is never a phase of its body (DATA Nocturne v6.1.0 m21: 12101850 tests the Moon Presence's HP and
@@ -391,15 +394,18 @@ def _swapped_arenas(entities):
 
 
 def retry_starts(events, entities):
-    """Each swapped arena opens as on a second attempt: its first-meeting event (arenas.py) only marks itself done, so
-    the fog wall stands, the new boss waits at its place in the map, and passing the fog starts the fight. Returns
+    """Each swapped arena opens as on a second attempt: its first-meeting event (arenas.py) runs only what vanilla runs
+    on one (the lines before its END_IF_DONE: the dead check, set pieces of the first meeting going) and marks itself
+    done, so the fog wall stands, the new boss waits at its place in the map, and passing the fog starts the fight. Returns
     [(body, event)]."""
     done = []
     for arena, entity in sorted(_swapped_arenas(entities).items(), key=lambda kv: kv[1]):
         if arena.intro not in events.index:
             continue
         body = events.instructions(arena.intro)
-        kept = [(b, i, list(w)) for k, (b, i, w) in enumerate(body) if k in RETRY_KEEP.get(arena.intro, ())]
+        done_at = next((k for k, (b, i, w) in enumerate(body) if (b, i, tuple(w)) == END_IF_DONE), 0)
+        keep = set(range(done_at)) | set(RETRY_KEEP.get(arena.intro, ()))
+        kept = [(b, i, list(w)) for k, (b, i, w) in enumerate(body) if k in keep]
         events.set_body(arena.intro, kept + [(SET_FLAG[0], SET_FLAG[1], [arena.intro, 1])])
         done.append((entity, arena.intro))
     return done
