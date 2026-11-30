@@ -22,7 +22,7 @@ namespace BloodborneLauncher.Views
             _tabs = new Segmented(Sections.Select(s => new Choice(s.Label, s.Key)).ToArray())
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Width = Sections.Length * 104,
+                MinWidth = Sections.Length * 104, // grows to the longest label (translations); the tabs stay equal
                 Margin = new Thickness(0, 6, 0, 2),
             };
             _tabs.Changed += Open;
