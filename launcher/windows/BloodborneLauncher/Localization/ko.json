@@ -2502,6 +2502,8 @@
   "Nocturne": "Nocturne",
   "My mods": "내 모드",
   "Downloading Nocturne: {0}%": "Nocturne 다운로드 중: {0}%",
+  "Downloading Nocturne…": "Nocturne 다운로드 중…",
+  "Installing Nocturne…": "Nocturne 설치 중…",
   "Nocturne is not installed and its download could not be reached: {0}": "Nocturne이 설치되어 있지 않고 다운로드에 연결할 수 없습니다: {0}",
   "Nocturne is not installed and no download is set up.": "Nocturne이 설치되어 있지 않고 다운로드도 설정되어 있지 않습니다.",
   "Nocturne {0} is downloaded once ({1} MB) and kept in your mods folder. Continue?": "Nocturne {0}을(를) 한 번 다운로드({1} MB)하여 모드 폴더에 보관합니다. 계속할까요?",

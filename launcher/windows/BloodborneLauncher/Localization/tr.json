@@ -2502,6 +2502,8 @@
   "Nocturne": "Nocturne",
   "My mods": "Modlarım",
   "Downloading Nocturne: {0}%": "Nocturne indiriliyor: %{0}",
+  "Downloading Nocturne…": "Nocturne indiriliyor…",
+  "Installing Nocturne…": "Nocturne kuruluyor…",
   "Nocturne is not installed and its download could not be reached: {0}": "Nocturne kurulu değil ve indirmesine ulaşılamadı: {0}",
   "Nocturne is not installed and no download is set up.": "Nocturne kurulu değil ve bir indirme ayarlanmamış.",
   "Nocturne {0} is downloaded once ({1} MB) and kept in your mods folder. Continue?": "Nocturne {0} bir kez indirilir ({1} MB) ve mod klasöründe tutulur. Devam edilsin mi?",

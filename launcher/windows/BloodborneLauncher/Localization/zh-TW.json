@@ -2509,6 +2509,8 @@
   "Nocturne": "Nocturne",
   "My mods": "我的模組",
   "Downloading Nocturne: {0}%": "正在下載 Nocturne：{0}%",
+  "Downloading Nocturne…": "正在下載 Nocturne…",
+  "Installing Nocturne…": "正在安裝 Nocturne…",
   "Nocturne is not installed and its download could not be reached: {0}": "尚未安裝 Nocturne，且無法連線到其下載位址：{0}",
   "Nocturne is not installed and no download is set up.": "尚未安裝 Nocturne，也沒有設定下載。",
   "Nocturne {0} is downloaded once ({1} MB) and kept in your mods folder. Continue?": "Nocturne {0} 只會下載一次（{1} MB），並保存在你的模組資料夾中。要繼續嗎？",

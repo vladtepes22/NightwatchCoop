@@ -2502,6 +2502,8 @@
   "Nocturne": "Nocturne",
   "My mods": "マイMOD",
   "Downloading Nocturne: {0}%": "Nocturneをダウンロード中：{0}%",
+  "Downloading Nocturne…": "Nocturneをダウンロード中…",
+  "Installing Nocturne…": "Nocturneをインストール中…",
   "Nocturne is not installed and its download could not be reached: {0}": "Nocturneがインストールされておらず、ダウンロード先にも接続できませんでした：{0}",
   "Nocturne is not installed and no download is set up.": "Nocturneがインストールされておらず、ダウンロードも設定されていません。",
   "Nocturne {0} is downloaded once ({1} MB) and kept in your mods folder. Continue?": "Nocturne {0} を一度だけダウンロード（{1} MB）し、MODフォルダーに保存します。続行しますか？",
