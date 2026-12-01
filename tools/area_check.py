@@ -166,6 +166,7 @@ def game_env(root, log, spec, extra):
         'BB_PRECISE_PACING': '1', 'BB_IMAGE_WRITEBACK_GC': '1', 'BB_OCCLUSION': '0', 'BB_FAST_LOADING': '1',
         'BB_HOT_PAGES': '2', 'BB_GUEST_IN_PLACE': '1', 'BB_NATIVE_CALLS': '1', 'BB_AUDIO_THREAD_PRIORITY': '0',
         'BB_LOG_FILE': str(log), 'BB_AREA_CHECK': spec,
+        'BB_BACKGROUND_FPS': '0',  # no 30 FPS limit when the window loses focus
         'BB_REFLEX': 'off',  # bbhost has no Reflex: off, so both engines queue frames the same way
     })
     env.update(extra)
