@@ -54,6 +54,10 @@ class Layout:
                 if byte < row_size:
                     self.by_byte[byte].append(index)
 
+    def unit(self, name):
+        """The unit of a paramdef field by name, or None (no such field, or the word fallback)."""
+        return next((u for u in self.units if u.name == name), None) if self.exact else None
+
     def touched(self, diff_bytes):
         """Indices of the units that overlap a non-zero byte of `diff_bytes`, in row order."""
         seen = []
@@ -317,9 +321,14 @@ def merge_param(label_table, vanilla, mods, report, paramdefs, item_name=None):
         out_rows.append((row_id, row_int.to_bytes(len(vbody), "little"), ref))
 
     placed = []
+    shop = (label_table.split(" ")[-1] == "ShopLineupParam" and layout.unit("equipId") is not None and
+            layout.unit("equipType") is not None)
+    used = {row_id for row_id, _, _ in out_rows} | {key[0] for key in new_order}
     for key in sorted(new_order):
         versions = new_rows[key]
         mod, body, text = versions[-1]
+        if shop and key[1] == 0:
+            versions = keep_shop_rows(label_table, key, versions, used, placed, layout, lookup, report)
         distinct = []
         for version in versions:
             if not any(version[1:] == d[1:] for d in distinct):
@@ -336,7 +345,9 @@ def merge_param(label_table, vanilla, mods, report, paramdefs, item_name=None):
             what = ", ".join(u.name for u in fields[:6])
             if len(fields) > 6:
                 what += " and %d more" % (len(fields) - 6)
-            if len(fields) <= 3:  # few fields: each mod's values of them
+            if shop:  # a shop slot no free id could take: each mod's item
+                shown = [(m, "adds %s" % shop_item(layout, body, lookup)) for m, body, _ in versions]
+            elif len(fields) <= 3:  # few fields: each mod's values of them
                 shown = []
                 for m, body, _ in versions:
                     value = int.from_bytes(body, "little")
@@ -344,8 +355,9 @@ def merge_param(label_table, vanilla, mods, report, paramdefs, item_name=None):
             else:
                 shown = [(m, "adds it") for m, _, _ in versions]
             report.conflict("%s (a new row; the versions differ in %s)" % (place, what), shown, mod)
-        taken += 1
         placed.append((key, body, text))
+    taken += len(placed)
+    placed.sort(key=lambda p: p[0])
     insert_all_new(out_rows, placed)
     if name_clashes:
         shown = ", ".join("%d" % k[0] + (" #%d" % (k[1] + 1) if k[1] else "") for k in name_clashes[:8])
@@ -356,6 +368,45 @@ def merge_param(label_table, vanilla, mods, report, paramdefs, item_name=None):
                         " and %d more" % (len(name_clashes) - 8) if len(name_clashes) > 8 else ""))
     base.rows = out_rows
     return base.write(), taken
+
+
+_EQUIP_TABLE = {0: "EquipParamWeapon", 1: "EquipParamProtector", 2: "EquipParamAccessory", 3: "EquipParamGoods"}
+
+
+def shop_item(layout, body, lookup):
+    """What a ShopLineupParam row sells: the item's English name, else "item <equipId>"."""
+    value = int.from_bytes(body, "little")
+    equip_id, equip_type = (layout.unit(n).value(value) for n in ("equipId", "equipType"))
+    equip_id -= (1 << 32) if equip_id >= 1 << 31 else 0
+    table = _EQUIP_TABLE.get(equip_type)
+    return (lookup(table, equip_id) if table else None) or "item %d" % equip_id
+
+
+def keep_shop_rows(label_table, key, versions, used, placed, layout, lookup, report):
+    """Two mods add different new rows at one ShopLineupParam id: a shop lists every row of its id range (the Bath
+    Messenger 100000-109999, the chalice merchants 200 ids a block), so instead of one item winning, each earlier mod's
+    row moves to the next id no row uses in the same hundred. Moved rows go to `placed`; returns the versions left at
+    `key` (all of them when no id is free: then the usual conflict)."""
+    winner = versions[-1]
+    moving = []
+    for version in versions[:-1]:
+        if version[1] != winner[1] and not any(version[1] == m[1] for m in moving):
+            moving.append(version)
+    if not moving:
+        return versions
+    free = [i for i in range(key[0] + 1, key[0] - key[0] % 100 + 100) if i not in used]
+    if len(free) < len(moving):
+        return versions
+    moves = []
+    for (mod, body, text), new_id in zip(moving, free):
+        used.add(new_id)
+        placed.append(((new_id, 0), body, text))
+        moves.append("%s's %s goes to row %d" % (mod, shop_item(layout, body, lookup), new_id))
+    report.info("%s (a new row): %s, %s adds %s: %s kept, %s (a shop lists every row of its range)" % (
+        place_of(label_table, key, None),
+        ", ".join("%s adds %s" % (m, shop_item(layout, b, lookup)) for m, b, _ in moving), winner[0],
+        shop_item(layout, winner[1], lookup), "both" if len(moving) == 1 else "all", "; ".join(moves)))
+    return [v for v in versions if v[1] == winner[1]]
 
 
 def insert_new(rows, key, body, text):

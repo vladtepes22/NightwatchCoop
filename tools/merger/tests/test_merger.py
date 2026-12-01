@@ -54,6 +54,32 @@ class ParamTests(unittest.TestCase):
         out, _ = merge_param("Test", vanilla, mods, report, defs())
         return out, report
 
+    def test_shop_rows_added_at_one_id_are_all_kept(self):
+        """Two mods each add a new shop row at the first id after the game's: the earlier mod's row moves to the next id
+        free in that hundred, and the log names both items."""
+        shop_type, size = "SHOP_LINEUP_PARAM", 8
+        fields = [("s32", "equipId", 4), ("s16", "value", 2), ("u8", "equipType", 1), ("u8", "pad", 1)]
+        shop_defs = Paramdefs(synth.bnd([(0, "N:\\x\\Shop.paramdef", synth.paramdef(shop_type, fields))]))
+
+        def item(equip_id, value=100):
+            return struct.pack("<ihBx", equip_id, value, 3)
+        vanilla = synth.param(shop_type, size, [(100000, item(1000), "v"), (100001, item(1001), "v")])
+        a = synth.param(shop_type, size, [(100000, item(1000), "v"), (100001, item(1001), "v"),
+                                          (100002, item(3020), "chunk")])
+        b = synth.param(shop_type, size, [(100000, item(1000), "v"), (100001, item(1001), "v"),
+                                          (100002, item(2153), "meteors"), (100003, item(2154), "x")])
+        names = {3020: "Blood Stone Chunk"}
+        report = Report("gameparam")
+        out, taken = merge_param("p ShopLineupParam", vanilla, [("A", a), ("B", b)], report, shop_defs,
+                                 lambda table, i: names.get(i) if table == "EquipParamGoods" else None)
+        self.assertEqual(report.conflicts, 0, report.lines)
+        self.assertEqual([(r[0], struct.unpack_from("<i", r[1])[0]) for r in containers.Param(out).rows],
+                         [(100000, 1000), (100001, 1001), (100002, 2153), (100003, 2154), (100004, 3020)])
+        self.assertEqual(taken, 3)
+        self.assertIn("INFO gameparam: p ShopLineupParam row 100002 (a new row): A adds Blood Stone Chunk, B adds item 2153: both "
+                      "kept, A's Blood Stone Chunk goes to row 100004 (a shop lists every row of its range)",
+                      report.lines)
+
     def test_paramdef_layout(self):
         units = defs().layout(TYPE, SIZE).units
         self.assertEqual([(u.name, u.bit, u.width) for u in units],
