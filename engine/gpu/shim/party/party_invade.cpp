@@ -707,7 +707,17 @@ void TickImpl(const GameSnapshot& s, party::PartyLink* link, bool host) {
     const double now = Now();
     if (!link) return;
     const bool in_world = s.world_up && !s.loading && s.player;
-    if (s.level > 0) g_own_level.store(s.level);
+    // The level the HELLO says: only a loaded character's. At the title the game holds a level 10 placeholder
+    // (no save picked yet): a guest that connects there said 10 and a host of level 60+ refused it before the
+    // character was chosen. Unknown (0) passes the HELLO check; the vitals check the real level once in the world.
+    {
+        const int was = g_own_level.load();
+        const int lv = !s.world_up ? 0 : in_world && s.level > 0 ? s.level : was;
+        if (lv != was) {
+            g_own_level.store(lv);
+            Log("own level for the HELLO: %d -> %d%s", was, lv, lv == 0 ? " (no character loaded)" : "");
+        }
+    }
     if (host) {
         // ---- the view the gate reads, and the numbers the lists announce ----
         HostView v;
