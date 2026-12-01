@@ -825,7 +825,7 @@
   "Workshop": "工坊",
   "A name needs at least one letter (A–Z) or digit. It is now {0}; change it here whenever you like.": "名字至少需要一个字母（A–Z）或数字。现已改为 {0}，你可以随时在此修改。",
   "Load mods": "加载模组",
-  "When two mods replace the same file, the one lower in the list wins": "多个模组替换同一文件时，列表中靠下的模组优先",
+  "When mods load the same files, mod #1 wins, then #2 and so on.": "多个模组加载相同文件时，1 号模组优先，其次是 2 号，依此类推。",
   "Mods folder": "模组文件夹",
   "Browse": "浏览",
   "Open in Explorer": "在资源管理器中打开",

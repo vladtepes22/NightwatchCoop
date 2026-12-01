@@ -829,7 +829,7 @@
   "Extract each mod into its own folder (with dvdroot_ps4, or straight chr/, parts/ and so on). Applied when the game starts.": "將每個模組解壓縮到各自的資料夾（含 dvdroot_ps4，或直接是 chr/、parts/ 等）。於遊戲啟動時套用。",
   "Mods": "模組",
   "Load mods": "載入模組",
-  "When two mods replace the same file, the one lower in the list wins": "兩個模組取代同一個檔案時，清單中較下方的優先",
+  "When mods load the same files, mod #1 wins, then #2 and so on.": "多個模組載入相同檔案時，1 號模組優先，其次是 2 號，依此類推。",
   "Mods folder": "模組資料夾",
   "Browse": "瀏覽",
   "Open in Explorer": "在檔案總管中開啟",

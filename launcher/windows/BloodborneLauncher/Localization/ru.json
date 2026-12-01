@@ -829,7 +829,7 @@
   "Extract each mod into its own folder (with dvdroot_ps4, or straight chr/, parts/ and so on). Applied when the game starts.": "Распакуйте каждый мод в отдельную папку (с dvdroot_ps4 или сразу chr/, parts/ и т. д.). Применяются при запуске игры.",
   "Mods": "Моды",
   "Load mods": "Загружать моды",
-  "When two mods replace the same file, the one lower in the list wins": "Если два мода заменяют один и тот же файл, побеждает тот, что ниже в списке",
+  "When mods load the same files, mod #1 wins, then #2 and so on.": "Если моды загружают одни и те же файлы, побеждает мод № 1, затем № 2 и так далее.",
   "Mods folder": "Папка модов",
   "Browse": "Обзор",
   "Open in Explorer": "Открыть в Проводнике",

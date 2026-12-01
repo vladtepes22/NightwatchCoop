@@ -829,7 +829,7 @@
   "Extract each mod into its own folder (with dvdroot_ps4, or straight chr/, parts/ and so on). Applied when the game starts.": "Estrai ogni mod nella propria cartella (con dvdroot_ps4, oppure direttamente chr/, parts/ e così via). Applicate all'avvio del gioco.",
   "Mods": "Mod",
   "Load mods": "Carica le mod",
-  "When two mods replace the same file, the one lower in the list wins": "Quando due mod sostituiscono lo stesso file, vince quella più in basso nell'elenco",
+  "When mods load the same files, mod #1 wins, then #2 and so on.": "Quando più mod caricano gli stessi file, vince la mod n. 1, poi la n. 2 e così via.",
   "Mods folder": "Cartella delle mod",
   "Browse": "Sfoglia",
   "Open in Explorer": "Apri in Esplora file",

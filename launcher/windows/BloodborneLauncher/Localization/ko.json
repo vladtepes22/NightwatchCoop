@@ -829,7 +829,7 @@
   "Extract each mod into its own folder (with dvdroot_ps4, or straight chr/, parts/ and so on). Applied when the game starts.": "각 모드를 별도 폴더에 압축 해제하세요(dvdroot_ps4 포함, 또는 chr/, parts/ 등을 바로). 게임 시작 시 적용됩니다.",
   "Mods": "모드",
   "Load mods": "모드 불러오기",
-  "When two mods replace the same file, the one lower in the list wins": "두 모드가 같은 파일을 교체하면 목록에서 아래쪽에 있는 모드가 우선합니다",
+  "When mods load the same files, mod #1 wins, then #2 and so on.": "여러 모드가 같은 파일을 불러오면 1번 모드가 우선하고, 그다음 2번, 이런 식입니다.",
   "Mods folder": "모드 폴더",
   "Browse": "찾아보기",
   "Open in Explorer": "탐색기에서 열기",

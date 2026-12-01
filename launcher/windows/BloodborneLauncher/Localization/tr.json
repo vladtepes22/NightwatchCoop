@@ -829,7 +829,7 @@
   "Extract each mod into its own folder (with dvdroot_ps4, or straight chr/, parts/ and so on). Applied when the game starts.": "Her modu kendi klasörüne çıkarın (dvdroot_ps4 ile ya da doğrudan chr/, parts/ vb.). Oyun başladığında uygulanır.",
   "Mods": "Modlar",
   "Load mods": "Modları yükle",
-  "When two mods replace the same file, the one lower in the list wins": "İki mod aynı dosyayı değiştirdiğinde listede aşağıda olan kazanır",
+  "When mods load the same files, mod #1 wins, then #2 and so on.": "Modlar aynı dosyaları yüklediğinde 1 numaralı mod kazanır, sonra 2 numara ve bu şekilde devam eder.",
   "Mods folder": "Mod klasörü",
   "Browse": "Gözat",
   "Open in Explorer": "Gezgin'de aç",

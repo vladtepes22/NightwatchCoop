@@ -58,7 +58,7 @@ namespace BloodborneLauncher.Views
             foreach (var (label, value) in ModeChoices())
                 _modeBox.Items.Add(new ComboBoxItem { Content = label, Tag = value });
             _modeBox.SelectionChanged += (_, _) => ModePicked();
-            Add(Card(SymbolRegular.PuzzlePiece24, L.T("Load mods"), L.T("When two mods replace the same file, the one lower in the list wins"),
+            Add(Card(SymbolRegular.PuzzlePiece24, L.T("Load mods"), null,
                 Row(_modeRing, _modeBox), out _modeHint));
             ShowMode();
             Add(Card(SymbolRegular.Folder24, L.T("Mods folder"), "", Row(
@@ -470,11 +470,18 @@ namespace BloodborneLauncher.Views
             };
             var name = Text(L.T("Name"), "Faint");
             name.Margin = new Thickness(14, 0, 0, 0);
-            var order = Text(L.T("Load order"), "Faint");
-            order.Width = OrderWidth;
-            order.TextAlignment = TextAlignment.Center;
-            order.HorizontalAlignment = HorizontalAlignment.Right;
-            order.Margin = new Thickness(0, 0, 14 + 48, 0); // over the numbers: the row's padding and its switch are to the right
+            var mark = new SymbolIcon
+            {
+                Symbol = SymbolRegular.Info16, FontSize = 12, Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = L.T("When mods load the same files, mod #1 wins, then #2 and so on."), Cursor = Cursors.Help,
+            };
+            mark.SetResourceReference(TextElement.ForegroundProperty, "TextFillColorTertiaryBrush");
+            ToolTipService.SetInitialShowDelay(mark, 150);
+            var label = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            label.Children.Add(Text(L.T("Load order"), "Faint"));
+            label.Children.Add(mark);
+            // Over the numbers: the row's padding and its switch are to the right.
+            var order = new Grid { MinWidth = OrderWidth, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 14 + 48, 0), Children = { label } };
             var titles = new Grid { Margin = new Thickness(0, 6, 0, 2) };
             titles.Children.Add(name);
             titles.Children.Add(order);

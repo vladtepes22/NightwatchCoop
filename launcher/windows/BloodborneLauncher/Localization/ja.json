@@ -829,7 +829,7 @@
   "Extract each mod into its own folder (with dvdroot_ps4, or straight chr/, parts/ and so on). Applied when the game starts.": "各 Mod をそれぞれ専用のフォルダーに展開してください (dvdroot_ps4 ごと、または chr/、parts/ などを直接)。ゲームの起動時に適用されます。",
   "Mods": "Mod",
   "Load mods": "Mod を読み込む",
-  "When two mods replace the same file, the one lower in the list wins": "2 つの Mod が同じファイルを置き換える場合、一覧の下にある方が優先されます",
+  "When mods load the same files, mod #1 wins, then #2 and so on.": "複数のMODが同じファイルを読み込む場合、1番のMODが優先され、次に2番、以下同様です。",
   "Mods folder": "Mod フォルダー",
   "Browse": "参照",
   "Open in Explorer": "エクスプローラーで開く",
