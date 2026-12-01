@@ -233,6 +233,15 @@ saves are backed up first), check the party saves after a session, and undo the 
 Easiest: the launcher's title-bar logs menu → **Copy last 2 logs** puts both log files on the
 clipboard (addresses, user folder, player name and passwords hidden); paste them into our Discord Server, our Bot instantly fetches your logs, makes a bug report then deletes them from the server.
 
+### Help us cut shader stutter
+
+Every package ships a shader catalog: on a first start the game builds those shaders before you play.
+Areas nobody has sent us yet still stutter the first time. After playing a good while (new areas
+especially), open the launcher's **Launcher** page → **Shader catalog** → **Export catalog** and post
+the zip in our Discord. It holds only which shaders the game used and your graphics card's model, no
+game files and nothing about you. We merge them into the next release, so everyone with the same kind
+of card stutters less. Steam Deck, Intel and AMD catalogs help the most.
+
 ## Credits
 
 | | |
