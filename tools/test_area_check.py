@@ -193,3 +193,36 @@ class Report(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Bbhost(unittest.TestCase):
+    def test_places_from_rules(self):
+        ps = ac.load_places()
+        self.assertEqual(len(ps), 15)
+        by = {p['id']: p for p in ps}
+        self.assertEqual(ac.place_block(by['central-yharnam']), '18010000')
+        self.assertEqual(ac.place_block(by['hunters-dream']), '15000000')
+        v = ac.place_view(by['cleric-beast'])
+        self.assertAlmostEqual(v[0], -154.847, places=2)
+        self.assertIsNone(ac.place_view(by['moonside-lake']))
+
+    def test_tour(self):
+        ps = ac.pick_places('cleric-beast', ac.load_places())
+        t = ac.bbhost_tour(ps, 15, 20)
+        self.assertIn('travel 2412951 18010000 cleric-beast\n', t)
+        self.assertIn('warp cleric-beast:view -154.847 -26.970 34.453 -2.3562 1.0\n', t)
+        self.assertLess(t.index('mark cleric-beast:measure\n'), t.index('hold 20.0'))
+
+    def test_windows_from_marks(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'clock.json').write_text(json.dumps({'epoch_s': 1000.0, 'qpc_ms': 50000.0}))
+            mark = '[bbhost] plugin: mapval mark {}:{} {} 18010000 {} -27.021 34.453 yaw -2.356 hp 793 loading {}\n'
+            log = (mark.format('cleric-beast', 'measure', 1010.0, -154.847, 0) +
+                   mark.format('cleric-beast', 'measured', 1030.0, -154.847, 0) +
+                   mark.format('cleric-beast', 'measure', 1100.0, -140.0, 0) +
+                   mark.format('cleric-beast', 'measured', 1120.0, -140.0, 0))
+            wins, skips, done = ac.bbhost_windows(log, d, ac.load_places())
+            self.assertEqual(wins[0][2:6], (60000.0, 80000.0, True, '-'))
+            self.assertEqual(wins[1][4:6], (False, 'not-at-view'))
+            self.assertFalse(done)
