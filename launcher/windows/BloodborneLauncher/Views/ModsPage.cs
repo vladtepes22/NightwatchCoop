@@ -39,6 +39,7 @@ namespace BloodborneLauncher.Views
         private readonly HashSet<string> _picked = new();
         private readonly CheckBox _allBox = TickBox(L.T("Select all mods"));
         private readonly List<FrameworkElement> _rows = new();
+        private readonly List<Border> _grips = new(); // one per row, to give the focus back after Alt+Up/Down
         private readonly List<Border> _shades = new(); // one per row: the grey layer over the mod being dragged
         private RowDrag? _drag;
         private readonly DispatcherTimer _dragScroll = new() { Interval = TimeSpan.FromMilliseconds(16) };
@@ -487,6 +488,7 @@ namespace BloodborneLauncher.Views
             _modList.Children.Clear();
             _rows.Clear();
             _shades.Clear();
+            _grips.Clear();
             var mine = (Switching ?? CuratedMods.Mode(S)) == "my";
             var listed = Enumerable.Range(0, _mods.Count).Where(i => Listed(_mods[i])).ToList();
             for (var at = 0; at < listed.Count; at++)
@@ -513,7 +515,7 @@ namespace BloodborneLauncher.Views
                 {
                     Child = new SymbolIcon { Symbol = SymbolRegular.ReOrderDotsVertical24, FontSize = 18 }, Background = Brushes.Transparent,
                     Padding = new Thickness(6), Cursor = Cursors.SizeAll, IsEnabled = mine, Opacity = mine ? 1 : 0.4,
-                    VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("Drag to change the load order"),
+                    VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("Drag, or Alt+Up / Alt+Down, to change the load order"),
                     Focusable = true, FocusVisualStyle = null,
                 };
                 grip.MouseLeftButtonDown += (_, e) =>
@@ -527,11 +529,30 @@ namespace BloodborneLauncher.Views
                 grip.MouseMove += (_, e) => { if (_drag?.Grip == grip) DragTo(e.GetPosition(_modList).Y); };
                 grip.MouseLeftButtonUp += (_, e) => { if (_drag?.Grip == grip) { e.Handled = true; EndDrag(true); } };
                 grip.LostMouseCapture += (_, _) => { if (_drag?.Grip == grip) EndDrag(false); }; // alt-tab, another window
-                grip.KeyDown += (_, e) => { if (e.Key == Key.Escape && _drag?.Grip == grip) { e.Handled = true; EndDrag(false); } };
+                grip.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Escape && _drag?.Grip == grip) { e.Handled = true; EndDrag(false); return; }
+                    // Alt+arrow arrives as a system key.
+                    var key = e.Key == Key.System ? e.SystemKey : e.Key;
+                    if (_drag != null || Keyboard.Modifiers != ModifierKeys.Alt || key is not (Key.Up or Key.Down)) return;
+                    e.Handled = true;
+                    MoveTo(row, key == Key.Up ? row - 1 : row + 2, focus: true);
+                };
+                _grips.Add(grip);
                 var number = new TextBlock { Text = (at + 1).ToString(CultureInfo.CurrentCulture), Width = OrderWidth, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
                 var clash = ClashText(mod);
                 var card = Card(SymbolRegular.Box24, mod.Name, clash.Length > 0 ? clash : null, Row(grip, number, toggle), out _);
+                if (!mod.Enabled) card.Opacity = 0.5; // off: faint, so the mods that load stand out
+                if (mine)
+                    card.ContextMenu = new System.Windows.Controls.ContextMenu
+                    {
+                        Items =
+                        {
+                            MoveItem(L.T("Move to top"), () => MoveTo(row, 0)),
+                            MoveItem(L.T("Move to bottom"), () => MoveTo(row, listed.Count)),
+                        },
+                    };
                 var line = Line(tick, card);
                 var shade = new Border
                 {
@@ -631,9 +652,10 @@ namespace BloodborneLauncher.Views
 
         /// <summary>Moves the listed mod at <paramref name="from"/> to before the one at <paramref name="slot"/>. Only the listed
         /// mods change places: a randomized world between them stays where it is.</summary>
-        private void MoveTo(int from, int slot)
+        private void MoveTo(int from, int slot, bool focus = false)
         {
             var places = Enumerable.Range(0, _mods.Count).Where(i => Listed(_mods[i])).ToList();
+            slot = Math.Clamp(slot, 0, places.Count);
             if (from < 0 || from >= places.Count || slot == from || slot == from + 1) return;
             var order = places.Select(i => _mods[i]).ToList();
             var mod = order[from];
@@ -642,6 +664,15 @@ namespace BloodborneLauncher.Views
             for (var i = 0; i < places.Count; i++) _mods[places[i]] = order[i];
             SaveMods();
             DrawMods();
+            var at = slot > from ? slot - 1 : slot;
+            if (focus && at < _grips.Count) _grips[at].Focus();
+        }
+
+        private static System.Windows.Controls.MenuItem MoveItem(string header, Action click)
+        {
+            var item = new System.Windows.Controls.MenuItem { Header = header };
+            item.Click += (_, _) => click();
+            return item;
         }
 
         /// <summary>The ticked mods in load order (the list's last first): what the merge takes, its later mods winning.</summary>
