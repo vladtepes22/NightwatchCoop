@@ -3072,7 +3072,7 @@
   "Include in the merge": "Incluir en la combinación",
   "Load order": "Orden de carga",
   "Select all mods": "Seleccionar todos los mods",
-  "Drag, or Alt+Up / Alt+Down, to change the load order": "Arrastra, o usa Alt+Arriba / Alt+Abajo, para cambiar el orden de carga",
+  "Drag to change the load order": "Arrastra para cambiar el orden de carga",
   "Move to top": "Mover arriba del todo",
   "Move to bottom": "Mover abajo del todo",
   "Tick at least two mods to merge.": "Marca al menos dos mods para combinar.",

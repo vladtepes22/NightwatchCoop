@@ -3073,7 +3073,7 @@
   "Include in the merge": "包含在合并中",
   "Load order": "加载顺序",
   "Select all mods": "选择所有模组",
-  "Drag, or Alt+Up / Alt+Down, to change the load order": "拖动，或按 Alt+上 / Alt+下，以更改加载顺序",
+  "Drag to change the load order": "拖动以更改加载顺序",
   "Move to top": "移到顶部",
   "Move to bottom": "移到底部",
   "Tick at least two mods to merge.": "请至少勾选两个要合并的模组。",

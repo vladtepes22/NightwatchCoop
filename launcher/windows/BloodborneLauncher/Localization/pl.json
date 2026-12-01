@@ -3072,7 +3072,7 @@
   "Include in the merge": "Uwzględnij w scalaniu",
   "Load order": "Kolejność ładowania",
   "Select all mods": "Zaznacz wszystkie mody",
-  "Drag, or Alt+Up / Alt+Down, to change the load order": "Przeciągnij lub użyj Alt+Góra / Alt+Dół, aby zmienić kolejność ładowania",
+  "Drag to change the load order": "Przeciągnij, aby zmienić kolejność ładowania",
   "Move to top": "Przenieś na górę",
   "Move to bottom": "Przenieś na dół",
   "Tick at least two mods to merge.": "Zaznacz co najmniej dwa mody do scalenia.",

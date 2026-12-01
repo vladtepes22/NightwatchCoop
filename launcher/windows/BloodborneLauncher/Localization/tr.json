@@ -3072,7 +3072,7 @@
   "Include in the merge": "Birleştirmeye dahil et",
   "Load order": "Yükleme sırası",
   "Select all mods": "Tüm modları seç",
-  "Drag, or Alt+Up / Alt+Down, to change the load order": "Yükleme sırasını değiştirmek için sürükleyin veya Alt+Yukarı / Alt+Aşağı kullanın",
+  "Drag to change the load order": "Yükleme sırasını değiştirmek için sürükleyin",
   "Move to top": "En üste taşı",
   "Move to bottom": "En alta taşı",
   "Tick at least two mods to merge.": "Birleştirmek için en az iki mod işaretleyin.",

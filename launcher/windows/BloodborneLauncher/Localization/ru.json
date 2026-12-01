@@ -3072,7 +3072,7 @@
   "Include in the merge": "Включить в объединение",
   "Load order": "Порядок загрузки",
   "Select all mods": "Выбрать все моды",
-  "Drag, or Alt+Up / Alt+Down, to change the load order": "Перетащите или нажмите Alt+Вверх / Alt+Вниз, чтобы изменить порядок загрузки",
+  "Drag to change the load order": "Перетащите, чтобы изменить порядок загрузки",
   "Move to top": "Переместить в начало",
   "Move to bottom": "Переместить в конец",
   "Tick at least two mods to merge.": "Отметьте не менее двух модов для объединения.",
