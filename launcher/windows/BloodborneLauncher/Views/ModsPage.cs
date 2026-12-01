@@ -73,8 +73,8 @@ namespace BloodborneLauncher.Views
                 }),
                 IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.ModsDir(S))),
                 IconButton(SymbolRegular.ArrowClockwise24, L.T("Refresh the list"), (_, _) => RefreshMods())), out _modsHint));
-            Body.Children.Add(_header = ListHeader());
-            Body.Children.Add(_modList);
+            // One panel, so Sectionize keeps the header and the rows in the group's grey pane (a bare Grid ends the pane).
+            Body.Children.Add(new StackPanel { Margin = new Thickness(10, 0, 0, 0), Children = { (_header = ListHeader()), _modList } });
             _dragScroll.Tick += (_, _) => DragScroll();
 
             if (Merger.Supported)
