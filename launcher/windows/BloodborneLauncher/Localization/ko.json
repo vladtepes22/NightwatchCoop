@@ -3062,7 +3062,7 @@
   "Preset in use: {0}. It takes effect the next time the game starts.": "사용 중인 프리셋: {0}. 다음에 게임을 시작할 때 적용됩니다.",
   "Merge": "병합",
   "Merger": "병합기",
-  "Mod order decides the winner when two mods change the same thing.": "두 모드가 같은 것을 바꾸면 모드 순서가 승자를 정합니다.",
+  "When two mods change the same thing, the one higher in the list wins.": "두 모드가 같은 것을 바꾸면 목록에서 더 위에 있는 모드가 우선합니다.",
   "No mods are installed.": "설치된 모드가 없습니다.",
   "New mod": "새 모드",
   "Name of the new mod": "새 모드 이름",

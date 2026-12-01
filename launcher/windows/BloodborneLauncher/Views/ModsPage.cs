@@ -16,13 +16,15 @@ using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace BloodborneLauncher.Views
 {
-    /// <summary>Mod folders with their load order (dragged by the grip), the merger (the ticked mods, in load order, written
-    /// into one new mod folder), and the player's own (third-party) eboot patches from the patches folder.</summary>
+    /// <summary>Mod folders in priority order (dragged by the grip; #1 wins a clash), the merger (the ticked mods, in load
+    /// order, written into one new mod folder), and the player's own (third-party) eboot patches from the patches folder.</summary>
     public sealed class ModsPage : LauncherPage
     {
         private readonly StackPanel _modList = new();
         private readonly StackPanel _patchList = new();
         private readonly TextBlock _modsHint, _patchesHint;
+        // The mods as listed: #1 wins when two change the same file. mods.json, the engine and the merger keep load order
+        // (the last loaded wins), so the list is reversed when it is read and saved, and for the merge.
         private List<Mods.Entry> _mods = new();
         private List<(Patches.Patch Patch, bool On)> _patches = new();
         private Dictionary<string, List<Mods.Conflict>> _clashes = new();
@@ -86,7 +88,7 @@ namespace BloodborneLauncher.Views
                 _nameBox.TextChanged += (_, _) => SyncMerge();
                 _merge = SmallButton(L.T("Merge"), SymbolRegular.Merge24, async (_, _) => await MergeNow(), ControlAppearance.Primary);
                 Add(Card(SymbolRegular.Box24, L.T("Merge into one mod"),
-                    L.T("Mod order decides the winner when two mods change the same thing.") + "\n" +
+                    L.T("When two mods change the same thing, the one higher in the list wins.") + "\n" +
                     L.T("Writes a new folder in the Mods folder. Turn it on in the list above afterwards."), Row(_nameBox, _merge), out _mergeStatus));
                 _log = new RichTextBox
                 {
@@ -350,6 +352,7 @@ namespace BloodborneLauncher.Views
                 (mods, clashes, manifests) = await Task.Run(() =>
                 {
                     var list = Mods.Load(dir);
+                    list.Reverse();
                     return (list, paused ? new Dictionary<string, List<Mods.Conflict>>()
                         : Mods.Conflicts(dir, list.Where(m => m.Enabled && Listed(m)).Select(m => m.Name)),
                         list.ToDictionary(m => m.Name, m => ModFeatureManifest.Read(Path.Combine(dir, m.Name))));
@@ -385,8 +388,8 @@ namespace BloodborneLauncher.Views
                 string.Join("\n", list.Select(c =>
                 {
                     var files = string.Join(", ", c.Examples.Select(Path.GetFileName));
-                    var order = _mods.FindIndex(m => m.Name == mod.Name) < _mods.FindIndex(m => m.Name == c.With);
-                    return order ? L.F($"{c.With} overrides these files ({files})") : L.F($"Overrides {c.With} files ({files})");
+                    var wins = _mods.FindIndex(m => m.Name == mod.Name) < _mods.FindIndex(m => m.Name == c.With);
+                    return wins ? L.F($"Overrides {c.With} files ({files})") : L.F($"{c.With} overrides these files ({files})");
                 }));
 
         /// <summary>The lines under a mod with a nightwatch.json: name, version, author, needed Nightwatch, features, and the
@@ -641,8 +644,8 @@ namespace BloodborneLauncher.Views
             DrawMods();
         }
 
-        /// <summary>The ticked mods in load order: what the merge takes.</summary>
-        private List<string> Picked() => _mods.Where(m => Listed(m) && _picked.Contains(m.Name)).Select(m => m.Name).ToList();
+        /// <summary>The ticked mods in load order (the list's last first): what the merge takes, its later mods winning.</summary>
+        private List<string> Picked() => Enumerable.Reverse(_mods).Where(m => Listed(m) && _picked.Contains(m.Name)).Select(m => m.Name).ToList();
 
         /// <summary>The select-all box, the Merge button and the line under the name: 2+ mods, and a name that can be a new folder.</summary>
         private void SyncMerge()
@@ -744,7 +747,7 @@ namespace BloodborneLauncher.Views
         {
             try
             {
-                Mods.Save(_mods);
+                Mods.Save(Enumerable.Reverse(_mods));
             }
             catch (Exception e)
             {
