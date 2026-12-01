@@ -472,13 +472,16 @@ namespace BloodborneLauncher.Views
             name.Margin = new Thickness(14, 0, 0, 0);
             var mark = new SymbolIcon
             {
-                Symbol = SymbolRegular.Info16, FontSize = 12, Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                // Right margin -18 = its own width: the words stay centred over the numbers, the mark hangs to their right.
+                Symbol = SymbolRegular.Info16, FontSize = 12, Margin = new Thickness(6, 0, -18, 0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = L.T("When mods load the same files, mod #1 wins, then #2 and so on."), Cursor = Cursors.Help,
             };
             mark.SetResourceReference(TextElement.ForegroundProperty, "TextFillColorTertiaryBrush");
             ToolTipService.SetInitialShowDelay(mark, 150);
             var label = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            label.Children.Add(Text(L.T("Load order"), "Faint"));
+            var words = Text(L.T("Load order"), "Faint");
+            words.VerticalAlignment = VerticalAlignment.Center;
+            label.Children.Add(words);
             label.Children.Add(mark);
             // Over the numbers: the row's padding and its switch are to the right.
             var order = new Grid { MinWidth = OrderWidth, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 14 + 48, 0), Children = { label } };
