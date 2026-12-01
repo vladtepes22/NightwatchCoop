@@ -18,7 +18,7 @@ from common import MergeError, Report, containers  # noqa: E402
 import merger  # noqa: E402
 from merge_any import Context, merge_bnd  # noqa: E402
 from merge_fmg import merge_fmg  # noqa: E402
-from merge_hks import merge_hks, units  # noqa: E402
+from merge_hks import merge_hks, norm, units  # noqa: E402
 from merge_param import Paramdefs, merge_param  # noqa: E402
 from merge_tae import merge_tae, read_anims, arg_sizes  # noqa: E402
 from merge_tpf import merge_tpf, tpf_read  # noqa: E402
@@ -444,6 +444,19 @@ class HksTests(unittest.TestCase):
         self.assertIn('Wait = "待機"', out)
         self.assertIn("act(Wait, 5)\n    return 2", out)
 
+    def test_constants_read_as_numbers(self):
+        """Quality Controller Binds writes env("アクションリクエスト", 1) where the decomp says env(ActionRequest, Arm_R2): the
+        same line, so another mod's change there is no conflict. A field `.Arm_R2` is not the constant."""
+        base = ('ActionRequest = "アクションリクエスト"\nArm_R2 = 1\nTRUE = 1\nfunction Alpha()\n'
+                '    if env(ActionRequest, Arm_R2) == TRUE then\n        return t.Arm_R2\n    end\nend\n')
+        a = base.replace("env(ActionRequest, Arm_R2) == TRUE", 'env("アクションリクエスト", 1) == 1')
+        b = base.replace("== TRUE then", "== TRUE and x then")
+        out, report = self.merge([("A", a), ("B", b)], base)
+        self.assertEqual(report.conflicts, 0, report.lines)
+        self.assertIn("== TRUE and x then", out)
+        numbers = ({}, {"Arm_R2": "1"})
+        self.assertEqual(norm("return t.Arm_R2, Arm_R2, \"Arm_R2\"", numbers), 'return t.Arm_R2, 1, "Arm_R2"')
+
     def test_whitespace_and_comments_are_no_change(self):
         a = HKS_BASE.replace("    return 2", "\treturn   2 -- same")
         b = HKS_BASE.replace("return 1", "return 11")
@@ -541,6 +554,18 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(f.read(), b"Mod B")
         # The launcher lists it: a dvdroot_ps4 folder in it.
         self.assertTrue(os.path.isdir(os.path.join(out, "dvdroot_ps4")))
+
+    def test_loose_file_of_a_mod_without_dvdroot_is_copied_not_reported(self):
+        """A mod of chr\\, param\\ ... with a csv beside them: the engine counts the csv as a game file, so it is copied,
+        and the log does not also call it not copied."""
+        loose = os.path.join(self.dir, "mods", "Loose")
+        synth.write(os.path.join(loose, "chr", "c999.chrbnd.dcx"), b"loose")
+        synth.write(os.path.join(loose, "Shop.csv"), b"id,value\n")
+        out = os.path.join(self.dir, "mods", "Merged")
+        code, lines, err = self.run_merge(out, self.mods + [loose])
+        self.assertEqual(code, 0, err)
+        self.assertIn("COPIED Shop.csv from Loose", lines)
+        self.assertFalse(any("not copied" in line and "Loose" in line for line in lines), lines)
 
     def test_party_host_only_lists_are_merged(self):
         # A boss mod's host-only events must reach the merged mod, else co-op loses them.

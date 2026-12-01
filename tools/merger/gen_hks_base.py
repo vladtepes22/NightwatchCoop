@@ -24,7 +24,8 @@ def main(folder):
         entry = table_of(text)
         entry["lines"] = {key: "".join(hashes) for key, hashes in entry["lines"].items()}
         table[name.lower()] = entry
-        print("%s: %d units, %d names" % (name, len(entry["units"]), len(entry["names"])))
+        print("%s: %d units, %d names, %d numbers" % (name, len(entry["units"]), len(entry["names"]),
+                                                      len(entry["numbers"])))
     with open(_BASE_FILE, "w", encoding="utf-8", newline="\n") as f:
         json.dump(table, f, indent=0, sort_keys=True, ensure_ascii=True)
         f.write("\n")

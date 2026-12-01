@@ -9,7 +9,9 @@ game's, and the log says so).
 
 The game keys env() / act() by Japanese strings; the decomp names them (`ActionRequest = "アクションリクエスト"`) and
 some mods write the strings themselves. Before hashing, a string the name table knows is read as its name, so both
-spellings are the same code. A mod that leaves out those name assignments does not delete them.
+spellings are the same code. Likewise a name the decomp gives a number (`Arm_R2 = 1`, `TRUE = 1`) reads as that
+number, so `env(ActionRequest, 1)` and `env(ActionRequest, Arm_R2)` are the same code. A mod that leaves out those
+assignments does not delete them.
 
 A unit two mods change differently merges line by line against the base (per-line hashes in the table): changes on
 different lines both stay; where both change the same lines, the later mod's lines win with a CONFLICT line.
@@ -26,8 +28,9 @@ _OPEN = frozenset(("function", "do", "if", "repeat"))
 _CLOSE = frozenset(("end", "until"))
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _LONG = re.compile(r"\[(=*)\[")
-_STRING = re.compile(r'"([^"\\\n]*)"')
+_TOKEN = re.compile(r'"[^"\\\n]*"|[.:]?[A-Za-z_][A-Za-z0-9_]*')
 _NAME = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"\\\n]*)"$')
+_NUMBER = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?[0-9]+)$')
 _LINE_HASH = 8  # hex digits of a line hash: only lines of one unit are compared
 _BASE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hks_base.json")
 _base_cache = {}
@@ -113,20 +116,33 @@ def _key_of(code):
 
 
 def name_table(text):
-    """{game string: name} from a script's top-level `Name = "..."` assignments whose string is not ASCII (the decomp's
-    env / act name tables)."""
-    names = {}
+    """({game string: name}, {name: number}) from a script's top-level assignments: `Name = "..."` whose string is not
+    ASCII (the decomp's env / act name tables) and `Name = 3` (its constants: TRUE, Arm_R2...)."""
+    names, numbers = {}, {}
     for _, starts, code in scan(text):
-        m = _NAME.match(code.strip()) if starts else None
+        if not starts:
+            continue
+        m = _NAME.match(code.strip())
         if m and not m.group(2).isascii():
             names.setdefault(m.group(2), m.group(1))
-    return names
+        m = _NUMBER.match(code.strip())
+        if m:
+            numbers.setdefault(m.group(1), m.group(2))
+    return names, numbers
 
 
 def norm(code, names):
-    """A line's code as compared: strings the name table knows read as their names, white space collapsed."""
+    """A line's code as compared: strings the name table knows read as their names, constants as their numbers (a
+    field `.Name` stays), white space collapsed. `names`: (strings, numbers) as name_table returns, or None."""
     if names:
-        code = _STRING.sub(lambda m: names.get(m.group(1), m.group(0)), code)
+        strings, numbers = names
+
+        def token(m):
+            word = m.group(0)
+            if word[0] == '"':
+                return strings.get(word[1:-1], word)
+            return numbers.get(word, word)
+        code = _TOKEN.sub(token, code)
     return re.sub(r"\s+", " ", code).strip()
 
 
@@ -180,7 +196,7 @@ def line_items(body, names):
 
 def base_table(name):
     """The table of the community decomp of `name` (c0000.hks): {"units": {key: hash}, "lines": {key: [line hash]},
-    "names": {game string: name}}, or None."""
+    "names": {game string: name}, "numbers": {name: number}}, or None."""
     if "table" not in _base_cache:
         try:
             with open(_BASE_FILE, encoding="utf-8") as f:
@@ -192,7 +208,8 @@ def base_table(name):
         return None
     lines = {key: [joined[i:i + _LINE_HASH] for i in range(0, len(joined), _LINE_HASH)]
              for key, joined in entry.get("lines", {}).items()}
-    return {"units": entry["units"], "lines": lines, "names": entry.get("names", {})}
+    return {"units": entry["units"], "lines": lines, "names": entry.get("names", {}),
+            "numbers": entry.get("numbers", {})}
 
 
 def table_of(text):
@@ -201,7 +218,7 @@ def table_of(text):
     own = units(text, names)
     return {"units": {key: h for key, _, h in own},
             "lines": {key: [h for h, _ in line_items(body, names)[0]] for key, body, _ in own},
-            "names": names}
+            "names": names[0], "numbers": names[1]}
 
 
 def decode(mod, data):
@@ -276,8 +293,8 @@ def merge_hks(label, file_name, vanilla, mods, report):
             table = table_of(texts[0][1])
             report.info("no function table for the game's compiled %s: %s's text stands for the game's, so its own "
                         "changes count as the game's" % (file_name, texts[0][0]))
-    base, names = table["units"], table["names"]
-    named = set(names.values())
+    base, names = table["units"], (table["names"], table["numbers"])
+    named = set(table["names"].values()) | set(table["numbers"])
     parsed = []
     for mod, text, bom in texts:
         try:

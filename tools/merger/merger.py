@@ -325,9 +325,11 @@ def run(args):
         folders = [(name, os.path.abspath(folder)) for (name, _), folder in zip(mods, args.mod)]
         merge_tables(folders, tmp, os.path.basename(out), log)
         merge_host_only(folders, tmp, log)
-        for name, folder in folders:
+        for (name, folder), (_, own) in zip(folders, mods):
+            # A mod laid out as chr\, param\ ... (no dvdroot_ps4) has its loose files counted as game files too, as
+            # the engine counts them: those are copied.
             kept = ("nightwatch.json", "nightwatch", HOST_ONLY)
-            extra = sorted(e for e in _entries(folder) if e.lower() not in kept and
+            extra = sorted(e for e in _entries(folder) if e.lower() not in kept and e.lower() not in own and
                            os.path.isfile(os.path.join(folder, e)))
             if extra:
                 log("INFO %s: not copied (beside its game files): %s" % (name, ", ".join(extra)))
