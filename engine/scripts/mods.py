@@ -961,10 +961,7 @@ def main():
     parser.add_argument('--enabled', choices=('0', '1'), default='1')
     args = parser.parse_args()
     layers = []
-    if args.enabled == '1':
-        legacy = Path(str(args.game.resolve()) + '-mods')
-        if legacy.is_dir():
-            layers.append((legacy.name, legacy))
+    if args.enabled == '1':  # a "<game>-mods" folder beside the dump is not loaded, as in bb-start
         if child(args.mods_dir, 'dvdroot_ps4').is_dir():
             layers.append((args.mods_dir.name, args.mods_dir))
         else:

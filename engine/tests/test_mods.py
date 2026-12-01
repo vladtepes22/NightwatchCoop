@@ -161,12 +161,12 @@ class ModTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mods.build_overlay(self.game, self.root / 'out', [('A', a)])
 
-    def test_shadps4_sibling_folder_and_global_disable(self):
-        legacy = Path(str(self.game) + '-mods')
-        folder = legacy / 'dvdroot_ps4/chr'
+    def test_sibling_mods_folder_not_loaded(self):
+        side = Path(str(self.game) + '-mods')
+        folder = side / 'dvdroot_ps4/chr'
         folder.mkdir(parents=True)
-        (folder / 'a.dcx').write_bytes(b'legacy')
-        for enabled, expected in [('1', b'legacy'), ('0', b'original')]:
+        (folder / 'a.dcx').write_bytes(b'side')
+        for enabled, expected in [('1', b'original'), ('0', b'original')]:
             result = subprocess.run([sys.executable, str(ROOT / 'scripts/mods.py'), str(self.game),
                 '--out', str(self.root / 'out'), '--mods-dir', str(self.moddir), '--enabled', enabled],
                 capture_output=True, text=True, check=True)
