@@ -153,7 +153,8 @@ def clean_env():
 
 def game_env(root, log, spec, extra):
     """The bench start (tools: the same switches as the 29 Nov bench's user_capture.py): uncapped, V-Sync off,
-    fullscreen, the launcher's engine defaults; the root's bbport.ini holds the graphics settings."""
+    windowed (as the bbhost run: the same window and present path for both), the launcher's engine defaults; the
+    root's bbport.ini holds the graphics settings."""
     env = clean_env()
     env.update({
         'BB_PREBUILT': '1', 'BB_DATA_DIR': str(root), 'BB_CONFIG': str(root / 'bbport.ini'), 'BB_GAME_DIR': GAME,
@@ -161,7 +162,7 @@ def game_env(root, log, spec, extra):
         'BB_MODS_DIR': str(root / 'mods'), 'BB_MODS_CONFIG': str(root / 'mods.json'), 'BB_MODS_ENABLED': '0',
         'BB_PATCHES_DIR': str(root / 'patches'), 'BB_PATCHES_CONFIG': str(root / 'patches.json'),
         'BB_FPS': 'uncap', 'BB_FPS_LIMIT': '0', 'BB_VBLANK_HZ': '0', 'BB_PRESENT_MODE': 'Immediate',
-        'BB_FULLSCREEN': '1', 'BB_DLC': '1', 'BB_BOSS_LOG': '0', 'BB_PARTY_PERF': '0',
+        'BB_FULLSCREEN': '0', 'BB_DLC': '1', 'BB_BOSS_LOG': '0', 'BB_PARTY_PERF': '0',
         'BB_PRECISE_PACING': '1', 'BB_IMAGE_WRITEBACK_GC': '1', 'BB_OCCLUSION': '0', 'BB_FAST_LOADING': '1',
         'BB_HOT_PAGES': '2', 'BB_GUEST_IN_PLACE': '1', 'BB_NATIVE_CALLS': '1', 'BB_AUDIO_THREAD_PRIORITY': '0',
         'BB_LOG_FILE': str(log), 'BB_AREA_CHECK': spec,
@@ -345,8 +346,13 @@ def one_run_bbhost(a, run_dir, variant, places):
         'BBHOST_MAPVAL_TOUR': str(run_dir / 'tour.txt'), 'BBHOST_MAPVAL_START': '5',
         'BBHOST_MAPVAL_DUMPS': str(run_dir / 'frames'),
     })
-    if a.options:
-        env['BBHOST_OPTIONS_PATH'] = str(a.options)
+    # Its options as the bench's, windowed (as the Nightwatch run), in a copy: the game rewrites its options file.
+    opts = a.options.read_text(encoding='utf-8') if a.options else '[options]\nversion = "7"\n'
+    opts = re.sub(r'^window_mode\s*=.*$', 'window_mode = "Windowed"', opts, flags=re.M)
+    if 'window_mode' not in opts:
+        opts = opts.replace('[options]\n', '[options]\nwindow_mode = "Windowed"\n', 1)
+    (run_dir / 'cfg' / 'bbhost-options.toml').write_text(opts, encoding='utf-8', newline='\n')
+    env['BBHOST_OPTIONS_PATH'] = str(run_dir / 'cfg' / 'bbhost-options.toml')
     env.update(variant['env'])
     pm, smi = start_capture(a, run_dir, BBHOST_PROC)
     log_path = run_dir / 'game.log'
@@ -582,7 +588,7 @@ def run(a):
         sys.exit('A game is already running: close it first.')
     variants = [parse_variant(v) for v in (a.variant or ['bbhost' if a.product == 'bbhost' else 'base'])]
     spec = f"{'+'.join(p['id'] for p in places)},settle={a.settle:g},window={a.window:g},passes={a.passes}"
-    session = a.out / time.strftime('%Y%m%d-%H%M%S')
+    session = a.out / (a.session or time.strftime('%Y%m%d-%H%M%S'))
     session.mkdir(parents=True)
     (session / 'session.json').write_text(json.dumps({'product': a.product, 'root': str(a.root), 'save': str(a.save),
                                                       'spec': spec, 'variants': variants, 'runs': a.runs,
@@ -635,6 +641,7 @@ def main():
     r.add_argument('--timeout', type=float, default=1800.0, help='seconds before a run is ended')
     r.add_argument('--presentmon', type=Path, default=DEFAULT_PRESENTMON)
     r.add_argument('--out', type=Path, default=DEFAULT_OUT)
+    r.add_argument('--session', help='the session folder name (default: the date and time)')
     r.add_argument('--bbhost', type=Path, help='bbhost: its bbhost.exe')
     r.add_argument('--probe', type=Path, help='bbhost: its mapval probe built as a Windows DLL')
     r.add_argument('--config', default='bench.toml', help='bbhost: the bench config (relative to --root)')
