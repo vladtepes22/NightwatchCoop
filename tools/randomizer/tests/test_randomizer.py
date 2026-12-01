@@ -992,7 +992,7 @@ class OnGameFiles(unittest.TestCase):
         for entity in (2300740, 3400922, 3500940, 2400730, 2400762):  # Alfred, Valtr, Yamamura, a talker, a quest hunter
             self.assertEqual(human[entity], "npc", entity)
         self.assertNotIn("c0000", self.census.candidates)
-        # kinds that never attack away from home (user, 6 Nov) are no replacement; their own slots stay free
+        # kinds kept out of the pool (the Wandering Nightmares, user, 30 Nov) are no replacement; their own slots stay free
         from gamedata import HOME_ONLY_MODELS
         for model in HOME_ONLY_MODELS:
             self.assertNotIn(model, self.census.candidates)
@@ -1023,7 +1023,7 @@ class OnGameFiles(unittest.TestCase):
         import difficult
         import generate
         import helpers
-        from gamedata import BOSS_ENTITIES, HOME_ONLY_MODELS
+        from gamedata import BOSS_ENTITIES
         from neighbours import group_limits, load_groups
         c = self.census
         layout = c.npc_layout
@@ -1034,7 +1034,6 @@ class OnGameFiles(unittest.TestCase):
         self.assertLessEqual(set(arenas.ENEMY_OUT) - {"lesser_demon"}, {f["key"] for f in fighters})  # a mod fight is no fighter of the game alone  # every name is a fighter's
         # the reasons, from the data they cite
         self.assertIn(12104870, boss_events.BODY_EVENTS[2100810])
-        self.assertIn(index[2300800][1]["model"], HOME_ONLY_MODELS)
         self.assertTrue({2500800, 2600800, 2800800} <= set(helpers.FIGHTS))
         cups = chalice.fighters(self.files, c)
         huge = generate.huge_rows(c, [f["npc"] for f in fighters + cups])

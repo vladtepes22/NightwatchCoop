@@ -27,8 +27,6 @@ namespace BloodborneLauncher.Core
             new(1140, "Hunting Dog", false, false, new[] { "Hemwick Charnel Lane" }),
             new(1170, "Carrion Crow", false, false, new[] { "Hemwick Charnel Lane", "Old Yharnam", "Cathedral Ward", "Central Yharnam", "Upper Cathedral Ward", "Forbidden Woods", "Hunter's Nightmare", "Research Hall" }),
             new(1171, "Carrion Crow (Dog Face)", false, false, new[] { "Nightmare of Mensis" }),
-            new(1180, "Wandering Nightmare", false, false, new[] { "Hemwick Charnel Lane" }),
-            new(1190, "Wandering Nightmare", false, false, new[] { "Nightmare Frontier" }),
             new(1220, "Cainhurst Gargoyle", false, false, new[] { "Forsaken Cainhurst Castle" }),
             new(1240, "Rabid Dog", false, false, new[] { "Cathedral Ward", "Central Yharnam", "Forbidden Woods", "Yahar'gul, Unseen Village" }),
             new(1241, "Hunting Dog (Shaggy, Crow Face)", false, false, new[] { "Nightmare of Mensis" }),

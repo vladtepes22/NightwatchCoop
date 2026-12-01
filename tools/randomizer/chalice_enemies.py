@@ -18,7 +18,7 @@ Who joins (each a placement of a real chalice map, then its NpcParam/NpcThinkPar
   HP from gamedata.SPECIAL_HP up, a battle or logic script found nowhere (main maps, aicommon, the chalice archive), a
   team the main pool never uses (the pool's rows are teams 23-25: hostile; others are LIKELY friends or summons).
 - models left out: the human model (hunters: NPCs or the player's), dummies (c9xxx), the turret models and the models
-  that do not fight away from home (gamedata.TURRET_MODELS, HOME_ONLY_MODELS), a main game boss model, a boss kind (a
+  never placed away from home (gamedata.TURRET_MODELS, HOME_ONLY_MODELS), a main game boss model, a boss kind (a
   model whose bar placements outnumber its other placements: the chalice bosses; the regular kinds with a boss variant
   have far more regular placements, the nearest call being 804 bars to 1,335 others), an invisible or missing model
   (gamedata.INVISIBLE_BYTES), and every kind the main maps already place as an ordinary enemy (the option adds kinds; it
