@@ -42,13 +42,12 @@ if ($Release -and !$MapGenerator) { throw "A release needs the map generator: to
 if ($MapGenerator) {
     # The frozen exe bundles its sources and the engine's game check: one built before they last
     # changed still has the old rules (beta 2 shipped one that refused other dumps of 1.09).
-    $repoRoot = Split-Path $PSScriptRoot -Parent
     $generatorBuilt = (Get-Item -LiteralPath (Join-Path $MapGenerator 'generate_atlas_lite.exe')).LastWriteTimeUtc
-    $generatorSources = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'tools\map\generator\src') -Recurse -File -Filter *.py) +
-        (Get-Item (Join-Path $repoRoot 'tools\map\generator\generate_atlas.spec')) +
-        (Get-Item (Join-Path $repoRoot 'engine\scripts\game_check.py')) +
-        (Get-Item (Join-Path $repoRoot 'engine\scripts\prepare.py')) +
-        (Get-Item (Join-Path $repoRoot 'engine\scripts\image_109_hashes.txt'))
+    $generatorSources = @(Get-ChildItem -LiteralPath (Join-Path $repo 'tools\map\generator\src') -Recurse -File -Filter *.py) +
+        (Get-Item (Join-Path $repo 'tools\map\generator\generate_atlas.spec')) +
+        (Get-Item (Join-Path $repo 'engine\scripts\game_check.py')) +
+        (Get-Item (Join-Path $repo 'engine\scripts\prepare.py')) +
+        (Get-Item (Join-Path $repo 'engine\scripts\image_109_hashes.txt'))
     $stale = $generatorSources | Where-Object { $_.LastWriteTimeUtc -gt $generatorBuilt } | Select-Object -First 1
     if ($stale) { throw "The map generator at $MapGenerator is older than $($stale.Name): rebuild it with tools\map\build-generator.ps1." }
 }
@@ -140,10 +139,10 @@ foreach ($folder in 'patches', 'data') {
 # Legacy CPU: bb-start reads the translation plan from engine\patches (start/cpu_compat.cpp).
 Copy-Item -LiteralPath (Join-Path $engine 'tools\legacy-cpu-plan.json') -Destination (Join-Path $destinationRoot 'engine\patches') -Force
 # Online play's first-time setup: the official OpenVPN installer; name and hash are pinned in the launcher.
-$vpnSetup = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'launcher\windows\BloodborneLauncher\Core\OpenVpnSetup.cs')
+$vpnSetup = Get-Content -Raw -LiteralPath (Join-Path $repo 'launcher\windows\BloodborneLauncher\Core\OpenVpnSetup.cs')
 $vpnMsi = [regex]::Match($vpnSetup, 'MsiName = "([^"]+)"').Groups[1].Value
 $vpnHash = [regex]::Match($vpnSetup, 'MsiSha256 = "([^"]+)"').Groups[1].Value
-$vpnSource = Join-Path $repoRoot "work\downloads\openvpn\$vpnMsi"
+$vpnSource = Join-Path $repo "work\downloads\openvpn\$vpnMsi"
 if ((Test-Path -LiteralPath $vpnSource) -and (Get-FileHash -LiteralPath $vpnSource -Algorithm SHA256).Hash -eq $vpnHash) {
     New-Item -ItemType Directory -Force -Path (Join-Path $destinationRoot 'openvpn') | Out-Null
     Copy-Item -LiteralPath $vpnSource -Destination (Join-Path $destinationRoot "openvpn\$vpnMsi")
