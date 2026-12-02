@@ -7,6 +7,11 @@
 #include <filesystem>
 #include <format>
 #include <mutex>
+#include <cstring>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 
 #include "video_core/renderer_vulkan/vk_common.h"
 #include "video_core/texture_cache/image_info.h"
@@ -64,7 +69,27 @@ std::string Describe(const Target& t) {
     if (!t.address) {
         return "-";
     }
-    return std::format("{:#x} {} {}x{}", t.address, vk::to_string(t.format), t.width, t.height);
+    std::string out =
+        std::format("{:#x} {} {}x{}", t.address, vk::to_string(t.format), t.width, t.height);
+    // bbport: the game's bytes of small textures (up to 64 texels, first 64 bytes), to tell a stale
+    // cached image from the game's own data.
+    if (t.width * t.height <= 64) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<const void*>(t.address), &mbi, sizeof(mbi)) &&
+            mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) {
+            unsigned char bytes[64];
+            const size_t n = std::min<size_t>(
+                sizeof(bytes), reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize - t.address);
+            std::memcpy(bytes, reinterpret_cast<const void*>(t.address), n);
+            out += " guest";
+            for (size_t i = 0; i < n; ++i) {
+                out += std::format("{}{:02x}", i % 4 ? "" : " ", bytes[i]);
+            }
+        } else {
+            out += " guest unreadable";
+        }
+    }
+    return out;
 }
 
 void AddSampled(Entry& entry) {
