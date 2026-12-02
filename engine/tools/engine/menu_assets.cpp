@@ -3291,7 +3291,9 @@ Bytes GlyphTabsMovie(const Bytes& gfx, const Bytes& common_tpf_dcx) {
     return WriteMovie(m);
 }
 
-Bytes AltarScripts(const Bytes& file) {
+namespace {
+// A talk bundle with one of its scripts edited by `edit` (rebirth_script.h).
+Bytes EditTalkScript(const Bytes& file, const std::string& script, bool (*edit)(Bytes&, std::string*)) {
     Dcx dcx = DcxRead(file);
     Binder scripts = BinderRead(dcx.data);
     bool found = false;
@@ -3299,13 +3301,17 @@ Bytes AltarScripts(const Bytes& file) {
         std::string name;
         for (std::size_t i = 0; i < f.name.size(); i += scripts.wide_names ? 2 : 1)
             name.push_back(scripts.wide_names && i + 1 < f.name.size() && f.name[i + 1] ? '?' : char(f.name[i]));
-        if (name.size() < 11 || name.compare(name.size() - 11, 11, "t242307.esd")) continue;
+        if (name.size() < script.size() || name.compare(name.size() - script.size(), script.size(), script)) continue;
         std::string why;
-        if (!rebirth_script(f.data, &why)) throw Error(why);
+        if (!edit(f.data, &why)) throw Error(why);
         found = true;
     }
-    if (!found) throw Error("the altar's scripts have no t242307.esd");
+    if (!found) throw Error("the talk scripts have no " + script);
     dcx.data = BinderWrite(scripts);
     return DcxWrite(dcx);
 }
+}
+
+Bytes DollScripts(const Bytes& file) { return EditTalkScript(file, "t210304.esd", rebirth_doll_script); }
+Bytes AltarScripts(const Bytes& file) { return EditTalkScript(file, "t242307.esd", rebirth_altar_script); }
 }

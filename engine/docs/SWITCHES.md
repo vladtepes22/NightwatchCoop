@@ -71,7 +71,7 @@ The launcher sets most of these, so players normally never need to set them by h
 |---|---|---|---|
 | `BB_CONFIG` | Selects the settings INI path. | path; default launcher-provided | `engine/gpu/shim/bbport_settings.cpp:125` |
 | `BB_OUT_DIR` | Selects the output directory used by party runtime files. | path; default derived by code | `engine/gpu/shim/party/party_runtime.cpp:282` |
-| `BB_REBIRTH_ASSET` | Selects a rebirth asset. | path/value; default unset | `engine/gpu/shim/engine/rebirth.cpp:134` |
+| `BB_REBIRTH_ASSETS` | The folder with Rebirth's prepared talk scripts (the Doll's, the Altar of Despair's); set by the starter. | path; default unset | `engine/gpu/shim/engine/rebirth.cpp` |
 | `BB_SETTINGS_SCREEN` | Chooses the port Settings screen; 0 uses the game's System list. | 0/other; default on | `engine/gpu/shim/bbport_settings_screen.cpp:911` |
 | `BB_USER_NAME` | Supplies the online ID fallback name. | text; default `Hunter` | `engine/gpu/shim/net/bbnet_glue.cpp:78` |
 | `BB_VBLANK_RELEARN` | Allows refresh-rate behavior to be relearned after variation. | 0 keeps variable for session; default enabled | `engine/gpu/shim/lantern_pacing.cpp:158` |

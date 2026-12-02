@@ -98,7 +98,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const char* mirror_asset = std::getenv("BB_DREAM_MIRROR_ASSET");
     const char* identity = std::getenv("BB_ENGINE_IMAGE_SHA256");
     const bool mirror = mirror_asset && *mirror_asset;
-    if (!identity && !mirror && !Set("BB_REBIRTH_ASSET") && !s.camera_controls && !s.graphics_controls &&
+    if (!identity && !mirror && !Set("BB_REBIRTH_ASSETS") && !s.camera_controls && !s.graphics_controls &&
         !s.pc_controls && !s.widescreen)
         return;
     if (!identity || std::strcmp(identity, kVerifiedImage) != 0) {

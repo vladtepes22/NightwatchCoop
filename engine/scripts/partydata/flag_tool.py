@@ -682,6 +682,7 @@ OVERRIDE_ROWS = (
         (72100105, 72100108, "never_sync", "per-player: Doll idle talk / bow / surprise triggers (m21 events 12100111, 12100115, 12100116)"),
         (72100110, 72100110, "never_sync", "per-player: Doll talk t210304 state (set as the talk opens)"),
         (72100113, 72100113, "never_sync", "per-player: Doll talk t210304 state after a level-up"),
+        (72100195, 72100199, "never_sync", "per-player: Nightwatch Rebirth (the Doll's / the Altar's edited talk script <-> engine rebirth.cpp)"),
         (72100202, 72100202, "never_sync", "per-player: the Dream mirror t210696 one-time note ('Wear clothing to change appearance.')"),
         # 0.7.3 (items for every player): the starting weapon messengers' done flags. m21 events
         # 12101020 / 12101021 hide the messengers once their flag is set (1003[101] -> label 0)

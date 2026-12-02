@@ -2196,7 +2196,7 @@
   "No sound while the game window is not in front or is minimized": "游戏窗口不在前台或已最小化时不发出声音",
   "Nightwatch menus in the game": "游戏内的 Nightwatch 菜单",
   "The PC menus Nightwatch Co-op adds to the game: the extra pages in System (PC graphics, controls, camera), the title ": "Nightwatch Co-op 为游戏添加的 PC 菜单：系统中的额外页面（PC 图形、操作、镜头）、",
-  "screen's entries and the Altar of Despair's rebirth. Off: only the game's own menus, as on PS4; the launcher and the ": "标题画面的选项以及绝望祭坛的转生。关闭：只保留游戏自身的菜单，与 PS4 相同；启动器和",
+  "screen's entries and Rebirth at the Doll. Off: only the game's own menus, as on PS4; the launcher and the ": "标题画面的选项以及人偶的转生。关闭：只保留游戏自身的菜单，与 PS4 相同；启动器和",
   "overlay (Insert or L3 + R3) still change every setting. Takes effect at the next start": "叠加界面（Insert 或 L3 + R3）仍可更改所有设置。下次启动时生效",
   "Cutscene freeze fix": "过场动画卡死修复",
   "A physics job that boss cutscenes start (Rom, Ludwig, the Queen) gives its memory slot back when it has to try again, ": "Boss 过场动画（罗姆、路德维希、女王）启动的物理任务在需要重试时会归还其内存槽，",

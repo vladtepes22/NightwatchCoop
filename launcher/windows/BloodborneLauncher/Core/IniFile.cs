@@ -140,7 +140,7 @@ namespace BloodborneLauncher.Core
         /// rot became off by default and older games saved their default 1 with every change.
         /// 2: model_lod -2 -> 0 once, Highest came back as an opt-in and older files still hold the
         /// -2 that 0.2.1 beta 1 read as 0. 3 (0.2.5): change_appearance=1 and rebirth=1 once, the Dream
-        /// mirror and Rebirth at the Altar of Despair became on by default. 4 (0.3.0): the party defaults of
+        /// mirror and Rebirth (then at the Altar of Despair, now at the Doll) became on by default. 4 (0.3.0): the party defaults of
         /// <see cref="Rev4PartyOn"/> on and party_phantom_hp off once (user, 11 Nov 2026); each can be switched back off.
         /// 5 (0.3.2): ll_pacing=0 once, low-latency pacing became off by default (NW-69aae50).
         /// 6 (0.3.2, visy 0.8.2): party_settled_drop=1 once, Hold the screen until smooth became on by default.</summary>

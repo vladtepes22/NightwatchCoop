@@ -392,6 +392,12 @@ int main() {
         assert(pg::CategoryOf(id) == pg::Category::never_sync);
         assert(!WorldActionAllowed(id, false, dream) && !WorldActionAllowed(id, true, dream));
     }
+    // Nightwatch Rebirth's talk script <-> engine flags (tools/engine/rebirth_script.h): each player's own, or the
+    // host's Rebirth request would reset a guest's hunter.
+    for (std::uint32_t id = 72100195u; id <= 72100199u; ++id) {
+        assert(pg::CategoryOf(id) == pg::Category::never_sync);
+        assert(!WorldActionAllowed(id, false, dream) && !WorldActionAllowed(id, true, dream));
+    }
     // 0.7.3: the starting weapon messengers' done flags are each player's own pick (the host's pick
     // hid every guest's messengers in its own Dream); the stock flags were per player already.
     for (std::uint32_t id : {12101020u, 12101021u, 72101000u, 72101002u, 72101010u, 72101011u}) {

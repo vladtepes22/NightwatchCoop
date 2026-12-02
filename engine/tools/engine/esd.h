@@ -28,6 +28,13 @@ public:
     Bytes Write() const;
 
     Ref State(std::int64_t group, std::int64_t id) const;
+    // The script as read (not what this object added): its groups, a group's states, a state's id, a command's bank, id
+    // and argument expressions, a condition's expression.
+    std::vector<std::int64_t> Groups() const;
+    std::vector<Ref> States(std::int64_t group) const;
+    std::int64_t StateId(Ref state) const;
+    Command CommandAt(Ref command) const;
+    Bytes Expression(Ref condition) const;
     List StateList(Ref state, int which) const;
     std::vector<Ref> Conditions(List list) const;
     std::vector<Ref> Commands(List list) const;

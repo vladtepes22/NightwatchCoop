@@ -142,7 +142,7 @@ namespace BloodborneLauncher.Views
             ToggleSwitch settingsScreen = null!;
             var pcMenus = IniToggle(SymbolRegular.TextBulletListSquare24, L.T("Nightwatch menus in the game"),
                 L.T("The PC menus Nightwatch Co-op adds to the game: the extra pages in System (PC graphics, controls, camera), the title ") +
-                L.T("screen's entries and the Altar of Despair's rebirth. Off: only the game's own menus, as on PS4; the launcher and the ") +
+                L.T("screen's entries and Rebirth at the Doll. Off: only the game's own menus, as on PS4; the launcher and the ") +
                 L.T("overlay (Insert or L3 + R3) still change every setting. Takes effect at the next start"),
                 "pc_menus", menusCol, () => settingsScreen.IsEnabled = Ini.Get("pc_menus", "1") != "0", on: true);
             settingsScreen = IniToggle(SymbolRegular.Settings24, L.T("New Settings screen"),

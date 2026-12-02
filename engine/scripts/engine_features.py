@@ -51,7 +51,7 @@ def prepare(game, out, data, config):
                 env['BB_PC_MENU_ASSETS'] = str(menus)
                 print(f'Engine: native PC menus prepared locally: {menus}', flush=True)
                 if rebirth:
-                    env['BB_REBIRTH_ASSET'] = str(menus / 'dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx')
+                    env['BB_REBIRTH_ASSETS'] = str(menus)
             except (OSError, ValueError) as error:
                 print(f'Engine: native PC menus disabled: {error}', flush=True)
     except (OSError, ValueError, IndexError, struct.error, zlib.error) as error:
