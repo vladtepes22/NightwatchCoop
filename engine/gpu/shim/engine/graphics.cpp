@@ -22,6 +22,8 @@ constexpr std::size_t kRenderView = 0x229e990;
 constexpr std::uint8_t kRenderViewEntry[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55,
                                              0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa8, 0x0e, 0x00, 0x00};
 constexpr std::size_t kSsaoSwitch = 0x2968, kBlurSwitch = 0x2969, kAaSwitch = 0x296a;
+constexpr std::size_t kRenderFlags = 0x48, kSsaoObject = 0x10d0;
+constexpr std::uint64_t kRenderFlagSsao = 0x8;
 
 constexpr std::size_t kSsaoDraw = 0xe669d0;
 constexpr std::uint8_t kSsaoDrawEntry[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55,
@@ -170,7 +172,16 @@ GUEST_ABI std::int64_t BeforeRenderView(std::uint64_t, const std::uint64_t* save
         if (!own) return 0;
     }
     const auto& s = BbSettings::Get();
-    Poke<std::uint8_t>(r + kSsaoSwitch, own->ssao && s.effects[3].load(std::memory_order_relaxed));
+    // bbport: SSAO back on only while its target exists. The game's own setup (0x22c4c70) clears the switch when
+    // it builds no SSAO object (feature bit 0x8 of +0x48), and the first frames after a load can come before it
+    // is built: the cached switch put it on, and the SSAO pass read the null target (guest+0x22a7571, GXWorker,
+    // 3 of 9 bench runs crashed entering an area). The getter is 0xe669a0 on +0x10d0: +0x189 ? +0xc0 : +0x68.
+    std::uint64_t flags = 0, target = 0;
+    std::uint8_t second = 0;
+    const std::uint64_t ssao = r + kSsaoObject;
+    const bool ssao_ready = Peek(r + kRenderFlags, &flags) && (flags & kRenderFlagSsao) &&
+                            Peek(ssao + 0x189, &second) && Peek(ssao + (second ? 0xc0 : 0x68), &target) && target;
+    Poke<std::uint8_t>(r + kSsaoSwitch, own->ssao && ssao_ready && s.effects[3].load(std::memory_order_relaxed));
     Poke<std::uint8_t>(r + kAaSwitch, own->aa && s.effects[4].load(std::memory_order_relaxed));
     const bool held = s.motion_blur_held.load(std::memory_order_relaxed);
     Poke<std::uint8_t>(r + kBlurSwitch, held ? 0 : own->blur);
