@@ -11,6 +11,12 @@
 #include "video_core/texture_cache/image_info.h"
 #include "video_core/texture_cache/image_view.h"
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <optional>
 #include <boost/container/small_vector.hpp>
@@ -231,5 +237,48 @@ public:
 private:
     static Common::IncrementalIdProvider<u64> global_image_uid;
 };
+
+/// bbport BB_IMAGE_TRACE_ADDR=0x... (diagnostics): what happens to images at that guest address
+/// (created, freed, CPU / GPU writes that mark or skip them, refreshes, GPU writes), one line each,
+/// 3000 lines at most.
+inline bool ImageTraced(VAddr address) {
+    // Up to 4 addresses, comma separated.
+    static const std::array<VAddr, 4> addrs = [] {
+        std::array<VAddr, 4> out{};
+        const char* env = std::getenv("BB_IMAGE_TRACE_ADDR");
+        for (size_t i = 0; env && *env && i < out.size(); ++i) {
+            char* end = nullptr;
+            out[i] = VAddr(std::strtoull(env, &end, 16));
+            env = end && *end == ',' ? end + 1 : nullptr;
+        }
+        return out;
+    }();
+    return address && std::find(addrs.begin(), addrs.end(), address) != addrs.end();
+}
+inline void ImageTrace(const Image& image, const char* what, VAddr addr = 0, u64 size = 0) {
+    if (!ImageTraced(image.info.guest_address)) {
+        return;
+    }
+    // The page's routine CPU writes (MaybeCpuDirty, then an unchanged hash) are not worth a line.
+    if (std::strstr(what, "MaybeCpuDirty") || std::strstr(what, "hash unchanged")) {
+        return;
+    }
+    static std::atomic<int> lines{0};
+    if (lines.fetch_add(1, std::memory_order_relaxed) >= 3000) {
+        return;
+    }
+    // A freed image's memory may be unmapped already: no guest bytes then.
+    static const u8 none[4]{};
+    const u8* g = std::strncmp(what, "unreg", 5) == 0
+                      ? none
+                      : reinterpret_cast<const u8*>(image.info.guest_address);
+    std::printf("Image trace %#llx %ux%u fmt %u (%#llx bytes) flags %#x: %s (write %#llx+%#llx), "
+                "guest %02x%02x%02x%02x\n",
+                static_cast<unsigned long long>(image.info.guest_address), image.info.size.width,
+                image.info.size.height, u32(image.info.pixel_format),
+                static_cast<unsigned long long>(image.info.guest_size), u32(image.flags), what,
+                static_cast<unsigned long long>(addr), static_cast<unsigned long long>(size), g[0],
+                g[1], g[2], g[3]);
+}
 
 } // namespace VideoCore

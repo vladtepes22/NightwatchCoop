@@ -155,6 +155,11 @@ public:
 
     /// Attempts to obtain a buffer without modifying the cache contents.
     [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferForImage(VAddr device_addr, u32 size);
+    /// bbport: advances whenever residency changes (blocks moved between in place and VRAM,
+    /// evicted, restored): a binding obtained before such a change may name the old place.
+    static u64 ResidencyStamp() noexcept {
+        return ResidencyGeneration();
+    }
 
     /// bbport (BB_DRAWREC_WORKERS, the lookahead thread): asks the cache for what ObtainBuffer
     /// reads first for this range (the arena table entry, the page tracking words); nothing is

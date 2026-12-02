@@ -21,6 +21,7 @@
 #include "seamless_rules.h"
 #include "../../party_env.h"
 #include "world_warper.h"
+#include "../area_check.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1045,6 +1046,7 @@ bool RequestMapTravel(std::uint32_t return_point) {
 void Tick() {
     chalice::SoloTick();  // the community Chalice glyph list at the altar (solo; nothing while the setting is off)
     warper::Tick();  // the world warper (solo; nothing while it is off)
+    areacheck::Tick();  // the area check (solo GPU benchmark; nothing while BB_AREA_CHECK is unset)
     mirror::Tick();  // the Dream mirror's editor frame (solo and party)
     autohud::Tick();  // the auto-hide HUD (solo and party; nothing while the setting is off)
     // Whole lamps in a solo game too (in a party GuestServicesTick runs it): a lamp lit by the save editor in a map this character

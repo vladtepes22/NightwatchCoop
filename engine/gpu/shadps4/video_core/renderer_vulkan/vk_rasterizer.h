@@ -325,6 +325,8 @@ public:
 
 private:
     void PrepareRenderState(const GraphicsPipeline* pipeline);
+    /// bbport: whether the draw has no observable effect (DrawRecord does not record it).
+    bool IsEmptyDraw(const GraphicsPipeline* pipeline) const;
     void NotifyUiDraw(const GraphicsPipeline* pipeline);
     // bbport: optional lighting passes (vk_rasterizer_effects.cpp). Each returns at once unless a
     // lighting effect is on (effects_wanted, decided once per frame).

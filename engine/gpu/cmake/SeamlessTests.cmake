@@ -594,6 +594,12 @@ target_compile_options(auto-hud-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(auto-hud-test PRIVATE shim)
 set_target_properties(auto-hud-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME auto-hud-test COMMAND auto-hud-test)
+# Area check rules (shim/area_check_rules.h, header only). ninja -C out/gpu area-check-test
+add_executable(area-check-test EXCLUDE_FROM_ALL ../tests/test_area_check.cpp)
+target_compile_options(area-check-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(area-check-test PRIVATE shim)
+set_target_properties(area-check-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME area-check-test COMMAND area-check-test)
 # Party tables derived from the player's game files in C++ (visy 0.7.9, shim/gamedata/, in bbgpu through
 # SHIM_SOURCES). party-tables-cli compares with scripts/partydata/oracle.py; gamedata-test builds synthetic
 # DCX / BND4 / PARAM / EMEVD / MSB data; party-gamedata-test is the cache parser (party_gamedata.h).
@@ -622,7 +628,7 @@ foreach(target IN LISTS all_targets)
         add_test(NAME ${target} COMMAND ${target})
     endif()
 endforeach()
-add_custom_target(seamless-tests DEPENDS ${party_tests} party-soak party-host-harness auto-hud-test gamedata-test)
+add_custom_target(seamless-tests DEPENDS ${party_tests} party-soak party-host-harness auto-hud-test area-check-test gamedata-test)
 add_dependencies(seamless-tests boot-watch-test start-host-only-test hit-effects-test weapon-clip-groups-test sounds-test animated-attachments-test)
 
 target_link_libraries(party-soak PRIVATE ws2_32 iphlpapi ole32 oleaut32 crypt32 synchronization winmm)
