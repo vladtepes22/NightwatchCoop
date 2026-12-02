@@ -46,7 +46,6 @@ The launcher sets most of these, so players normally never need to set them by h
 |---|---|---|---|
 | `BB_GAME_HEAPS` | Controls enlarged game heaps. | 0 disables; 1 forces; unset automatic; default automatic | `engine/start/patches.cpp:478` |
 | `BB_GC_DRIVER_LEVEL` | Changes the texture cache's driver memory accounting policy. | 0 disables; default enabled | `engine/gpu/shadps4/video_core/texture_cache/texture_cache.cpp:1972` |
-| `BB_GUEST_PRELOAD` | Controls guest memory preloading. | 0 disables; default (unclear) | `engine/gpu/shim/bbport_guest_memory_win.cpp:33` |
 | `BB_SUN_SHADOW_HEAP` | Controls the heap size for the sun shadow atlas. | 0 uses game's atlas size; default enlarged | `engine/start/patches.cpp:1215` |
 
 ## Co-op
