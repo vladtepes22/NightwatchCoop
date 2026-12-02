@@ -175,7 +175,7 @@ def game_env(root, log, spec, extra):
 
 def game_pids(proc=GAME_PROC):
     out = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {proc}', '/FO', 'CSV', '/NH'],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, errors="replace").stdout
     return [int(row[1]) for row in csv.reader(out.splitlines()) if len(row) > 1 and row[0].lower() == proc]
 
 
@@ -231,7 +231,7 @@ def gpu_clock(mhz):
 
 def gpu_temp():
     r = subprocess.run(['nvidia-smi', '--query-gpu=temperature.gpu', '--format=csv,noheader,nounits'],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     try:
         return int(r.stdout.split()[0])
     except (IndexError, ValueError):
