@@ -283,6 +283,7 @@ def prepare_menu_assets(game, elf_path, cache, tool, rebirth=False):
     if rebirth:
         sources.append((Path('dvdroot_ps4/script/talk/m21_00_00_00.talkesdbnd.dcx'), 'rebirth-doll'))
         sources.append((Path('dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx'), 'rebirth-altar'))
+        sources.append((Path('dvdroot_ps4/event/m21_00_00_00.emevd.dcx'), 'ngplus-events'))  # Manual NG+
     # The Chalice glyph screen's panel, card list and tab icons are optional: if one cannot be made, only that screen
     # goes without it. The tab icons are made from inventory.gfx and the menu sheet beside it (common.tpf.dcx).
     glyph_panel = Path('dvdroot_ps4/menu/itemdetailtext.gfx')
@@ -334,7 +335,7 @@ def prepare_menu_assets(game, elf_path, cache, tool, rebirth=False):
                     temporary.unlink(missing_ok=True)
             rows[relative.as_posix()] = {'input': digest, 'output': current}
         except (OSError, ValueError):
-            if kind not in ('glyph-panel', 'glyph-list', 'glyph-tabs', 'name-entry', 'rebirth-doll', 'rebirth-altar'):
+            if kind not in ('glyph-panel', 'glyph-list', 'glyph-tabs', 'name-entry', 'rebirth-doll', 'rebirth-altar', 'ngplus-events'):
                 raise
             destination.unlink(missing_ok=True)
     root.mkdir(parents=True, exist_ok=True)

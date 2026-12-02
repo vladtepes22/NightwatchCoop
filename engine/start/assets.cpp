@@ -403,6 +403,9 @@ fs::path PrepareMenuAssets(const fs::path& game, const fs::path& elf, const fs::
     if (rebirth) {
         sources.emplace_back("dvdroot_ps4/script/talk/m21_00_00_00.talkesdbnd.dcx", "rebirth-doll");
         sources.emplace_back("dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx", "rebirth-altar");
+        // Manual NG+'s Dream events: optional as well; the game mounts them only beside a Doll that offers the next
+        // cycle (both are prepared whatever the setting: it reaches the game live).
+        sources.emplace_back("dvdroot_ps4/event/m21_00_00_00.emevd.dcx", "ngplus-events");
     }
     // The Chalice glyph screen's panel, card list and tab icons are optional: if one cannot be made, only that screen
     // goes without it. The tab icons are made from inventory.gfx and the menu sheet beside it (common.tpf.dcx).
@@ -460,7 +463,7 @@ fs::path PrepareMenuAssets(const fs::path& game, const fs::path& elf, const fs::
             rows[relative] = {{"input", digest}, {"output", *current}};
         } catch (const std::exception&) {
             if (kind != "glyph-panel" && kind != "glyph-list" && kind != "glyph-tabs" && kind != "name-entry" &&
-                kind != "rebirth-doll" && kind != "rebirth-altar")
+                kind != "rebirth-doll" && kind != "rebirth-altar" && kind != "ngplus-events")
                 throw;
             fs::remove(destination, error);
         }

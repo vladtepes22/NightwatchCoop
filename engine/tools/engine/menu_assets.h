@@ -79,4 +79,6 @@ Bytes NameEntryMovie(const Bytes& gfx);
 // The talk bundles with Rebirth (rebirth_script.h): the Hunter's Dream's (the Doll), the Altar of Despair's.
 Bytes DollScripts(const Bytes& dcx);
 Bytes AltarScripts(const Bytes& dcx);
+// The Hunter's Dream's events (m21_00_00_00.emevd.dcx) with Manual NG+ (ngplus_script.h).
+Bytes DreamEvents(const Bytes& dcx);
 }

@@ -16,6 +16,7 @@
 #include "menu_memory.h"
 #include "online_fixes.h"
 #include "option_menu.h"
+#include "ngplus.h"
 #include "rebirth.h"
 #include "render_guard.h"
 #include "trophy_sync.h"
@@ -66,6 +67,7 @@ std::int64_t __attribute__((sysv_abi)) OnFrame(std::uint64_t, const std::uint64_
     ChangeAppearance::MirrorTick();
     ChangeAppearance::Tick();
     Rebirth::Tick();
+    ManualNgPlus::Tick();
     Options::Tick();
     BbInput::Tick();
     Camera::Tick();
@@ -146,6 +148,7 @@ void Install(std::uint8_t* image, std::size_t size) {
         host_log("mirror off: the menu heaps are not 1.09's");
     }
     const bool rebirth = menus && Rebirth::Install(image, size);
+    const bool ngplus = menus && ManualNgPlus::Install(image, size);
     const bool cheats = Cheats::Install(image, size);
     const bool online = OnlineFixes::Install(image, size);
     const bool guard = RenderGuard::Install(image, size);
@@ -157,7 +160,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     CameraTiming::Install(image, size);
     PlayTime::Install(image, size);
     if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || menus ||
-          rebirth || cheats || online || guard || timing ||
+          rebirth || ngplus || cheats || online || guard || timing ||
           frame_rate || slots || status)) {
         for (auto& h : hooks) Discard(h);
         host_log("engine features off: none could be prepared");

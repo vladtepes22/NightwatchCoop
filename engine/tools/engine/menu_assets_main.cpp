@@ -23,9 +23,9 @@ int main(int argc, char** argv) {
     for (int i = 0; i < argc; ++i) args.emplace_back(argv[i]);
 #endif
     if (args.size() != 4 ||
-        (args[1] != "movie" && args[1] != "messages" && args[1] != "rebirth-doll" && args[1] != "rebirth-altar" && args[1] != "glyph-panel" &&
+        (args[1] != "movie" && args[1] != "messages" && args[1] != "rebirth-doll" && args[1] != "rebirth-altar" && args[1] != "ngplus-events" && args[1] != "glyph-panel" &&
          args[1] != "glyph-list" && args[1] != "glyph-tabs" && args[1] != "name-entry")) {
-        std::fputs("Usage: bb-engine-assets movie|messages|rebirth-doll|rebirth-altar|glyph-panel|glyph-list|glyph-tabs|name-entry "
+        std::fputs("Usage: bb-engine-assets movie|messages|rebirth-doll|rebirth-altar|ngplus-events|glyph-panel|glyph-list|glyph-tabs|name-entry "
                    "SOURCE DEST\n",
                    stderr);
         return 2;
@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
             args[1] == "movie"     ? menu_assets::OptionMovie(source)
             : args[1] == "rebirth-doll" ? menu_assets::DollScripts(source)
             : args[1] == "rebirth-altar" ? menu_assets::AltarScripts(source)
+            : args[1] == "ngplus-events" ? menu_assets::DreamEvents(source)
             : args[1] == "glyph-panel" ? menu_assets::GlyphPanelMovie(source, read(args[2].parent_path() / "optionsetting.gfx"),
                                                                     read(args[2].parent_path() / "common.tpf.dcx"))
             // the Settings rows copy the game's options movie's row parts (beside the list movie)

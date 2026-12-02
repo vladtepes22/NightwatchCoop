@@ -504,6 +504,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.change_appearance = i != 0;
     } else if (key == "rebirth") {
         v.rebirth = i != 0;
+    } else if (key == "manual_ng_plus") {
+        v.manual_ng_plus = i != 0;
     } else if (key == "camera_fov_scale") {
         v.camera_fov_scale = Clamp(std::isfinite(f) ? f : 1.0f, 1.0f, 1.5f);
     } else if (key == "camera_distance_scale") {
@@ -1342,6 +1344,7 @@ void Save() {
     put("pad_icons", PadIconsNames[std::clamp(v.pad_icons.load(), 0, PadIconsCount - 1)]);
     put("change_appearance", flag(v.change_appearance));
     put("rebirth", flag(v.rebirth));
+    put("manual_ng_plus", flag(v.manual_ng_plus));
     put("camera_fov_scale", fixed(v.camera_fov_scale, 2));
     put("camera_distance_scale", fixed(v.camera_distance_scale, 2));
     put("camera_height_scale", fixed(v.camera_height_scale, 2));

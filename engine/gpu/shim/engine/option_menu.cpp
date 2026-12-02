@@ -91,7 +91,7 @@ Setting Slider(std::uint32_t id, std::int32_t def, float base = 0, float step = 
 }
 Setting Pick(std::uint32_t id, std::int32_t def, std::span<const Choice> choices) { return {Kind::Pick, id, def, 0, 0, choices}; }
 
-Setting g_enhancements[] = {Toggle(124001, 0), Toggle(124002, 0), Toggle(124004, 0)};
+Setting g_enhancements[] = {Toggle(124001, 0), Toggle(124002, 0), Toggle(124005, 1), Toggle(124004, 0)};
 Setting g_graphics[] = {Toggle(117001, 0, true),           Toggle(117000, 1, true),
                         Slider(117007, 5, 0, 0.2f, true),  Slider(117006, 0, 1, 0.2f, true),
                         Pick(117004, BbSettings::OutputDefault, kOutputs), Slider(117008, 10, 0, 0.1f, true)};
@@ -326,7 +326,8 @@ bool BindSettings() {
     };
     g_enhancements[0].flag = &s.change_appearance;
     g_enhancements[1].flag = &s.rebirth;
-    g_enhancements[2].flag = &s.camera_controls;
+    g_enhancements[2].flag = &s.manual_ng_plus;
+    g_enhancements[3].flag = &s.camera_controls;
     effect(g_graphics[0], aa);
     effect(g_graphics[1], ao);
     g_graphics[2].amount = &s.graphics_ao_strength;
@@ -389,7 +390,7 @@ bool Install(std::uint8_t* image, std::size_t size) {
         host_log("pc-options off: turned off in the launcher (Play, Nightwatch menus in the game)");
         return false;
     }
-    if (!settings.camera_controls && !settings.change_appearance && !settings.rebirth && !settings.graphics_controls &&
+    if (!settings.camera_controls && !settings.change_appearance && !settings.rebirth && !settings.manual_ng_plus && !settings.graphics_controls &&
         !settings.pc_controls)
         return false;
     const char* assets = std::getenv("BB_PC_MENU_ASSETS");

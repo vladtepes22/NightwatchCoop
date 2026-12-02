@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "engine/keycap_art.h"
 #include "menu_assets.h"
+#include "ngplus_script.h"
 #include "rebirth_script.h"
 #include "../../gpu/shim/engine/option_lighting.h"
 #include "bc7_decode.h"
@@ -3312,6 +3313,17 @@ Bytes EditTalkScript(const Bytes& file, const std::string& script, bool (*edit)(
 }
 }
 
-Bytes DollScripts(const Bytes& file) { return EditTalkScript(file, "t210304.esd", rebirth_doll_script); }
+namespace {
+// The Doll takes Rebirth's row, then Manual NG+'s, or neither: the engine mounts NG+'s Dream events only beside a Doll
+// script that offers the next cycle, so a waiting ending can always be taken on.
+bool DollEdits(Bytes& esd, std::string* why) { return rebirth_doll_script(esd, why) && ngplus_doll_script(esd, why); }
+}
+Bytes DollScripts(const Bytes& file) { return EditTalkScript(file, "t210304.esd", DollEdits); }
+Bytes DreamEvents(const Bytes& file) {
+    Dcx dcx = DcxRead(file);
+    std::string why;
+    if (!ngplus_events(dcx.data, &why)) throw Error(why);
+    return DcxWrite(dcx);
+}
 Bytes AltarScripts(const Bytes& file) { return EditTalkScript(file, "t242307.esd", rebirth_altar_script); }
 }

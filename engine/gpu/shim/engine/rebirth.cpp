@@ -3,14 +3,12 @@
 #include "engine_state.h"
 #include "bbport_settings.h"
 #include "rebirth_cost.h"
+#include "prepared_assets.h"
 #include "../../../tools/engine/rebirth_script.h"
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <string>
 
-extern "C" int runtime_file_translate(const char*, char*, std::size_t);
-extern "C" int runtime_file_mount(const char*, const char*);
 extern "C" void runtime_file_unmount(const char*);
 
 namespace BbEngine::Rebirth {
@@ -140,27 +138,9 @@ void Offer() {
     if (event_flag_get(rebirth::kOffered, &now) && now != want) event_flag_set(rebirth::kOffered, want);
 }
 
-// Mounts the place's prepared talk scripts over the game's, unless they were not prepared (the starter skips a script
-// it cannot edit) or the game would load the file from somewhere else than the one they were made from.
 bool Mount(const Place& place, const char* assets, const char* game) {
-    namespace fs = std::filesystem;
-    std::error_code error;
-    const std::string asset = std::string(assets) + "/" + place.scripts;
-    if (!fs::is_regular_file(asset, error)) {
-        host_log("rebirth: no prepared talk scripts for %s (the starter could not edit them)", place.name);
-        return false;
-    }
-    const std::string guest = std::string("/app0/") + place.scripts;
-    char resolved[512]{};
-    const char* merged = std::getenv("BB_GAME_MERGED");
-    const bool games = !runtime_file_translate(guest.c_str(), resolved, sizeof resolved) &&
-                       (fs::equivalent(resolved, fs::path(game) / place.scripts, error) ||
-                        (merged && *merged && fs::equivalent(resolved, fs::path(merged) / place.scripts, error)));
-    if (!games) {
-        host_log("rebirth: the talk scripts of %s load from elsewhere than the prepared ones' source", place.name);
-        return false;
-    }
-    return runtime_file_mount(guest.c_str(), asset.c_str()) == 0;
+    const std::string what = std::string("rebirth: the talk scripts of ") + place.name;
+    return MountPrepared(place.scripts, assets, game, what.c_str());
 }
 }
 
