@@ -181,7 +181,14 @@ GUEST_ABI std::int64_t BeforeRenderView(std::uint64_t, const std::uint64_t* save
     const std::uint64_t ssao = r + kSsaoObject;
     const bool ssao_ready = Peek(r + kRenderFlags, &flags) && (flags & kRenderFlagSsao) &&
                             Peek(ssao + 0x189, &second) && Peek(ssao + (second ? 0xc0 : 0x68), &target) && target;
-    Poke<std::uint8_t>(r + kSsaoSwitch, own->ssao && ssao_ready && s.effects[3].load(std::memory_order_relaxed));
+    const bool ssao_wanted = own->ssao && s.effects[3].load(std::memory_order_relaxed);
+    Poke<std::uint8_t>(r + kSsaoSwitch, ssao_wanted && ssao_ready);
+    static int ssao_held_said = 0;
+    if (ssao_wanted && ssao_held_said != (ssao_ready ? 1 : 2)) {
+        ssao_held_said = ssao_ready ? 1 : 2;
+        std::printf(ssao_ready ? "Engine: SSAO on (its target built)\n"
+                               : "Engine: SSAO held off: the game has not built its target (yet)\n");
+    }
     Poke<std::uint8_t>(r + kAaSwitch, own->aa && s.effects[4].load(std::memory_order_relaxed));
     const bool held = s.motion_blur_held.load(std::memory_order_relaxed);
     Poke<std::uint8_t>(r + kBlurSwitch, held ? 0 : own->blur);
