@@ -469,7 +469,14 @@ static bool ExecuteCopyShaderHLE(const Shader::Info& info, const AmdGpu::Compute
             };
             static std::vector<Obtained> obtained;
             static std::vector<AccessRange> run_ranges;
+            static std::vector<vk::BufferCopy> unrebased;
             obtained.clear();
+            unrebased.assign(copies.begin(), copies.end());
+            // A later batch's ObtainBuffer may move blocks an earlier batch was obtained in (in
+            // place <-> VRAM, the move copied at that point): that batch's copy, recorded after it,
+            // would write the old place (the rainbow ground textures of the beta 8 test). Batch by
+            // batch, each copy is recorded before the next move, so it falls back to that.
+            u64 stamp = 0;
             u32 start = 0;
             for (const auto& batch : batches) {
                 BbSections::Scope obtain_scope{BbSections::HleObtain};
@@ -489,37 +496,45 @@ static bool ExecuteCopyShaderHLE(const Shader::Info& info, const AmdGpu::Compute
                      {src_buf_offset, src_buf_offset + (batch.src_max - batch.src_min),
                       dst_buf_offset, dst_buf_offset + (batch.dst_max - batch.dst_min)}});
                 start = batch.end;
+                if (stamp == 0) {
+                    stamp = VideoCore::BufferCache::ResidencyStamp();
+                }
             }
-            BB_SECTION(HleCopy);
-            u32 first = 0, copy_start = 0;
-            while (first < batches.size()) {
-                u32 last = first + 1;
-                while (last < batches.size() && obtained[last].src == obtained[first].src &&
-                       obtained[last].dst == obtained[first].dst) {
-                    ++last;
-                }
-                const u32 copy_end = batches[last - 1].end;
-                run_ranges.clear();
-                for (u32 b = first; b < last; ++b) {
-                    run_ranges.push_back(obtained[b].range);
-                }
-                const auto run = std::span{copies}.subspan(copy_start, copy_end - copy_start);
-                if (!MultiCopy(rasterizer, obtained[first].src, obtained[first].dst, run,
-                               run_ranges)) {
-                    // Batch by batch, as without the merge.
-                    u32 at = copy_start;
-                    for (u32 b = first; b < last; ++b) {
-                        const auto part = std::span{copies}.subspan(at, batches[b].end - at);
-                        if (!MultiCopy(rasterizer, obtained[b].src, obtained[b].dst, part)) {
-                            runtime.CopyBuffer(obtained[b].src, obtained[b].dst, part);
-                        }
-                        at = batches[b].end;
+            if (stamp != VideoCore::BufferCache::ResidencyStamp()) {
+                GpuSavings::Get().hle_merge_fallbacks.fetch_add(1, std::memory_order_relaxed);
+                copies.assign(unrebased.begin(), unrebased.end());
+            } else {
+                BB_SECTION(HleCopy);
+                u32 first = 0, copy_start = 0;
+                while (first < batches.size()) {
+                    u32 last = first + 1;
+                    while (last < batches.size() && obtained[last].src == obtained[first].src &&
+                           obtained[last].dst == obtained[first].dst) {
+                        ++last;
                     }
+                    const u32 copy_end = batches[last - 1].end;
+                    run_ranges.clear();
+                    for (u32 b = first; b < last; ++b) {
+                        run_ranges.push_back(obtained[b].range);
+                    }
+                    const auto run = std::span{copies}.subspan(copy_start, copy_end - copy_start);
+                    if (!MultiCopy(rasterizer, obtained[first].src, obtained[first].dst, run,
+                                   run_ranges)) {
+                        // Batch by batch, as without the merge.
+                        u32 at = copy_start;
+                        for (u32 b = first; b < last; ++b) {
+                            const auto part = std::span{copies}.subspan(at, batches[b].end - at);
+                            if (!MultiCopy(rasterizer, obtained[b].src, obtained[b].dst, part)) {
+                                runtime.CopyBuffer(obtained[b].src, obtained[b].dst, part);
+                            }
+                            at = batches[b].end;
+                        }
+                    }
+                    first = last;
+                    copy_start = copy_end;
                 }
-                first = last;
-                copy_start = copy_end;
+                return true;
             }
-            return true;
         }
     }
     u32 batch_start = 0;

@@ -40,7 +40,8 @@ struct Counters {
     std::atomic<std::uint64_t> tile_miss_image{0}, tile_miss_buffer{0}, tile_miss_proxy{0},
         tile_miss_other{0};
     // HLE copy shader: batches, and dispatches/barrier checks recorded for them.
-    std::atomic<std::uint64_t> hle_batches{0}, hle_dispatches{0}, hle_barriers{0};
+    std::atomic<std::uint64_t> hle_batches{0}, hle_dispatches{0}, hle_barriers{0},
+        hle_merge_fallbacks{0}; // merges undone: residency changed while obtaining
     // Lookahead thread: sleeps instead of yields while stage B is stuck (BB_LOOKAHEAD_SLEEP).
     std::atomic<std::uint64_t> lookahead_sleeps{0};
     // Scene proxy resolves by the native access that needed them: transfer (copies, downloads,
@@ -68,7 +69,7 @@ inline void Report() {
     const double mi = take(c.tile_miss_image), mb = take(c.tile_miss_buffer),
                  mp = take(c.tile_miss_proxy), mo = take(c.tile_miss_other);
     const double batches = take(c.hle_batches), dispatches = take(c.hle_dispatches),
-                 barriers = take(c.hle_barriers);
+                 barriers = take(c.hle_barriers), fallbacks = take(c.hle_merge_fallbacks);
     const double sleeps = take(c.lookahead_sleeps);
     double resolves[5];
     for (int i = 0; i < 5; ++i) {
@@ -77,10 +78,10 @@ inline void Report() {
     std::printf("GPU savings per second: image->texel buffer fills %.1f, skipped unchanged %.1f "
                 "(%.1f MB; refilled after image write %.1f, buffer write %.1f, proxy %.1f, other "
                 "%.1f) [BB_IMAGE_TILE_MEMO]; HLE copy %.0f batches in %.0f dispatches, %.0f "
-                "barrier flushes [BB_HLE_COPY_MERGE]; lookahead sleeps %.0f "
+                "barrier flushes, %.1f merges undone [BB_HLE_COPY_MERGE]; lookahead sleeps %.0f "
                 "[BB_LOOKAHEAD_SLEEP]\n",
                 fills / s, skips / s, skipped_mb / s, mi / s, mb / s, mp / s, mo / s, batches / s,
-                dispatches / s, barriers / s, sleeps / s);
+                dispatches / s, barriers / s, fallbacks / s, sleeps / s);
     std::printf("  scene proxy resolves per second by native access: transfer %.1f, sampled %.1f, "
                 "storage %.1f, attachment %.1f, other %.1f\n",
                 resolves[0] / s, resolves[1] / s, resolves[2] / s, resolves[3] / s, resolves[4] / s);
