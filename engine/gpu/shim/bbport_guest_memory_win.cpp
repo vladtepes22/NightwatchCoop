@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef _WIN32
 #include "bbport_guest_memory.h"
-#include "bbport_preload_rules.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <mutex>
 #include <thread>
 #include <windows.h>
@@ -29,11 +30,6 @@ std::mutex mutex;
 std::array<Chunk*, MaxChunks> chunks{};
 std::array<bool, MaxChunks> failed{};
 std::atomic<u64> chunk_bytes{0};
-
-bool PreloadWanted() {
-    const char* v = std::getenv("BB_GUEST_PRELOAD");
-    return !(v && v[0] == '0');
-}
 
 std::uint32_t PickType(std::uint32_t bits) {
     const auto props = vk_instance->GetPhysicalDevice().getMemoryProperties();
@@ -193,14 +189,53 @@ void Install(const Vulkan::Instance& instance) {
         return;
     }
     std::printf("Guest memory: the GPU imports the game's memory in %llu MiB chunks "
-                "(VK_EXT_external_memory_host), %s\n",
-                (unsigned long long)(ChunkSize >> 20),
-                PreloadWanted() ? "all of them once the game starts"
-                                : "each as it is first used (BB_GUEST_PRELOAD=0)");
+                "(VK_EXT_external_memory_host), each as it is first used, its pages read in first\n",
+                (unsigned long long)(ChunkSize >> 20));
 }
 
 namespace {
 std::array<bool, MaxChunks> queued{};
+// One thread imports the chunks in the order the GPU first asks for them: imports at once only queue on the
+// driver's lock, each holding the GPU side up longer.
+std::deque<u64> pending;
+std::condition_variable wake;
+
+void ImportChunk(u64 n);
+
+void ImportThread() {
+    for (;;) {
+        u64 n;
+        {
+            std::unique_lock lk{mutex};
+            wake.wait(lk, [] { return !pending.empty(); });
+            n = pending.front();
+            pending.pop_front();
+        }
+        ImportChunk(n);
+    }
+}
+
+// NW-69aae50 / NW-19d9e7d: the driver's import faults in every page of the chunk that was never touched while it
+// holds a lock the GPU side's submits wait on: 55-118 ms per 256 MiB chunk, the fixed-spot hitches. Read first, one
+// byte per page in 1 MiB slices that yield, the pages are resident and the import holds that lock 3-7 ms alone
+// (RTX 5060 bench; submits wait 0.03 ms during the reads), 33-123 ms in a running game. A read changes nothing in the
+// game's memory. Headless new game x3 vs first use x2 / start-up import of all x2: 5-6 frames over 60 ms
+// (365-463 ms) vs 12-35 (1.6-4.8 s) / 23-48 (2.6-7.5 s). So chunks are imported on first use only, as in 0.2.7, and
+// RAM follows what the game uses (importing all of them at start-up locked the whole 9152 MiB pool in RAM per game).
+void ReadIn(const unsigned char* pages, u64 size) {
+    constexpr u64 Page = 4096;
+    constexpr u64 Slice = u64(1) << 20;
+    unsigned sum = 0;
+    for (u64 at = 0; at < size; at += Slice) {
+        const u64 end = std::min(size, at + Slice);
+        for (u64 page = at; page < end; page += Page) {
+            sum += static_cast<const volatile unsigned char*>(pages)[page];
+        }
+        SwitchToThread();
+    }
+    static volatile unsigned sink;
+    sink = sum;
+}
 
 void ImportChunk(u64 n) {
     const auto started = std::chrono::steady_clock::now();
@@ -210,8 +245,12 @@ void ImportChunk(u64 n) {
     vk::Buffer buffer;
     vk::DeviceMemory memory;
     const char* step = "committing its pages";
-    if (win_mem_commit(n * ChunkSize, size) != 0 ||
-        !Import(backing + n * ChunkSize, size, buffer, memory, &step)) {
+    const bool committed = win_mem_commit(n * ChunkSize, size) == 0;
+    if (committed) {
+        ReadIn(backing + n * ChunkSize, size);
+    }
+    const auto read_in = std::chrono::steady_clock::now();
+    if (!committed || !Import(backing + n * ChunkSize, size, buffer, memory, &step)) {
         {
             std::scoped_lock lk{mutex};
             failed[n] = true;
@@ -232,57 +271,14 @@ void ImportChunk(u64 n) {
         chunks[n] = chunk;
     }
     const u64 total = chunk_bytes.fetch_add(size) + size;
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now() - started)
-                        .count();
-    std::printf("Guest memory: direct memory %#llx+%llu MiB imported for the GPU in %lld ms, %llu MiB "
-                "so far\n",
-                (unsigned long long)(n * ChunkSize), (unsigned long long)(size >> 20), (long long)ms,
-                (unsigned long long)(total >> 20));
-}
-
-// NW-69aae50: while the driver imports a chunk it locks all of its pages (65,536 of them); the GPU
-// thread falls behind meanwhile and the game's submit waits on it, a 67-118 ms hitch wherever the
-// game first touches a chunk (the same streaming points every run). So after the first touch at
-// start-up one thread imports every chunk in turn. A chunk is left to first use when Windows'
-// commit would drop under a margin: with the pool committed as it is mapped, an import commits
-// memory the game has not asked for yet. bbport: nor does it leave the PC under GuestPreload::kRamMargin of free RAM
-// (the pages of an imported chunk are locked): the rest wait for first use, a hitch where RAM is short only.
-constexpr u64 PreloadMargin = u64(2) << 30;
-
-bool PreloadFits(u64 size) {
-    MEMORYSTATUSEX st{.dwLength = sizeof(st)};
-    return GlobalMemoryStatusEx(&st) &&
-           GuestPreload::Fits(size, st.ullAvailPageFile, st.ullAvailPhys);  // bbport: free RAM is a gate too
-}
-
-void Preload(u64 direct_size) {
-    const u64 count = std::min<u64>(MaxChunks, (direct_size + ChunkSize - 1) / ChunkSize);
-    const auto started = std::chrono::steady_clock::now();
-    u64 imported = 0;
-    u64 left = 0;
-    for (u64 n = 0; n < count; ++n) {
-        {
-            std::scoped_lock lk{mutex};
-            if (chunks[n] || failed[n] || queued[n]) {
-                continue;
-            }
-            if (!PreloadFits(std::min(ChunkSize, direct_size - n * ChunkSize))) {
-                ++left;
-                continue;
-            }
-            queued[n] = true;
-        }
-        ImportChunk(n);
-        ++imported;
-    }
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now() - started)
-                        .count();
-    std::printf("Guest memory: start-up import finished in %lld ms: %llu chunks imported, %llu left "
-                "to first use (under %llu MiB of Windows commit to spare)\n",
-                (long long)ms, (unsigned long long)imported, (unsigned long long)left,
-                (unsigned long long)(PreloadMargin >> 20));
+    using std::chrono::milliseconds;
+    const auto read_ms = std::chrono::duration_cast<milliseconds>(read_in - started).count();
+    const auto import_ms =
+        std::chrono::duration_cast<milliseconds>(std::chrono::steady_clock::now() - read_in).count();
+    std::printf("Guest memory: direct memory %#llx+%llu MiB imported for the GPU (pages read in %lld ms, "
+                "import %lld ms), %llu MiB so far\n",
+                (unsigned long long)(n * ChunkSize), (unsigned long long)(size >> 20), (long long)read_ms,
+                (long long)import_ms, (unsigned long long)(total >> 20));
 }
 }
 
@@ -303,12 +299,13 @@ const Chunk* Find(std::uint64_t phys) {
         return nullptr;
     }
     queued[n] = true;
-    std::thread([n] { ImportChunk(n); }).detach();
-    static bool preload_started = false;
-    if (!preload_started && PreloadWanted()) {
-        preload_started = true;
-        std::thread([direct_size] { Preload(direct_size); }).detach();
-    }
+    pending.push_back(n);
+    static const bool started = [] {
+        std::thread(ImportThread).detach();
+        return true;
+    }();
+    (void)started;
+    wake.notify_one();
     return nullptr;
 }
 }
