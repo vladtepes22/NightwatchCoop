@@ -3747,6 +3747,7 @@ bool Rasterizer::IsComputeImageCopy(const Pipeline* pipeline) {
     if (chain(src_image) && chain(dst_image) && src_image.info.num_samples == 1 &&
         dst_image.info.num_samples == 1 && scene_targets->CopyProxies(src_id, dst_id)) {
         dst_image.flags |= VideoCore::ImageFlagBits::GpuModified;
+        VideoCore::ImageTrace(dst_image, "GPU modified (rasterizer copy)");
         dst_image.flags &= ~VideoCore::ImageFlagBits::Dirty;
         return true;
     }

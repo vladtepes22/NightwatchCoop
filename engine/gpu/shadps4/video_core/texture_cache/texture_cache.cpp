@@ -815,6 +815,7 @@ void TextureCache::InvalidateMemory(VAddr addr, size_t size) {
             // Modified region overlaps image, so the image was definitely accessed by this fault.
             // Untrack the image, so that the range is unprotected and the guest can write freely.
             RefreshTrace::Mark(image, "CPU dirty", addr, size);
+            ImageTrace(image, "CPU write overlaps: CpuDirty", addr, size);
             image.flags |= ImageFlagBits::CpuDirty;
             PageManager::NoteImageFault(image.info.guest_address, image.info.guest_size,
                                         image.info.size.width, image.info.size.height,
@@ -825,15 +826,18 @@ void TextureCache::InvalidateMemory(VAddr addr, size_t size) {
             // We should not mark it as dirty now. If it really was modified
             // it will receive more invalidations on its other pages.
             // Remove tracking from this page only.
+            ImageTrace(image, "CPU write on its page: head untracked", addr, size);
             UntrackImageHead(image_id);
         } else if (image_begin < pages_start) {
             // This page access does not modify the image but the page should be untracked.
             // We should not mark this image as dirty now. If it really was modified
             // it will receive more invalidations on its other pages.
+            ImageTrace(image, "CPU write on its page: tail untracked", addr, size);
             UntrackImageTail(image_id);
         } else {
             // Image begins and ends on this page so it can not receive any more invalidations.
             // We will check it's hash later to see if it really was modified.
+            ImageTrace(image, "CPU write on its page: MaybeCpuDirty", addr, size);
             MarkAsMaybeDirty(image_id, image);
         }
     });
@@ -895,8 +899,10 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size) {
         // Only consider images that match base address.
         // TODO: Maybe also consider subresources
         if (image.info.guest_address != address) {
+            ImageTrace(image, "GPU write not at its start: skipped", address, max_size);
             return;
         }
+        ImageTrace(image, "GPU write: GpuDirty", address, max_size);
         // Ensure image is reuploaded when accessed again.
         RefreshTrace::Mark(image, "GPU dirty", address, max_size);
         image.flags |= ImageFlagBits::GpuDirty;
@@ -1481,6 +1487,7 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
     Image& image = slot_images[image_id];
     if (desc.type == BindingType::Storage) {
         image.flags |= ImageFlagBits::GpuModified;
+        ImageTrace(image, "GPU modified (texture cache)");
         if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8) &&
             image.info.guest_address != 0) {
             std::unique_lock lk{download_images_mutex};
@@ -1516,6 +1523,7 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
 ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& desc) {
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
+    ImageTrace(image, "GPU modified (texture cache)");
     if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8)) {
         std::unique_lock lk{download_images_mutex};
         download_images.emplace(image_id);
@@ -1543,6 +1551,7 @@ ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& des
 ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc) {
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
+    ImageTrace(image, "GPU modified (texture cache)");
     image.usage.depth_target = 1u;
     UpdateImage(image_id);
 
@@ -1594,6 +1603,7 @@ void TextureCache::RefreshImage(Image& image) {
         False(image.flags & ImageFlagBits::CpuDirty)) {
         const u64 hash = MaybeDirtyHash(image);
         if (image.hash == hash) {
+            ImageTrace(image, "refresh: maybe dirty, hash unchanged");
             image.flags &= ~ImageFlagBits::MaybeCpuDirty;
             RefreshTrace::Refresh(image, entry_flags, "unchanged (maybe dirty check)");
             return;
@@ -1668,6 +1678,7 @@ void TextureCache::RefreshImage(Image& image) {
         image.track_addr == image.guest_begin && image.track_addr_end == image.guest_end;
 
     if (image_copies.empty()) {
+        ImageTrace(image, "refresh: guest unchanged, GPU contents kept");
         image.flags &= ~ImageFlagBits::Dirty;
         RefreshTrace::Refresh(image, entry_flags, "unchanged guest memory, the GPU's contents kept");
         return;
@@ -1677,6 +1688,7 @@ void TextureCache::RefreshImage(Image& image) {
                           : keep_hashes ? "uploaded from the buffer cache, hashes kept"
                                         : "uploaded from the buffer cache");
 
+    ImageTrace(image, is_gpu_dirty ? "refresh: uploaded from the buffer cache" : "refresh: uploaded");
     scheduler.EndRendering();
 
     std::optional<BbStats::Timer> part_timer{std::in_place, BbStats::t_refresh_obtain};
@@ -1731,6 +1743,7 @@ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sampler,
 void TextureCache::RegisterImage(ImageId image_id) {
     BbStats::images_registered.fetch_add(1, std::memory_order_relaxed);
     Image& image = slot_images[image_id];
+    ImageTrace(image, "registered");
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered),
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
@@ -1753,6 +1766,7 @@ void TextureCache::UnregisterImage(ImageId image_id) {
         }
     }
     Image& image = slot_images[image_id];
+    ImageTrace(image, "unregistered");
     ASSERT_MSG(True(image.flags & ImageFlagBits::Registered),
                "Trying to unregister an already unregistered image");
     image.flags &= ~ImageFlagBits::Registered;
