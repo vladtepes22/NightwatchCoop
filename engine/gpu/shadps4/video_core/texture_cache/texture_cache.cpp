@@ -1059,9 +1059,17 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
         TraceOverlap(image_info, binding, cache_image_id, &cached, "reject", reason);
         // Retain the old cheap retirement of cold aliases, but leave bound/GPU-modified
         // images to normal GC (which can write them back). Rejection must not lose GPU data.
+        // bbport: a cold GPU-written alias with exactly the requested memory goes too: the game
+        // handed that memory to another image (one small slot was a 1x1 target, then an 8x8, a
+        // 4x4 and a 16x16 R8 texture). Kept, it outlived the new image's contents: refreshed with
+        // the CPU data meant for the new one, it was sampled in its place (Cainhurst's tone
+        // mapping went magenta after a long route, while the collector's trigger was not reached).
+        const bool same_memory = cached.info.guest_address == image_info.guest_address &&
+                                 cached.info.guest_size == image_info.guest_size;
         if (!cached.binding.is_bound && !cached.binding.is_target &&
-            False(cached.flags & ImageFlagBits::GpuModified) &&
+            (False(cached.flags & ImageFlagBits::GpuModified) || same_memory) &&
             scheduler.CurrentTick() - cached.tick_accessed_last > NumFramesBeforeRemoval) {
+            ImageTrace(cached, "retired: a cold alias of the requested memory");
             FreeImage(cache_image_id);
         }
         return {{}, -1, -1};
