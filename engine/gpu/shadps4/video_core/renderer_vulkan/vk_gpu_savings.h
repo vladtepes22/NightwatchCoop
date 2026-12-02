@@ -23,12 +23,14 @@ inline bool TileMemoOn() {
     static const bool on = EnvOn("BB_IMAGE_TILE_MEMO");
     return on;
 }
-/// BB_HLE_COPY_MERGE=1: the copy shader's batches merged into one dispatch per guest dispatch.
-/// Off by default: rainbow noise in some ground textures was seen with it on (beta 8 test).
+/// BB_HLE_COPY_MERGE (on by default, 0 = off): the copy shader's batches merged into one dispatch per
+/// guest dispatch. The rainbow ground noise of the beta 8 test came from batches obtained before a
+/// later one moved their blocks: such a dispatch now goes batch by batch (vk_shader_hle.cpp). On
+/// since 2 Dec: +1.2% over the 15-place bench, screenshots equal to off at every place.
 inline bool HleMergeOn() {
     static const bool on = [] {
         const char* env = std::getenv("BB_HLE_COPY_MERGE");
-        return env && env[0] == '1';
+        return !(env && env[0] == '0');
     }();
     return on;
 }
