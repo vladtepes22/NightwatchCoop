@@ -487,10 +487,27 @@ def stats(w):
     return w.get('presented') or w['engine']
 
 
+def video_memory(run_dir):
+    """(median, peak) MiB of nvidia-smi's memory.used over the run's busy samples (utilization over 50%),
+    or None without gpu.csv."""
+    f = run_dir / 'gpu.csv'
+    if not f.exists():
+        return None
+    used = []
+    for row in list(csv.reader(f.read_text(encoding='utf-8', errors='replace').splitlines()))[1:]:
+        try:
+            if len(row) > 5 and int(row[2]) > 50:
+                used.append(int(row[5]))
+        except ValueError:
+            continue
+    return (statistics.median(used), max(used)) if used else None
+
+
 def report(sessions):
     """One table over the runs of one or more sessions (e.g. a Nightwatch and a bbhost session)."""
     sessions = [sessions] if isinstance(sessions, Path) else list(sessions)
     runs = []
+    dirs = {}
     for session_dir in sessions:
         for d in sorted(p for p in session_dir.iterdir() if p.is_dir()):
             if not (d / 'variant.json').exists() or d.name.startswith('warmup'):
@@ -500,6 +517,7 @@ def report(sessions):
                 else analyze_run(d)
             name = d.name if len(sessions) == 1 else f'{session_dir.name}/{d.name}'
             runs.append((variant, name, res))
+            dirs[name] = d
     out_dir = sessions[0]
     variants = list(dict.fromkeys(v for v, _, _ in runs))
     places = list(dict.fromkeys(w['place'] for _, _, r in runs for w in r['windows']))
@@ -550,6 +568,13 @@ def report(sessions):
                   ', '.join(f'{v} {g[v]:.1f} FPS' for v in variants) +
                   ('; ' + ', '.join(f'{v} {((g[v] / g[variants[0]]) - 1) * 100:+.1f}%' for v in variants[1:])
                    if len(variants) > 1 else '')]
+    mem = {v: [m for vv, name, _ in runs if vv == v for m in [video_memory(dirs[name])] if m] for v in variants}
+    if any(mem.values()):
+        lines += ['', 'Video memory in use (nvidia-smi memory.used while the GPU is busy, the whole card), median '
+                  'over the runs of each run\'s median and peak: ' +
+                  ', '.join(f"{v} {statistics.median(m[0] for m in mem[v]) / 1024:.2f} GB "
+                            f"(peak {statistics.median(m[1] for m in mem[v]) / 1024:.2f})"
+                            for v in variants if mem[v])]
     bad = [(name, w['place'], w['reason']) for _, name, r in runs for w in r['windows'] if not w['valid']]
     skips = [(name, s[0], s[2]) for _, name, r in runs for s in r['skips']]
     unfinished = [name for _, name, r in runs if not r['finished']]
