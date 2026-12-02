@@ -240,7 +240,7 @@ private:
 
 /// bbport BB_IMAGE_TRACE_ADDR=0x... (diagnostics): what happens to images at that guest address
 /// (created, freed, CPU / GPU writes that mark or skip them, refreshes, GPU writes), one line each,
-/// 400 lines at most.
+/// 3000 lines at most.
 inline bool ImageTraced(VAddr address) {
     // Up to 4 addresses, comma separated.
     static const std::array<VAddr, 4> addrs = [] {
@@ -259,8 +259,12 @@ inline void ImageTrace(const Image& image, const char* what, VAddr addr = 0, u64
     if (!ImageTraced(image.info.guest_address)) {
         return;
     }
+    // The page's routine CPU writes (MaybeCpuDirty, then an unchanged hash) are not worth a line.
+    if (std::strstr(what, "MaybeCpuDirty") || std::strstr(what, "hash unchanged")) {
+        return;
+    }
     static std::atomic<int> lines{0};
-    if (lines.fetch_add(1, std::memory_order_relaxed) >= 400) {
+    if (lines.fetch_add(1, std::memory_order_relaxed) >= 3000) {
         return;
     }
     // A freed image's memory may be unmapped already: no guest bytes then.
