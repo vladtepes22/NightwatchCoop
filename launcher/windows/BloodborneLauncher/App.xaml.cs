@@ -52,6 +52,11 @@ namespace BloodborneLauncher
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            // Wine / Proton: WPF's Direct3D path presents only the regions that changed, so under gamescope (Steam Big
+            // Picture) the window stays blank except for what just animated, and tooltip popups (the ⓘ texts) come
+            // out empty even on the Linux desktop. Software rendering draws whole frames through GDI. Set before any window.
+            if (Core.WineHost.IsWine)
+                System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
             L.Initialize();
             base.OnStartup(e);
             Exit += (_, _) => EndVpn();
