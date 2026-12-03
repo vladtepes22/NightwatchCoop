@@ -3098,5 +3098,7 @@
   "Recover from full VRAM": "Восстановление при заполненной VRAM",
   "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "Когда игре нужно больше видеопамяти, чем есть у карты, данные буферов выносятся из VRAM, пока всё снова не поместится, чтобы частота кадров восстановилась. Для карт с 8 ГБ и меньше. Рекомендуется: вкл.",
   "Keep GPU-drawn textures": "Сохранять текстуры, нарисованные GPU",
-  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "Когда видеопамяти не хватает, текстуры, нарисованные GPU, сохраняются, а не выбрасываются, чтобы они не возвращались искажёнными. Рекомендуется: вкл."
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "Когда видеопамяти не хватает, текстуры, нарисованные GPU, сохраняются, а не выбрасываются, чтобы они не возвращались искажёнными. Рекомендуется: вкл.",
+  "Lighter scene colour format": "Облегчённый формат цвета сцены",
+  "About 2% more FPS; very slight banding is possible in dark fog. No effect on co-op partners. Applies after a restart": "Примерно на 2% больше FPS; в тёмном тумане возможны едва заметные полосы. На партнёров по коопу не влияет. Действует после перезапуска"
 }

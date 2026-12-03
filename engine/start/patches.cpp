@@ -78,6 +78,7 @@ const std::vector<std::tuple<std::string, const char*, const char*>>& Effects() 
         {"effect_game_aa", "Disable AA", nullptr},
         {"effect_dynamic_shadows", "Disable Dynamic Light Shadows (perf increase)", nullptr},
         {"effect_ssr", nullptr, "Enable Screen Space Reflections (READ NOTE)"},
+        {"effect_scene_r11g11b10f", nullptr, "Lighter scene colour format (R11G11B10F)"},
         {"skip_intro", nullptr, "Skip Intro"},
         {"debug_camera", nullptr, "Restore Debug Camera"},
         {"debug_menu", nullptr, "Restore Debug Menu (READ NOTES)"},

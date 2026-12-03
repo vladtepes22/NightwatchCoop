@@ -2146,4 +2146,14 @@
             <Line Type="bytes" Address="0x0183E964" Value="E91717C60390909090"/>
         </PatchList>
     </Metadata>
+    <Metadata Title="Bloodborne" Name="Lighter scene colour format (R11G11B10F)" Note="Three scene-context colour targets made in format 0x1a (R11G11B10_FLOAT) instead of 0x0a (R16G16B16A16_FLOAT): +0x188 (and its MSAA twin +0x760), +0x550, +0x6b0 (and MSAA +0xc88). Without Kyo's renderer flag (+0x60) and without his R10G10B10A2 and B5G5R5A1 targets. Half the bytes per pixel; no alpha channel, fewer mantissa bits." Author="Kyo (Performance Patch v3)" PatchVer="1.0" AppVer="01.09" AppElf="eboot.bin" isEnabled="false" Party="cosmetic">
+        <PatchList>
+            <!-- mov r12d,0x0a -> 0x1a: targets +0x760 (MSAA) and +0x188 -->
+            <Line Type="bytes" Address="0x026c4074" Value="1a" Original="0a"/>
+            <!-- mov [rsp+0x208],0x0a -> 0x1a: target +0x550 (+0xb28 is already skipped by the Performance Patch) -->
+            <Line Type="bytes" Address="0x026c46cd" Value="1a" Original="0a"/>
+            <!-- mov [rsp+0x208],0x0a -> 0x1a: targets +0xc88 (MSAA) and +0x6b0 -->
+            <Line Type="bytes" Address="0x026c4bf8" Value="1a" Original="0a"/>
+        </PatchList>
+    </Metadata>
 </Patch>
