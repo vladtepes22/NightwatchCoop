@@ -44,6 +44,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -247,6 +248,72 @@ def qpc_ms():
     return c.value * 1000.0 / f.value
 
 
+class CpuLog:
+    """Once a second: the game process's CPU time and the whole machine's busy time, with the QPC ms of the
+    sample (cpu.csv). Windows cut from it say how many cores the engine kept busy and how loaded the machine
+    was: on a laptop the game's main thread shares the power budget with every other busy core."""
+
+    def __init__(self, path, proc):
+        self.proc, self.stop_event = proc, threading.Event()
+        self.file = open(path, 'w', encoding='utf-8', newline='\n')
+        self.file.write('qpc_ms,process_cpu_ms,machine_busy_ms,machine_total_ms\n')
+        self.thread = threading.Thread(target=self.loop, daemon=True)
+        self.thread.start()
+
+    def loop(self):
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.restype = wintypes.HANDLE
+        ft = lambda: wintypes.FILETIME()
+        val = lambda f: (f.dwHighDateTime << 32 | f.dwLowDateTime) / 1e4  # 100 ns -> ms
+        handle = None
+        while not self.stop_event.wait(1.0):
+            if handle is None:
+                pids = game_pids(self.proc)
+                if pids:
+                    handle = k32.OpenProcess(0x1000, False, pids[0])  # PROCESS_QUERY_LIMITED_INFORMATION
+                if not handle:
+                    handle = None
+                    continue
+            c, e, kern, user = ft(), ft(), ft(), ft()
+            if not k32.GetProcessTimes(handle, ctypes.byref(c), ctypes.byref(e), ctypes.byref(kern), ctypes.byref(user)):
+                k32.CloseHandle(handle)
+                handle = None
+                continue
+            idle, skern, suser = ft(), ft(), ft()
+            k32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(skern), ctypes.byref(suser))
+            total = val(skern) + val(suser)  # system kernel time includes idle
+            self.file.write(f'{qpc_ms():.1f},{val(kern) + val(user):.1f},{total - val(idle):.1f},{total:.1f}\n')
+            self.file.flush()
+        if handle:
+            k32.CloseHandle(handle)
+
+    def stop(self):
+        self.stop_event.set()
+        self.thread.join(5)
+        self.file.close()
+
+
+def cpu_window(run_dir, b, e):
+    """(engine cores, machine busy %) between QPC ms b and e from cpu.csv, or None."""
+    f = run_dir / 'cpu.csv'
+    if not f.exists():
+        return None
+    rows = []
+    for row in list(csv.reader(f.read_text(encoding='utf-8').splitlines()))[1:]:
+        try:
+            rows.append(tuple(float(x) for x in row))
+        except ValueError:
+            continue
+    sel = [r for r in rows if b <= r[0] <= e]
+    if len(sel) < 3 or sel[-1][0] <= sel[0][0] or sel[-1][3] <= sel[0][3]:
+        return None
+    first, last = sel[0], sel[-1]
+    return (round((last[1] - first[1]) / (last[0] - first[0]), 2),
+            round(100.0 * (last[2] - first[2]) / (last[3] - first[3]), 1))
+
+
 def start_capture(a, run_dir, proc):
     subprocess.run([str(a.presentmon), '--session_name', SESSION, '--terminate_existing_session'], capture_output=True)
     pm = subprocess.Popen([str(a.presentmon), '--process_name', proc, '--qpc_time_ms', '--no_console_stats',
@@ -263,10 +330,12 @@ def start_capture(a, run_dir, proc):
     # The two clocks at the same moment: bbhost's probe marks in wall-clock seconds, PresentMon in QPC ms.
     (run_dir / 'clock.json').write_text(json.dumps({'epoch_s': time.time(), 'qpc_ms': qpc_ms()}),
                                         encoding='utf-8', newline='\n')
-    return pm, smi
+    return pm, (smi, CpuLog(run_dir / 'cpu.csv', proc))
 
 
-def stop_capture(a, pm, smi):
+def stop_capture(a, pm, loggers):
+    smi, cpu = loggers
+    cpu.stop()
     subprocess.run([str(a.presentmon), '--session_name', SESSION, '--terminate_existing_session'], capture_output=True)
     try:
         pm.wait(15)
@@ -477,6 +546,9 @@ def analyze_run(run_dir):
                               'gpu_busy_pct': round(100.0 * sum(busy) / span, 1)}
         elif engine is None:
             w['valid'], w['reason'] = False, 'no-frames-captured'
+        cpu = cpu_window(run_dir, b, e)
+        if cpu:
+            w['cpu'] = {'cores': cpu[0], 'machine_pct': cpu[1]}
         out['windows'].append(w)
     (run_dir / 'run.json').write_text(json.dumps(out, indent=1), encoding='utf-8', newline='\n')
     return out
@@ -527,7 +599,9 @@ def report(sessions):
             ws = [w for vv, _, r in runs if vv == v for w in r['windows'] if w['place'] == p and w['valid']]
             table[(v, p)] = {'fps': [stats(w)['fps'] for w in ws],
                              'gpu_busy_ms': [w['presented']['gpu_busy_ms'] for w in ws if 'presented' in w],
-                             'low1': [stats(w)['low1_fps'] for w in ws]}
+                             'low1': [stats(w)['low1_fps'] for w in ws],
+                             'cores': [w['cpu']['cores'] for w in ws if 'cpu' in w],
+                             'machine_pct': [w['cpu']['machine_pct'] for w in ws if 'cpu' in w]}
     title = ' + '.join(s.name for s in sessions)
     lines = [f'# Area check {title}', '',
              f'Runs: ' + ', '.join(f'{v} {sum(1 for vv, _, _ in runs if vv == v)}' for v in variants) +
@@ -575,6 +649,17 @@ def report(sessions):
                   ', '.join(f"{v} {statistics.median(m[0] for m in mem[v]) / 1024:.2f} GB "
                             f"(peak {statistics.median(m[1] for m in mem[v]) / 1024:.2f})"
                             for v in variants if mem[v])]
+    if any(table[(v, p)]['cores'] for v in variants for p in places):
+        lines += ['', 'CPU in the windows (cpu.csv): cores the game process kept busy / whole machine busy, '
+                  'median over the runs', '', '| Place | ' + ' | '.join(variants) + ' |',
+                  '|' + '---|' * (1 + len(variants))]
+        for p in places:
+            cells = [p]
+            for v in variants:
+                t = table[(v, p)]
+                cells.append(f"{statistics.median(t['cores']):.2f} / {statistics.median(t['machine_pct']):.0f}%"
+                             if t['cores'] else '-')
+            lines.append('| ' + ' | '.join(cells) + ' |')
     bad = [(name, w['place'], w['reason']) for _, name, r in runs for w in r['windows'] if not w['valid']]
     skips = [(name, s[0], s[2]) for _, name, r in runs for s in r['skips']]
     unfinished = [name for _, name, r in runs if not r['finished']]
