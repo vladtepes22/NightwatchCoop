@@ -11,6 +11,7 @@
 #include <psapi.h>
 #include "bbport_platform.h"
 #include "bbport_threads.h"
+#include "bbport_main_core_rules.h"
 #include "../../src/runtime_logdrain.h"
 
 namespace BbPlatform {
@@ -180,5 +181,87 @@ unsigned CapSpinUs(unsigned wanted) {
     return Raising() && Available() < 16 ? std::min(wanted, 50u) : wanted;
 }
 
+// bbport: BB_MAIN_CORE (bbport_main_core_rules.h). 1: the game's main thread gets one fast core
+// of its own (both SMT siblings) and every other thread of the process the rest, as the process's
+// default CPU sets (helpers, guest threads and driver threads alike; a thread with an affinity
+// mask of its own keeps it). 2: the same and the main thread above normal priority, like the GPU
+// threads (MakeCritical). Off by default; nothing on CPUs with one core type, more than one
+// processor group, or when an API fails.
+void AttachMainCore() {
+    const char* env = std::getenv("BB_MAIN_CORE");
+    const int mode = env ? std::atoi(env) : 0;
+    if (mode <= 0) {
+        return;
+    }
+    std::vector<BbMainCore::CpuSet> sets;
+    ULONG length = 0;
+    GetSystemCpuSetInformation(nullptr, 0, &length, nullptr, 0);
+    std::vector<unsigned char> buffer(length);
+    if (length == 0 ||
+        !GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(buffer.data()),
+                                    length, &length, nullptr, 0)) {
+        std::printf("Main core: BB_MAIN_CORE=%d, CPU sets unavailable (error %lu), unchanged\n", mode,
+                    GetLastError());
+        return;
+    }
+    DWORD_PTR process_mask = 0, system_mask = 0;
+    const bool masked = GetProcessAffinityMask(GetCurrentProcess(), &process_mask, &system_mask) &&
+                        process_mask != 0;
+    for (ULONG offset = 0; offset + sizeof(DWORD) * 2 <= length;) {
+        const auto* info = reinterpret_cast<const SYSTEM_CPU_SET_INFORMATION*>(buffer.data() + offset);
+        if (info->Size == 0) {
+            break;
+        }
+        if (info->Type == CpuSetInformation) {
+            const auto& c = info->CpuSet;
+            BbMainCore::CpuSet s;
+            s.id = c.Id;
+            s.group = c.Group;
+            s.logical = c.LogicalProcessorIndex;
+            s.core = c.CoreIndex;
+            s.efficiency = c.EfficiencyClass;
+            s.scheduling = c.SchedulingClass;
+            s.allowed = !masked || c.Group != 0 || c.LogicalProcessorIndex >= 64 ||
+                        ((process_mask >> c.LogicalProcessorIndex) & 1) != 0;
+            sets.push_back(s);
+        }
+        offset += info->Size;
+    }
+    const BbMainCore::Pick pick = BbMainCore::Choose(sets);
+    if (!pick.ok) {
+        std::printf("Main core: BB_MAIN_CORE=%d, %s (%zu logical processors, %u core types), unchanged\n",
+                    mode, pick.reason, sets.size(), pick.classes);
+        return;
+    }
+    if (!SetProcessDefaultCpuSets(GetCurrentProcess(), reinterpret_cast<const ULONG*>(pick.other_ids.data()),
+                                  static_cast<ULONG>(pick.other_ids.size()))) {
+        std::printf("Main core: BB_MAIN_CORE=%d, process CPU sets refused (error %lu), unchanged\n", mode,
+                    GetLastError());
+        return;
+    }
+    if (!SetThreadSelectedCpuSets(GetCurrentThread(), reinterpret_cast<const ULONG*>(pick.main_ids.data()),
+                                  static_cast<ULONG>(pick.main_ids.size()))) {
+        const DWORD error = GetLastError();
+        SetProcessDefaultCpuSets(GetCurrentProcess(), nullptr, 0);
+        std::printf("Main core: BB_MAIN_CORE=%d, main thread CPU sets refused (error %lu), unchanged\n",
+                    mode, error);
+        return;
+    }
+    const bool raised = mode >= 2 && SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    std::printf("Main core: BB_MAIN_CORE=%d, main thread on core %u (group %u, efficiency class %u of %u "
+                "types, %u fast cores; CPU sets",
+                mode, pick.core, pick.group, pick.efficiency, pick.classes, pick.fast_cores);
+    for (const auto id : pick.main_ids) {
+        std::printf(" %u", id);
+    }
+    std::printf("), the other threads on the other %zu logical processors; priority %s\n",
+                pick.other_ids.size(), raised ? "above normal" : "normal");
+    std::fflush(stdout);
+}
+
+}
+
+extern "C" void bbport_main_core_attach(void) {
+    BbThreads::AttachMainCore();
 }
 #endif

@@ -159,9 +159,15 @@ void runtime_thread_attach_host(const char *name) {
     GuestThread *t=runtime_thread_current();
     snprintf(t->name,sizeof(t->name),"%s",name ? name : "host");
 }
+#ifdef _WIN32
+void bbport_main_core_attach(void); /* gpu/shim/bbport_platform.cpp: BB_MAIN_CORE */
+#endif
 void runtime_thread_attach_main(void) {
     GuestThread *t=runtime_thread_current();
     snprintf(t->name,sizeof(t->name),"main");
+#ifdef _WIN32
+    bbport_main_core_attach();
+#endif
 }
 int runtime_thread_has_record(void) { return current!=NULL; }
 int runtime_thread_is_loader(void) { return current && !strncmp(current->name,"Core.Res.",9); }

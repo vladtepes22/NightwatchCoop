@@ -1094,3 +1094,12 @@ target_compile_options(depth-copy-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Wer
 set_target_properties(depth-copy-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME depth-copy-rules-test COMMAND depth-copy-rules-test)
 add_dependencies(seamless-tests depth-copy-rules-test)
+
+# BB_MAIN_CORE: the fast core for the game's main thread (shim/bbport_main_core_rules.h, header only).
+# ninja -C out/gpu main-core-rules-test
+add_executable(main-core-rules-test EXCLUDE_FROM_ALL ../tests/test_main_core_rules.cpp)
+target_include_directories(main-core-rules-test PRIVATE shim)
+target_compile_options(main-core-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(main-core-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME main-core-rules-test COMMAND main-core-rules-test)
+add_dependencies(seamless-tests main-core-rules-test)
