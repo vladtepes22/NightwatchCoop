@@ -3096,5 +3096,7 @@
   "Recover from full VRAM": "Dolu VRAM'den toparlan",
   "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "Oyun kartta olandan fazla video belleği gerektirdiğinde, tekrar sığana kadar arabellek verilerini VRAM dışına taşır, böylece kare hızı toparlanabilir. 8 GB veya daha az belleğe sahip kartlar için. Önerilen: açık",
   "Keep GPU-drawn textures": "GPU'nun çizdiği dokuları koru",
-  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "Video belleği azaldığında GPU'nun çizdiği dokuları atmak yerine korur, böylece bozuk geri gelmezler. Önerilen: açık"
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "Video belleği azaldığında GPU'nun çizdiği dokuları atmak yerine korur, böylece bozuk geri gelmezler. Önerilen: açık",
+  "Lighter scene colour format": "Daha hafif sahne renk biçimi",
+  "About 2% more FPS; very slight banding is possible in dark fog. No effect on co-op partners. Applies after a restart": "Yaklaşık %2 daha fazla FPS; karanlık sisde çok hafif bantlanma olabilir. Koop ortaklarını etkilemez. Yeniden başlatınca uygulanır"
 }

@@ -116,6 +116,13 @@ class DebugPatchTests(unittest.TestCase):
                 for i in range(len(data)):
                     self.assertNotIn(offset+i, camera_bytes, patch)
 
+    def test_scene_format_patch_is_off_by_default_and_writes_three_bytes(self):
+        name = 'Lighter scene colour format (R11G11B10F)'
+        self.assertNotIn(name, effect_patches({}))
+        self.assertIn(name, effect_patches({'effect_scene_r11g11b10f': '1'}))
+        writes = compile_patches(XML, [name], '01.09', SEGMENTS)
+        self.assertEqual([bytes(data) for _, data in writes], [bytes([0x1A])] * 3)
+
     def test_missing_effect_keys_follow_the_engine_defaults(self):
         self.assertEqual(effect_patches({}), ['Disable Chromatic Aberration', 'Disable DoF',
                                               'Disable Motion Blur (perf increase)', 'Disable AA'])
@@ -632,13 +639,14 @@ COMMUNITY_NAMES = (
     'Resolution Patch 5120x2160 (21:9)', 'Resolution Patch 3840x1080 (32:9)', 'Resolution Patch 5120x1440 (32:9)',
     'Resolution Patch 1280x960 (4:3)', 'Resolution Patch 1440x1080 (4:3)', 'Restore Debug Camera',
     'Sprint Fix (High FPS)')
+SCENE_FORMAT = 'Lighter scene colour format (R11G11B10F)'  # Nightwatch's, from Kyo's Performance Patch v3
 
 
 class OwnPatchTests(unittest.TestCase):
     def test_every_community_name_is_built_in(self):
         names = [meta.get('Name') for meta in ET.parse(XML).getroot().iter('Metadata')
                  if not meta.get('Name').startswith('Party: ')  # Nightwatch's co-op patches
-                 and meta.get('Name') != LIVE_BASE]  # Live FPS base (visy 0.7.8)
+                 and meta.get('Name') not in (LIVE_BASE, SCENE_FORMAT)]  # Live FPS base (visy 0.7.8); Nightwatch's
         self.assertEqual(len(COMMUNITY_NAMES), 62)
         self.assertEqual(sorted(names), sorted(COMMUNITY_NAMES))
 
@@ -674,7 +682,8 @@ class OwnPatchTests(unittest.TestCase):
         self.assertEqual(len(party), 11)
         self.assertTrue(all(line.get('Original') for meta in party for line in meta.iter('Line')))
         self.assertTrue({meta.get('Author') for meta in metas if meta not in party}
-                        <= {'Lantern Engine', 'distpade (NexusMods)', 'Kyo, yogesh1239'})
+                        <= {'Lantern Engine', 'distpade (NexusMods)', 'Kyo, yogesh1239',
+                                'Kyo (Performance Patch v3)'})
         names = [meta.get('Name') for meta in metas]
         self.assertEqual(len(names), len(set(names)))
         for meta in metas:

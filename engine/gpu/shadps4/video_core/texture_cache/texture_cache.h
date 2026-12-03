@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <boost/container/small_vector.hpp>
 #include <deque>
@@ -197,6 +198,12 @@ public:
     /// Retrieves image whose address matches provided
     [[nodiscard]] ImageId FindImageFromRange(VAddr address, size_t size, bool ensure_valid = true);
     [[nodiscard]] ImageId FindImageLayer(VAddr address, size_t size, u32& layer);
+
+    /// bbport: a guest word copy of `size` bytes from a depth buffer's memory into a float color
+    /// texture's memory, done as one image copy when both have the same layout
+    /// (depth_copy_rules.h). Returns the bytes the image copy covered (from the start), 0 when
+    /// it was not done (nothing changed then).
+    u64 CopyDepthIntoColor(VAddr src, VAddr dst, u64 size);
 
     /// bbport: a FindView result remembered by the caller for the same image and view info.
     /// `image_uid`: a freed image's slot (and the address of its backing) is reused by the next
@@ -574,6 +581,10 @@ private:
     /// background rule's 120 s).
     GcPolicy::SecondTicks<> gc_tick_at_second{};
     u64 gc_second = 0;
+    /// bbport: the second each image the collector freed went, by guest address and size
+    /// (RegisterImage counts one made again there within GcRemadeSeconds: BbStats::gc_remade).
+    /// Under `mutex`, like the LRU.
+    std::unordered_map<u64, u32> gc_freed_at;
     /// bbport (visy 90a18103, docs/TEXTURE_GC_BACKPORT.md): the collector's marks
     /// (GcPolicy::MarksFor), the gc tick at each recent frame, what this frame may still evict,
     /// the effective usage last measured (once a frame), and bytes of images deleted but not

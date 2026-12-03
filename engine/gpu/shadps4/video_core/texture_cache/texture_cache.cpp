@@ -32,6 +32,7 @@
 #include "video_core/texture_cache/host_compatibility.h"
 #include "video_core/texture_cache/overlap_diagnostics.h"
 #include "video_core/texture_cache/texture_cache.h"
+#include "video_core/texture_cache/depth_copy_rules.h"
 #include "video_core/texture_cache/tile_manager.h"
 #include "video_core/texture_cache/view_clamp.h"
 
@@ -1438,6 +1439,130 @@ bool TextureCache::IsExactMatch(ImageId image_id, const ImageInfo& info) const {
            whole.LayoutKey() == info.LayoutKey();
 }
 
+u64 TextureCache::CopyDepthIntoColor(VAddr src, VAddr dst, u64 size) {
+    // Image flags and layouts change below: the texture binding helper finishes first (it takes
+    // the cache's lock itself).
+    runtime.BeforeImageAccess();
+    std::scoped_lock lock{mutex};
+    const char* reason = nullptr;
+    // Undefined images are stencil/depth association records, not Vulkan images.
+    const auto real = [](const Image& image) {
+        return True(image.flags & ImageFlagBits::Registered) &&
+               image.info.pixel_format != vk::Format::eUndefined;
+    };
+    boost::container::small_vector<ImageId, 2> src_ids, dst_ids;
+    ForEachImageInRegion(src, size, [&](ImageId id, Image& image) {
+        if (real(image)) {
+            src_ids.push_back(id);
+        }
+    });
+    ForEachImageInRegion(dst, size, [&](ImageId id, Image& image) {
+        if (real(image)) {
+            dst_ids.push_back(id);
+        }
+    });
+    const size_t src_images = src_ids.size(), dst_images = dst_ids.size();
+    const ImageId src_id = src_images ? src_ids[0] : ImageId{};
+    const ImageId dst_id = dst_images ? dst_ids[0] : ImageId{};
+    // Each copy and outcome once (24 lines at most).
+    static std::vector<std::tuple<VAddr, VAddr, const char*>> told;
+    const auto found = [&] {
+        std::string out;
+        const auto add = [&](const char* side, std::span<const ImageId> ids) {
+            for (const ImageId id : ids) {
+                const auto& info = slot_images[id].info;
+                out += fmt::format(" [{} {:#x}+{:#x} {} {}x{}]", side, info.guest_address,
+                                   info.guest_size, vk::to_string(info.pixel_format),
+                                   info.size.width, info.size.height);
+            }
+        };
+        add("source", src_ids);
+        add("destination", dst_ids);
+        return out;
+    };
+    if (src_images != 1 || dst_images != 1) {
+        reason = src_images != 1 ? "not one image in the source" : "not one image in the destination";
+    }
+    Image* source = reason ? nullptr : &slot_images[src_id];
+    Image* dest = reason ? nullptr : &slot_images[dst_id];
+    if (!reason) {
+        DepthCopyRules::Surface s{}, d{};
+        const auto fill = [](DepthCopyRules::Surface& out, const Image& image) {
+            const auto& info = image.info;
+            out = {
+                .address = info.guest_address,
+                .guest_size = info.guest_size,
+                .width = info.size.width,
+                .height = info.size.height,
+                .depth = info.size.depth,
+                .pitch = info.pitch,
+                .num_bits = info.num_bits,
+                .num_samples = info.num_samples,
+                .levels = info.resources.levels,
+                .layers = info.resources.layers,
+                .tile_mode = u32(info.tile_mode),
+                .array_mode = u32(info.array_mode),
+                .bank_swizzle = info.bank_swizzle,
+                .alt_tile = info.alt_tile,
+                .is_depth = info.props.is_depth,
+                .is_float32 = info.pixel_format == vk::Format::eD32Sfloat ||
+                              info.pixel_format == vk::Format::eD32SfloatS8Uint ||
+                              info.pixel_format == vk::Format::eR32Sfloat,
+                .skip_levels = info.skip_levels,
+            };
+        };
+        fill(s, *source);
+        fill(d, *dest);
+        reason = DepthCopyRules::Rejection(s, d, src, dst, size);
+    }
+    if (!reason) {
+        constexpr auto Dirty = ImageFlagBits::Dirty;
+        if (True(source->flags & Dirty)) {
+            reason = "the depth image waits for a refresh";
+        } else if (!runtime.GetInstance().IsMaintenance8Supported()) {
+            reason = "no VK_KHR_maintenance8 (depth to color image copy)";
+        } else if (runtime.scene_targets && (runtime.scene_targets->Tracks(source->image_uid) ||
+                                             runtime.scene_targets->Tracks(dest->image_uid))) {
+            reason = "a scene-resolution proxy stands in for one of them";
+        } else if (dest->binding.is_target) {
+            reason = "the color image is a bound render target";
+        }
+    }
+    const auto first = [&] {
+        const auto key = std::make_tuple(src, dst, reason);
+        if (told.size() >= 24 || std::ranges::find(told, key) != told.end()) {
+            return false;
+        }
+        told.push_back(key);
+        return true;
+    };
+    if (reason) {
+        if (first()) {
+            std::printf("Depth copy: game copy %#llx -> %#llx (%#llx bytes) runs as the game has "
+                        "it: %s;%s\n",
+                        static_cast<unsigned long long>(src), static_cast<unsigned long long>(dst),
+                        static_cast<unsigned long long>(size), reason, found().c_str());
+        }
+        return 0;
+    }
+    if (first()) {
+        std::printf("Depth copy: game copy %#llx -> %#llx (%#llx bytes) as an image copy %s -> %s "
+                    "%ux%u (tile %u, pitch %u)\n",
+                    static_cast<unsigned long long>(src), static_cast<unsigned long long>(dst),
+                    static_cast<unsigned long long>(size),
+                    vk::to_string(source->info.pixel_format).c_str(),
+                    vk::to_string(dest->info.pixel_format).c_str(), dest->info.size.width,
+                    dest->info.size.height, u32(dest->info.tile_mode), dest->info.pitch);
+    }
+    ImageTrace(*dest, "depth copy: written from the depth image");
+    runtime.CopyImage(source, dest);
+    // The image holds the copy, guest memory does not: written back from the image when needed
+    // (texel buffer reads, the collector), as for any image the GPU wrote.
+    dest->flags |= ImageFlagBits::GpuModified;
+    dest->flags &= ~(ImageFlagBits::Dirty | ImageFlagBits::MaybeGpuDirty);
+    return dest->info.guest_size;
+}
+
 // bbport: the layer of an array or cube image that `size` bytes at `address` are exactly (one face of the
 // point lights' shadow cube cleared by a compute shader). Ported from deadinside28/bloodborne_pc
 // 0fc2921c (GPL-2.0-or-later) FindImageLayer, written for our texture cache.
@@ -1756,6 +1881,19 @@ void TextureCache::RegisterImage(ImageId image_id) {
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
     ++registry_generation;
+    if (!gc_freed_at.empty()) {
+        const auto it =
+            gc_freed_at.find(image.info.guest_address ^ (u64(image.info.guest_size) << 40));
+        if (it != gc_freed_at.end()) {
+            const u32 now = BbStats::coarse_second.load(std::memory_order_relaxed);
+            if (now - it->second <= 60) {
+                BbStats::gc_remade.fetch_add(1, std::memory_order_relaxed);
+                BbStats::gc_remade_bytes.fetch_add(image.info.guest_size,
+                                                   std::memory_order_relaxed);
+            }
+            gc_freed_at.erase(it);
+        }
+    }
     total_used_memory += Common::AlignUp(image.info.guest_size, 1024);
     BbStats::live_image_bytes.fetch_add(Common::AlignUp(image.info.guest_size, 1024),
                                         std::memory_order_relaxed);
@@ -2292,6 +2430,10 @@ void TextureCache::GarbageCollectImages() {
         BbStats::gc_freed_images.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_total.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_bytes_total.fetch_add(bytes, std::memory_order_relaxed);
+        if (gc_freed_at.size() >= 8192) {
+            std::erase_if(gc_freed_at, [&](const auto& e) { return second - e.second > 60; });
+        }
+        gc_freed_at[image.info.guest_address ^ (u64(image.info.guest_size) << 40)] = u32(second);
         FreeImage(image_id);
         // Below the mark this rule started at: the rest waits for the next pass and its rule.
         // bbport: while the driver's count is tight, the quota ends the pass instead (the raw

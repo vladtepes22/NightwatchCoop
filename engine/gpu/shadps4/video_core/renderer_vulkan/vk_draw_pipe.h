@@ -329,13 +329,14 @@ private:
             // and sleep only after a longer pause (between frames).
             u64 available = published.load(std::memory_order_acquire);
             if (available == at) {
-                // With few hardware threads (Steam Deck: 8) a long spin takes time from the
-                // game's own threads. BB_PIPE_SPIN_US overrides.
+                // A spin takes time from the game's own threads (Steam Deck: 8 hardware
+                // threads) and power from the rest: default 0 (3 Dec 2026, with the GPU thread's
+                // spin off too: +1.4 % over 14 places, none slower). BB_PIPE_SPIN_US spins.
                 static const auto spin_time = std::chrono::microseconds([] {
                     if (const char* env = std::getenv("BB_PIPE_SPIN_US")) {
                         return std::max(0, std::atoi(env));
                     }
-                    return int(BbThreads::CapSpinUs(BbThreads::Available() >= 12 ? 200 : 50));
+                    return 0;
                 }());
                 const auto spin_until = std::chrono::steady_clock::now() + spin_time;
                 for (u32 spins = 1; available == at; ++spins) {

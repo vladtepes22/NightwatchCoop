@@ -3096,5 +3096,7 @@
   "Recover from full VRAM": "VRAM 부족 시 복구",
   "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "게임이 그래픽 카드보다 많은 비디오 메모리를 필요로 하면, 다시 들어맞을 때까지 버퍼 데이터를 VRAM 밖으로 옮겨 프레임 속도가 회복되게 합니다. 8GB 이하 카드용. 권장: 켜기",
   "Keep GPU-drawn textures": "GPU가 그린 텍스처 유지",
-  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "비디오 메모리가 부족할 때 GPU가 그린 텍스처를 버리지 않고 유지하여 깨져서 돌아오지 않게 합니다. 권장: 켜기"
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "비디오 메모리가 부족할 때 GPU가 그린 텍스처를 버리지 않고 유지하여 깨져서 돌아오지 않게 합니다. 권장: 켜기",
+  "Lighter scene colour format": "가벼운 장면 색상 형식",
+  "About 2% more FPS; very slight banding is possible in dark fog. No effect on co-op partners. Applies after a restart": "FPS가 약 2% 향상됩니다. 어두운 안개에서 아주 약한 밴딩이 생길 수 있습니다. 협동 플레이 상대에게는 영향이 없습니다. 재시작 후 적용됩니다"
 }

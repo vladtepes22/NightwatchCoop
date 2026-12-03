@@ -1564,13 +1564,11 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
 // recovery (BB_RECOVER_SET) and counted.
 bool Rasterizer::LookaheadWanted() {
     static const bool wanted = [] {
-        // bbport: on by default on CPUs with 8 or more hardware threads (it takes a core of its
-        // own while stage B is busy); BB_DRAWREC_WORKERS=0 turns it off, =1 forces it on.
+        // bbport: off by default (3 Dec 2026, area check, 14 places x 3 runs: off with the spins
+        // below off was +1.4 %, no place slower; the thread spent most of its half core waiting
+        // for stage B). BB_DRAWREC_WORKERS=1 turns it on.
         const char* env = std::getenv("BB_DRAWREC_WORKERS");
-        if (env && env[0]) {
-            return env[0] != '0';
-        }
-        return std::thread::hardware_concurrency() >= 8;
+        return env && env[0] && env[0] != '0';
     }();
     return wanted;
 }

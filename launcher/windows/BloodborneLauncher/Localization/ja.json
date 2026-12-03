@@ -3096,5 +3096,7 @@
   "Recover from full VRAM": "VRAM不足からの回復",
   "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "ゲームがカードの容量を超えるビデオメモリを必要とした場合、収まるまでバッファデータをVRAMの外に移し、フレームレートを回復させます。8 GB以下のカード向け。推奨：オン",
   "Keep GPU-drawn textures": "GPUが描画したテクスチャを保持",
-  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "ビデオメモリが不足したとき、GPUが描画したテクスチャを破棄せずに保持し、崩れて表示されるのを防ぎます。推奨：オン"
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "ビデオメモリが不足したとき、GPUが描画したテクスチャを破棄せずに保持し、崩れて表示されるのを防ぎます。推奨：オン",
+  "Lighter scene colour format": "シーンの色形式を軽量化",
+  "About 2% more FPS; very slight banding is possible in dark fog. No effect on co-op partners. Applies after a restart": "FPSが約2%向上します。暗い霧では、ごくわずかなバンディングが出ることがあります。協力プレイの相手には影響しません。再起動後に反映されます"
 }

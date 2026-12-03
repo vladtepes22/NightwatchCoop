@@ -21,6 +21,8 @@ unsigned Available();
 void MakeBackground();
 void MakeCritical(bool bulk = false);
 unsigned CapSpinUs(unsigned wanted);
+/// The calling (main) thread on a fast core of its own (BB_MAIN_CORE, bbport_platform.cpp).
+void AttachMainCore();
 #else
 inline void MakeCritical(bool = false) {}
 inline unsigned CapSpinUs(unsigned wanted) { return wanted; }

@@ -137,6 +137,11 @@ namespace BloodborneLauncher.Views
                     _coopOff.Add((toggle, ((SettingRow)Body.Children[^1]).Hint, effect.Hint));
             }
 
+            // Kyo's Performance Patch v3: scene colour targets as R11G11B10F. Render only, so co-op partners may differ.
+            IniToggle(SymbolRegular.Flash24, L.T("Lighter scene colour format"),
+                L.T("About 2% more FPS; very slight banding is possible in dark fog. No effect on co-op partners. Applies after a restart"),
+                "effect_scene_r11g11b10f");
+
             // Optional lighting: all off, needs an upscaler on (bbport_settings.h EffectFirstLighting).
             Group(L.T("Lighting"));
             Body.Children.Add(Text(L.T("Optional lighting passes; all off by default. They need an upscaler on"), "Faint"));

@@ -171,6 +171,9 @@ inline std::atomic<std::uint32_t> gc_level{0};
 /// Images the collector's background rule freed with room in VRAM (GcPolicy::BackgroundRule),
 /// since the start; they count in gc_freed_total / gc_freed_bytes_total too.
 inline std::atomic<std::uint64_t> gc_background_freed{0}, gc_background_freed_bytes{0};
+/// Textures the collector freed that the game needed again within 60 s (made again at the same
+/// guest address and size), since the start: the cost of freeing too early (a reload, a hitch).
+inline std::atomic<std::uint64_t> gc_remade{0}, gc_remade_bytes{0};
 struct WaitTimer {
     std::atomic<std::uint64_t>& total;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();

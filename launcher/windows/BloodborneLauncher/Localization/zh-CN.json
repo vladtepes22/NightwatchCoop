@@ -3097,5 +3097,7 @@
   "Recover from full VRAM": "显存占满时恢复",
   "When the game needs more video memory than the card has, moves buffer data out of VRAM until it fits again, so the frame rate can recover. For cards with 8 GB or less. Recommended: on": "当游戏需要的显存超过显卡容量时，将缓冲区数据移出显存直到再次放得下，让帧率得以恢复。适用于 8 GB 及以下的显卡。推荐：开启",
   "Keep GPU-drawn textures": "保留 GPU 绘制的纹理",
-  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "显存不足时，保留 GPU 绘制的纹理而不丢弃，避免它们重新出现时花屏。推荐：开启"
+  "When video memory runs short, keeps textures the GPU drew instead of dropping them, so they don't come back garbled. Recommended: on": "显存不足时，保留 GPU 绘制的纹理而不丢弃，避免它们重新出现时花屏。推荐：开启",
+  "Lighter scene colour format": "更轻量的场景颜色格式",
+  "About 2% more FPS; very slight banding is possible in dark fog. No effect on co-op partners. Applies after a restart": "FPS 约提高 2%；在昏暗的雾中可能出现极轻微的色带。不影响联机伙伴。重启后生效"
 }
