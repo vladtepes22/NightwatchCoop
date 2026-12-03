@@ -1440,40 +1440,46 @@ bool TextureCache::IsExactMatch(ImageId image_id, const ImageInfo& info) const {
 }
 
 u64 TextureCache::CopyDepthIntoColor(VAddr src, VAddr dst, u64 size) {
+    // Image flags and layouts change below: the texture binding helper finishes first (it takes
+    // the cache's lock itself).
+    runtime.BeforeImageAccess();
     std::scoped_lock lock{mutex};
     const char* reason = nullptr;
-    ImageId src_id{}, dst_id{};
-    u32 src_images = 0, dst_images = 0;
     // Undefined images are stencil/depth association records, not Vulkan images.
     const auto real = [](const Image& image) {
         return True(image.flags & ImageFlagBits::Registered) &&
                image.info.pixel_format != vk::Format::eUndefined;
     };
-    // Each copy and outcome once (24 lines at most).
-    static std::vector<std::tuple<VAddr, VAddr, const char*>> told;
-    std::string found;
-    const auto note = [&](const char* side, const Image& image) {
-        if (told.size() >= 24) {
-            return;
-        }
-        found += fmt::format(" [{} {:#x}+{:#x} {} {}x{}]", side, image.info.guest_address,
-                             image.info.guest_size, vk::to_string(image.info.pixel_format),
-                             image.info.size.width, image.info.size.height);
-    };
+    boost::container::small_vector<ImageId, 2> src_ids, dst_ids;
     ForEachImageInRegion(src, size, [&](ImageId id, Image& image) {
         if (real(image)) {
-            src_id = id;
-            ++src_images;
-            note("source", image);
+            src_ids.push_back(id);
         }
     });
     ForEachImageInRegion(dst, size, [&](ImageId id, Image& image) {
         if (real(image)) {
-            dst_id = id;
-            ++dst_images;
-            note("destination", image);
+            dst_ids.push_back(id);
         }
     });
+    const size_t src_images = src_ids.size(), dst_images = dst_ids.size();
+    const ImageId src_id = src_images ? src_ids[0] : ImageId{};
+    const ImageId dst_id = dst_images ? dst_ids[0] : ImageId{};
+    // Each copy and outcome once (24 lines at most).
+    static std::vector<std::tuple<VAddr, VAddr, const char*>> told;
+    const auto found = [&] {
+        std::string out;
+        const auto add = [&](const char* side, std::span<const ImageId> ids) {
+            for (const ImageId id : ids) {
+                const auto& info = slot_images[id].info;
+                out += fmt::format(" [{} {:#x}+{:#x} {} {}x{}]", side, info.guest_address,
+                                   info.guest_size, vk::to_string(info.pixel_format),
+                                   info.size.width, info.size.height);
+            }
+        };
+        add("source", src_ids);
+        add("destination", dst_ids);
+        return out;
+    };
     if (src_images != 1 || dst_images != 1) {
         reason = src_images != 1 ? "not one image in the source" : "not one image in the destination";
     }
@@ -1535,7 +1541,7 @@ u64 TextureCache::CopyDepthIntoColor(VAddr src, VAddr dst, u64 size) {
             std::printf("Depth copy: game copy %#llx -> %#llx (%#llx bytes) runs as the game has "
                         "it: %s;%s\n",
                         static_cast<unsigned long long>(src), static_cast<unsigned long long>(dst),
-                        static_cast<unsigned long long>(size), reason, found.c_str());
+                        static_cast<unsigned long long>(size), reason, found().c_str());
         }
         return 0;
     }

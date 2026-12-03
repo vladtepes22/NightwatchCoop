@@ -3751,8 +3751,6 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* buffer, u64 offset, V
         return false;
     }
     auto& tile_manager = texture_cache.GetTileManager();
-    ++image_memory_fills;
-    last_filled_image = image_id.index;
     tile_manager.TileImage(image, buffer_copies, buffer, arena_offset);
     if (memo_on) {
         // After the fill: its own writes are not watched, the resolve of a proxy it caused is

@@ -3837,109 +3837,6 @@ bool Rasterizer::IsComputeImageClear(const Pipeline* pipeline) {
 }
 
 namespace {
-// bbport: BB_DEPTH_SYNC_TRACE=1 (diagnostics): a shader whose read-only texel buffer covers an
-// image the GPU wrote (the image goes into guest memory first, SynchronizeMemoryFromImage): the
-// shader, that buffer and image, then every buffer and image the shader binds, each once (200
-// lines at most). The shader's GCN code goes to depthsync_<hash>.bin (BB_DUMP_DIR, else the
-// working directory), up to its s_endpgm.
-bool DepthSyncTraceOn() {
-    static const bool on = [] {
-        const char* env = std::getenv("BB_DEPTH_SYNC_TRACE");
-        return env && env[0] == '1';
-    }();
-    return on;
-}
-struct DepthSyncTraceState {
-    std::mutex mutex;
-    std::vector<u64> shaders;
-    std::vector<std::tuple<u64, u64, u64, u32>> seen; // shader, address, size, kind
-    u32 lines = 0;
-    bool First(u64 hash, u64 addr, u64 size, u32 kind) {
-        const auto key = std::make_tuple(hash, addr, size, kind);
-        if (lines >= 200 || std::ranges::find(seen, key) != seen.end()) {
-            return false;
-        }
-        seen.push_back(key);
-        ++lines;
-        return true;
-    }
-};
-DepthSyncTraceState& DepthSyncTrace() {
-    static DepthSyncTraceState state;
-    return state;
-}
-void DepthSyncDumpCode(const Shader::Info& stage) {
-    const u32* code = reinterpret_cast<const u32*>(stage.ProgramBase());
-    if (!code) {
-        return;
-    }
-    u32 dwords = 0;
-    while (dwords < 16384 && code[dwords] != 0xBF810000u) { // s_endpgm
-        ++dwords;
-    }
-    const char* dir = std::getenv("BB_DUMP_DIR");
-    const std::string path = fmt::format("{}{}depthsync_{:016x}.bin", dir ? dir : ".",
-                                         dir ? "/" : "/", stage.pgm_hash);
-    if (FILE* f = std::fopen(path.c_str(), "wb")) {
-        std::fwrite(code, 4, dwords + 1, f);
-        std::fclose(f);
-    }
-    std::printf("Depth sync trace: shader %016llx code (%u dwords) -> %s\n",
-                (unsigned long long)stage.pgm_hash, dwords + 1, path.c_str());
-}
-void DepthSyncNoteHit(const Shader::Info& stage, const AmdGpu::Buffer& vsharp,
-                      const VideoCore::Image& image) {
-    auto& state = DepthSyncTrace();
-    std::scoped_lock lk{state.mutex};
-    const bool new_shader = std::ranges::find(state.shaders, stage.pgm_hash) == state.shaders.end();
-    if (new_shader) {
-        state.shaders.push_back(stage.pgm_hash);
-    }
-    if (state.First(stage.pgm_hash, vsharp.base_address, vsharp.GetSize(), 0)) {
-        const auto& info = image.info;
-        std::printf("Depth sync trace: shader %016llx (stage %u) reads texel buffer %#llx+%#x "
-                    "(stride %u, dfmt %u nfmt %u) over image %#llx+%#llx %s %ux%u pitch %u tile "
-                    "%u array %u alt %u swizzle %u mips %u layers %u samples %u %s\n",
-                    (unsigned long long)stage.pgm_hash, u32(stage.sw_stage),
-                    (unsigned long long)vsharp.base_address, vsharp.GetSize(), vsharp.GetStride(),
-                    u32(vsharp.GetDataFmt()), u32(vsharp.GetNumberFmt()),
-                    (unsigned long long)info.guest_address, (unsigned long long)info.guest_size,
-                    vk::to_string(info.pixel_format).c_str(), info.size.width, info.size.height,
-                    info.pitch, u32(info.tile_mode), u32(info.array_mode), u32(info.alt_tile),
-                    u32(info.bank_swizzle), info.resources.levels, info.resources.layers,
-                    info.num_samples, info.props.is_depth ? "depth" : "color");
-    }
-    if (!new_shader) {
-        return;
-    }
-    DepthSyncDumpCode(stage);
-    for (u32 i = 0; i < stage.images.size(); ++i) {
-        const auto& desc = stage.images[i];
-        const auto t = desc.GetSharp(stage);
-        std::printf("Depth sync trace: shader %016llx image %u: %#llx %ux%u pitch %u dfmt %u "
-                    "nfmt %u tile %u type %u written %d\n",
-                    (unsigned long long)stage.pgm_hash, i, (unsigned long long)t.Address(),
-                    u32(t.width) + 1, u32(t.height) + 1, t.Pitch(), u32(t.GetDataFmt()),
-                    u32(t.GetNumberFmt()), u32(t.GetTileMode()), u32(t.GetType()),
-                    int(desc.is_written));
-    }
-}
-void DepthSyncNoteBinding(const Shader::Info& stage, const AmdGpu::Buffer& vsharp, bool written,
-                          bool formatted, u32 groups_x, u32 groups_y, u32 groups_z) {
-    auto& state = DepthSyncTrace();
-    std::scoped_lock lk{state.mutex};
-    if (std::ranges::find(state.shaders, stage.pgm_hash) == state.shaders.end() ||
-        !state.First(stage.pgm_hash, vsharp.base_address, vsharp.GetSize(), 1)) {
-        return;
-    }
-    std::printf("Depth sync trace: shader %016llx binds %#llx+%#x stride %u dfmt %u nfmt %u %s%s; "
-                "groups %ux%ux%u\n",
-                (unsigned long long)stage.pgm_hash, (unsigned long long)vsharp.base_address,
-                vsharp.GetSize(), vsharp.GetStride(), u32(vsharp.GetDataFmt()),
-                u32(vsharp.GetNumberFmt()), written ? "written" : "read",
-                formatted ? ", texel buffer" : "", groups_x, groups_y, groups_z);
-}
-
 // bbport: BB_TRACE_SHADER=hash[,hash...] (diagnostics) — the buffers those shaders bind: address,
 // size, written or read, where the data is (in place: the game's memory over PCIe on a discrete
 // GPU; VRAM; partly), how often; printed every 5 s.
@@ -4118,20 +4015,8 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                     LOG_ERROR(Render, "Clamped size from {} to {} for stage {:#x}",
                               vsharp.GetSize(), size, stage.pgm_hash);
                 }
-                const u64 fills_before = buffer_cache.image_memory_fills;
                 const auto [buffer, offset] = buffer_cache.ObtainBuffer(
                     vsharp.base_address, size, desc.is_written, desc.is_formatted);
-                if (DepthSyncTraceOn()) {
-                    if (buffer_cache.image_memory_fills != fills_before) {
-                        DepthSyncNoteHit(stage, vsharp,
-                                         texture_cache.GetImage(
-                                             VideoCore::ImageId{buffer_cache.last_filled_image}));
-                    }
-                    const bool cs = stage.sw_stage == Shader::SwStage::Compute;
-                    DepthSyncNoteBinding(stage, vsharp, desc.is_written, desc.is_formatted,
-                                         cs ? CsRegs().dim_x : 0, cs ? CsRegs().dim_y : 0,
-                                         cs ? CsRegs().dim_z : 0);
-                }
                 TraceShaderBinding(stage, vsharp.base_address, size, desc.is_written,
                                    buffer_cache.IsInPlace(vsharp.base_address, size),
                                    buffer_cache.IsAnyInPlace(vsharp.base_address, size));
