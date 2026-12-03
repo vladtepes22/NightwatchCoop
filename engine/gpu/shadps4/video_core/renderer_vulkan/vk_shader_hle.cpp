@@ -21,6 +21,7 @@
 #include "bbport_toggles.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "video_core/renderer_vulkan/vk_gpu_savings.h"
+#include "video_core/texture_cache/texture_cache.h"
 
 extern std::unique_ptr<AmdGpu::Liverpool> liverpool;
 
@@ -575,11 +576,90 @@ static bool ExecuteCopyShaderHLE(const Shader::Info& info, const AmdGpu::Compute
     return true;
 }
 
+// bbport: the game's word copy between texel buffers (12 dwords of GCN: s_lshl_b32 s0, s12, 6;
+// v_add_i32 v0, s0, v0; buffer_load_format_x v1, v0, s[4:7] idxen; v_cmp_gt_u32 vcc, s10, v0;
+// s_and_saveexec_b64; buffer_store_format_x v1, v0, s[8:11] idxen: dst[i] = src[i] for i below
+// the destination's record count). Each frame it copies the 1080p depth buffer's memory into an
+// R32 float texture's memory: the texture cache wrote the depth image into guest memory (tiled
+// on the GPU) and read the texture back from it (detiled), ~0.3 ms of GPU time per frame. With
+// both images laid out alike (texture_cache/depth_copy_rules.h), one depth to color image copy
+// (VK_KHR_maintenance8) gives the same texels. Every other use of the shader, and this one with
+// any difference, runs as the game has it. BB_DEPTH_COPY=0: always as the game has it.
+static constexpr u64 TEXEL_COPY_SHADER_HASH = 0x3d5ebf4e;
+
+static bool ExecuteTexelCopyHLE(const Shader::Info& info, const AmdGpu::ComputeProgram& cs_program,
+                                Rasterizer& rasterizer) {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_DEPTH_COPY");
+        return !(env && env[0] == '0');
+    }();
+    if (!enabled || !info.images.empty() || cs_program.dim_y != 1 || cs_program.dim_z != 1 ||
+        cs_program.start_x != 0 || cs_program.num_thread_x.full != 64 ||
+        cs_program.num_thread_y.full != 1 || cs_program.num_thread_z.full != 1) {
+        return false;
+    }
+    const Shader::BufferResource* src_desc = nullptr;
+    const Shader::BufferResource* dst_desc = nullptr;
+    for (const auto& desc : info.buffers) {
+        if (desc.IsSpecial()) {
+            continue;
+        }
+        auto& slot = desc.is_written ? dst_desc : src_desc;
+        if (slot || !desc.is_formatted) {
+            return false;
+        }
+        slot = &desc;
+    }
+    if (!src_desc || !dst_desc) {
+        return false;
+    }
+    const auto src = src_desc->GetSharp(info);
+    const auto dst = dst_desc->GetSharp(info);
+    const auto word = [](const AmdGpu::Buffer& b) {
+        return b.GetStride() == 4 && b.GetDataFmt() == AmdGpu::DataFormat::Format32 &&
+               (b.GetNumberFmt() == AmdGpu::NumberFormat::Uint ||
+                b.GetNumberFmt() == AmdGpu::NumberFormat::Sint);
+    };
+    const u64 size = dst.GetSize();
+    if (!word(src) || !word(dst) || src.GetSize() != size || size == 0 ||
+        u64(cs_program.dim_x) * 64 * 4 < size || src.base_address == 0 || dst.base_address == 0) {
+        return false;
+    }
+    // Overlapping ranges would make the order of the words matter.
+    if (src.base_address < dst.base_address + size && dst.base_address < src.base_address + size) {
+        return false;
+    }
+    auto& texture_cache = rasterizer.GetTextureCache();
+    const u64 copied = texture_cache.CopyDepthIntoColor(src.base_address, dst.base_address, size);
+    if (copied == 0) {
+        return false;
+    }
+    if (copied < size) {
+        // The words past the images (the game copies whole allocations): as they are, with no
+        // image written into them first, as the texel buffer read would have read them.
+        auto& buffer_cache = rasterizer.GetBufferCache();
+        const u32 rest = static_cast<u32>(size - copied);
+        const auto [src_buf, src_offset] =
+            buffer_cache.ObtainBuffer(src.base_address + copied, rest, false);
+        const auto [dst_buf, dst_offset] =
+            buffer_cache.ObtainBuffer(dst.base_address + copied, rest, true);
+        {
+            const VideoCore::InvalidateReason reason{"storage buffer write"};
+            texture_cache.InvalidateMemoryFromGPU(dst.base_address + copied, rest);
+        }
+        const vk::BufferCopy copy{.srcOffset = src_offset, .dstOffset = dst_offset, .size = rest};
+        rasterizer.GetRuntime().CopyBuffer(src_buf, dst_buf, std::span{&copy, 1});
+    }
+    return true;
+}
+
 bool ExecuteShaderHLE(const Shader::Info& info, const AmdGpu::Regs& regs,
                       const AmdGpu::ComputeProgram& cs_program, Rasterizer& rasterizer) {
     switch (info.pgm_hash) {
     case COPY_SHADER_HASH:
         return ExecuteCopyShaderHLE(info, cs_program, rasterizer);
+    case TEXEL_COPY_SHADER_HASH:
+        return ExecuteTexelCopyHLE(info, cs_program, rasterizer);
     default:
         return false;
     }

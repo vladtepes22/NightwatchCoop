@@ -251,6 +251,11 @@ public:
         return kept_buffer_bytes;
     }
 
+    /// bbport (BB_DEPTH_SYNC_TRACE): images written into guest memory for a texel buffer read
+    /// (SynchronizeMemoryFromImage), and the last one, for the binder's diagnostic.
+    u64 image_memory_fills = 0;
+    u32 last_filled_image = 0; // ImageId::index
+
 private:
     struct ArenaBinds {
         const Buffer* arena;

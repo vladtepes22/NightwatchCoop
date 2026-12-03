@@ -198,6 +198,12 @@ public:
     [[nodiscard]] ImageId FindImageFromRange(VAddr address, size_t size, bool ensure_valid = true);
     [[nodiscard]] ImageId FindImageLayer(VAddr address, size_t size, u32& layer);
 
+    /// bbport: a guest word copy of `size` bytes from a depth buffer's memory into a float color
+    /// texture's memory, done as one image copy when both have the same layout
+    /// (depth_copy_rules.h). Returns the bytes the image copy covered (from the start), 0 when
+    /// it was not done (nothing changed then).
+    u64 CopyDepthIntoColor(VAddr src, VAddr dst, u64 size);
+
     /// bbport: a FindView result remembered by the caller for the same image and view info.
     /// `image_uid`: a freed image's slot (and the address of its backing) is reused by the next
     /// image; without the uid the memo would hand out the freed image's destroyed view.

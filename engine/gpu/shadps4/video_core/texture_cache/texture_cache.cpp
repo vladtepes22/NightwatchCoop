@@ -32,6 +32,7 @@
 #include "video_core/texture_cache/host_compatibility.h"
 #include "video_core/texture_cache/overlap_diagnostics.h"
 #include "video_core/texture_cache/texture_cache.h"
+#include "video_core/texture_cache/depth_copy_rules.h"
 #include "video_core/texture_cache/tile_manager.h"
 #include "video_core/texture_cache/view_clamp.h"
 
@@ -1436,6 +1437,124 @@ bool TextureCache::IsExactMatch(ImageId image_id, const ImageInfo& info) const {
            whole.size == info.size && whole.pixel_format == info.pixel_format &&
            whole.type == info.type && whole.resources == info.resources &&
            whole.LayoutKey() == info.LayoutKey();
+}
+
+u64 TextureCache::CopyDepthIntoColor(VAddr src, VAddr dst, u64 size) {
+    std::scoped_lock lock{mutex};
+    const char* reason = nullptr;
+    ImageId src_id{}, dst_id{};
+    u32 src_images = 0, dst_images = 0;
+    // Undefined images are stencil/depth association records, not Vulkan images.
+    const auto real = [](const Image& image) {
+        return True(image.flags & ImageFlagBits::Registered) &&
+               image.info.pixel_format != vk::Format::eUndefined;
+    };
+    // Each copy and outcome once (24 lines at most).
+    static std::vector<std::tuple<VAddr, VAddr, const char*>> told;
+    std::string found;
+    const auto note = [&](const char* side, const Image& image) {
+        if (told.size() >= 24) {
+            return;
+        }
+        found += fmt::format(" [{} {:#x}+{:#x} {} {}x{}]", side, image.info.guest_address,
+                             image.info.guest_size, vk::to_string(image.info.pixel_format),
+                             image.info.size.width, image.info.size.height);
+    };
+    ForEachImageInRegion(src, size, [&](ImageId id, Image& image) {
+        if (real(image)) {
+            src_id = id;
+            ++src_images;
+            note("source", image);
+        }
+    });
+    ForEachImageInRegion(dst, size, [&](ImageId id, Image& image) {
+        if (real(image)) {
+            dst_id = id;
+            ++dst_images;
+            note("destination", image);
+        }
+    });
+    if (src_images != 1 || dst_images != 1) {
+        reason = src_images != 1 ? "not one image in the source" : "not one image in the destination";
+    }
+    Image* source = reason ? nullptr : &slot_images[src_id];
+    Image* dest = reason ? nullptr : &slot_images[dst_id];
+    if (!reason) {
+        DepthCopyRules::Surface s{}, d{};
+        const auto fill = [](DepthCopyRules::Surface& out, const Image& image) {
+            const auto& info = image.info;
+            out = {
+                .address = info.guest_address,
+                .guest_size = info.guest_size,
+                .width = info.size.width,
+                .height = info.size.height,
+                .depth = info.size.depth,
+                .pitch = info.pitch,
+                .num_bits = info.num_bits,
+                .num_samples = info.num_samples,
+                .levels = info.resources.levels,
+                .layers = info.resources.layers,
+                .tile_mode = u32(info.tile_mode),
+                .array_mode = u32(info.array_mode),
+                .bank_swizzle = info.bank_swizzle,
+                .alt_tile = info.alt_tile,
+                .is_depth = info.props.is_depth,
+                .is_float32 = info.pixel_format == vk::Format::eD32Sfloat ||
+                              info.pixel_format == vk::Format::eD32SfloatS8Uint ||
+                              info.pixel_format == vk::Format::eR32Sfloat,
+                .skip_levels = info.skip_levels,
+            };
+        };
+        fill(s, *source);
+        fill(d, *dest);
+        reason = DepthCopyRules::Rejection(s, d, src, dst, size);
+    }
+    if (!reason) {
+        constexpr auto Dirty = ImageFlagBits::Dirty;
+        if (True(source->flags & Dirty)) {
+            reason = "the depth image waits for a refresh";
+        } else if (!runtime.GetInstance().IsMaintenance8Supported()) {
+            reason = "no VK_KHR_maintenance8 (depth to color image copy)";
+        } else if (runtime.scene_targets && (runtime.scene_targets->Tracks(source->image_uid) ||
+                                             runtime.scene_targets->Tracks(dest->image_uid))) {
+            reason = "a scene-resolution proxy stands in for one of them";
+        } else if (dest->binding.is_target) {
+            reason = "the color image is a bound render target";
+        }
+    }
+    const auto first = [&] {
+        const auto key = std::make_tuple(src, dst, reason);
+        if (told.size() >= 24 || std::ranges::find(told, key) != told.end()) {
+            return false;
+        }
+        told.push_back(key);
+        return true;
+    };
+    if (reason) {
+        if (first()) {
+            std::printf("Depth copy: game copy %#llx -> %#llx (%#llx bytes) runs as the game has "
+                        "it: %s;%s\n",
+                        static_cast<unsigned long long>(src), static_cast<unsigned long long>(dst),
+                        static_cast<unsigned long long>(size), reason, found.c_str());
+        }
+        return 0;
+    }
+    if (first()) {
+        std::printf("Depth copy: game copy %#llx -> %#llx (%#llx bytes) as an image copy %s -> %s "
+                    "%ux%u (tile %u, pitch %u)\n",
+                    static_cast<unsigned long long>(src), static_cast<unsigned long long>(dst),
+                    static_cast<unsigned long long>(size),
+                    vk::to_string(source->info.pixel_format).c_str(),
+                    vk::to_string(dest->info.pixel_format).c_str(), dest->info.size.width,
+                    dest->info.size.height, u32(dest->info.tile_mode), dest->info.pitch);
+    }
+    ImageTrace(*dest, "depth copy: written from the depth image");
+    runtime.CopyImage(source, dest);
+    // The image holds the copy, guest memory does not: written back from the image when needed
+    // (texel buffer reads, the collector), as for any image the GPU wrote.
+    dest->flags |= ImageFlagBits::GpuModified;
+    dest->flags &= ~(ImageFlagBits::Dirty | ImageFlagBits::MaybeGpuDirty);
+    return dest->info.guest_size;
 }
 
 // bbport: the layer of an array or cube image that `size` bytes at `address` are exactly (one face of the
