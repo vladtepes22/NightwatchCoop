@@ -1836,6 +1836,7 @@
   "Heads up: the map is still being made ({0}%). Play on: the game shows a note and turns the map on by itself when it is ready, no restart needed.": "Dikkat: harita hâlâ hazırlanıyor ({0}%). Oynamaya devam edin: oyun bir not gösterir ve hazır olduğunda harita kendiliğinden açılır, yeniden başlatmaya gerek yok.",
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "Harita hâlâ hazırlanıyor ({0}%). Başlatıcıyı kapatmak onu durdurur; bir sonraki sefere baştan başlar. Yine de kapatılsın mı?",
   "Pickups on the map": "Haritadaki eşyalar",
+  "Which pickups are shown": "Hangi eşyalar gösterilsin",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "Dünyada hâlâ duran eşyalar, renkli noktalar olarak. Toplananlar kaybolur; düşman düşüşleri ve gizli eşyalar gösterilmez",
   "Blood Vials (red)": "Blood Vial'lar (kırmızı)",
   "Insight items (purple)": "Insight eşyaları (mor)",
