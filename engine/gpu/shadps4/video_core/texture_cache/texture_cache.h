@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <boost/container/small_vector.hpp>
 #include <deque>
@@ -580,6 +581,10 @@ private:
     /// background rule's 120 s).
     GcPolicy::SecondTicks<> gc_tick_at_second{};
     u64 gc_second = 0;
+    /// bbport: the second each image the collector freed went, by guest address and size
+    /// (RegisterImage counts one made again there within GcRemadeSeconds: BbStats::gc_remade).
+    /// Under `mutex`, like the LRU.
+    std::unordered_map<u64, u32> gc_freed_at;
     /// bbport (visy 90a18103, docs/TEXTURE_GC_BACKPORT.md): the collector's marks
     /// (GcPolicy::MarksFor), the gc tick at each recent frame, what this frame may still evict,
     /// the effective usage last measured (once a frame), and bytes of images deleted but not

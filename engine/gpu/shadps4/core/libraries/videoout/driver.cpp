@@ -434,17 +434,24 @@ static void LogRam() {
         // (GcPolicy::BackgroundRule; the pressure report has the ones freed under pressure).
         const u64 idle_images = BbStats::gc_background_freed.load(),
                   idle_bytes = BbStats::gc_background_freed_bytes.load();
+        static u64 last_remade, last_remade_bytes;
+        const u64 remade = BbStats::gc_remade.load(), remade_bytes = BbStats::gc_remade_bytes.load();
         std::printf("GPU memory: Vulkan %llu MiB allocated (VMA blocks %llu MiB, %llu MiB of them used); the "
                     "game's data in VRAM %llu MiB (%llu MiB unused); driver %llu of %llu MiB budget; since "
                     "the last line %llu MiB of the game's data left VRAM, %llu MiB came back (%.0f ms "
-                    "binding), %llu textures unused for long freed (%llu MiB)\n",
+                    "binding), %llu textures unused for long freed (%llu MiB); %llu freed textures "
+                    "needed again within 60 s (%llu MiB)\n",
                     mib(BbStats::device_alloc_bytes.load() - BbStats::device_free_bytes.load()), mib(vma_blocks),
                     mib(vma_used), mib(BbStats::residency_alloc_bytes.load()),
                     mib(BbStats::residency_unused_bytes.load()), mib(driver_used), mib(driver_budget),
                     mib(evicted - last_evicted), mib(restored - last_restored),
                     double(bind_ns - last_bind_ns) / 1e6,
                     static_cast<unsigned long long>(idle_images - last_idle_images),
-                    mib(idle_bytes - last_idle_bytes));
+                    mib(idle_bytes - last_idle_bytes),
+                    static_cast<unsigned long long>(remade - last_remade),
+                    mib(remade_bytes - last_remade_bytes));
+        last_remade = remade;
+        last_remade_bytes = remade_bytes;
         last_evicted = evicted;
         last_restored = restored;
         last_bind_ns = bind_ns;

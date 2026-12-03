@@ -1881,6 +1881,19 @@ void TextureCache::RegisterImage(ImageId image_id) {
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
     ++registry_generation;
+    if (!gc_freed_at.empty()) {
+        const auto it =
+            gc_freed_at.find(image.info.guest_address ^ (u64(image.info.guest_size) << 40));
+        if (it != gc_freed_at.end()) {
+            const u32 now = BbStats::coarse_second.load(std::memory_order_relaxed);
+            if (now - it->second <= 60) {
+                BbStats::gc_remade.fetch_add(1, std::memory_order_relaxed);
+                BbStats::gc_remade_bytes.fetch_add(image.info.guest_size,
+                                                   std::memory_order_relaxed);
+            }
+            gc_freed_at.erase(it);
+        }
+    }
     total_used_memory += Common::AlignUp(image.info.guest_size, 1024);
     BbStats::live_image_bytes.fetch_add(Common::AlignUp(image.info.guest_size, 1024),
                                         std::memory_order_relaxed);
@@ -2417,6 +2430,10 @@ void TextureCache::GarbageCollectImages() {
         BbStats::gc_freed_images.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_total.fetch_add(1, std::memory_order_relaxed);
         BbStats::gc_freed_bytes_total.fetch_add(bytes, std::memory_order_relaxed);
+        if (gc_freed_at.size() >= 8192) {
+            std::erase_if(gc_freed_at, [&](const auto& e) { return second - e.second > 60; });
+        }
+        gc_freed_at[image.info.guest_address ^ (u64(image.info.guest_size) << 40)] = u32(second);
         FreeImage(image_id);
         // Below the mark this rule started at: the rest waits for the next pass and its rule.
         // bbport: while the driver's count is tight, the quota ends the pass instead (the raw
