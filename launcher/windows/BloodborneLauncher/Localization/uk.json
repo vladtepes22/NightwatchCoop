@@ -62,7 +62,6 @@
   "This update replaces the engine, so the game has to be closed.": "Це оновлення замінює рушій, тому гру потрібно закрити.",
   "You have {0}. ": "У вас {0}. ",
   "{0}, so the whole package is downloaded ({1} MB) and replaced in place.": "{0}, тому весь пакет завантажується ({1} МБ) і замінюється на місці.",
-  "The launcher downloads {0} ({1} MB), replaces itself and restarts.": "Лаунчер завантажить {0} ({1} МБ), замінить себе і перезапуститься.",
   " Your settings, saves, mods and profiles stay.": " Ваші налаштування, збереження, моди й профілі залишаться.",
   "\n\nThis is an older version: settings it doesn't know are kept but not used, and the launcher may offer the newest version again at start.": "\n\nЦе старіша версія: налаштування, яких вона не знає, зберігаються, але не використовуються, а лаунчер під час запуску може знову запропонувати найновішу версію.",
   "Switch": "Перейти",

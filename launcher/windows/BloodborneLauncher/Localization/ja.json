@@ -62,7 +62,6 @@
   "This update replaces the engine, so the game has to be closed.": "この更新はエンジンを置き換えるため、ゲームを閉じる必要があります。",
   "You have {0}. ": "現在のバージョンは {0} です。 ",
   "{0}, so the whole package is downloaded ({1} MB) and replaced in place.": "{0}。そのため、パッケージ全体 ({1} MB) をダウンロードしてその場で置き換えます。",
-  "The launcher downloads {0} ({1} MB), replaces itself and restarts.": "ランチャーは {0} ({1} MB) をダウンロードして自身を置き換え、再起動します。",
   " Your settings, saves, mods and profiles stay.": " 設定、セーブデータ、Mod、プロファイルはそのまま残ります。",
   "\n\nThis is an older version: settings it doesn't know are kept but not used, and the launcher may offer the newest version again at start.": "\n\nこれは古いバージョンです: 認識できない設定は保持されますが使用されず、起動時にランチャーが最新バージョンを再度提案する場合があります。",
   "Switch": "切り替え",

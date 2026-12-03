@@ -48,7 +48,6 @@
   "This update replaces the engine, so the game has to be closed.": "此次更新会替换引擎，因此必须先关闭游戏。",
   "You have {0}. ": "当前版本为 {0}。",
   "{0}, so the whole package is downloaded ({1} MB) and replaced in place.": "{0}，因此将下载完整安装包（{1} MB）并直接替换现有文件。",
-  "The launcher downloads {0} ({1} MB), replaces itself and restarts.": "启动器将下载 {0}（{1} MB），替换自身并重新启动。",
   " Your settings, saves, mods and profiles stay.": "设置、存档、模组和配置文件都会保留。",
   "\n\nThis is an older version: settings it doesn't know are kept but not used, and the launcher may offer the newest version again at start.": "\n\n这是较旧版本：该版本不识别的设置会保留但不会生效，启动器下次启动时可能会再次提示安装最新版。",
   "Switch": "切换",
