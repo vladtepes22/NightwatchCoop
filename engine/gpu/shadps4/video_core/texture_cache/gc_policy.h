@@ -47,9 +47,7 @@ constexpr Marks MarksFor(u64 budget) {
     const u64 band = std::clamp<u64>(budget / 10, 256 * MiB, 768 * MiB);
     m.hard = budget > 2 * headroom ? budget - headroom : budget / 2;
     m.soft = m.hard > 2 * band ? m.hard - band : m.hard / 2;
-    // bbport: 40 % (was 70 %): at 70 % an 8 GB card held ~5 GB of textures from areas left
-    // long ago; 40 % = 3.6 GB at the same FPS over the 15-place bench (2 Dec).
-    m.trigger = std::min<u64>(budget / 100 * 40, m.soft);
+    m.trigger = std::min<u64>(budget / 100 * 70, m.soft);
     return m;
 }
 
