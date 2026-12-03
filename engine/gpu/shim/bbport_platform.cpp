@@ -185,11 +185,11 @@ unsigned CapSpinUs(unsigned wanted) {
 // of its own (both SMT siblings) and every other thread of the process the rest, as the process's
 // default CPU sets (helpers, guest threads and driver threads alike; a thread with an affinity
 // mask of its own keeps it). 2: the same and the main thread above normal priority, like the GPU
-// threads (MakeCritical). Off by default; nothing on CPUs with one core type, more than one
+// threads (MakeCritical). 0 off. On by default (1); nothing on CPUs with one core type, more than one
 // processor group, or when an API fails.
 void AttachMainCore() {
     const char* env = std::getenv("BB_MAIN_CORE");
-    const int mode = env ? std::atoi(env) : 0;
+    const int mode = env ? std::atoi(env) : 1; // default 1 (3 Dec 2026: +2.0 % over 14 places on a Zen 5 + 5c laptop, none slower; nothing on one core type)
     if (mode <= 0) {
         return;
     }
