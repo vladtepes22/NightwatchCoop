@@ -9,13 +9,15 @@ namespace BloodborneLauncher.Core
 {
     /// <summary>
     /// Updates from the GitHub releases of the repository. Each release carries the whole package
-    /// (LanternEngine-*.zip; BloodbornePC-*.zip before beta 9.6), the launcher on its own ("Bloodborne Launcher.exe") and package.json,
-    /// which names the engine build inside the package.
+    /// (NightwatchCoop-*-win64.zip) and package.json, which names the engine build inside it.
     ///
-    /// When only the launcher changed, the exe alone is downloaded. When the engine changed (or the
-    /// package has no package.json yet), the whole package is downloaded and copied over this one,
-    /// keeping the player's settings, saves, mods and profiles. A running exe cannot be overwritten
-    /// but can be renamed, so the launcher moves itself aside and is removed on the next start.
+    /// An update downloads the whole package and copies it over this one, keeping the player's
+    /// settings, saves, mods and profiles: every release has a new engine (see <see cref="EngineId"/>).
+    /// A running exe cannot be overwritten but can be renamed, so the launcher moves itself aside and
+    /// is removed on the next start. Releases up to 0.3.4 beta 2 also carried the launcher exe alone,
+    /// for updates of the launcher only; no launcher since 0.2.0 beta 8 used it, as the engine changes
+    /// with every release. A release without package.json is installed by hand
+    /// (<see cref="Release.FreshDownload"/>), by older launchers too: keep attaching it.
     ///
     /// Two channels: stable follows GitHub's latest release; beta also takes pre-releases, tagged
     /// v&lt;version&gt;-beta.&lt;n&gt;. A beta comes before the stable release of the same version.
@@ -47,13 +49,13 @@ namespace BloodborneLauncher.Core
         private static readonly string[] Kept = { "bbport.ini", "mods.json", "patches.json", "user", "mods", "logs", "network", "engine-assets" };
 
         public sealed record Release(Version Version, int Beta, string Tag, string Name, string Notes, string Page,
-            string? ExeUrl, string? ZipUrl, string? PackageUrl, long ExeSize, long ZipSize, DateTime Published = default)
+            string? ZipUrl, string? PackageUrl, long ZipSize, DateTime Published = default)
         {
             public bool IsNewerThan(Version version, int beta) => Compare(Version, Beta, version, beta) > 0;
             public bool IsCurrent => Compare(Version, Beta, Current, CurrentBeta) == 0;
-            /// <summary>A release published with only its zip (no launcher exe, no package.json): it is
-            /// installed by hand into a new folder, not in place (beta 9.2 was the first).</summary>
-            public bool FreshDownload => ZipUrl != null && ExeUrl == null && PackageUrl == null;
+            /// <summary>A release published with only its zip (no package.json): it is installed by hand
+            /// into a new folder, not in place (0.2.0 beta 9.2 was the only one).</summary>
+            public bool FreshDownload => ZipUrl != null && PackageUrl == null;
         }
 
         public static Version Current
@@ -155,21 +157,11 @@ namespace BloodborneLauncher.Core
             foreach (var item in doc.RootElement.EnumerateArray())
             {
                 if (item.TryGetProperty("draft", out var draft) && draft.GetBoolean()) continue;
-                if (Parse(item) is { } release && (release.ZipUrl != null || release.ExeUrl != null))
+                if (Parse(item) is { } release && release.ZipUrl != null)
                     all.Add(release);
             }
             all.Sort((a, b) => Compare(b.Version, b.Beta, a.Version, a.Beta));
             return all;
-        }
-
-        /// <summary>Whether switching to a chosen release replaces the whole package: its engine differs
-        /// from this one's, or it does not say which engine it has (older releases).</summary>
-        public static async Task<bool> SwitchNeedsPackageAsync(Release release)
-        {
-            if (OwnPackage == null || release.ZipUrl == null) return false;
-            if (release.ExeUrl == null) return true;
-            var remote = await RemoteEngineAsync(release);
-            return remote == null || remote != LocalEngine();
         }
 
         private static Release? Parse(JsonElement root)
@@ -178,20 +170,14 @@ namespace BloodborneLauncher.Core
             if (!TryVersion(tag, out var version, out var betaNumber))
                 return null;
 
-            string? exe = null, zip = null, package = null;
-            long exeSize = 0, zipSize = 0;
+            string? zip = null, package = null;
+            long zipSize = 0;
             foreach (var asset in root.GetProperty("assets").EnumerateArray())
             {
                 var name = asset.GetProperty("name").GetString() ?? "";
                 var url = asset.GetProperty("browser_download_url").GetString();
                 var size = asset.GetProperty("size").GetInt64();
-                // GitHub stores "Nightwatch Co-op.exe" as "Nightwatch.Co-op.exe". A release before the
-                // rename has only an old name.
-                var spaced = name.Replace(".", " ").Replace(" exe", ".exe");
-                if (spaced.Equals(ExeName, StringComparison.OrdinalIgnoreCase) ||
-                    (exe == null && OldExeNames.Any(old => spaced.Equals(old, StringComparison.OrdinalIgnoreCase))))
-                    (exe, exeSize) = (url, size);
-                else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && zip == null)
+                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && zip == null)
                     (zip, zipSize) = (url, size);
                 else if (name.Equals(PackageFile, StringComparison.OrdinalIgnoreCase))
                     package = url;
@@ -199,7 +185,7 @@ namespace BloodborneLauncher.Core
             return new Release(version, betaNumber, tag,
                 root.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } title ? title : tag,
                 root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-                root.GetProperty("html_url").GetString() ?? ReleasesPage, exe, zip, package, exeSize, zipSize,
+                root.GetProperty("html_url").GetString() ?? ReleasesPage, zip, package, zipSize,
                 root.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String &&
                 DateTime.TryParse(p.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out var when)
                     ? when.ToLocalTime()
@@ -234,34 +220,15 @@ namespace BloodborneLauncher.Core
             return false;
         }
 
-        /// <summary>The engine build the release's package has, or null when it does not say. Fetch failures throw.</summary>
-        public static async Task<string?> RemoteEngineAsync(Release release)
+        /// <summary>Downloads the release's package, copies it over this one and starts the new launcher; the
+        /// caller then exits. Returns the package files that could not be put in place and were left as
+        /// they were (only optional ones: see <see cref="Optional"/>).</summary>
+        public static async Task<IReadOnlyList<string>> InstallAsync(Release release, IProgress<double>? progress = null)
         {
-            if (release.PackageUrl == null) return null;
-            try
-            {
-                using var http = Client(TimeSpan.FromSeconds(10));
-                return JsonNode.Parse(await http.GetStringAsync(release.PackageUrl)) is JsonObject o ? (string?)o["engine"] : null;
-            }
-            catch
-            {
-                throw new InvalidOperationException("Could not read the release manifest. Check your connection and try the update again.");
-            }
-        }
-
-        /// <summary>Whether this update has to replace the whole package (a new engine).</summary>
-        public static async Task<bool> NeedsPackageAsync(Release release)
-        {
-            if (OwnPackage == null || release.ZipUrl == null) return false;
-            var remote = await RemoteEngineAsync(release);
-            return remote != null ? remote != LocalEngine() : LocalEngine() == null && release.ExeUrl == null;
-        }
-
-        /// <summary>Downloads the update, puts it in place and starts the new launcher; the caller then exits.
-        /// Returns the package files that could not be put in place and were left as they were (only
-        /// optional ones: see <see cref="Optional"/>).</summary>
-        public static async Task<IReadOnlyList<string>> InstallAsync(Release release, bool package, IProgress<double>? progress = null)
-        {
+            if (OwnPackage == null)
+                throw new InvalidOperationException("This launcher is not in its package folder, so it cannot update itself.");
+            if (release.ZipUrl == null)
+                throw new InvalidOperationException("This release has no package attached.");
             var self = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot tell where this launcher is.");
             var folder = Path.GetDirectoryName(self)!;
             // A folder of its own each time: one an antivirus still holds a file in (from an earlier
@@ -285,35 +252,23 @@ namespace BloodborneLauncher.Core
             Directory.CreateDirectory(work);
             var skipped = new List<string>();
 
-            if (package)
+            if (Process.GetProcessesByName("bb-probe").Length > 0)
+                throw new InvalidOperationException("Close the game first: the update replaces the engine.");
+            var zip = Path.Combine(work, "package.zip");
+            await DownloadAsync(release.ZipUrl!, zip, release.ZipSize, progress);
+            var unpacked = Path.Combine(work, "unpacked");
+            var root = await Task.Run(() =>
             {
-                if (Process.GetProcessesByName("bb-probe").Length > 0)
-                    throw new InvalidOperationException("Close the game first: the update replaces the engine.");
-                var zip = Path.Combine(work, "package.zip");
-                await DownloadAsync(release.ZipUrl!, zip, release.ZipSize, progress);
-                var unpacked = Path.Combine(work, "unpacked");
-                var root = await Task.Run(() =>
-                {
-                    Extract(zip, unpacked, skipped);
-                    return (Directory.GetFiles(unpacked, ExeName, SearchOption.AllDirectories).FirstOrDefault() ??
-                            OldExeNames.Select(old => Directory.GetFiles(unpacked, old, SearchOption.AllDirectories).FirstOrDefault()).FirstOrDefault(f => f != null)) is { } found
-                        ? Path.GetDirectoryName(found)
-                        : throw new InvalidOperationException($"The package has no {ExeName}.");
-                });
-                if (Process.GetProcessesByName("bb-probe").Length > 0)
-                    throw new InvalidOperationException("Close the game first: the update replaces the engine.");
-                SdlPad.Unload(); // the Controls tab's SDL3.dll keeps it and out\libiconv-2.dll open
-                await Task.Run(() => CopyPackage(root!, folder, self, skipped));
-            }
-            else
-            {
-                var url = release.ExeUrl ?? throw new InvalidOperationException("This release has no launcher download attached.");
-                var exe = Path.Combine(work, ExeName);
-                await DownloadAsync(url, exe, release.ExeSize, progress);
-                if (new FileInfo(exe).Length < 100_000)
-                    throw new InvalidOperationException("The download is too small to be the launcher.");
-                await Task.Run(() => ReplaceSelf(self, exe));
-            }
+                Extract(zip, unpacked, skipped);
+                return (Directory.GetFiles(unpacked, ExeName, SearchOption.AllDirectories).FirstOrDefault() ??
+                        OldExeNames.Select(old => Directory.GetFiles(unpacked, old, SearchOption.AllDirectories).FirstOrDefault()).FirstOrDefault(f => f != null)) is { } found
+                    ? Path.GetDirectoryName(found)
+                    : throw new InvalidOperationException($"The package has no {ExeName}.");
+            });
+            if (Process.GetProcessesByName("bb-probe").Length > 0)
+                throw new InvalidOperationException("Close the game first: the update replaces the engine.");
+            SdlPad.Unload(); // the Controls tab's SDL3.dll keeps it and out\libiconv-2.dll open
+            await Task.Run(() => CopyPackage(root!, folder, self, skipped));
             Process.Start(new ProcessStartInfo(self) { UseShellExecute = true, WorkingDirectory = folder });
             return skipped;
         }

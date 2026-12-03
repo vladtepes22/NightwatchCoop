@@ -62,7 +62,6 @@
   "This update replaces the engine, so the game has to be closed.": "Questo aggiornamento sostituisce il motore, quindi il gioco deve essere chiuso.",
   "You have {0}. ": "Hai {0}. ",
   "{0}, so the whole package is downloaded ({1} MB) and replaced in place.": "{0}, quindi viene scaricato l'intero pacchetto ({1} MB) e sostituito sul posto.",
-  "The launcher downloads {0} ({1} MB), replaces itself and restarts.": "Il launcher scarica {0} ({1} MB), si sostituisce e si riavvia.",
   " Your settings, saves, mods and profiles stay.": " Impostazioni, salvataggi, mod e profili restano.",
   "\n\nThis is an older version: settings it doesn't know are kept but not used, and the launcher may offer the newest version again at start.": "\n\nQuesta è una versione precedente: le impostazioni che non conosce vengono mantenute ma non usate, e all'avvio il launcher potrebbe riproporre la versione più recente.",
   "Switch": "Passa",

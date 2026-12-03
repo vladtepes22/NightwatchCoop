@@ -994,20 +994,7 @@ namespace BloodborneLauncher
         {
             var ws = Workspace.Current;
             if (ws.Update is not { } release) return;
-            if (await PackageCheck(() => Updater.NeedsPackageAsync(release)) is { } package)
-                await InstallAsync(release, package, urgent: urgent);
-        }
-
-        /// <summary>Whether an update needs the whole package, or null (logged) when the release manifest
-        /// could not be read: guessing would install a new launcher over an engine it does not match.</summary>
-        private static async Task<bool?> PackageCheck(Func<Task<bool>> check)
-        {
-            try { return await check(); }
-            catch (InvalidOperationException ex)
-            {
-                Workspace.Current.Log(L.T("Update failed: ") + ex.Message, LogLevel.Bad);
-                return null;
-            }
+            await InstallAsync(release, urgent: urgent);
         }
 
         /// <summary>An older package's engine: download the latest package and update it in place.</summary>
@@ -1020,7 +1007,7 @@ namespace BloodborneLauncher
                 Prompt.Tell(L.T("Update engine"), L.F($"No package is published yet. See {Updater.ReleasesPage}"));
                 return;
             }
-            await InstallAsync(release, package: true);
+            await InstallAsync(release);
         }
 
         /// <summary>A release the player picked in Launcher › Updates › Version, older ones included.</summary>
@@ -1031,13 +1018,12 @@ namespace BloodborneLauncher
                 Prompt.Tell(L.T("Already installed"), L.F($"You already have {Updater.CurrentLabel}."));
                 return;
             }
-            if (await PackageCheck(() => Updater.SwitchNeedsPackageAsync(release)) is { } package)
-                await InstallAsync(release, package, chosen: true);
+            await InstallAsync(release, chosen: true);
         }
 
         private bool _updating;
 
-        private async Task InstallAsync(Updater.Release release, bool package, bool chosen = false, bool urgent = false)
+        private async Task InstallAsync(Updater.Release release, bool chosen = false, bool urgent = false)
         {
             if (_updating) return;
             var ws = Workspace.Current;
@@ -1053,19 +1039,17 @@ namespace BloodborneLauncher
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(release.Page) { UseShellExecute = true });
                 return;
             }
-            if (package && ws.Game.Running)
+            if (ws.Game.Running)
             {
                 Prompt.Tell(L.T("Close the game first"), L.T("This update replaces the engine, so the game has to be closed."));
                 return;
             }
             var notes = release.Notes.Trim();
             if (notes.Length > 1200) notes = notes[..1200] + "…";
-            var size = package ? release.ZipSize : release.ExeSize;
+            var size = release.ZipSize;
             var older = !release.IsNewerThan(Updater.Current, Updater.CurrentBeta);
             var body = L.F($"You have {Updater.CurrentLabel}. ") +
-                       (package
-                           ? L.F($"{(chosen ? "This version has a different engine" : "This update includes a new engine")}, so the whole package is downloaded ({size / 1048576} MB) and replaced in place.")
-                           : L.F($"The launcher downloads {release.Tag} ({size / 1048576} MB), replaces itself and restarts.")) +
+                       L.F($"{(chosen ? "This version has a different engine" : "This update includes a new engine")}, so the whole package is downloaded ({size / 1048576} MB) and replaced in place.") +
                        L.T(" Your settings, saves, mods and profiles stay.") +
                        (chosen && older
                            ? L.T("\n\nThis is an older version: settings it doesn't know are kept but not used, and the launcher may offer the newest version again at start.")
@@ -1087,7 +1071,7 @@ namespace BloodborneLauncher
             try
             {
                 ws.SaveNow();
-                var skipped = await Updater.InstallAsync(release, package, progress);
+                var skipped = await Updater.InstallAsync(release, progress);
                 if (skipped.Count > 0)
                     Prompt.Tell(L.T("Updated, with files left out"),
                         L.T("Windows or an antivirus would not let these through, so the old ones were kept:\n") +

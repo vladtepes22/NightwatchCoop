@@ -21,14 +21,14 @@ $version = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -Raw).Trim()
 $tag = "v$version"
 $title = 'Nightwatch Co-op ' + ($version -replace '-beta\.(\d+)$', ' beta $1')
 $zip = Join-Path $Release "NightwatchCoop-$tag-win64.zip"
-$exe = Join-Path $Package 'Nightwatch Co-op.exe'
 $manifest = Join-Path $Package 'package.json'
 $patternsFile = Join-Path $env:USERPROFILE '.nightwatch-privacy-patterns.txt'
 
 $problems = New-Object System.Collections.Generic.List[string]
 
-# Release files and notes. The launcher and manifest come from the package they were built in.
-foreach ($file in @($zip, $exe, $manifest, $Notes)) {
+# Release files and notes. The manifest comes from the package it was built in. The launcher exe is not
+# attached on its own: launchers update from the zip (Updater.cs) and need only package.json beside it.
+foreach ($file in @($zip, $manifest, $Notes)) {
     if (-not (Test-Path -LiteralPath $file)) { $problems.Add("missing file: $file") }
 }
 $head = (git -C $repo rev-parse HEAD).Trim()
@@ -95,7 +95,7 @@ $steps = @(
     @('git', '-C', $repo, 'tag', '-a', $tag, '-m', $tag),
     @('git', '-C', $repo, 'push', $remote, "${branch}:main"),
     @('git', '-C', $repo, 'push', $remote, $tag),
-    @($gh, 'release', 'create', $tag, '--repo', $repoName, '--prerelease', '--title', $title, '--notes-file', $Notes, $zip, $exe, $manifest)
+    @($gh, 'release', 'create', $tag, '--repo', $repoName, '--prerelease', '--title', $title, '--notes-file', $Notes, $zip, $manifest)
 )
 foreach ($step in $steps) {
     if ($DryRun) {

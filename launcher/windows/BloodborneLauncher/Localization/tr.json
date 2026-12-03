@@ -62,7 +62,6 @@
   "This update replaces the engine, so the game has to be closed.": "Bu güncelleme motoru değiştirir, bu yüzden oyunun kapalı olması gerekir.",
   "You have {0}. ": "Sizdeki sürüm: {0}. ",
   "{0}, so the whole package is downloaded ({1} MB) and replaced in place.": "{0}, bu yüzden paketin tamamı indirilir ({1} MB) ve yerinde değiştirilir.",
-  "The launcher downloads {0} ({1} MB), replaces itself and restarts.": "Başlatıcı {0} sürümünü indirir ({1} MB), kendini değiştirir ve yeniden başlar.",
   " Your settings, saves, mods and profiles stay.": " Ayarlarınız, kayıtlarınız, modlarınız ve profilleriniz korunur.",
   "\n\nThis is an older version: settings it doesn't know are kept but not used, and the launcher may offer the newest version again at start.": "\n\nBu daha eski bir sürüm: tanımadığı ayarlar saklanır ama kullanılmaz ve başlatıcı açılışta en yeni sürümü yeniden önerebilir.",
   "Switch": "Geçiş yap",
