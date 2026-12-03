@@ -360,7 +360,7 @@ namespace BloodborneLauncher.Views
             }
         }
 
-        private void ShowCount()
+        public void ShowCount()
         {
             var count = Rows.Children.OfType<SettingRow>().Count(r => r.Visibility == Visibility.Visible);
             _label.Text = count > 0 ? $"{_title} ({count})" : _title;

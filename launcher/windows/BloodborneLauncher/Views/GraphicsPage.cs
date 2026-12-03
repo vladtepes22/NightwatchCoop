@@ -13,7 +13,9 @@ namespace BloodborneLauncher.Views
         private TextBlock? _motionBlurHint;
         private readonly List<(ToggleSwitch Toggle, TextBlock Hint, string? Text)> _coopOff = new();
         private readonly SettingRow _glowSizeCard;
-        private readonly SettingRow _presetCard, _renderScaleCard, _sharpenCard, _sharpnessCard, _mipBiasCard;
+        private readonly SettingRow _presetCard, _renderScaleCard;
+        private readonly AdvancedSection _upscalerMore;
+        private readonly List<SettingRow> _dlssRows = new();
         private readonly SettingRow _frameGenFramesCard, _frameGenDynamicCard, _reflexCard, _frameGenCapCard;
 
         public GraphicsPage() : base(L.T("Graphics"),
@@ -41,27 +43,30 @@ namespace BloodborneLauncher.Views
                 1.0, 3.0, 0.05, () => ParseDouble(Ini.Get("render_scale", "1.30"), 1.3), v => Ini.Set("render_scale", Fmt(v)), format: "x0.00", valueWidth: 56);
             _renderScaleCard = (SettingRow)Body.Children[^1];
 
-            IniToggle(SymbolRegular.Eyedropper24, L.T("Sharpening (RCAS)"), L.T("Works with every option above, TAA included: turn it up if the picture looks soft"), "sharpen");
-            _sharpenCard = (SettingRow)Body.Children[^1];
+            // Method alone, the quality preset once one is chosen; the rest folded under Advanced
+            // (UpdateUpscaler shows only the rows that apply to the method).
+            var more = Advanced();
+            _upscalerMore = (AdvancedSection)more.Parent;
+            IniToggle(SymbolRegular.Eyedropper24, L.T("Sharpening (RCAS)"), L.T("Works with every option above, TAA included: turn it up if the picture looks soft"), "sharpen", more);
             SliderRow(SymbolRegular.SlideSize24, L.T("Sharpening strength"), L.T("Up to 1: the upscaler's own sharpening. Above 1: an extra pass"), 0, 2, 0.05,
-                () => ParseDouble(Ini.Get("sharpness"), 0.5), v => Ini.Set("sharpness", Fmt(v)));
-            _sharpnessCard = (SettingRow)Body.Children[^1];
+                () => ParseDouble(Ini.Get("sharpness"), 0.5), v => Ini.Set("sharpness", Fmt(v)), into: more);
             SliderRow(SymbolRegular.Image24, L.T("Texture mip bias"),
                 L.T("Added to the texture detail the upscaler asks for: below 0 sharper textures (more shimmer), above 0 softer. 0 is the upscaler's own"),
-                -2, 1, 0.05, () => ParseDouble(Ini.Get("mip_bias", "0"), 0), v => Ini.Set("mip_bias", Fmt(v)), format: "+0.00;-0.00;0.00", valueWidth: 56);
-            _mipBiasCard = (SettingRow)Body.Children[^1];
-            IniToggle(SymbolRegular.ArrowMove24, L.T("Object motion vectors"), L.T("Less ghosting on characters; costs about 10% FPS"), "object_motion");
-
-            var dlssMore = Advanced(L.T("DLSS options"));
+                -2, 1, 0.05, () => ParseDouble(Ini.Get("mip_bias", "0"), 0), v => Ini.Set("mip_bias", Fmt(v)), format: "+0.00;-0.00;0.00", into: more, valueWidth: 56);
+            IniToggle(SymbolRegular.ArrowMove24, L.T("Object motion vectors"), L.T("Less ghosting on characters; costs about 10% FPS"), "object_motion", more);
             IniCombo(SymbolRegular.BrainCircuit24, L.T("DLSS model"),
-                L.T("Which NVIDIA model DLSS runs. Also in game (Insert or L3 + R3), where it changes at once"), Choices.DlssModels, "dlss_preset", dlssMore);
+                L.T("Which NVIDIA model DLSS runs. Also in game (Insert or L3 + R3), where it changes at once"), Choices.DlssModels, "dlss_preset", more);
+            _dlssRows.Add((SettingRow)more.Children[^1]);
             ToggleRow(SymbolRegular.BrightnessHigh24, L.T("DLSS auto exposure"),
                 L.T("DLSS works out each frame's exposure itself, for the game's finished frame too. Can calm ghosting in dark scenes"),
-                () => Ini.Get("dlss_auto_exposure", "0") == "1", v => Ini.Set("dlss_auto_exposure", v ? "1" : "0"), dlssMore);
+                () => Ini.Get("dlss_auto_exposure", "0") == "1", v => Ini.Set("dlss_auto_exposure", v ? "1" : "0"), more);
+            _dlssRows.Add((SettingRow)more.Children[^1]);
             ToggleRow(SymbolRegular.Image24, L.T("DLSS sharper textures"),
                 L.T("One more mip level of texture detail under DLSS, as NVIDIA's guide asks. Off: the render-to-output ratio only"),
-                () => Ini.Get("dlss_mip_bias", "1") != "0", v => Ini.Set("dlss_mip_bias", v ? "1" : "0"), dlssMore);
-            Add(Card(SymbolRegular.DeveloperBoard24, "DLSS", "", null, out _dlssHint), dlssMore);
+                () => Ini.Get("dlss_mip_bias", "1") != "0", v => Ini.Set("dlss_mip_bias", v ? "1" : "0"), more);
+            _dlssRows.Add((SettingRow)more.Children[^1]);
+            Add(Card(SymbolRegular.DeveloperBoard24, "DLSS", "", null, out _dlssHint), more);
+            _dlssRows.Add((SettingRow)more.Children[^1]);
 
             // Moved here from the Display page: the frame rate sits beside frame generation.
             Group(L.T("Frame rate"));
@@ -221,17 +226,17 @@ namespace BloodborneLauncher.Views
                 _ => null,
             };
             SetHint(_upscalerHint, hint);
-            _presetCard.IsEnabled = value is not ("taa" or "off");
-            _renderScaleCard.Visibility = Ini.Get("preset", "0") == "5" ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-            _renderScaleCard.IsEnabled = value is not ("taa" or "off");
-            _sharpenCard.IsEnabled = value != "off";
-            _sharpnessCard.IsEnabled = value != "off";
-            _mipBiasCard.IsEnabled = value != "off";
+            static System.Windows.Visibility Shown(bool on) => on ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+            var scaled = value is not ("taa" or "off");
+            _presetCard.Visibility = Shown(scaled);
+            _renderScaleCard.Visibility = Shown(scaled && Ini.Get("preset", "0") == "5");
+            _upscalerMore.Visibility = Shown(value != "off");
+            foreach (var row in _dlssRows) row.Visibility = Shown(value == "dlss");
+            _upscalerMore.ShowCount();
 
             // Frame generation: only the rows that apply to the chosen kind (DLSS's own with DLSS,
             // even pacing with either, nothing when it is off).
             var frameGen = Ini.Get("frame_gen", "off");
-            static System.Windows.Visibility Shown(bool on) => on ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
             _frameGenFramesCard.Visibility = Shown(frameGen == "dlss");
             _frameGenDynamicCard.Visibility = Shown(frameGen == "dlss");
             _reflexCard.Visibility = Shown(frameGen == "dlss");
@@ -261,7 +266,7 @@ namespace BloodborneLauncher.Views
 
             var ngx = Paths.DlssRuntime;
             SetHint(_dlssHint, ngx != null
-                ? L.F($"NVIDIA DLSS {Paths.DlssVersion(ngx)} is included ({Path.Combine("out", Path.GetFileName(ngx))}). Choose it as the upscaler above")
+                ? L.F($"NVIDIA DLSS {Paths.DlssVersion(ngx)} is included ({Path.Combine("out", Path.GetFileName(ngx))})")
                 : L.F($"{Path.Combine("out", "nvngx_dlss.dll")} is missing from the engine folder"));
         }
 
