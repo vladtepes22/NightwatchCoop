@@ -69,7 +69,9 @@ Bytes DcxPack(const Bytes& raw) {
     return out;
 }
 
-constexpr int kMirrorPart = 807, kMirrorSlot = 742, kFirstEnemy = 736;
+// the mirror is the DummyEnemy c9010_0002 (entity 2100202) made an Enemy and moved in front of the Enemy c9010_0003,
+// taking its number. 1.09 has them at parts 807 and 742; in a mod's layout (Nocturne adds a part between) found by name
+constexpr std::u16string_view kStandInName = u"c9010_0002", kSlotName = u"c9010_0003";
 constexpr std::int32_t kEnemy = 2, kDummyEnemy = 10;
 constexpr int kEventPartFields[] = {0x48, 0x50, 0x5c};
 constexpr int kPartPartFields[] = {0x128, 0x13c, 0x144, 0x178, 0x180, 0x188};
@@ -80,7 +82,7 @@ struct MsbList {
 };
 
 Bytes MirrorLayout(const Bytes& raw) {
-    if (Sha256Hex(raw) != kInputSha) throw Error("Dream mirror requires the original 1.09 Dream layout");
+    const bool original = Sha256Hex(raw) == kInputSha;
     Bytes b = raw;
     const auto i32 = [&](std::int64_t at) { return Load<std::int32_t>(b.data() + at); };
     const auto put32 = [&](std::int64_t at, std::int32_t v) { Store<std::int32_t>(b.data() + at, v); };
@@ -103,14 +105,39 @@ Bytes MirrorLayout(const Bytes& raw) {
     }
     const auto& events = lists[1].entries;
     const auto& parts = lists[3].entries;
-    if (parts.size() <= std::size_t(kMirrorPart + 1) ||
-        !(parts[kMirrorSlot] < parts[kMirrorPart] && parts[kMirrorPart] < parts[kMirrorPart + 1]))
+    const auto name = [&](std::int64_t entry) {
+        std::u16string text;
+        if (entry + 0x10 > std::int64_t(b.size())) return text;
+        const std::int64_t end = std::int64_t(b.size()) - 2;
+        for (std::int64_t at = entry + Load<std::int64_t>(b.data() + entry + 8); inside(at) && at <= end; at += 2) {
+            const auto c = Load<char16_t>(b.data() + at);
+            if (!c) break;
+            text += c;
+        }
+        return text;
+    };
+    const auto find = [&](std::u16string_view wanted, std::int32_t kind, const char* what) {
+        int found = -1;
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            if (name(parts[i]) == wanted) {
+                if (found >= 0) throw Error(std::string("Dream layout has two ") + what);
+                found = int(i);
+            }
+        if (found < 0) throw Error(std::string("Dream layout has no ") + what);
+        if (i32(parts[std::size_t(found)] + 0x14) != kind)
+            throw Error(std::string("Dream layout's ") + what + " is not as expected");
+        return found;
+    };
+    const int mirror_part = find(kStandInName, kDummyEnemy, "mirror stand-in (DummyEnemy c9010_0002)");
+    const int mirror_slot = find(kSlotName, kEnemy, "mirror slot (Enemy c9010_0003)");
+    const std::int32_t slot_number = i32(parts[std::size_t(mirror_slot)] + 0x18);
+    if (!(mirror_slot < mirror_part) || std::size_t(mirror_part + 1) >= parts.size() ||
+        !(parts[mirror_slot] < parts[mirror_part] && parts[mirror_part] < parts[mirror_part + 1]))
         throw Error("Dream layout parts are not as expected");
-    if (i32(parts[kMirrorPart] + 0x14) != kDummyEnemy) throw Error("Mirror stand-in is not a DummyEnemy");
 
-    const auto moved = [](std::int32_t index) {
-        if (index == kMirrorPart) return kMirrorSlot;
-        return kMirrorSlot <= index && index < kMirrorPart ? index + 1 : index;
+    const auto moved = [&](std::int32_t index) {
+        if (index == mirror_part) return mirror_slot;
+        return mirror_slot <= index && index < mirror_part ? index + 1 : index;
     };
     std::vector<std::int64_t> boundaries;
     for (const auto& list : lists) boundaries.insert(boundaries.end(), list.entries.begin(), list.entries.end());
@@ -130,19 +157,19 @@ Bytes MirrorLayout(const Bytes& raw) {
     renumber(parts, kPartPartFields);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const std::int32_t kind = i32(parts[i] + 0x14), number = i32(parts[i] + 0x18);
-        if (kind == kEnemy && int(i) >= kMirrorSlot) put32(parts[i] + 0x18, number + 1);
-        else if (kind == kDummyEnemy && int(i) > kMirrorPart) put32(parts[i] + 0x18, number - 1);
+        if (kind == kEnemy && int(i) >= mirror_slot) put32(parts[i] + 0x18, number + 1);
+        else if (kind == kDummyEnemy && int(i) > mirror_part) put32(parts[i] + 0x18, number - 1);
     }
-    put32(parts[kMirrorPart] + 0x14, kEnemy);
-    put32(parts[kMirrorPart] + 0x18, kMirrorSlot - kFirstEnemy);
-    const std::int64_t first = parts[kMirrorSlot], stand_in = parts[kMirrorPart], after = parts[kMirrorPart + 1];
+    put32(parts[mirror_part] + 0x14, kEnemy);
+    put32(parts[mirror_part] + 0x18, slot_number);
+    const std::int64_t first = parts[mirror_slot], stand_in = parts[mirror_part], after = parts[mirror_part + 1];
     std::rotate(b.begin() + first, b.begin() + stand_in, b.begin() + after);
     const std::int64_t size = after - stand_in;
     const std::size_t table = lists[3].table;
-    Store<std::int64_t>(b.data() + table + 8 * std::size_t(kMirrorSlot), first);
-    for (int i = kMirrorSlot; i < kMirrorPart; ++i)
+    Store<std::int64_t>(b.data() + table + 8 * std::size_t(mirror_slot), first);
+    for (int i = mirror_slot; i < mirror_part; ++i)
         Store<std::int64_t>(b.data() + table + 8 * std::size_t(i + 1), parts[std::size_t(i)] + size);
-    if (Sha256Hex(b) != kOutputSha) throw Error("Mirror layout does not match the verified result");
+    if (original && Sha256Hex(b) != kOutputSha) throw Error("Mirror layout does not match the verified result");
     return b;
 }
 
@@ -324,7 +351,7 @@ fs::path PrepareMirror(const fs::path& game, const fs::path& elf, const fs::path
     const Bytes rewritten = MirrorLayout(DcxUnpack(ReadFile(game / Path(kLayout))));
     const fs::path destination = cache / "dream-mirror" / Path(kLayout);
     try {
-        if (Sha256Hex(DcxUnpack(ReadFile(destination))) == kOutputSha) return fs::canonical(destination);
+        if (Sha256Hex(DcxUnpack(ReadFile(destination))) == Sha256Hex(rewritten)) return fs::canonical(destination);
     } catch (const Error&) {
     }
     WriteFile(destination, DcxPack(rewritten));
