@@ -33,7 +33,6 @@
 #include <cstring>
 #include <filesystem>
 
-extern "C" int runtime_file_translate(const char*, char*, std::size_t);
 extern "C" int runtime_file_mount(const char*, const char*);
 extern "C" void runtime_file_unmount(const char*);
 
@@ -49,7 +48,6 @@ constexpr std::uint8_t kPacerEntry[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41
                                         0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x38};
 
 constexpr char kDreamLayout[] = "/app0/dvdroot_ps4/map/mapstudio/m21_00_00_00.msb.dcx";
-constexpr char kDreamLayoutFile[] = "dvdroot_ps4/map/mapstudio/m21_00_00_00.msb.dcx";
 
 std::int64_t __attribute__((sysv_abi)) OnStep(std::uint64_t, const std::uint64_t* saved) {
     menu_steps_notify(saved);
@@ -85,14 +83,6 @@ bool Set(const char* name) {
     const char* v = std::getenv(name);
     return v && *v;
 }
-
-bool DreamLayoutIsTheGames() {
-    const char* game = std::getenv("BB_GAME_DIR");
-    char resolved[512]{};
-    std::error_code error;
-    return game && !runtime_file_translate(kDreamLayout, resolved, sizeof resolved) &&
-           std::filesystem::equivalent(resolved, std::filesystem::path(game) / kDreamLayoutFile, error);
-}
 }
 
 void Install(std::uint8_t* image, std::size_t size) {
@@ -107,10 +97,6 @@ void Install(std::uint8_t* image, std::size_t size) {
         host_log("engine features off: the executable was not verified");
         return;
     }
-    if (mirror && !DreamLayoutIsTheGames()) {
-        host_log("mirror off: a mod replaces the Dream's layout");
-        mirror_asset = nullptr;
-    }
     std::array<Hook, 2> hooks;
     if (!Prepare(hooks[0], image, size, kStepConstructor, kStepEntry, OnStep) ||
         !Prepare(hooks[1], image, size, kPacerUpdate, kPacerEntry, OnFrame)) {
@@ -122,8 +108,8 @@ void Install(std::uint8_t* image, std::size_t size) {
     StateInitialize(reinterpret_cast<std::uint64_t>(image));
 
     std::error_code error;
-    // the layout with the mirror is mounted whenever it is prepared; Hunter's Dream Mirror turns the mirror's chr off
-    // and on live (ChangeAppearance::MirrorTick)
+    // the layout with the mirror is mounted whenever it is prepared (the launcher makes it from the layout the game would
+    // load, a mod's included); Hunter's Dream Mirror turns the mirror's chr off and on live (ChangeAppearance::MirrorTick)
     const bool mounted = mirror_asset && std::filesystem::is_regular_file(mirror_asset, error) && !error &&
                          !runtime_file_mount(kDreamLayout, mirror_asset);
     const bool input = BbInput::Install(image, size);
