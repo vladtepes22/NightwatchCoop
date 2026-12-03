@@ -51,9 +51,9 @@ constexpr BindingInfo kActions[kBindCount] = {
     // Co-op: marks the spot the camera looks at for the party (party_ping.h), as the touchpad + R3
     // does on a pad. Not a pad press: input.cpp sends it on the press, outside menus.
     {"ping", "Ping", "Co-op: mark the spot you look at for the party.", 0, "B", 0},
-    // Co-op host: gathers the party (party_gather.h), as System > Party > Gather the party and the
-    // touchpad + L3 on a pad. Not a pad press: input.cpp sends it on the press, outside menus.
-    {"gather", "Gather the Party", "Co-op host: bring every guest to you (each is asked first).", 0, "H", 0},
+    // Co-op: gathers the party (party_gather.h), as System > Party > Gather the party and the
+    // touchpad + L3 on a pad (a guest too while the host lets guests gather). Not a pad press: input.cpp sends it on the press, outside menus.
+    {"gather", "Gather the Party", "Co-op: bring the party to you (each is asked first; a guest when the host allows it).", 0, "H", 0},
     {"debug_menu", "Debug Menu", "Opens and closes the developers' debug menu (the Debug Menu plugin).", 0, "`", 0},
 };
 
