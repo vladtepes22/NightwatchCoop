@@ -232,6 +232,28 @@ int main(void) {
         puts("PASS: party session snapshots");
     }
 
+    /* Older days: besides the newest 3, the last backup of each of the 14 newest days is kept
+     * (20 old days with two backups each, plus today's). */
+    {
+        remove_tree(base);
+        for (int day=1;day<=20;++day)
+            for (int h=10;h<=20;h+=10) {
+                char p[1000]; snprintf(p,sizeof(p),"%s/200011%02d-%02d0000-timer",base,day,h); mkdirs(p);
+            }
+        good_save(30);
+        assert(runtime_savepolicy_backup(user,"savedata_party","timer",3,NULL,0)==1);
+        assert(count(base,"-timer",1)==15);                  /* today, Nov 20 x2, Nov 8-19 x1 */
+        assert(has(base,"20001120-100000-timer") && has(base,"20001120-200000-timer"));
+        assert(has(base,"20001108-200000-timer") && !has(base,"20001108-100000-timer"));
+        assert(!has(base,"20001107-200000-timer") && !has(base,"20001101-200000-timer"));
+        set_env("BB_SAVE_BACKUP_DAYS","0");
+        good_save(31);
+        assert(runtime_savepolicy_backup(user,"savedata_party","timer",3,NULL,0)==1);
+        assert(count(base,"-timer",1)==3);                   /* off: the newest 3 only */
+        set_env("BB_SAVE_BACKUP_DAYS",NULL);
+        puts("PASS: the last backup of each of the newest 14 days is kept");
+    }
+
     /* Saves from other builds: param.sfo both ways. */
     {
         SaveSfo in={0}, back;
