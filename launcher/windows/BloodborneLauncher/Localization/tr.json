@@ -1837,6 +1837,7 @@
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "Harita hâlâ hazırlanıyor ({0}%). Başlatıcıyı kapatmak onu durdurur; bir sonraki sefere baştan başlar. Yine de kapatılsın mı?",
   "Pickups on the map": "Haritadaki eşyalar",
   "Which pickups are shown": "Hangi eşyalar gösterilsin",
+  "Map settings": "Harita ayarları",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "Dünyada hâlâ duran eşyalar, renkli noktalar olarak. Toplananlar kaybolur; düşman düşüşleri ve gizli eşyalar gösterilmez",
   "Blood Vials (red)": "Blood Vial'lar (kırmızı)",
   "Insight items (purple)": "Insight eşyaları (mor)",

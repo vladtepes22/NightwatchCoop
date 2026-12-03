@@ -1837,6 +1837,7 @@
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "マップはまだ作成中です ({0}%)。ランチャーを閉じると停止し、次回は最初から作り直します。それでも閉じますか?",
   "Pickups on the map": "マップ上のアイテム",
   "Which pickups are shown": "表示するアイテム",
+  "Map settings": "マップ設定",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "未回収のアイテムを色付きの点で表示します。回収すると消えます。敵のドロップや隠しアイテムは表示しません",
   "Blood Vials (red)": "輸血液 (赤)",
   "Insight items (purple)": "啓蒙アイテム (紫)",

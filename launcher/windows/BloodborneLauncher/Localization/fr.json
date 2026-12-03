@@ -1837,6 +1837,7 @@
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "La carte est encore en cours de création ({0}%). Fermer le lanceur l’interrompt ; elle recommencera la prochaine fois. Fermer quand même ?",
   "Pickups on the map": "Objets sur la carte",
   "Which pickups are shown": "Objets affichés",
+  "Map settings": "Réglages de la carte",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "Objets encore présents dans le monde, sous forme de points colorés. Ceux ramassés disparaissent ; les butins d’ennemis et les objets cachés ne sont pas affichés",
   "Blood Vials (red)": "Fioles de sang (rouge)",
   "Insight items (purple)": "Objets de lucidité (violet)",
