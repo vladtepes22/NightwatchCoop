@@ -177,7 +177,22 @@ def game_env(root, log, spec, extra):
 def game_pids(proc=GAME_PROC):
     out = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {proc}', '/FO', 'CSV', '/NH'],
                          capture_output=True, text=True, errors="replace").stdout
-    return [int(row[1]) for row in csv.reader(out.splitlines()) if len(row) > 1 and row[0].lower() == proc]
+    pids = [int(row[1]) for row in csv.reader(out.splitlines()) if len(row) > 1 and row[0].lower() == proc]
+    return [pid for pid in pids if process_alive(pid)]
+
+
+def process_alive(pid):
+    """False for a process that has exited but is still listed (3 Dec: a game whose last thread hung in the
+    kernel at exit stayed in tasklist for hours, unkillable, and blocked every later run)."""
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return True  # not ours to judge: count it
+    code = ctypes.c_ulong()
+    ok = k32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+    k32.CloseHandle(ctypes.c_void_p(handle))
+    return not ok or code.value == 259  # STILL_ACTIVE
 
 
 def parse_variant(text):
