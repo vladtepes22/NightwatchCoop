@@ -237,13 +237,14 @@ void Liverpool::Process(std::stop_token stoken) {
             const auto idle_start = std::chrono::steady_clock::now();
             BbTimeline::Note(BbTimeline::DecoderIdleBegin);
             // bbport: the game submits a frame in ~20 parts: waking from the condition variable for
-            // each took tens of microseconds on the way to the GPU. Spins first, with cores to spare
-            // (BB_GPU_SPIN_US, default 200 with 12+ hardware threads, else 0).
+            // each took tens of microseconds on the way to the GPU. BB_GPU_SPIN_US spins that long
+            // first. Default 0 (3 Dec 2026: spins off was +1.4 % over 14 places, none slower; a
+            // spin takes a core from the game's threads and power from the rest).
             static const auto spin_time = std::chrono::microseconds([] {
                 if (const char* env = std::getenv("BB_GPU_SPIN_US")) {
                     return std::max(0, std::atoi(env));
                 }
-                return int(BbThreads::CapSpinUs(BbThreads::Available() >= 12 ? 200 : 0));
+                return 0;
             }());
             if (spin_time.count() > 0) {
                 const auto spin_until = idle_start + spin_time;
