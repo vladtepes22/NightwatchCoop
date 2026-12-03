@@ -47,6 +47,9 @@ std::optional<Script> Script::Read(Bytes bytes, std::string* why) {
     s.data_ = std::move(bytes);
     const Bytes& d = s.data_;
     const std::int64_t size = I32(d, 0x14);
+    // Some community tools pad the file past the size its header gives (the game reads only that): dropped.
+    if (size >= 0x48 && std::uint64_t(size) + kHeader < d.size() && d.size() - (std::uint64_t(size) + kHeader) < 16)
+        s.data_.resize(static_cast<std::size_t>(size) + kHeader);
     if (size < 0x48 || std::uint64_t(size) + kHeader != d.size() || I32(d, 0x5c) != size)
         return fail("the talk script's size is not its header's");
     s.count_[kGroups] = s.Q(0x20);
@@ -110,6 +113,42 @@ Ref Script::State(std::int64_t group, std::int64_t id) const {
         }
     }
     return kNone;
+}
+
+std::vector<std::int64_t> Script::Groups() const {
+    std::vector<std::int64_t> out;
+    for (std::int64_t g = 0; g < count_[kGroups]; ++g) out.push_back(Q(section_[kGroups] + kSize[kGroups] * g));
+    return out;
+}
+
+std::vector<Ref> Script::States(std::int64_t group) const {
+    std::vector<Ref> out;
+    for (std::int64_t g = 0; g < count_[kGroups]; ++g) {
+        const std::int64_t at = section_[kGroups] + kSize[kGroups] * g;
+        if (Q(at) != group) continue;
+        for (std::int64_t k = 0; k < Q(at + 16); ++k) out.push_back(Q(at + 8) + kSize[kStates] * k);
+    }
+    return out;
+}
+
+std::int64_t Script::StateId(Ref state) const { return Field(state, 0); }
+
+Command Script::CommandAt(Ref command) const {
+    Command c{I32(data_, kHeader + static_cast<std::size_t>(command)), I32(data_, kHeader + static_cast<std::size_t>(command) + 4), {}};
+    const std::int64_t args = Q(command + 8), n = Q(command + 16);
+    for (std::int64_t k = 0; k < n; ++k) {
+        const std::int64_t at = Q(args + kSize[kArguments] * k), size = Q(args + kSize[kArguments] * k + 8);
+        const auto from = data_.begin() + static_cast<std::ptrdiff_t>(kHeader + at);
+        c.args.emplace_back(from, from + size);
+    }
+    return c;
+}
+
+Bytes Script::Expression(Ref condition) const {
+    const std::int64_t at = Field(condition, 40), size = Field(condition, 48);
+    if (condition >= kNew || size <= 0) return {};
+    const auto from = data_.begin() + static_cast<std::ptrdiff_t>(kHeader + at);
+    return Bytes(from, from + size);
 }
 
 std::int64_t Script::Field(Ref element, std::int64_t at) const {

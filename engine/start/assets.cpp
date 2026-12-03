@@ -398,7 +398,15 @@ fs::path PrepareMenuAssets(const fs::path& game, const fs::path& elf, const fs::
     for (const std::string& m : messages) sources.emplace_back(m, "messages");
     if (sources.size() < 2 || sources.size() > 24)
         throw Error("Native options require valid menu bundles for every installed language");
-    if (rebirth) sources.emplace_back("dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx", "rebirth");
+    // Rebirth's talk scripts are optional too: one a mod changed is not made, and the game then offers Rebirth at the
+    // other place (the Doll first, else the Altar of Despair) or not at all.
+    if (rebirth) {
+        sources.emplace_back("dvdroot_ps4/script/talk/m21_00_00_00.talkesdbnd.dcx", "rebirth-doll");
+        sources.emplace_back("dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx", "rebirth-altar");
+        // Manual NG+'s Dream events: optional as well; the game mounts them only beside a Doll that offers the next
+        // cycle (both are prepared whatever the setting: it reaches the game live).
+        sources.emplace_back("dvdroot_ps4/event/m21_00_00_00.emevd.dcx", "ngplus-events");
+    }
     // The Chalice glyph screen's panel, card list and tab icons are optional: if one cannot be made, only that screen
     // goes without it. The tab icons are made from inventory.gfx and the menu sheet beside it (common.tpf.dcx).
     const std::string glyph_panel = "dvdroot_ps4/menu/itemdetailtext.gfx";
@@ -454,7 +462,9 @@ fs::path PrepareMenuAssets(const fs::path& game, const fs::path& elf, const fs::
             }
             rows[relative] = {{"input", digest}, {"output", *current}};
         } catch (const std::exception&) {
-            if (kind != "glyph-panel" && kind != "glyph-list" && kind != "glyph-tabs" && kind != "name-entry") throw;
+            if (kind != "glyph-panel" && kind != "glyph-list" && kind != "glyph-tabs" && kind != "name-entry" &&
+                kind != "rebirth-doll" && kind != "rebirth-altar" && kind != "ngplus-events")
+                throw;
             fs::remove(destination, error);
         }
     }

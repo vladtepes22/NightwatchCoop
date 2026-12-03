@@ -22,7 +22,7 @@
 # dialog's, and 204, the option screens' questions: Quit to Desktop asks
 # 920001); the help column is unused.
 # Ids 14000332..14000399 are event text (group 30): the talk menus' entries and
-# the messages their scripts show - the Altar of Despair's rebirth
+# the messages their scripts show - Rebirth at the Doll (or the Altar of Despair)
 # (tools/engine/rebirth_script.h); the help column is unused.
 # A "\n" in the text is a line break.
 #
@@ -153,15 +153,19 @@
 123043	Lowest		最低		Минимальная
 124020	PC Enhancements		PC 增强功能		Улучшения (ПК)
 124001	Hunter's Dream Mirror	The Dream's mirror opens the appearance editor (the unused "Put on Disguise").	猎人梦境的镜子	需要重启游戏。梦境中的镜子可打开外貌编辑器（原作未启用的“乔装”功能）。	Зеркало во Сне Охотника	Зеркало во Сне Охотника открывает редактор внешности (вырезанная из игры функция «Изменить внешность»). Требуется перезапуск
-124002	Rebirth at the Altar	The Altar of Despair resets level and attributes.	祭坛重生	需要重启游戏。可在绝望祭坛重置等级和属性。	Перерождение у алтаря	Требуется перезапуск. Алтарь отчаяния сбрасывает уровень и характеристики.
+124002	Rebirth at the Doll	The Doll resets level and attributes (the Altar of Despair when a mod changes her talk).	人偶重生	需要重启游戏。人偶可重置等级和属性（若模组更改了她的对话，则改在绝望祭坛）。	Перерождение у Куклы	Требуется перезапуск. Кукла сбрасывает уровень и характеристики (Алтарь отчаяния, если мод меняет её диалог).
 124004	PC Camera Controls	Adds System > PC Camera with field of view, camera distance and height.	PC 镜头控制	需要重启游戏。在“系统”中加入 PC 镜头页，可调整视野、镜头距离和高度。	Управление камерой (ПК)	Добавляет в раздел «Система» пункт «Камера (ПК)», позволяющий менять доп. параметры камеры. Требуется перезапуск
+124005	Manual NG+	After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle.	手动进入新周目	结局后留在猎人梦境；与人偶对话以开始下一周目。	Ручной НГ+	После концовки вы остаётесь во Сне охотника; следующий цикл начинается по просьбе к Кукле.
 124003	Five Players	Requires a restart. Two invaders in Mensis, Mergo's Loft, the Frontier and the DLC; all players need it.	五人联机	需要重启游戏。在曼西斯、梅高的阁楼、边境和 DLC 区域允许两名入侵者；所有玩家均须启用。	Пять игроков	Требуется перезапуск. Два захватчика в Кошмаре Менсиса, Хорах Мерго, на Границе кошмара и в DLC; функция нужна всем игрокам
 920000	Keep this resolution?\nIt goes back in 10 seconds unless you choose YES.		保留此分辨率？\n若不选择“是”，将在 10 秒后恢复。		Сохранить это разрешение?\nЕсли не выбрать «Да», через 10 секунд вернётся прежнее
 920001	Quit the game and return to the desktop?		退出游戏并返回桌面？		Выйти из игры и вернуться на рабочий стол?
 14000332	Rebirth in the Nightmare		在噩梦中重生		Перерождение в Кошмаре
-14000334	Too many Blood Echoes are held to be reborn.\nSpend some, then return to the altar.		持有的血之回响过多，无法重生。\n请先花掉一些，再返回祭坛。		Слишком много отголосков крови, чтобы возродиться.\nПотратьте часть и вернитесь к алтарю
+14000334	Too many Blood Echoes are held to be reborn.		持有的血之回响过多，无法重生。		Слишком много отголосков крови, чтобы возродиться.
 14000335	Accept Rebirth		接受重生		Подтвердить перерождение
 14000336	Undo Rebirth		撤销重生		Отменить перерождение
+14000337	Begin the next cycle		开始下一周目		Начать следующий цикл
+14000338	Begin		开始		Начать
+14000339	Not yet		暂不		Не сейчас
 
 118005	Camera Auto Rotation	Allow the camera to turn automatically while using the mouse.	镜头自动转动	使用鼠标时允许镜头自动转动。	Автоповорот камеры	Разрешить камере поворачиваться автоматически при управлении мышью
 118006	Button Prompts	The button icons in menus and prompts. Automatic shows keys while the keyboard or mouse is in use.	按键提示	菜单和提示中的按键图标。自动模式在使用键盘或鼠标时显示键盘按键。	Подсказки кнопок	Значки кнопок в меню и подсказках. «Авто» показывает клавиши, пока используются клавиатура или мышь

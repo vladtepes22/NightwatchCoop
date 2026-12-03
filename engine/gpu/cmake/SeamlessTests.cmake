@@ -796,7 +796,7 @@ add_dependencies(seamless-tests settings-test)
 # `ctest -LE gpu` leaves them out on a machine without one).
 set(bb_engine_tests pipeline-cache-blob-test image-overlap-test pipeline-archive-test motion-history-test
     occlusion-test pipeline-compile-test ui-composition-test srt-walker-test
-    upscaler-support-test engine-hooks-test frame-rate-test menu-assets-test option-rows-test
+    upscaler-support-test engine-hooks-test frame-rate-test menu-assets-test ngplus-script-test option-rows-test
     engine-menu-memory-test rebirth-cost-test pc-input-test widescreen-test option-lighting-test)
 # They share the GPU, so they run one at a time; motion-shader-test takes ~10 min. scene-resolution,
 # taa-shader and camera-motion open Vulkan device 0 and crash when it is gone (a laptop's dGPU off).

@@ -3,20 +3,28 @@
 #include "engine_state.h"
 #include "bbport_settings.h"
 #include "rebirth_cost.h"
+#include "prepared_assets.h"
 #include "../../../tools/engine/rebirth_script.h"
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <string>
 
-extern "C" int runtime_file_translate(const char*, char*, std::size_t);
-extern "C" int runtime_file_mount(const char*, const char*);
 extern "C" void runtime_file_unmount(const char*);
 
 namespace BbEngine::Rebirth {
 namespace {
-constexpr char kAltarScripts[] = "dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx";
-constexpr std::uint32_t kAltarMap = 0x18020000;
+// Where Rebirth is offered: the Doll in the Hunter's Dream (her script edited by shape, a mod's too), or the Altar of
+// Despair when hers could not be edited. The first whose prepared script is there and is made from the file the game
+// loads (the game's, or the mods overlay's).
+struct Place {
+    const char* scripts;
+    const char* name;
+    std::uint32_t map;
+};
+constexpr Place kPlaces[] = {
+    {"dvdroot_ps4/script/talk/m21_00_00_00.talkesdbnd.dcx", "the Doll", 0x15000000},
+    {"dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx", "the Altar of Despair", 0x18020000},
+};
 constexpr std::size_t kApply = 0x1c13d00;
 constexpr std::uint8_t kApplyEntry[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41,
                                         0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x28};
@@ -28,6 +36,7 @@ constexpr const char* kStatNames[6] = {"vitality", "endurance", "strength", "ski
 constexpr int kMenuPatience = 120;
 
 std::uint64_t g_image = 0;
+std::uint32_t g_map = 0;
 int g_watch = -1;
 bool g_on = false;
 bool g_away = true;
@@ -121,44 +130,47 @@ void LetGoOfMenu() {
     g_menu = 0;
 }
 
-// Enhancements' Rebirth at the Altar, live: the prepared altar script lists Rebirth only while kOffered is on, so
-// the setting reaches the altar's next talk.
+// Enhancements' Rebirth, live: the prepared script lists Rebirth only while kOffered is on, so the setting reaches the
+// next talk.
 void Offer() {
     const bool want = BbSettings::Get().rebirth;
     bool now = false;
     if (event_flag_get(rebirth::kOffered, &now) && now != want) event_flag_set(rebirth::kOffered, want);
 }
+
+bool Mount(const Place& place, const char* assets, const char* game) {
+    const std::string what = std::string("rebirth: the talk scripts of ") + place.name;
+    return MountPrepared(place.scripts, assets, game, what.c_str());
+}
 }
 
 bool Install(std::uint8_t* image, std::size_t size) {
-    const char* asset = std::getenv("BB_REBIRTH_ASSET");
+    const char* assets = std::getenv("BB_REBIRTH_ASSETS");
     const char* game = std::getenv("BB_GAME_DIR");
-    if (!asset || !*asset || !game || !*game || !std::getenv("BB_PC_MENU_ASSETS")) return false;
+    if (!assets || !*assets || !game || !*game || !std::getenv("BB_PC_MENU_ASSETS")) return false;
     if (size < kApply + sizeof kApplyEntry || std::memcmp(image + kApply, kApplyEntry, sizeof kApplyEntry) != 0) {
         host_log("rebirth off: the level-up's apply is not 1.09's");
         return false;
     }
-    namespace fs = std::filesystem;
-    const std::string guest = std::string("/app0/") + kAltarScripts;
-    char resolved[512]{};
-    std::error_code error;
-    const char* merged = std::getenv("BB_GAME_MERGED");
-    const bool games = !runtime_file_translate(guest.c_str(), resolved, sizeof resolved) &&
-                       (fs::equivalent(resolved, fs::path(game) / kAltarScripts, error) ||
-                        (merged && *merged && fs::equivalent(resolved, fs::path(merged) / kAltarScripts, error)));
-    if (!games) {
-        host_log("rebirth off: a mod replaces the altar's talk scripts");
+    const Place* place = nullptr;
+    for (const Place& p : kPlaces)
+        if (Mount(p, assets, game)) {
+            place = &p;
+            break;
+        }
+    if (!place) {
+        host_log("rebirth off: no place to offer it");
         return false;
     }
-    if (!fs::is_regular_file(asset, error) || runtime_file_mount(guest.c_str(), asset)) return false;
     g_image = reinterpret_cast<std::uint64_t>(image);
+    g_map = place->map;
     g_watch = menu_steps_watch(7, u"LevelUp");
     if (g_watch < 0) {
-        runtime_file_unmount(guest.c_str());
+        runtime_file_unmount((std::string("/app0/") + place->scripts).c_str());
         return false;
     }
     g_on = true;
-    host_log("rebirth: the Altar of Despair offers Rebirth, its refund and an undo (while the setting is on, live)");
+    host_log("rebirth: %s offers Rebirth, its refund and an undo (while the setting is on, live)", place->name);
     return true;
 }
 
@@ -180,7 +192,7 @@ void Tick() {
         return;
     }
     if (Flag(kReqReset)) {
-        if (map != kAltarMap || !Reborn()) event_flag_set(kFail, true);
+        if (map != g_map || !Reborn()) event_flag_set(kFail, true);
         event_flag_set(kReqReset, false);
     }
     if (Flag(kReqUndo)) {

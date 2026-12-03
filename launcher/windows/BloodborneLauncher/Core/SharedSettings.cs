@@ -24,7 +24,7 @@ namespace BloodborneLauncher.Core
             "upscaler", "preset", "sharpen", "sharpness", "show_fps", "show_fps_rate", "show_fps_frame_time", "show_fps_upscaler", "live_resolution", "model_lod", "object_motion",
             "frame_gen", "frame_gen_cap",
             "jitter", "reactive", "widescreen", "pc_controls", "camera_controls", "graphics_controls",
-            "change_appearance", "rebirth", "skip_intro",
+            "change_appearance", "rebirth", "manual_ng_plus", "skip_intro",
         };
         private static readonly string[] IniPrefixes =
             { "graphics_", "camera_", "effect_", "reactive_", "fsr4_", "cheat_", "bind.", "mouse_", "pad_" };

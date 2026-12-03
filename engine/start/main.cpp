@@ -433,7 +433,7 @@ int Main(std::vector<std::wstring> arguments) {
         Log("prepare failed: %s", e.what());
         return 1;
     }
-    for (const char* key : {"BB_DREAM_MIRROR_ASSET", "BB_ENGINE_IMAGE_SHA256", "BB_PC_MENU_ASSETS", "BB_REBIRTH_ASSET"})
+    for (const char* key : {"BB_DREAM_MIRROR_ASSET", "BB_ENGINE_IMAGE_SHA256", "BB_PC_MENU_ASSETS", "BB_REBIRTH_ASSETS"})
         UnsetEnv(key);
     bool other_edition = false;
     try {
@@ -471,7 +471,7 @@ int Main(std::vector<std::wstring> arguments) {
                                                          out / "bb-engine-assets.exe", true);
                 SetEnv("BB_PC_MENU_ASSETS", Utf8(menus));
                 Log("Engine: native PC menus prepared locally: %s", Utf8(menus).c_str());
-                SetEnv("BB_REBIRTH_ASSET", Utf8(menus / Path("dvdroot_ps4/script/talk/m24_02_00_00.talkesdbnd.dcx")));
+                SetEnv("BB_REBIRTH_ASSETS", Utf8(menus));
             } catch (const std::exception& e) {
                 Log("Engine: native PC menus disabled: %s", e.what());
             }
