@@ -770,9 +770,12 @@ void RequestFromMenu() {
 }
 
 bool HotkeyAvailable() {
-    if (!Enabled()) return false;
     const party::status::Board b = party::status::Snapshot();
-    return b.enabled && b.role == party::status::Role::Host && b.state != party::status::State::Off;
+    if (!b.enabled || b.state == party::status::State::Off) return false;
+    // As the menu row: the host while its own setting is on, a guest while the host lets guests
+    // gather (CL-a3a9e6; the host checks its rule again).
+    if (b.role == party::status::Role::Host) return Enabled();
+    return b.role == party::status::Role::Guest && party::status::HostRuleOn(party::status::HostRule::GuestGather);
 }
 
 bool RequestFromHotkey(const char* source) {

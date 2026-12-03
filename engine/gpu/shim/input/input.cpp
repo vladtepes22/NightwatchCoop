@@ -250,7 +250,7 @@ void AddKeyboardAndMouse(PadState& pad, const bool* keys, int nkeys, const Mouse
         const bool ping = held[kBindPing] || mh[kBindPing];
         if (ping && !ping_held && coop::ping::Enabled()) coop::ping::Request("Ping key");
         ping_held = ping;
-        // The Gather key (co-op host): as the menu row; a guest's press does nothing.
+        // The Gather key: as the menu row (the host, or a guest the host lets gather).
         const bool gather = held[kBindGather] || mh[kBindGather];
         if (gather && !gather_held && coop::gather::HotkeyAvailable()) coop::gather::RequestFromHotkey("Gather key");
         gather_held = gather;

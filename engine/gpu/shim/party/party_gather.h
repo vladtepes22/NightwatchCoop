@@ -41,10 +41,11 @@ namespace coop::gather {
 bool Enabled();
 /// Any thread (the status bridge, the menu's Gather the party row): the host gathers on the next tick.
 void RequestFromMenu();
-/// The hotkey (any thread): true while this game hosts a running party and gathering is on.
+/// The hotkey (any thread): as the menu row, true for the host while gathering is on, for a guest
+/// while the host lets guests gather.
 bool HotkeyAvailable();
 /// The hotkey pressed (`source` for the log): RequestGather as the menu row does; false when the
-/// hotkey is not this game's (a guest, no party, BB_PARTY_GATHER=0).
+/// hotkey is not this game's (no party, gathering off, a guest the host does not let gather).
 bool RequestFromHotkey(const char* source);
 /// The link's callback thread: EVENT gather from `slot` (host: a guest's answer; guest: the host's ask).
 void OnEvent(int slot, const std::string& body);

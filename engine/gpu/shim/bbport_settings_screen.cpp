@@ -206,7 +206,7 @@ constexpr const char16_t* kPadHelps[] = {
     u"Cycle the left-hand weapons (D-pad Left on a PlayStation controller).",
     u"Cycle the right-hand weapons (D-pad Right on a PlayStation controller).",
     u"Co-op: mark the spot you look at for the party (Share on a PlayStation controller).",
-    u"Co-op host: bring every guest to you (each is asked first). No button by default.",
+    u"Co-op: bring the party to you (each is asked first; a guest when the host allows it). No button by default.",
 };
 static_assert(std::size(kPadNames) == std::size(kPadHelps));
 std::u16string g_pad_helps[std::size(kPadNames)];
