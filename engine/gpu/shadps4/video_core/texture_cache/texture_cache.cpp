@@ -2539,7 +2539,14 @@ void TextureCache::RunGarbageCollector() {
 
 void TextureCache::TouchImage(Image& image) {
     // bbport (visy 080567ecc): in use again: its contents are what the game sees.
-    image.flags &= ~ImageFlagBits::MaybeGpuDirty;
+    // bbport: GetImage calls this without `mutex` while a fault thread may set CpuDirty under it
+    // (InvalidateMemory): a plain read-modify-write here could drop that bit (stale texture).
+    // Atomic, and only when the bit is set. A locked |= racing it can at worst bring
+    // MaybeGpuDirty back, which only costs one more hash check.
+    auto* const flag_word = reinterpret_cast<u32*>(&image.flags);
+    if (__atomic_load_n(flag_word, __ATOMIC_RELAXED) & ImageFlagBits::MaybeGpuDirty) {
+        __atomic_fetch_and(flag_word, ~u32(ImageFlagBits::MaybeGpuDirty), __ATOMIC_RELAXED);
+    }
     image.gpu_hash = 0;
     if (image.lru_touched_tick == gc_tick) {
         return;

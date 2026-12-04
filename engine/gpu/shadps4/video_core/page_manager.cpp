@@ -414,11 +414,19 @@ struct PageManager::Impl {
             Protect(address, size, perms);
             return;
         }
+        const bool stage_b = Vulkan::DrawPipe::OnStageB();
+        const unsigned saved_who = BbStats::protect_who;
+        BbStats::protect_who = protect_kind == BbStats::ProtectDeferred ? BbStats::WhoDeferred
+                               : stage_b ? protect_kind
+                                         : BbStats::WhoOtherThread;
         const auto start = std::chrono::steady_clock::now();
         Protect(address, size, perms);
         const u64 ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                             std::chrono::steady_clock::now() - start)
                                             .count());
+        // Both models: the copy model's page protection and the in-place model's write watch.
+        BbStats::NoteProtectNs(ns);
+        BbStats::protect_who = saved_who;
         if (protect_kind == BbStats::ProtectDeferred) {
             BbStats::deferred_protect_calls.fetch_add(1, std::memory_order_relaxed);
             BbStats::deferred_protect_ns.fetch_add(ns, std::memory_order_relaxed);

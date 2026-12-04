@@ -373,8 +373,17 @@ void AddressSpace::Protect(VAddr virtual_addr, u64 size, MemoryPermission perms)
         BbStats::protect_revoke_calls.fetch_add(1, std::memory_order_relaxed);
         BbStats::protect_revoke_pages.fetch_add(pages, std::memory_order_relaxed);
     }
+    if (!BbStats::enabled) {
+        runtime_memory_gpu_protect(virtual_addr, size, True(perms & MemoryPermission::Read),
+                                   True(perms & MemoryPermission::Write));
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
     runtime_memory_gpu_protect(virtual_addr, size, True(perms & MemoryPermission::Read),
                                True(perms & MemoryPermission::Write));
+    BbStats::NoteProtectNs(static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                std::chrono::steady_clock::now() - start)
+                                                .count()));
 }
 boost::icl::interval_set<VAddr> AddressSpace::GetUsableRegions() {
     boost::icl::interval_set<VAddr> set;

@@ -693,6 +693,25 @@ void VideoOutDriver::Flip(const Request& req) {
                         static_cast<unsigned long long>(rc - last_rc),
                         static_cast<unsigned long long>(rp - last_rp));
         }
+        // bbport stall diagnostic (perf-verdict T4): the slowest single protection change in this
+        // frame and who made it, and whether blocks moved to VRAM or sparse binds ran with it.
+        {
+            const u64 max_ns = BbStats::frame_protect_max_ns.exchange(0, std::memory_order_relaxed);
+            const unsigned who = BbStats::frame_protect_max_who.load(std::memory_order_relaxed);
+            const u64 promote = BbStats::frame_promote_bytes.exchange(0, std::memory_order_relaxed);
+            const u64 binds = BbStats::frame_bind_calls.exchange(0, std::memory_order_relaxed);
+            const u64 bind_ns = BbStats::frame_bind_ns.exchange(0, std::memory_order_relaxed);
+            if (frame_ms > 40.0 && last_gpu_ns != 0) {
+                static constexpr const char* who_names[BbStats::WhoCount] = {
+                    "stage B upload", "stage B texture", "stage B other",
+                    "deferred",       "other thread",    "direct"};
+                std::printf("       slowest protect %.2f ms (%s); moved to VRAM %.1f MiB; "
+                            "sparse binds %llu, %.1f ms\n",
+                            max_ns / 1e6, who < BbStats::WhoCount ? who_names[who] : "?",
+                            promote / 1048576.0, static_cast<unsigned long long>(binds),
+                            bind_ns / 1e6);
+            }
+        }
         std::copy(std::begin(parts), std::end(parts), std::begin(last_parts));
         last_pc = pc;
         last_pp = pp;

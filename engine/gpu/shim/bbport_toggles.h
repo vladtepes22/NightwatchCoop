@@ -200,6 +200,31 @@ enum ProtectKind : unsigned {
 };
 inline std::array<std::atomic<std::uint64_t>, ProtectKinds> stage_b_protect_calls{},
     stage_b_protect_ns{};
+/// Stall diagnostic (BB_FRAME_STATS): the slowest single protection change since the last flip
+/// and who made it (ProtectWho), plus what else ran in that frame (blocks moved to VRAM, sparse
+/// binds). Read and reset by the flip (driver.cpp), printed on Stall frames.
+enum ProtectWho : unsigned {
+    WhoStageBUpload,
+    WhoStageBTexture,
+    WhoStageBOther,
+    WhoDeferred,
+    WhoOtherThread,
+    WhoDirect,
+    WhoCount,
+};
+inline thread_local unsigned protect_who = WhoDirect;
+inline std::atomic<std::uint64_t> frame_protect_max_ns{0};
+inline std::atomic<unsigned> frame_protect_max_who{WhoDirect};
+inline std::atomic<std::uint64_t> frame_promote_bytes{0}, frame_bind_calls{0}, frame_bind_ns{0};
+inline void NoteProtectNs(std::uint64_t ns) {
+    std::uint64_t cur = frame_protect_max_ns.load(std::memory_order_relaxed);
+    while (ns > cur) {
+        if (frame_protect_max_ns.compare_exchange_weak(cur, ns, std::memory_order_relaxed)) {
+            frame_protect_max_who.store(protect_who, std::memory_order_relaxed);
+            return;
+        }
+    }
+}
 inline std::atomic<std::uint64_t> other_protect_calls{0}, other_protect_ns{0};
 inline std::atomic<std::uint64_t> deferred_protect_pages{0}, deferred_protect_calls{0},
     deferred_protect_ns{0}, copy_flushes{0}, deferred_cancelled_pages{0};
