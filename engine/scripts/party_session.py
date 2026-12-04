@@ -3,7 +3,7 @@
 Right before every party session (host and guests; not a crash restart, which continues the same
 session) the game copies <user>\\savedata and <user>\\savedata_party to
 <user>\\save_backups\\party_sessions\\<YYYYMMDD-HHMMSS>-<host|guest>\\ with SESSION.txt
-(src/runtime_savepolicy.c, runtime_savepolicy_session_snapshot; the newest 5 are kept).
+(src/runtime_savepolicy.c, runtime_savepolicy_session_snapshot; the newest 5 are kept, and the last of each of the 14 most recent days).
 
   undo(user)       puts the newest snapshot back, byte for byte, after copying the current state to
                    a "<time>-before-undo" snapshot the same way (so the undo can itself be undone)

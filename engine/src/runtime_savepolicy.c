@@ -299,12 +299,19 @@ int runtime_savepolicy_newest_good(const char *user,const char *dir,char *out,si
     snprintf(out,size,"%s/%s",base,names[n-1].name);
     return 0;
 }
+/* Newest `keep` of each kind, and of good ones also the last of each of the newest BB_SAVE_BACKUP_DAYS
+ * days that have one (default 14, 0 off): damage found a day later still has a copy from before it. */
 static void rotate(const char *base,int keep) {
     static Name names[512];
+    int days=env_int("BB_SAVE_BACKUP_DAYS",14,0,365);
     for (int kind=0;kind<3;++kind) {
         int n=backup_names(base,kind,names,512);
         int limit=kind==2 ? 0 : keep; /* partial: a copy interrupted by a crash */
-        for (int i=0;i<n-limit;++i) {
+        int newer_days=0; /* distinct days among names[i+1..n-1] */
+        for (int i=n-1;i>=0;--i) {
+            int last_of_day=i==n-1 || strncmp(names[i].name,names[i+1].name,8);
+            if (kind==0 && last_of_day && newer_days++<days) continue;
+            if (i>=n-limit) continue;
             char path[1100];
             if ((size_t)snprintf(path,sizeof(path),"%s/%s",base,names[i].name)>=sizeof(path)) continue;
             remove_tree(path);
@@ -321,7 +328,9 @@ static void write_readme(const char *user) {
         "==============================\r\n\r\n"
         "The game copies its save folder here when a party session starts and every few minutes\r\n"
         "while it runs (BB_SAVE_BACKUP_MINUTES, default 10). The newest 10 backups are kept\r\n"
-        "(BB_SAVE_BACKUP_KEEP). A copy identical to the newest backup is not kept again.\r\n\r\n"
+        "(BB_SAVE_BACKUP_KEEP), and also the last backup of each of the 14 most recent days played\r\n"
+        "(BB_SAVE_BACKUP_DAYS; the same for party session snapshots). A copy identical to the newest\r\n"
+        "backup is not kept again.\r\n\r\n"
         "  save_backups\\savedata\\...        backups of user\\savedata (single-player saves)\r\n"
         "  save_backups\\savedata_party\\...  backups of user\\savedata_party (party saves)\r\n\r\n"
         "Each backup folder is named <date>-<time>-<reason> (start, restart, timer, ...).\r\n"
