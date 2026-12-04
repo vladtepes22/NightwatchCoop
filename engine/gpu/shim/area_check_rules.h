@@ -59,6 +59,11 @@ inline constexpr Place kPlaces[] = {
      -27.02f, 35.16f, -135.0f, {0, 0}},
     {"cainhurst-courtyard", "Forsaken Cainhurst Castle: the courtyard", 2502950, false, false, false, 0, 0, 0, 0,
      {12500000, 0}},
+    // Iosefka's Clinic, 1st Floor Sickroom lamp (m24_01): the closed room where the first werewolf waits, the
+    // drop players see first (user, 4 Dec; the user's spot). central-yharnam is the Central Yharnam lamp outside.
+    // Standpoint 5 m south (-z) of the first werewolf (part c1060_0000 at -216.70, -54.67, 178.14), facing it.
+    {"sickroom", "Iosefka's Clinic: 1st Floor Sickroom, by the first werewolf", 2412950, false, true, false, -216.70f,
+     -54.67f, 173.14f, 0.0f, {0, 0}},
 };
 
 inline constexpr float kFogStandoff = 1.0f;  ///< behind a fog wall (m)
