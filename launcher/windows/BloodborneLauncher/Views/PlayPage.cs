@@ -191,10 +191,10 @@ public sealed partial class PlayPage : LauncherPage
         // One switch for every route that is tried when the direct one fails (IPv6, the public DHT, a member's relay);
         // kept in bbport.ini like the game's System > Party network row, so both show the same value.
         ToggleRow(SymbolRegular.Globe24, L.T("Easier connection"),
-            L.T("Helps friends reach you when your router blocks a direct connection. If joining the normal way fails, the game tries other routes: ") +
+            L.T("Helps friends reach you when your router blocks a direct connection. Friends first join through your open party port (UPnP opens it for you); if that fails, the game tries other routes: ") +
             L.T("over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ") +
-            L.T("For that last one, your internet address is posted there for a moment, under a code only your party can work out. Nothing is shared while the normal way works. ") +
-            L.T("Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN."),
+            L.T("What it posts there is encrypted: only your party can read it. ") +
+            L.T("Turn it off if you forward your port yourself; friends then join through your open port, a guest code or a VPN."),
             () => Ini.Get("party_easy_connect", "1") == "1", v => Ini.Set("party_easy_connect", v ? "1" : "0"), party);
         TextRow(SymbolRegular.Server24, L.T("STUN server"), L.T("Empty uses stun.l.google.com:19302. Use off to disable."), L.T("Default"),
             () => S.Str("party_stun"), v => S.Set("party_stun", v), party);
