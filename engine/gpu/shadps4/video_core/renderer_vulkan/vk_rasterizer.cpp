@@ -187,9 +187,12 @@ void Rasterizer::PublishSignals() {
     bool was_empty;
     {
         std::scoped_lock lk{gpu_signals_mutex};
-        if (!gpu_signal_thread.joinable()) {
+        // bbport: a flag, not joinable(): on Windows that asks the kernel for the thread id
+        // (~1 % of the recording thread, under this lock).
+        if (!gpu_signal_thread_started) {
             gpu_signal_thread =
                 std::jthread([this](std::stop_token token) { GpuSignalLoop(token); });
+            gpu_signal_thread_started = true;
         }
         was_empty = gpu_signals.empty();
         for (auto& pending : local_signals) {
@@ -217,9 +220,12 @@ void Rasterizer::SignalAfterGpu(std::function<void()> signal, VAddr label, u64 v
     bool was_empty;
     {
         std::scoped_lock lk{gpu_signals_mutex};
-        if (!gpu_signal_thread.joinable()) {
+        // bbport: a flag, not joinable(): on Windows that asks the kernel for the thread id
+        // (~1 % of the recording thread, under this lock).
+        if (!gpu_signal_thread_started) {
             gpu_signal_thread =
                 std::jthread([this](std::stop_token token) { GpuSignalLoop(token); });
+            gpu_signal_thread_started = true;
         }
         was_empty = gpu_signals.empty();
         gpu_signals.push_back({scheduler.CurrentTick(), std::move(signal), label, value});
@@ -754,7 +760,9 @@ static void NoteCrumbViews(Breadcrumbs::Crumb& crumb,
 
 static std::pair<u32, u32> GetDrawOffsets(
     const AmdGpu::Regs& regs, const Shader::Info& info,
-    const std::optional<Shader::Gcn::FetchShaderData>& fetch_shader) {
+    // bbport: the type GetFetchShader returns; std::optional<FetchShaderData> made every draw
+    // copy the fetch shader (its attribute vector: an allocation, ~1 % of the recording thread).
+    const std::optional<const Shader::Gcn::FetchShaderData>& fetch_shader) {
     u32 vertex_offset = regs.index_offset;
     u32 instance_offset = 0;
     if (fetch_shader) {
