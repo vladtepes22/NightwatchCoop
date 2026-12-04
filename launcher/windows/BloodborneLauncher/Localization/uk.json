@@ -1836,6 +1836,8 @@
   "Heads up: the map is still being made ({0}%). Play on: the game shows a note and turns the map on by itself when it is ready, no restart needed.": "Увага: карту ще створюють ({0}%). Грайте далі: гра покаже примітку й сама ввімкне карту, коли вона буде готова, перезапуск не потрібен.",
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "Карту ще створюють ({0}%). Закриття лаунчера зупинить це; наступного разу почнеться спочатку. Закрити все одно?",
   "Pickups on the map": "Предмети на карті",
+  "Which pickups are shown": "Які предмети показувати",
+  "Map settings": "Налаштування мапи",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "Предмети, що ще лежать у світі, позначені кольоровими точками. Зібрані зникають; здобич ворогів і приховані предмети не показуються",
   "Blood Vials (red)": "Флакони крові (червоний)",
   "Insight items (purple)": "Предмети прозріння (фіолетовий)",

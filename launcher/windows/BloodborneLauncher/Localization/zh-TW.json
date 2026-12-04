@@ -1843,6 +1843,8 @@
   "Heads up: the map is still being made ({0}%). Play on: the game shows a note and turns the map on by itself when it is ready, no restart needed.": "注意：地圖仍在製作中（{0}%）。請繼續遊玩：遊戲會顯示提示，並在地圖準備好後自動開啟，無需重新啟動。",
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "地圖仍在製作中（{0}%）。關閉啟動器會停止製作；下次將從頭開始。仍要關閉嗎？",
   "Pickups on the map": "地圖上的拾取物",
+  "Which pickups are shown": "顯示哪些物品",
+  "Map settings": "地圖設定",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "世界中仍留在地上的物品，以彩色點顯示。已撿取的會消失；敵人掉落物與隱藏物品不會顯示",
   "Blood Vials (red)": "採血瓶（紅）",
   "Insight items (purple)": "靈視道具（紫）",

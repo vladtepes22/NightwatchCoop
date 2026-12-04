@@ -1836,6 +1836,8 @@
   "Heads up: the map is still being made ({0}%). Play on: the game shows a note and turns the map on by itself when it is ready, no restart needed.": "Aviso: el mapa sigue creándose ({0}%). Sigue jugando: el juego te avisará y lo activará automáticamente cuando esté listo, sin reiniciar.",
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "El mapa sigue creándose ({0}%). Cerrar el lanzador lo detiene; empezará de nuevo la próxima vez. ¿Cerrar de todos modos?",
   "Pickups on the map": "Objetos recogibles en el mapa",
+  "Which pickups are shown": "Qué objetos se muestran",
+  "Map settings": "Ajustes del mapa",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "Objetos que siguen en el mundo, como puntos de colores. Los recogidos desaparecen; no se muestran los que sueltan los enemigos ni los ocultos",
   "Blood Vials (red)": "Viales de sangre (rojo)",
   "Insight items (purple)": "Objetos de lucidez (morado)",

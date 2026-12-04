@@ -197,15 +197,24 @@ namespace BloodborneLauncher.Views
             // The in-game map's extras (bbport.ini map_*; also in game: Insert or L3 + R3 › Other), off
             // unless chosen, as in Hunter's Atlas.
             Group(L.T("Map"));
+            // The map's other settings show only while the map is on (as the HDR group does), folded.
+            var mapRows = new StackPanel();
+            void ShowMapRows() => mapRows.Visibility = S.Bool("map_enabled") ? Visibility.Visible : Visibility.Collapsed;
             ToggleRow(SymbolRegular.Map24, L.T("In-game map"),
                 L.T("Hold Options / Start or press M in the game. The first time, the launcher makes the map from your game files (a few minutes, in the background)"),
-                () => S.Bool("map_enabled"), v => MapPrep.SetEnabled(S, v));
+                () => S.Bool("map_enabled"), v => { MapPrep.SetEnabled(S, v); ShowMapRows(); });
+            Body.Children.Add(mapRows);
+            ShowMapRows();
+            // Folded under one row even while the map is on.
+            var mapMore = Advanced(L.T("Map settings"), mapRows);
             var pickupKinds = new StackPanel();
             void ShowPickupKinds() => pickupKinds.Visibility = Ini.Flag("map_pickups") ? Visibility.Visible : Visibility.Collapsed;
             IniToggle(SymbolRegular.Box24, L.T("Pickups on the map"),
                 L.T("Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown"),
-                "map_pickups", changed: ShowPickupKinds);
-            Body.Children.Add(pickupKinds);
+                "map_pickups", mapMore, changed: ShowPickupKinds);
+            mapMore.Children.Add(pickupKinds);
+            // The four colours, folded: most players keep them all.
+            var pickupColours = Advanced(L.T("Which pickups are shown"), pickupKinds);
             foreach (var (key, title) in new[]
                      {
                          ("map_pickups_healing", L.T("Blood Vials (red)")),
@@ -214,19 +223,18 @@ namespace BloodborneLauncher.Views
                          ("map_pickups_coldblood", L.T("Coldblood (gold)")),
                      })
             {
-                ToggleRow(SymbolRegular.Circle24, title, null, () => Ini.Get(key, "1") == "1", v => Ini.Set(key, v ? "1" : "0"), pickupKinds);
-                ((System.Windows.FrameworkElement)pickupKinds.Children[^1]).Margin = new System.Windows.Thickness(24, 0, 0, 0);
+                ToggleRow(SymbolRegular.Circle24, title, null, () => Ini.Get(key, "1") == "1", v => Ini.Set(key, v ? "1" : "0"), pickupColours);
             }
             ShowPickupKinds();
             IniToggle(SymbolRegular.EyeOff24, L.T("Boss reveal"),
-                L.T("An area's map stays hidden until its boss is dead (lamps you have lit always show)"), "map_boss_reveal");
+                L.T("An area's map stays hidden until its boss is dead (lamps you have lit always show)"), "map_boss_reveal", mapMore);
             ToggleRow(SymbolRegular.Location24, L.T("Map travel"),
                 L.T("Select a lit lamp on the map and press again to travel there (not in boss fights, Chalice Dungeons or cutscenes)"),
-                () => Ini.Get("map_travel", "1") == "1", v => Ini.Set("map_travel", v ? "1" : "0"));
+                () => Ini.Get("map_travel", "1") == "1", v => Ini.Set("map_travel", v ? "1" : "0"), mapMore);
             ComboRow(SymbolRegular.ChatMultiple24, L.T("NPC conversation sites"),
                 L.T("New dialogue only covers a few early conversations so far (Gilbert, Eileen's first ones)"),
                 new Choice[] { new(L.T("All"), "all"), new(L.T("New dialogue only"), "new_dialogue"), new(L.T("None"), "none") },
-                () => Ini.Get("map_npcs", "all"), v => Ini.Set("map_npcs", v));
+                () => Ini.Get("map_npcs", "all"), v => Ini.Set("map_npcs", v), mapMore);
 
             Group("HDR");
             var hdrHint = WindowsHdr.AnyOn()

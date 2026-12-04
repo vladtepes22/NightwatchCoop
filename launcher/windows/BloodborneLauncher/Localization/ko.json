@@ -1836,6 +1836,8 @@
   "Heads up: the map is still being made ({0}%). Play on: the game shows a note and turns the map on by itself when it is ready, no restart needed.": "안내: 아직 지도를 생성 중입니다({0}%). 계속 플레이하세요. 준비되면 게임에서 알림을 표시하고 재시작 없이 지도를 자동으로 활성화합니다.",
   "The map is still being made ({0}%). Closing the launcher stops it; it starts over the next time. Close anyway?": "아직 지도를 생성 중입니다({0}%). 런처를 닫으면 중지되고 다음에 처음부터 다시 시작합니다. 그래도 닫으시겠습니까?",
   "Pickups on the map": "지도에 아이템 표시",
+  "Which pickups are shown": "표시할 아이템",
+  "Map settings": "지도 설정",
   "Items still lying in the world, as coloured dots. Collected ones disappear; enemy drops and hidden items are not shown": "월드에 남아 있는 아이템을 색 점으로 표시합니다. 획득하면 사라지며 적이 떨어뜨린 아이템과 숨겨진 아이템은 표시하지 않습니다",
   "Blood Vials (red)": "수혈액 (빨강)",
   "Insight items (purple)": "계몽 아이템 (보라)",
