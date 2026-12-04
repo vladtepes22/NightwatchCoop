@@ -454,10 +454,9 @@ std::string host_no_answer_hint(double since_host_gone_s, bool auto_punch) {
         "the host is not reachable from here: its port is not open to the internet (no UPnP or port forward, a "
         "firewall, or its provider's CGNAT; the host's NAT line says which), or its game is not hosting yet; ";
     if (auto_punch)
-        return causes + "behind a NAT the host finds you through the DHT if it has the DHT option on too; else it "
+        return causes + "behind a NAT the host finds you through the DHT if it has Easier connection on too; else it "
                         "needs your guest code";
-    return causes + "behind a NAT: automatic punching is off: send the host your guest code, or turn on the DHT "
-                    "option on both PCs";
+    return causes + "behind a NAT: automatic punching is off: send the host your guest code, or use a VPN";
 }
 
 UdpFallbackSocket udp_fallback_socket(bool external_transport, double heard_on_party_port_s_ago) {
@@ -1194,8 +1193,7 @@ struct PartyLink::Impl {
         log(std::string("party link: ") + why + "; connecting over UDP (hole punching; " +
             (gone >= 0 && gone < kHostBackWaitS ? host_no_answer_hint(gone)
              : cfg.auto_punch ? std::string("the DHT announces us for a host behind a NAT; else give it your guest code")
-                              : std::string("give the host your guest code if it is behind a NAT, or turn on the DHT "
-                                            "option on both PCs")) +
+                              : std::string("give the host your guest code if it is behind a NAT, or use a VPN")) +
             ")" + via);
         return true;
     }

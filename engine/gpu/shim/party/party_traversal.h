@@ -4,9 +4,10 @@
 // (party_rdv.h) that replaces the guest code when the host has no open port. No server of ours.
 //
 // Env: BB_PARTY_STUN2 (second STUN server, default stun.cloudflare.com:3478; "off" skips the
-// type check), BB_PARTY_RENDEZVOUS=1 (the DHT rendezvous: OPT-IN, off unless set to 1 / on / yes /
-// true; it posts the guest's address on the public DHT, so the player decides: launcher Party tab,
-// System > Party network, bbport.ini party_rendezvous; the env wins over the ini),
+// type check), BB_PARTY_EASY_CONNECT (Easier connection, which includes the DHT rendezvous: on by
+// default; it posts the guest's address on the public DHT once a direct join failed, so the player
+// can turn it off: launcher Play page, System > Party network, bbport.ini party_easy_connect; the
+// env wins over the ini),
 // BB_PARTY_DHT_BOOTSTRAP (comma list host:port; loopback tests only use the DHT with it, against
 // a fake node: tools/mp/fake_dht.py).
 #pragma once
@@ -37,8 +38,8 @@ nat::Type detect(const Stun& stun, const nat::StunSample& first, std::uint32_t l
 // STUN server would report for the party port (host order in and out).
 std::uint16_t simulated_mapped_port(std::uint16_t party_port);
 
-// BB_PARTY_RENDEZVOUS's value: 1 / on / yes / true -> true, 0 / off / no / false -> false,
-// unset / empty / anything else -> `fallback` (the bbport.ini setting, default off).
+// An on/off switch's value (BB_PARTY_EASY_CONNECT, bbport.ini): 1 / on / yes / true -> true,
+// 0 / off / no / false -> false, unset / empty / anything else -> `fallback`.
 inline bool rendezvous_switch(const char* v, bool fallback) {
     if (!v || !*v) return fallback;
     std::string s = v;
@@ -47,16 +48,20 @@ inline bool rendezvous_switch(const char* v, bool fallback) {
     if (s == "0" || s == "off" || s == "no" || s == "false") return false;
     return fallback;
 }
-// The player's opt-in (BbSettings party_rendezvous, which Load() set from bbport.ini and
-// BB_PARTY_RENDEZVOUS) and, in loopback, a fake DHT node (BB_PARTY_DHT_BOOTSTRAP).
+// Easier connection (BbSettings party_easy_connect, which Load() set from bbport.ini and
+// BB_PARTY_EASY_CONNECT) and, in loopback, a fake DHT node (BB_PARTY_DHT_BOOTSTRAP).
 bool rendezvous_enabled(bool loopback);
 
 // Host: look the party up in the DHT every 5 s and call `punch` for each guest endpoint found
-// (an endpoint at most once per 50 s). `key`: the party key (32 bytes).
+// (an endpoint at most once per 50 s), then get the guests' codes (party_rdv.h BEP 44) and call
+// `on_code` with each (every time; the caller drops repeats). `key`: the party key (32 bytes).
 void start_host(const std::uint8_t* key, bool loopback,
-                std::function<void(std::uint32_t addr_nbo, std::uint16_t port_nbo)> punch, Log log);
-// Guest: announce `port` (host order: the party port's public mapping) while `want` says so.
-void start_guest(const std::uint8_t* key, bool loopback, std::uint16_t port, std::function<bool()> want, Log log);
+                std::function<void(std::uint32_t addr_nbo, std::uint16_t port_nbo)> punch,
+                std::function<void(const std::string&)> on_code, Log log);
+// Guest: announce `port` (host order: the party port's public mapping) while `want` says so, and
+// put `code()` (the guest code; nothing while it is empty) after each announce.
+void start_guest(const std::uint8_t* key, bool loopback, std::uint16_t port, std::function<bool()> want,
+                 std::function<std::string()> code, Log log);
 void stop();
 
 // F2 (0.7.1, party_netroute.h): the member relay through the same DHT (the same opt-in switch).

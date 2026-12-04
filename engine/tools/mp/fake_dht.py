@@ -4,12 +4,15 @@ party rendezvous (gpu/shim/party/party_rdv.h) without touching the internet.
 
   python tools/mp/fake_dht.py [--port 46881] [--seconds 600]
 
-Then start both game instances with BB_PARTY_RENDEZVOUS=1 (opt-in) and
+Then start both game instances (Easier connection is on by default) with
 BB_PARTY_DHT_BOOTSTRAP=127.0.0.1:46881 (and BB_NET_SIM with
 nat=...). It answers get_peers (token, no further nodes, stored values) and announce_peer (stores
-the sender's address with the announced port), as a BEP 5 node would. Loopback only.
+the sender's address with the announced port), as a BEP 5 node would, and BEP 44 get / put for the
+guest code item (stored under SHA-1(k + salt), newest seq wins; the signature is not checked here,
+the game checks it). Loopback only.
 """
 import argparse
+import hashlib
 import socket
 import time
 
@@ -55,6 +58,7 @@ class Node:
     def __init__(self, node_id=b"F" * 20):
         self.id = node_id
         self.store = {}  # info_hash -> [compact peer]
+        self.items = {}  # BEP 44 target -> {k, seq, sig, v}
 
     def token(self, addr):
         return b"tk" + socket.inet_aton(addr[0])
@@ -82,6 +86,18 @@ class Node:
             peers = self.store.setdefault(a[b"info_hash"], [])
             if peer not in peers:
                 peers.append(peer)
+        elif q == b"get":
+            r[b"token"] = self.token(addr)
+            r[b"nodes"] = b""
+            r.update(self.items.get(a.get(b"target", b""), {}))
+        elif q == b"put":
+            if a.get(b"token") != self.token(addr):
+                return bencode({b"t": t, b"y": b"e", b"e": [203, b"bad token"]})
+            target = hashlib.sha1(a.get(b"k", b"") + a.get(b"salt", b"")).digest()
+            old = self.items.get(target)
+            if old and old[b"seq"] > a.get(b"seq", 0):
+                return bencode({b"t": t, b"y": b"e", b"e": [302, b"sequence number less than current"]})
+            self.items[target] = {k: a[k] for k in (b"k", b"seq", b"sig", b"v") if k in a}
         return bencode({b"t": t, b"y": b"r", b"r": r})
 
 

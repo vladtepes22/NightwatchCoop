@@ -3100,12 +3100,14 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
             if (!udp::ip6_global(ip) || (ip.b[0] == 0x20 && ip.b[1] == 0x01 && ip.b[2] == 0 && ip.b[3] == 0) ||
                 (ip.b[0] == 0x20 && ip.b[1] == 0x02))
                 continue;
-            // Privacy first (F2 review L5): the shortest-lived preferred address, i.e. a temporary
-            // privacy address where Windows makes them, not the stable one (on some systems built
-            // from the adapter's MAC). The host's code then changes when that address rotates.
+            // The stable address (Nightwatch, 4 Dec; was the shortest-lived, a temporary privacy
+            // address): the longest-lived preferred one, so the party code does not change each time
+            // Windows rotates its temporary address and the launcher shows the same code before the
+            // game starts (launcher NetworkRoute.StableIpv6 repeats this choice). Windows makes the
+            // stable one from a random interface ID by default, not from the MAC.
             if (u->PreferredLifetime == 0) continue;
-            if (!found || u->PreferredLifetime < best_pref ||
-                (u->PreferredLifetime == best_pref && u->ValidLifetime < best_valid)) {
+            if (!found || u->PreferredLifetime > best_pref ||
+                (u->PreferredLifetime == best_pref && u->ValidLifetime > best_valid)) {
                 found = true;
                 *out = ip;
                 best_valid = u->ValidLifetime;

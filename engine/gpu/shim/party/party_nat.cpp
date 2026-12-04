@@ -155,8 +155,8 @@ std::string advice(Type self, bool host, bool port_open, Rendezvous rendezvous, 
             return std::string("no open port (") + type_name(self) + " NAT): guests join by UDP hole punching" +
                    (rendezvous == Rendezvous::On ? ", found automatically (or with their guest code)"
                     : rendezvous == Rendezvous::Off
-                        ? ", with their guest code (Add a guest code; automatic punching is off: turn on the "
-                          "DHT option on both PCs to skip the code)"
+                        ? ", with their guest code (Add a guest code; automatic punching is off: Easier "
+                          "connection on both PCs skips the code)"
                         : ", with their guest code") +
                    "; a guest behind a symmetric NAT needs UDP+TCP " + p + " forwarded";
         }
@@ -170,7 +170,7 @@ std::string advice(Type self, bool host, bool port_open, Rendezvous rendezvous, 
     case Type::Unknown: return "no STUN answer: UDP to the internet may be blocked; a host with an open port still works";
     default:
         return std::string(type_name(self)) + " NAT: hole punching works" +
-               (rendezvous == Rendezvous::On  ? " (endpoint exchanged automatically when the host has the DHT option on too)"
+               (rendezvous == Rendezvous::On  ? " (endpoint exchanged automatically when the host has Easier connection on too)"
                 : rendezvous == Rendezvous::Off ? std::string(" (") + kRendezvousOffHint + ")"
                                                 : std::string(" (give the host your guest code)"));
     }

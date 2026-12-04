@@ -807,29 +807,17 @@ void DefineAll() {
            toggle, Kind::Toggle, [] { return member_rows + 1 <= int(RowsPerPage); });
 
     // ---- Party network (F2, 0.7.1, party_netroute.h): the link's path, the member relay, IPv6 ----
-    AddPage("Party network", "Сеть группы", "The link's path, the public DHT, relaying for members, IPv6 (bbport)",
-            "Путь связи, публичный DHT, ретрансляция для участников, IPv6 (bbport)");
+    AddPage("Party network", "Сеть группы", "The link's path and Easier connection (bbport)",
+            "Путь связи и упрощённое подключение (bbport)");
     party.net_value = AddDynamic(MaxValueLength);
     party.net_help = AddDynamic(MaxHelpLength);
     AddRow(Info(), AddText("Network", "Сеть"), party.net_help, {party.net_value}, Kind::Button);
-    // F2: the DHT rendezvous (party_rdv.h), opt-in: it posts this PC's IP on the public BitTorrent DHT.
-    AddRow(Flag(&Values::party_rendezvous), AddText("Find via public DHT", "Поиск через DHT"),
-           AddText("Auto hole punching via the public BitTorrent DHT (shares your IP). Both PCs; next party start",
-                   "Пробивка NAT через публичный DHT BitTorrent (виден ваш IP). На обоих ПК; со следующей группы"),
+    // Easier connection (bbport.ini party_easy_connect): IPv6, the member relay and the DHT rendezvous in
+    // one switch; the launcher's Play page has the same row.
+    AddRow(Flag(&Values::party_easy_connect), AddText("Easier connection", "Упрощённое подключение"),
+           AddText("Other routes when a direct join fails: IPv6, a party member, the public DHT (shares your IP briefly)",
+                   "Другие пути, если прямое подключение не удалось: IPv6, участник группы, публичный DHT (ваш IP ненадолго виден)"),
            toggle, Kind::Toggle);
-    AddRow(Flag(&Values::party_member_relay), AddText("Relay for members", "Ретранслятор"),
-           AddText("Relays a party member that cannot reach the host (or you through one). Party members only",
-                   "Ретрансляция для участника, не достающего до хоста (или вас через него). Только группа"),
-           toggle, Kind::Toggle);
-    AddRow(Flag(&Values::party_ipv6), AddText("IPv6", "IPv6"),
-           AddText("IPv6: players reach you over it; the party code then holds your IPv6 address, changing when Windows rotates it",
-                   "IPv6: связь по нему; код группы тогда содержит ваш адрес IPv6 и меняется вместе с ним"),
-           toggle, Kind::Toggle);
-    AddRow(Button([] { party::status::RequestAddRelayCodeFromClipboard(); }), AddText("Join via a member", "Через участника"),
-           AddText("Guest: copy a member's guest code (BBG1-...) and press: its relay if the host is out of reach",
-                   "Гость: скопируйте гостевой код участника (BBG1-...) и нажмите: его ретранслятор, если хост недоступен"),
-           {AddText("Paste", "Вставить")}, Kind::Button,
-           [] { return party::status::Snapshot().role == party::status::Role::Guest; });
     // 0.7.5: host over a VPN. A list opens a pop-up over the rows below it: last on the page.
     AddRow(Setting(
                Kind::List, [](const Values& v) { return std::clamp(v.party_vpn.load(), 0, 2); },

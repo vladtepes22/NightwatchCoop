@@ -2315,17 +2315,7 @@ void Menu() {
                              search_text, sizeof(search_text), ImGuiInputTextFlags_EscapeClearsAll);
     search_query = Fold(search_text);
 
-    static const char* languages[] = {"English",  "Русский",  "Español", "Português (Brasil)",
-                                      "Français", "Deutsch",  "Italiano", "Polski", "Türkçe", "简体中文"};
-    static_assert(std::size(languages) == BbSettings::MenuLanguageCount);
-    int language = int(s.menu_language.load());
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
-    if (ImGui::Combo(BbSettings::MenuText("Language"), &language, languages, BbSettings::MenuLanguageCount)) {
-        s.menu_language =
-            BbSettings::MenuLanguage(std::clamp(language, 0, BbSettings::MenuLanguageCount - 1));
-        BbSettings::Save();
-    }
-    ImGui::SameLine();
+    // The menu's language follows the launcher's (bbport.ini menu_language, set by the launcher): no picker here.
     ImGui::Text(BbSettings::MenuText("%.0f FPS  (%.1f ms)", "%.0f FPS  (%.1f мс)"),
                 frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f, frame_ms_avg);
 

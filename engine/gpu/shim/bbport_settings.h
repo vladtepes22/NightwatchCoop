@@ -277,20 +277,14 @@ struct Values {
     /// ... within this many metres of the NPC (0 = anywhere on the same map; ini
     /// party_npc_talk_range; env BB_PARTY_NPC_TALK_RANGE overrides). Live, local.
     std::atomic<int> party_npc_talk_range{25};
-    /// F2: the automatic hole-punching rendezvous over the public BitTorrent DHT (party_rdv.h):
-    /// OPT-IN, off by default (it posts the guest's IP on the DHT; user decision 2026-10-14). Both
-    /// host and guest need it on. ini party_rendezvous; env BB_PARTY_RENDEZVOUS (the launcher's
-    /// Party tab) overrides at start. Read when the party starts (System > Party members).
-    std::atomic<bool> party_rendezvous{false};
-    /// F2 (0.7.1, network_robustness.md 4a): relay for a party member that cannot reach the host
-    /// (and use such a member when we cannot): party members only, capped. On by default. ini
-    /// party_member_relay; env BB_PARTY_MEMBER_RELAY overrides at start. Serving follows it live.
-    std::atomic<bool> party_member_relay{true};
-    /// F2 (0.7.1): IPv6 for the party link and the game's UDP when both PCs have a global IPv6
-    /// address (tried before any relay). OFF by default (user decision 0.7.1: the party code would
-    /// carry the PC's IPv6 address). ini party_ipv6; env BB_PARTY_IPV6 overrides at start. Read when
-    /// the party starts.
-    std::atomic<bool> party_ipv6{false};
+    /// "Easier connection" (Nightwatch, 4 Dec; replaces party_rendezvous / party_member_relay /
+    /// party_ipv6): the routes tried when the direct one fails. IPv6 when both PCs have a global
+    /// address (the host's Internet code then carries it), the member relay (party members only,
+    /// capped) and the DHT rendezvous (party_rdv.h: posts this PC's address on the public BitTorrent
+    /// DHT under a key only the party can derive, and only once the direct way has failed), plus the
+    /// guest code over the DHT (party_rdv.h). On by default. ini party_easy_connect; env
+    /// BB_PARTY_EASY_CONNECT overrides at start. Read when the party starts; serving a relay follows it live.
+    std::atomic<bool> party_easy_connect{true};
     /// 0.7.5: host over a VPN (Radmin, Hamachi, ZeroTier, Tailscale): 0 auto (a VPN adapter that is
     /// up, else the usual address), 1 off, 2 a named adapter (party_vpn_name). ini party_vpn =
     /// auto|off|<adapter name>; env BB_PARTY_VPN overrides. The host's choice; read when the game

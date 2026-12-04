@@ -2305,7 +2305,6 @@ constexpr Entry kChinese[] = {
     {"Game's own anti-aliasing", "游戏自带抗锯齿"},
     {"Shadows from dynamic lights", "动态光源阴影"},
     {"Screen-space reflections (not in original game)", "屏幕空间反射（原作无此特效）"},
-    {"Language", "菜单语言"},
     {"Bloom", "泛光"},
     {"Upscaler unavailable: %s", "超分辨率不可用：%s"},
     {"The mode selected above is active. You can select it again to retry.", "上方所选模式已启用，可再次选择以重试。"},
