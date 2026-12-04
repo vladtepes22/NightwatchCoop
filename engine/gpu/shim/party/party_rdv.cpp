@@ -669,7 +669,11 @@ void Rendezvous::run(bool host, std::uint16_t port, int period_ms) {
                 if (!lk->closest().empty()) item_prev = lk->closest();
                 if (host) {
                     std::string text;
-                    if (lk->found_item() && open(item_, lk->item_value(), &text) && on_code_) on_code_(text);
+                    const bool got = lk->found_item() && open(item_, lk->item_value(), &text);
+                    if (got && on_code_) on_code_(text);
+                    if (log_ && (first || lookups_ % 12 == 0))
+                        log_(std::string("rendezvous: guest code search: ") + (got ? "found" : "none in the DHT") + "; " +
+                             std::to_string(lk->responses()) + " DHT nodes answered of " + std::to_string(lk->queried()));
                 } else if (log_ && first) {
                     log_("rendezvous: guest code put in the DHT: stored at " + std::to_string(lk->announced()));
                 }
@@ -695,7 +699,7 @@ void Rendezvous::run(bool host, std::uint16_t port, int period_ms) {
                 } else {
                     announces_ += lk->announced();
                 }
-                if (log_ && (first || (!host) || lk->responses() == 0))
+                if (log_ && (first || (!host) || lk->responses() == 0 || lookups_ % 12 == 0))
                     log_(std::string("rendezvous: ") + (host ? "lookup" : "announce") + " done: " +
                          std::to_string(lk->responses()) + " DHT nodes answered of " + std::to_string(lk->queried()) +
                          (host ? ", " + std::to_string(lk->peers().size()) + " guest endpoint(s)"
