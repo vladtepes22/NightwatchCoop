@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "отключите моды, чтобы исключить их. Строка «Runtime: reading ... failed» в журнале называет файл.",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "Кадр попал на экран не по порядку (гонка по времени в движке; «Точный темп кадров» делает её вероятнее).",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "У игры закончился пул памяти: патч из «Моды → Сторонние патчи» увеличивает память игры ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "(например, патч разрешения выше 1080p). Отключите его и выберите разрешение в «Дисплей → Выходное разрешение».",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "(например, патч разрешения выше 1080p). Отключите его и выберите разрешение в «Дисплей → Разрешение».",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "Видеокарте не хватило видеопамяти. Меньшее выходное разрешение или пресет апскейлера (Графика), ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "меньше модов текстур и моделей и закрытие других программ (браузеров, программ записи) освобождают место; ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "на картах с 4–6 ГБ не включайте «Больше VRAM для текстур».",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2} (потоков: {3}) · ",
   "{0} × {1} at {2} Hz": "{0} × {1}, {2} Hz",
   "display unknown": "дисплей неизвестен",
-  "Output resolution": "Выходное разрешение",
   "Quality preset": "Пресет качества",
   "Frame rate": "Частота кадров",
   "Object motion vectors": "Векторы движения объектов",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "Выключите, если сами пробрасываете порт или не хотите делиться адресом; тогда друзья подключаются через ваш открытый порт, гостевой код или VPN.",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "Сохранения вернутся к состоянию на {0:d MMM yyyy, HH:mm}. ",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "через IPv6, через другого игрока, который уже в группе, или встретившись в публичной сети BitTorrent (DHT, которой пользуются торрент-клиенты). ",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "Копий: {0}  ·  последняя {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "Копий: {0}  ·  последняя {1:d MMM, HH:mm}",
+  "Resolution": "Разрешение"
 }

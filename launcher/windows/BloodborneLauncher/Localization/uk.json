@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "вимкніть моди, щоб виключити їх. Рядок «Runtime: reading ... failed» у журналі вказує на файл.",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "Кадр потрапив на екран не в тому порядку (гонка таймінгів у рушії; «Точний темп кадрів» робить це ймовірнішим).",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "Гра вичерпала свій пул пам'яті: патч із Моди → Сторонні патчі збільшує пам'ять гри ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "(наприклад, патч роздільної здатності понад 1080p). Вимкніть його й натомість виберіть роздільну здатність у Дисплей → Вихідна роздільна здатність.",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "(наприклад, патч роздільної здатності понад 1080p). Вимкніть його й натомість виберіть роздільну здатність у Дисплей → Роздільна здатність.",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "Відеокарті забракло відеопам'яті. Нижча вихідна роздільна здатність або пресет апскейлера (Графіка), ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "менше модів текстур чи моделей і закриття інших програм (браузерів, програм запису) звільнять їй більше місця; ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "на картах із 4–6 ГБ тримайте «Більше VRAM для текстур» вимкненим.",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2} (потоків: {3}) · ",
   "{0} × {1} at {2} Hz": "{0} × {1}, {2} Hz",
   "display unknown": "дисплей невідомий",
-  "Output resolution": "Вихідна роздільна здатність",
   "Quality preset": "Пресет якості",
   "Frame rate": "Частота кадрів",
   "Object motion vectors": "Вектори руху об'єктів",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "Вимкніть, якщо самі прокидаєте порт або не хочете ділитися адресою; тоді друзі підключаються через ваш відкритий порт, гостьовий код або VPN.",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "Збереження повернуться до стану на {0:d MMM yyyy, HH:mm}. ",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "через IPv6, через іншого гравця, який уже в групі, або зустрівшись у публічній мережі BitTorrent (DHT, яку використовують торент-клієнти). ",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "Копій: {0}  ·  найновіша {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "Копій: {0}  ·  найновіша {1:d MMM, HH:mm}",
+  "Resolution": "Роздільна здатність"
 }

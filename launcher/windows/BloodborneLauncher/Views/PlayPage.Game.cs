@@ -52,7 +52,8 @@ public sealed partial class PlayPage
         // Solo, Host or Join: the party mode (party_mode), which also decides what the tabs below show.
         var mode = new Segmented(new[] { new Choice(L.T("Solo"), ""), new Choice(L.T("Host"), "host"), new Choice(L.T("Join"), "join") })
         {
-            Margin = new Thickness(16, 0, 0, 0),
+            Width = 330,
+            Margin = new Thickness(16, 0, 16, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
         mode.Select(S.Str("party_mode") switch { "host" => 1, "join" => 2, _ => 0 }, notify: false);
@@ -62,7 +63,17 @@ public sealed partial class PlayPage
             Ws.SaveSoon();
             ModeChanged();
         };
-        stack.Children.Add(Row(_play, mode));
+        // The picker in the middle of the pane: equal side columns keep it centred, the left one never narrower
+        // than the Play button.
+        var top = new Grid();
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 190 });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _play.HorizontalAlignment = HorizontalAlignment.Left;
+        Grid.SetColumn(mode, 1);
+        top.Children.Add(_play);
+        top.Children.Add(mode);
+        stack.Children.Add(top);
         _playStatus = Text("", "Muted");
         _playStatus.Margin = new Thickness(2, 10, 0, 0);
         stack.Children.Add(_playStatus);

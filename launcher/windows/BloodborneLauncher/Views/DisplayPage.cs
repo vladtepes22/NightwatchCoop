@@ -85,7 +85,7 @@ namespace BloodborneLauncher.Views
                 Ws.SaveSoon();
             }
 
-            ComboRow(SymbolRegular.ResizeLarge24, L.T("Output resolution"), L.T("The upscaler renders below this and fills it in"),
+            ComboRow(SymbolRegular.ResizeLarge24, L.T("Resolution"), L.T("The upscaler renders below this and fills it in"),
                 Choices.OutputResolutions,
                 () => { var v = Ini.Get("output_res", "1920x1080"); return Named(v) ? v : Choices.Custom; },
                 v =>

@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "關閉模組以排除其影響。記錄檔中的「Runtime: reading ... failed」一行會指出是哪個檔案。",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "有一個畫格未依順序顯示到螢幕上（引擎中的時序競爭；「精確畫格節奏」會使其更容易發生）。",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "遊戲的記憶體池已用盡：「模組 → 第三方修正檔」中的某個修正檔擴大了遊戲的記憶體 ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "（例如高於 1080p 的解析度修正檔）。請關閉它，改在「顯示 → 輸出解析度」中選擇解析度。",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "（例如高於 1080p 的解析度修正檔）。請關閉它，改在「顯示 → 解析度」中選擇解析度。",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "顯示卡的顯示記憶體不足。較低的輸出解析度或超解析度預設組合（圖形）、 ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "較少的材質或模型模組，以及關閉其他程式（瀏覽器、錄影程式），都能騰出更多空間； ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "4-6 GB 的顯示卡請保持「為材質使用更多 VRAM」關閉。",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2}（{3} 個執行緒）· ",
   "{0} × {1} at {2} Hz": "{0} × {1}，{2} Hz",
   "display unknown": "未知的顯示器",
-  "Output resolution": "輸出解析度",
   "Quality preset": "畫質預設組合",
   "Frame rate": "畫格速率",
   "Object motion vectors": "物件運動向量",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "如果你自己做了連接埠轉發，或不想分享位址，請關閉；好友將透過你開放的連接埠、訪客代碼或 VPN 加入。",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "存檔將還原到 {0:d MMM yyyy, HH:mm}。",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "透過 IPv6、透過已在隊伍中的其他玩家，或在公開 BitTorrent 網路（種子軟體使用的 DHT）中碰面。",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} 份備份  ·  最新 {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} 份備份  ·  最新 {1:d MMM, HH:mm}",
+  "Resolution": "解析度"
 }

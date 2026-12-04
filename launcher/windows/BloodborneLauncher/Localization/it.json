@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "disattiva le mod per escluderle. Una riga \"Runtime: reading ... failed\" nel log indica il file.",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "Un frame è arrivato allo schermo fuori ordine (una race condition di temporizzazione nel motore; il frame pacing preciso la rende più probabile).",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "Il gioco ha esaurito il suo pool di memoria: una patch da Mod → Patch di terze parti aumenta la memoria del gioco ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "(ad esempio una patch di risoluzione sopra 1080p). Disattivala e scegli invece la risoluzione in Display → Risoluzione di output.",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "(ad esempio una patch di risoluzione sopra 1080p). Disattivala e scegli invece la risoluzione in Display → Risoluzione.",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "La scheda grafica ha esaurito la memoria video. Una risoluzione di output o un preset dell'upscaler più bassi (Grafica), ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "meno mod di texture o modelli e la chiusura di altri programmi (browser, registratori) le lasciano più spazio; ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "lascia disattivato \"Più VRAM per le texture\" sulle schede da 4-6 GB.",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2} ({3} thread) · ",
   "{0} × {1} at {2} Hz": "{0} × {1} a {2} Hz",
   "display unknown": "display sconosciuto",
-  "Output resolution": "Risoluzione di output",
   "Quality preset": "Preset di qualità",
   "Frame rate": "Frame rate",
   "Object motion vectors": "Vettori di movimento degli oggetti",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "Disattivala se inoltri la porta da solo o non vuoi condividere il tuo indirizzo; gli amici entrano allora dalla tua porta aperta, con un codice ospite o tramite una VPN.",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "I tuoi salvataggi tornano al {0:d MMM yyyy, HH:mm}. ",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "via IPv6, tramite un altro giocatore già nel gruppo, oppure incontrandosi sulla rete BitTorrent pubblica (la DHT che usano i programmi torrent). ",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} backup  ·  il più recente {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} backup  ·  il più recente {1:d MMM, HH:mm}",
+  "Resolution": "Risoluzione"
 }

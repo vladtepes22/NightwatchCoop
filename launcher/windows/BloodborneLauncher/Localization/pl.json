@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "wyłącz mody, aby je wykluczyć. Wiersz „Runtime: reading ... failed” w dzienniku wskazuje plik.",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "Klatka trafiła na ekran w złej kolejności (wyścig czasowy w silniku; Precyzyjne tempo klatek zwiększa ryzyko).",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "Grze zabrakło puli pamięci: łatka z Mody → Łatki zewnętrzne powiększa pamięć gry ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "(np. łatka rozdzielczości powyżej 1080p). Wyłącz ją i wybierz rozdzielczość w Ekran → Rozdzielczość wyjściowa.",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "(np. łatka rozdzielczości powyżej 1080p). Wyłącz ją i wybierz rozdzielczość w Ekran → Rozdzielczość.",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "Karcie graficznej zabrakło pamięci wideo. Niższa rozdzielczość wyjściowa lub preset upscalera (Grafika), ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "mniej modów tekstur i modeli oraz zamknięcie innych programów (przeglądarek, programów nagrywających) zostawią jej więcej miejsca; ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "na kartach z 4-6 GB nie włączaj „Więcej VRAM na tekstury”.",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2} (wątki: {3}) · ",
   "{0} × {1} at {2} Hz": "{0} × {1} przy {2} Hz",
   "display unknown": "nieznany ekran",
-  "Output resolution": "Rozdzielczość wyjściowa",
   "Quality preset": "Preset jakości",
   "Frame rate": "Liczba klatek",
   "Object motion vectors": "Wektory ruchu obiektów",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "Wyłącz, jeśli sam przekierowujesz port albo nie chcesz udostępniać adresu; znajomi dołączą wtedy przez twój otwarty port, kod gościa lub VPN.",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "Twoje zapisy wrócą do stanu z {0:d MMM yyyy, HH:mm}. ",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "przez IPv6, przez innego gracza, który już jest w drużynie, albo spotykając się w publicznej sieci BitTorrent (DHT, z którego korzystają programy torrent). ",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "Kopie: {0}  ·  najnowsza {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "Kopie: {0}  ·  najnowsza {1:d MMM, HH:mm}",
+  "Resolution": "Rozdzielczość"
 }

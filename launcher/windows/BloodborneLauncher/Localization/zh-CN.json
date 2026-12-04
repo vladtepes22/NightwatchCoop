@@ -217,7 +217,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "关闭模组以排除模组影响。日志中的“Runtime: reading ... failed”行会指出出错文件。",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "画面帧未按顺序显示（引擎发生时序竞争；开启“精确帧节奏”后更容易出现）。",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "游戏内存池已耗尽：模组 → 第三方补丁中的某个补丁扩大了游戏的内存占用",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "（例如将分辨率提高到 1080p 以上的补丁）。请关闭该补丁，改在显示 → 输出分辨率中设置分辨率。",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "（例如将分辨率提高到 1080p 以上的补丁）。请关闭该补丁，改在显示 → 分辨率中设置分辨率。",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "显卡显存不足。降低输出分辨率或升频预设（图形），",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "减少纹理或模型模组，并关闭其他程序（浏览器、录制软件），都能腾出更多显存；",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "显存为 4–6 GB 的显卡请关闭“为纹理使用更多显存”。",
@@ -262,7 +262,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2}（{3} 个线程）·",
   "{0} × {1} at {2} Hz": "{0} × {1}，{2} Hz",
   "display unknown": "显示设备未知",
-  "Output resolution": "输出分辨率",
   "Quality preset": "画质预设",
   "Frame rate": "帧率",
   "Object motion vectors": "物体运动矢量",
@@ -3058,5 +3057,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "如果你自己做了端口转发，或不想共享地址，请关闭；好友将通过你开放的端口、访客代码或 VPN 加入。",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "存档将恢复到 {0:d MMM yyyy, HH:mm}。",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "通过 IPv6、通过已在队伍中的其他玩家，或在公共 BitTorrent 网络（种子软件使用的 DHT）中碰面。",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} 份备份  ·  最新 {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} 份备份  ·  最新 {1:d MMM, HH:mm}",
+  "Resolution": "分辨率"
 }

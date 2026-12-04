@@ -91,7 +91,7 @@ namespace BloodborneLauncher.Core
             // it a moment later ("writing address 0").
             if (Has("the game's memory pool is full"))
                 return L.T("The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ") +
-                       L.T("(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.");
+                       L.T("(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.");
             // Windows refused the game memory for two minutes (win32_memory.c, exit 76), or an engine
             // thread's allocation failed (bad_alloc): the PC's commit (RAM plus page file) ran out.
             if (Has("Runtime: FATAL: Windows cannot commit") || Has("uncaught C++ exception St9bad_alloc"))

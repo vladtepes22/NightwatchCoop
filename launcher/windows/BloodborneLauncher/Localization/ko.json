@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "모드를 꺼서 원인에서 배제하세요. 로그의 \"Runtime: reading ... failed\" 줄에 해당 파일이 나와 있습니다.",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "프레임이 순서가 뒤바뀐 채 화면에 표시되었습니다(엔진의 타이밍 경합. 정밀 프레임 페이싱에서 더 자주 발생).",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "게임의 메모리 풀이 부족해졌습니다. 모드 → 서드파티 패치의 패치가 게임 메모리를 늘립니다 ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "(예: 1080p 초과 해상도 패치). 패치를 끄고 대신 디스플레이 → 출력 해상도에서 해상도를 선택하세요.",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "(예: 1080p 초과 해상도 패치). 패치를 끄고 대신 디스플레이 → 해상도에서 해상도를 선택하세요.",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "그래픽 카드의 비디오 메모리가 부족해졌습니다. 더 낮은 출력 해상도나 업스케일러 프리셋(그래픽), ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "텍스처나 모델 모드 줄이기, 다른 프로그램(브라우저, 녹화 프로그램) 닫기로 여유 공간을 확보할 수 있습니다. ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "4~6 GB 카드에서는 \"텍스처에 VRAM 더 사용\"을 끈 상태로 두세요.",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2}({3}스레드) · ",
   "{0} × {1} at {2} Hz": "{0} × {1}, {2} Hz",
   "display unknown": "디스플레이 알 수 없음",
-  "Output resolution": "출력 해상도",
   "Quality preset": "품질 프리셋",
   "Frame rate": "프레임 레이트",
   "Object motion vectors": "오브젝트 모션 벡터",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "포트를 직접 포워딩하거나 주소를 공유하고 싶지 않다면 끄세요. 그러면 친구는 열린 포트, 게스트 코드 또는 VPN으로 참가합니다.",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "세이브가 {0:d MMM yyyy, HH:mm} 상태로 돌아갑니다. ",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "IPv6, 이미 파티에 있는 다른 플레이어를 거치거나, 공개 BitTorrent 네트워크(토렌트 앱이 쓰는 DHT)에서 만나는 방법. ",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "백업 {0}개  ·  최신 {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "백업 {0}개  ·  최신 {1:d MMM, HH:mm}",
+  "Resolution": "해상도"
 }

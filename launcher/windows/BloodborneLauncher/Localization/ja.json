@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "Mod をオフにして原因から除外してください。ログ内の \"Runtime: reading ... failed\" の行に該当ファイル名が記載されています。",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "フレームが順序どおりに画面に表示されませんでした (エンジン内のタイミング競合。「精密なフレームペーシング」を使用すると起こりやすくなります)。",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "ゲームのメモリプールが不足しました: Mod → サードパーティ製パッチのいずれかがゲームのメモリを拡大しています ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "(例: 1080p を超える解像度パッチ)。それをオフにして、代わりにディスプレイ → 出力解像度で解像度を選択してください。",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "(例: 1080p を超える解像度パッチ)。それをオフにして、代わりにディスプレイ → 解像度で解像度を選択してください。",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "グラフィックカードのビデオメモリが不足しました。出力解像度やアップスケーラープリセットを下げる (グラフィック)、 ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "テクスチャやモデルの Mod を減らす、ほかのプログラム (ブラウザー、録画ソフト) を閉じる、といった方法で余裕ができます。 ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "VRAM が 4～6 GB のカードでは「テクスチャに VRAM をより多く使用」をオフのままにしてください。",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2} ({3} スレッド) · ",
   "{0} × {1} at {2} Hz": "{0} × {1}、{2} Hz",
   "display unknown": "ディスプレイ不明",
-  "Output resolution": "出力解像度",
   "Quality preset": "画質プリセット",
   "Frame rate": "フレームレート",
   "Object motion vectors": "オブジェクトのモーションベクター",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "ポートを自分で開放している場合や、アドレスを共有したくない場合はオフにしてください。フレンドは開いたポート、ゲストコード、またはVPNで参加します。",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "セーブデータを {0:d MMM yyyy, HH:mm} の状態に戻します。",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "IPv6、すでにパーティーにいる別のプレイヤー経由、または公開BitTorrentネットワーク（トレントアプリが使うDHT）での待ち合わせ。",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "バックアップ{0}件  ·  最新 {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "バックアップ{0}件  ·  最新 {1:d MMM, HH:mm}",
+  "Resolution": "解像度"
 }

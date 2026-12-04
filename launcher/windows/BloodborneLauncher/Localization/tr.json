@@ -226,7 +226,7 @@
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "olasılığı elemek için Modları kapatın. Günlükteki \"Runtime: reading ... failed\" satırı dosyanın adını verir.",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "Bir kare ekrana sırasız ulaştı (motorda bir zamanlama yarışı; Hassas kare zamanlaması bunu daha olası kılar).",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "Oyunun bellek havuzu tükendi: Modlar → Üçüncü taraf yamalar içindeki bir yama oyunun belleğini büyütüyor ",
-  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Output resolution instead.": "(örneğin 1080p üzeri bir çözünürlük yaması). Onu kapatın ve çözünürlüğü bunun yerine Ekran → Çıkış çözünürlüğü'nden seçin.",
+  "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "(örneğin 1080p üzeri bir çözünürlük yaması). Onu kapatın ve çözünürlüğü bunun yerine Ekran → Çözünürlük'ten seçin.",
   "The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ": "Ekran kartının video belleği tükendi. Daha düşük bir çıkış çözünürlüğü veya ölçekleyici ön ayarı (Grafik), ",
   "fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ": "daha az doku veya model modu ve diğer programları (tarayıcılar, kayıt yazılımları) kapatmak ona daha fazla yer bırakır; ",
   "keep \"Use more VRAM for textures\" off on cards with 4-6 GB.": "4-6 GB kartlarda \"Dokular için daha fazla VRAM kullan\" seçeneğini kapalı tutun.",
@@ -271,7 +271,6 @@
   "{0}{1} · {2} ({3} threads) · ": "{0}{1} · {2} ({3} iş parçacığı) · ",
   "{0} × {1} at {2} Hz": "{0} × {1}, {2} Hz",
   "display unknown": "ekran bilinmiyor",
-  "Output resolution": "Çıkış çözünürlüğü",
   "Quality preset": "Kalite ön ayarı",
   "Frame rate": "Kare hızı",
   "Object motion vectors": "Nesne hareket vektörleri",
@@ -3057,5 +3056,6 @@
   "Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN.": "Portunu kendin yönlendiriyorsan ya da adresini paylaşmak istemiyorsan kapat; arkadaşların o zaman açık portun, bir misafir kodu ya da VPN ile katılır.",
   "Your saves go back to {0:d MMM yyyy, HH:mm}. ": "Kayıtların {0:d MMM yyyy, HH:mm} haline döner. ",
   "over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ": "IPv6 üzerinden, grupta zaten olan başka bir oyuncu aracılığıyla ya da herkese açık BitTorrent ağında (torrent uygulamalarının kullandığı DHT) buluşarak. ",
-  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} yedek  ·  en yenisi {1:d MMM, HH:mm}"
+  "{0} backups  ·  newest {1:d MMM, HH:mm}": "{0} yedek  ·  en yenisi {1:d MMM, HH:mm}",
+  "Resolution": "Çözünürlük"
 }
