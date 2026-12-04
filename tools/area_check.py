@@ -126,7 +126,8 @@ def bbhost_tour(places, settle, window, passes=1):
     lines = [f'# Nightwatch area check for bbhost: {len(places)} places x {passes}']
     for _ in range(passes):
         for p in places:
-            lines.append(' '.join([f"travel {p['return_point']} {place_block(p)} {p['id']}"] + [str(f) for f in p['flags']]))
+            if p['return_point']:  # 0: no travel, the save's own spot
+                lines.append(' '.join([f"travel {p['return_point']} {place_block(p)} {p['id']}"] + [str(f) for f in p['flags']]))
             v = place_view(p)
             if v:
                 lines.append('warp %s:view %.3f %.3f %.3f %.4f 1.0' % (p['id'], *v))
