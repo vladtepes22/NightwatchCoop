@@ -173,8 +173,6 @@ public sealed partial class PlayPage : LauncherPage
             () => S.Str("party_code"), v => { S.Set("party_code", v); SyncSharedRows(); }, byCode);
         _joinPassword = PasswordRow(byCode, () => S.JoinPassword(S.Str("party_code")), v => S.SetJoinPassword(S.Str("party_code"), v),
             L.T("Enter the host's party password if needed."), L.T("Password (optional)"));
-        Add(Card(SymbolRegular.Link24, L.T("Join by code or address"), null,
-            SmallButton(L.T("Join party"), SymbolRegular.Link24, async (_, _) => await StartJoin()), out _), byCode);
 
         var network = Fold(L.T("Advanced networking and troubleshooting"), InParty);
         _vpnPick = new System.Windows.Controls.ComboBox { Width = 220, VerticalAlignment = VerticalAlignment.Center };
@@ -1402,7 +1400,7 @@ public sealed partial class PlayPage : LauncherPage
         var (nets, tailscale) = PartyDiscovery.Networks(_adapters);
         var line = nets.Count > 0 ? L.T("Listening on ") + string.Join(", ", nets.Select(n => n == "LAN" ? L.T("Local network") : n))
                                   : L.T("No VPN or local network to listen on.");
-        return tailscale ? line + "\n" + L.T("Parties on Tailscale are not listed: paste the host's address under Join by code or address.") : line;
+        return tailscale ? line + "\n" + L.T("Parties on Tailscale are not listed: paste the host's address under Join by host code or address.") : line;
     }
 
     /// <summary>Listens while the page is shown in Join mode; stops otherwise (the thread ends within half a second).</summary>
@@ -1678,7 +1676,6 @@ public sealed partial class PlayPage : LauncherPage
     private async Task StartJoin()
     {
         if (Ws.Game.Running) { Prompt.Tell(L.T("Party"), L.T("Restart the game to join the party.")); return; }
-        if (string.IsNullOrWhiteSpace(_codeBox.Text)) { Prompt.Tell(L.T("Party"), L.T("Enter the host's code or address first.")); return; }
         await MainWindow.Instance!.PlayOrStopAsync();
     }
 
