@@ -436,6 +436,8 @@ public sealed partial class PlayPage : LauncherPage
     /// <summary>Solo, Host or Join picked beside the Play button.</summary>
     private void ModeChanged()
     {
+        // Picking Host or Join opens the Party tab (Solo shows only Saves, so it would stay there).
+        if (InParty(S.Str("party_mode"))) s_tab = 0;
         ShowMode();
         RunCheck();
         UpdateRunning();
