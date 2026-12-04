@@ -42,12 +42,13 @@ public sealed partial class PlayPage
         _play = new Button
         {
             Appearance = ControlAppearance.Primary,
-            Content = ModeVerb(),
+            Content = PlayLabel(),
             Icon = Icon(SymbolRegular.Play24),
             Padding = new Thickness(40, 13, 40, 13),
             FontSize = 17,
             FontWeight = FontWeights.SemiBold,
         };
+        ShowPlayLabel(ModeVerb());
         _play.Click += async (_, _) => await MainWindow.Instance!.PlayOrStopAsync();
         // Solo, Host or Join: the party mode (party_mode), which also decides what the tabs below show.
         var mode = new Segmented(new[] { new Choice(L.T("Solo"), ""), new Choice(L.T("Host"), "host"), new Choice(L.T("Join"), "join") })
@@ -288,6 +289,22 @@ public sealed partial class PlayPage
     }
 
     /// <summary>The Play button's word for the mode picked beside it: Play, Host or Join.</summary>
+    /// <summary>The button's text: all its words stacked in one cell, only one shown, so the button keeps the
+    /// width of the longest word in this language and does not change size between Play, Host, Join and Stop.</summary>
+    private static Grid PlayLabel()
+    {
+        var cell = new Grid();
+        foreach (var word in new[] { L.T("Play"), L.T("Host"), L.T("Join"), L.T("Stop") })
+            cell.Children.Add(new TextBlock { Text = word, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Hidden });
+        return cell;
+    }
+
+    private void ShowPlayLabel(string word)
+    {
+        foreach (TextBlock label in ((Grid)_play.Content).Children)
+            label.Visibility = label.Text == word ? Visibility.Visible : Visibility.Hidden;
+    }
+
     private static string ModeVerb() => S.Str("party_mode") switch { "host" => L.T("Host"), "join" => L.T("Join"), _ => L.T("Play") };
 
     public void UpdateRunning()
@@ -298,7 +315,7 @@ public sealed partial class PlayPage
             _mapSawRunning = game.Running;
             ShowMap();  // its text says whether the game is running
         }
-        _play.Content = game.Running ? L.T("Stop") : ModeVerb();
+        ShowPlayLabel(game.Running ? L.T("Stop") : ModeVerb());
         _play.Icon = Icon(game.Running ? SymbolRegular.Stop24 : SymbolRegular.Play24);
         _play.Appearance = game.Running ? ControlAppearance.Danger : ControlAppearance.Primary;
 
