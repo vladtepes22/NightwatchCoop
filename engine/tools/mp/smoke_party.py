@@ -387,9 +387,8 @@ RULES_PAGES = [
     # (My party: ...), in the System menu's order.
     # 0.7.5: host over a VPN (a game dropdown, Auto by default: the walk checks it is listed on host and
     # guest; the change is the relay toggle, a dropdown needs Cross / Down / Cross)
-    ("Party network", ["Network", "Find via public DHT", "Relay for members", "IPv6", "Join via a member",
-                       "Host over a VPN"],
-     ("Relay for members", "down/down/", "left", "Off", "right", "party_member_relay=0", "party_member_relay=1", None)),
+    ("Party network", ["Network", "Easier connection", "Host over a VPN"],
+     ("Easier connection", "down/", "left", "Off", "right", "party_easy_connect=0", "party_easy_connect=1", None)),
     # 0.7.8: the host's opt-ins to join without a code, and to be invaded (a guest sees one "Host's access" line)
     ("Party access", ["Nightwatch VPN lobby", "Open party (no password)", "Allow invaders", "Any level can join", "Max invaders", "Host's access"],
      ("Open party (no password)", "down/", "right", "On", "left", "party_open=1", "party_open=0", None)),
@@ -456,7 +455,7 @@ RULES_INI_RESET = ["party_chat", "party_rot", "party_guest_revive_inplace", "par
                    "party_kill_record", "party_gather", "party_travel_vote", "party_covenant_per_player",
                    "party_npc_mirror", "party_key_view", "party_key_items_summoned", "party_rot_cleanse_boss",
                    "party_rot_cleanse_killer", "party_rot_cleanse_echoes", "party_npc_fights", "party_open_world",
-                   "party_toasts", "party_any_kidnap", "party_level_sync", "party_phantom_hp", "party_pvp_full_hp", "party_boss_drops", "party_vpn", "party_member_relay", "party_conn_warnings", "party_item_notices", "party_boss_share", "party_vpn_lobby", "party_open", "party_open_any_level", "party_splitscreen", "party_messages", "party_stay", "settings_rev"]
+                   "party_toasts", "party_any_kidnap", "party_level_sync", "party_phantom_hp", "party_pvp_full_hp", "party_boss_drops", "party_vpn", "party_easy_connect", "party_conn_warnings", "party_item_notices", "party_boss_share", "party_vpn_lobby", "party_open", "party_open_any_level", "party_splitscreen", "party_messages", "party_stay", "settings_rev"]
 
 
 def rules_walk_to_first():

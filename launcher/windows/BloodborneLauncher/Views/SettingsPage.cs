@@ -33,6 +33,7 @@ namespace BloodborneLauncher.Views
                 L.Languages.Select(l => new Choice(l.Name, l.Code)).ToArray(),
                 () => S.Str("ui_language"), v => S.Set("ui_language", v), changed: () =>
                 {
+                    Ws.SyncMenuLanguage();
                     Ws.SaveNow();
                     if (Prompt.Confirm(L.T("Change language"), L.T("Restart the launcher to apply the language."), L.T("Restart now"))) Restart();
                 });

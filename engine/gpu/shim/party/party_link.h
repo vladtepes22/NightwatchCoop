@@ -337,7 +337,7 @@ UdpFallbackSocket udp_fallback_socket(bool external_transport, double heard_on_p
 // so the text says to wait for it, not the NAT advice (playtest 1: "behind a NAT: it needs your
 // guest code" while the host was only relaunching). `since_host_gone_s` < 0: never connected.
 constexpr double kHostBackWaitS = 60.0;
-// `auto_punch`: the guest's DHT rendezvous is on (else: send the guest code or turn it on on both PCs).
+// `auto_punch`: the guest's DHT rendezvous is on (Easier connection; else: send the guest code or use a VPN).
 std::string host_no_answer_hint(double since_host_gone_s, bool auto_punch = false);
 // A9: is an installed hook's name a diagnostic (log / probe / trace / test), not a gameplay patch?
 bool diagnostic_hook_name(const std::string& name);

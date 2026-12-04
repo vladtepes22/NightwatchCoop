@@ -23,7 +23,7 @@ internal static class UiRender
                 foreach (var (mode, name) in new[] { ("host", "host"), ("join", "join"), ("", "single") })
                 {
                     BloodborneLauncher.Core.Workspace.Current.Settings.Set("party_mode", mode);
-                    var page = new SeamlessPage();
+                    var page = new PlayPage();
                     page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                     var scroll = (ScrollViewer)page.Content;
                     page.Content = null;
@@ -82,7 +82,7 @@ internal static class UiRender
                 });
                 var settings = BloodborneLauncher.Core.Workspace.Current.Settings;
                 settings.Set("party_mode", "host");
-                foreach (var (theme, pageType) in new[] { ("default", typeof(SeamlessPage)), ("eldritch", typeof(SeamlessPage)),
+                foreach (var (theme, pageType) in new[] { ("default", typeof(PlayPage)), ("eldritch", typeof(PlayPage)),
                              ("eldritch", typeof(PlayPage)), ("eldritch", typeof(TrophiesPage)) })
                 {
                     settings.Set("ui_theme", theme);

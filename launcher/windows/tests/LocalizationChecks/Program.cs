@@ -64,7 +64,8 @@ var value = 12.5;
 Require(Localization.F($"Unknown format {value:0.0}") == "Unknown format 12,5", "Formatting must retain the current culture");
 Require(Localization.F($"There is already a profile called {"测试玩家"}.").Contains("测试玩家"), "Dynamic Unicode text was lost");
 
-Require(Choices.MenuLanguages.Count(c => c.Value == "zh_CN") == 1, "Chinese menu code missing or duplicated");
+Require(Choices.MenuLanguage("zh-CN") == "zh_CN" && Choices.MenuLanguage("pt-BR") == "pt_BR" && Choices.MenuLanguage("de") == "de" &&
+        Choices.MenuLanguage("ja") == "en" && Choices.MenuLanguage("zh-TW") == "en", "In-game menu language from the launcher's changed");
 Require(Choices.GameLanguages.Select(c => c.Value).SequenceEqual(new[] { "1", "8", "0", "2", "3", "4", "5", "17" }), "Game language values changed");
 Require(InputMap.SdlKeyName(Key.Left) == "Left" && InputMap.SdlKeyName(Key.Return) == "Return", "Keyboard protocol names were translated");
 Require(InputMap.Controls.Single(c => c.Name == "switch_right").Default == "Right", "Default keyboard binding was translated");

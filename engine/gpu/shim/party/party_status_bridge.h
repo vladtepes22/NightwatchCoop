@@ -165,7 +165,6 @@ struct Actions {
     std::function<int()> rejoin;  // 0 link up, 1 reconnecting now, 2 a fresh link, -1 nothing to do
     std::function<bool(const std::string&)> kick;
     std::function<int(const std::string&)> add_guest_code;  // valid codes added (host)
-    std::function<int(const std::string&)> add_relay_code;  // members to relay through (guest; F2 0.7.1)
     /// Guest Leave while summoned: the game's own session leave first (main thread), so the game
     /// sends the guest home itself instead of noticing a dead session ("Session lost" dialog).
     std::function<bool()> leave_session;

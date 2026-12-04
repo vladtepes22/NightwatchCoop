@@ -30,7 +30,7 @@ and everyone's save keeps the progress. Free and open source. Needs your own gam
 - **Faster loading.** Shorter loading screens and fades, and an optional one-time conversion of your
   game files (Engine page) that loads them faster still.
 - **An in-game map**, made from your own game files (see [The map](#the-map)).
-- **Splitscreen** on one PC through Nucleus Co-op: Co-op tab → Splitscreen mode gives each window a
+- **Splitscreen** on one PC through Nucleus Co-op: Play page → Splitscreen mode gives each window a
   compass-only party HUD, no name tags and errors-only party messages.
 - **Save editor** for single-player and party saves (stats, echoes, insight, items, weapons, armour,
   flags), with automatic backups.
@@ -87,12 +87,12 @@ anything that differs from Windows. The map generator may not work under Proton 
 ## Co-op in four steps
 
 1. Everyone installs this release ([Install](#install)) and starts `Nightwatch Co-op.exe`.
-2. **Host:** Co-op tab → **Mode: Host**, connect to Nightwatch VPN, pick the **Player limit** → **Play**. 
-3. **Friends:** Co-op tab → **Mode: Join** → connect to Nightwatch VPN and join your friends using the lobby browser.
+2. **Host:** Play page → **Host** (beside the button), connect to Nightwatch VPN, pick the **Player limit** → **Host**.
+3. **Friends:** Play page → **Join** → connect to Nightwatch VPN and join your friends using the lobby browser.
 4. Continue a character and you appear next to the host (a new character plays its own prologue
    first, then joins by itself).
 
-Can't connect? The host's **Network line** (Co-op tab) says why: see
+Can't connect? The host's **Network line** (Play page) says why: see
 [If friends can't connect](#if-friends-cant-connect).
 
 **Guides:** [Install](#install) · [The map](#the-map) · [Host a game](#host-a-game) ·
@@ -136,12 +136,12 @@ have no map.
    - **Player limit:** how many players.
    - **Password (optional):** it keeps strangers out. Without one, anyone who sees the party can join;
      with **Show my party in the lobby browser** off, only people with your code can.
-   - Leave **UPnP** on: it asks your router to open the party port (9307) for you, if you want to play over internet 
-     instead of Nightwatch VPN
-2. Press **Play** on the main page. Allow the Windows Firewall prompt the first time.
-   If friends still cannot connect, press **Fix firewall issues** on the Co-op tab.
+   - UPnP is always on: it asks your router to open the party port (9307) for you, if you play over the internet
+     instead of Nightwatch VPN. **Easier connection** (on by default) tries other routes when that fails.
+2. Press **Host** on the Play page. Allow the Windows Firewall prompt the first time.
+   If friends still cannot connect, press **Fix firewall issues** on the Play page.
 3. Load a save, or start one, as usual.
-4. Copy your code: **Copy Internet code** on the launcher's Co-op tab, or in the game
+4. Copy your code: **Copy Internet code** on the launcher's Play page, or in the game
    **System → Party → Copy Internet code** if playing over Internet, and send it to your friends.
 
 The code stays the same in later sessions.
@@ -163,7 +163,7 @@ by itself; until then a joining player shows as "joining" or "Prologue".
 
 Only the **host** needs a reachable port; guests never do. Try these in order:
 
-1. **Check the Network line** on the host's Co-op page while the game runs: it says whether
+1. **Check the Network line** on the host's Play page while the game runs: it says whether
    the port is open, and why not.
 2. **Open the port:** in the host's router, allow UPnP for the host PC, or forward **9307, TCP and
    UDP**, to it. Then restart the game.
@@ -173,14 +173,14 @@ Only the **host** needs a reachable port; guests never do. Try these in order:
 
 Nightwatch Online is an optional, private network for co-op. It is an [OpenVPN](https://openvpn.net)
 network run for this project: the launcher installs OpenVPN once (one Windows administrator prompt),
-and **Connect** on the Co-op tab joins the network. Hosts and guests then reach each other without
+and **Connect** on the Play page joins the network. Hosts and guests then reach each other without
 any port forwarding, and the hosts of the network show up in the Join list.
 
 - **Optional.** The party type **UPnP/VPN/LAN** needs none of it. Nothing connects until you press
   Connect, and closing the launcher ends the connection.
 - **Idle.** With the launcher in the background and no game running for 10 minutes, the connection
-  drops, and it comes back when you return to the launcher, open Co-op or press Play. Turn this off
-  on the Co-op tab. If you press Disconnect, it stays off until you press Connect.
+  drops, and it comes back when you return to the launcher, pick Host or Join, or press Play. If you
+  press Disconnect, it stays off until you press Connect.
 - **No account.** The launcher makes a private key on your PC (kept encrypted for your Windows user,
   never sent) and asks the server for a certificate that lasts a few days and renews itself.
 - **What we can see:** that a certificate is in use, your public IP address while connected, and
@@ -188,14 +188,14 @@ any port forwarding, and the hosts of the network show up in the Join list.
   so other players on the network cannot join or read it.
 - **What it cannot do:** the network's firewall lets players reach each other only on the party port
   and with ping, so another player cannot reach the rest of your PC through it.
-- **Removing it.** **Uninstall**, next to Connect on the Co-op tab, removes OpenVPN and its network
+- **Removing it.** **Uninstall**, next to Connect on the Play page, removes OpenVPN and its network
   components (one Windows administrator prompt). Your private key stays on your PC for a later
   install. An OpenVPN you installed yourself is left alone; remove that one in Windows Settings.
 
 ### On Linux and Steam Deck (Proton)
 
 OpenVPN's Windows drivers cannot load under Wine, so there the tunnel is
-[NetworkManager](https://networkmanager.dev)'s OpenVPN. **Install** (or **Connect**) on the Co-op tab
+[NetworkManager](https://networkmanager.dev)'s OpenVPN. **Install** (or **Connect**) on the Play page
 makes your key as usual and writes it, with the profile, to `~/.local/share/nightwatch-vpn`; a helper
 script (`nightwatch-vpn-linux.sh`, written beside the files) adds one NetworkManager connection called
 **Nightwatch** and starts and stops it. The launcher runs the script itself from inside Proton. What you may
@@ -225,7 +225,7 @@ In your `NightwatchCoop` folder:
 | Automatic party save backups | `user\save_backups\` |
 
 To keep playing a character from another install, copy its `user\savedata` folder into this one's
-`user\`. The Co-op page can copy your single-player saves into the party saves (the old party
+`user\`. The Play page can copy your single-player saves into the party saves (the old party
 saves are backed up first), check the party saves after a session, and undo the last session.
 
 ## Reporting a bug

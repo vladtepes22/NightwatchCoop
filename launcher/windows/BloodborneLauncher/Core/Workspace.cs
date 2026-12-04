@@ -242,6 +242,9 @@ namespace BloodborneLauncher.Core
             _saveTimer.Start();
         }
 
+        /// <summary>The in-game settings menu speaks the launcher's language (Choices.MenuLanguage).</summary>
+        public void SyncMenuLanguage() => Ini.Set("menu_language", Choices.MenuLanguage(Settings.Str("ui_language")));
+
         public void SaveNow()
         {
             _saveTimer?.Stop();
@@ -324,6 +327,7 @@ namespace BloodborneLauncher.Core
 
         public string? StartGame()
         {
+            SyncMenuLanguage();
             SaveNow();
             OutputLines.Clear();
             OutputCleared?.Invoke();

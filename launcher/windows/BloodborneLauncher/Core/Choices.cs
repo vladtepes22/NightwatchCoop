@@ -250,19 +250,15 @@
             new(L.T("Off"), "off", L.T("The menu never opens; settings stay in the launcher and the game's PC menus")),
         };
 
-        /// <summary>The port's in-game settings menu (Insert / L3+R3).</summary>
-        public static readonly Choice[] MenuLanguages =
+        /// <summary>The language of the port's in-game settings menu (Insert / L3+R3; bbport.ini menu_language) for a
+        /// launcher language (ui_language): the same one where the menu has it (engine bbport_settings.cpp
+        /// MenuLanguageCodes), else English. There is no separate choice for it.</summary>
+        public static string MenuLanguage(string uiLanguage) => uiLanguage switch
         {
-            new("简体中文", "zh_CN"),
-            new("English", "en"),
-            new("Español", "es"),
-            new("Português (Brasil)", "pt_BR"),
-            new("Français", "fr"),
-            new("Deutsch", "de"),
-            new("Italiano", "it"),
-            new("Polski", "pl"),
-            new("Türkçe", "tr"),
-            new("Русский", "ru"),
+            "pt-BR" => "pt_BR",
+            "zh-CN" => "zh_CN",
+            "de" or "es" or "fr" or "it" or "pl" or "tr" or "ru" => uiLanguage,
+            _ => "en",
         };
 
         public static readonly Choice[] PresentModes =

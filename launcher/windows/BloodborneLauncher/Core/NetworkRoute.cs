@@ -301,6 +301,39 @@ public static class NetworkRoute
         return !physical && mask == 0xfffffc00u && VpnLobby.IsTunnelAddress(ip) && !IsVirtual(text) ? "OpenVPN " + text : text;
     }
 
+    /// <summary>This PC's stable global IPv6 address, chosen as the game chooses it (net_socket.cpp local_ipv6): an up
+    /// adapter that is not loopback, a tunnel or virtual; a preferred global address that is not Teredo (2001::/32) or
+    /// 6to4 (2002::/16); the longest preferred lifetime (the stable address, not a rotating temporary one), then the
+    /// longest valid lifetime. Null without one. Quick (no waiting): fine for a timer.</summary>
+    public static byte[]? StableIpv6()
+    {
+        byte[]? best = null;
+        long bestPref = 0, bestValid = 0;
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback
+                        or NetworkInterfaceType.Tunnel || IsVirtual(nic.Name)) continue;
+                foreach (var u in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (u.Address.AddressFamily != AddressFamily.InterNetworkV6 ||
+                        u.DuplicateAddressDetectionState != DuplicateAddressDetectionState.Preferred) continue;
+                    var b = u.Address.GetAddressBytes();
+                    if ((b[0] & 0xE0) != 0x20 || b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0 || b[0] == 0x20 && b[1] == 0x02)
+                        continue;
+                    var pref = u.AddressPreferredLifetime;
+                    var valid = u.AddressValidLifetime;
+                    if (pref == 0) continue;
+                    if (best == null || pref > bestPref || pref == bestPref && valid > bestValid)
+                        (best, bestPref, bestValid) = (b, pref, valid);
+                }
+            }
+        }
+        catch (Exception e) when (e is NetworkInformationException or InvalidOperationException or PlatformNotSupportedException) { }
+        return best;
+    }
+
     /// <summary>The up IPv4 adapters and local VPN evidence. May wait 2 s for counters and up to 4 s per vendor CLI:
     /// call it off the UI thread.</summary>
     public static List<NetAdapter> Enumerate()

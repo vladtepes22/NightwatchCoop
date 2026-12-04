@@ -21,7 +21,7 @@ target_include_directories(party-host-test PRIVATE shim/net shim ..)
 set_target_properties(party-host-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 add_executable(party-link-test EXCLUDE_FROM_ALL ../tests/test_party_link.cpp ${PARTY_LINK_SOURCES}
-    shim/net/net_stun.cpp shim/net/netsim.cpp third_party/monocypher/monocypher.c)
+    shim/net/net_stun.cpp shim/net/netsim.cpp third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
 
 target_compile_options(party-link-test PRIVATE -UNDEBUG -Wall -Wextra)
 
@@ -32,7 +32,7 @@ set_target_properties(party-link-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OF
 add_executable(party-nat-test EXCLUDE_FROM_ALL ../tests/test_party_nat.cpp ${PARTY_LINK_SOURCES}
     shim/party/party_rdv.cpp shim/party/party_netpath.cpp shim/net/party_route.cpp
     shim/net/party_udp.cpp shim/net/net_stun.cpp shim/net/netsim.cpp
-    third_party/monocypher/monocypher.c)
+    third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
 
 target_compile_options(party-nat-test PRIVATE -UNDEBUG -Wall -Wextra)
 
@@ -224,7 +224,7 @@ target_include_directories(party-desync-test PRIVATE shim)
 set_target_properties(party-desync-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 add_executable(party-host-harness EXCLUDE_FROM_ALL ../tests/party_host_harness.cpp ${PARTY_NET_SOURCES}
-    ${PARTY_LINK_SOURCES} third_party/monocypher/monocypher.c)
+    ${PARTY_LINK_SOURCES} third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
 
 target_compile_options(party-host-harness PRIVATE -UNDEBUG -Wall -Wextra)
 
@@ -254,7 +254,7 @@ target_include_directories(party-chalice-merge-test PRIVATE shim)
 set_target_properties(party-chalice-merge-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 add_executable(party-soak EXCLUDE_FROM_ALL ../tests/party_soak.cpp ${PARTY_NET_SOURCES} ${PARTY_LINK_SOURCES}
-    third_party/monocypher/monocypher.c)
+    third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
 
 target_compile_options(party-soak PRIVATE -UNDEBUG -Wall -Wextra)
 
@@ -282,7 +282,7 @@ target_include_directories(party-pvp-test PRIVATE shim)
 set_target_properties(party-pvp-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 add_executable(party-hud-test EXCLUDE_FROM_ALL ../tests/test_party_hud.cpp shim/party/party_hud.cpp
-    ${PARTY_LINK_SOURCES} shim/net/net_stun.cpp shim/net/netsim.cpp third_party/monocypher/monocypher.c)
+    ${PARTY_LINK_SOURCES} shim/net/net_stun.cpp shim/net/netsim.cpp third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
 
 target_compile_options(party-hud-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 
@@ -292,7 +292,7 @@ set_target_properties(party-hud-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
 
 add_executable(party-status-bridge-test EXCLUDE_FROM_ALL ../tests/test_party_status_bridge.cpp
     shim/party/party_status_bridge.cpp shim/party/party_status.cpp shim/party/party_async_io.cpp
-    ${PARTY_LINK_SOURCES} shim/net/net_stun.cpp shim/net/netsim.cpp third_party/monocypher/monocypher.c)
+    ${PARTY_LINK_SOURCES} shim/net/net_stun.cpp shim/net/netsim.cpp third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
 
 target_compile_definitions(party-status-bridge-test PRIVATE BB_PARTY_BRIDGE_NO_GAME)
 
@@ -412,7 +412,7 @@ target_include_directories(party-fourp-test PRIVATE shim)
 set_target_properties(party-fourp-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 set(PARTY_FUZZ_SOURCES ../tests/party_fuzz.cpp ${PARTY_NET_SOURCES} ${PARTY_LINK_SOURCES}
-    third_party/monocypher/monocypher.c shim/party/party_travel.cpp shim/party/party_story.cpp
+    third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c shim/party/party_travel.cpp shim/party/party_story.cpp
     shim/party/party_items.cpp shim/party/party_phantom.cpp shim/party/party_progress.cpp
     shim/party/party_guestsvc.cpp shim/party/party_worldact.cpp shim/party/party_balance_rules.cpp
     shim/party/party_chalice.cpp shim/party/party_droproll.cpp shim/party/party_dsummon.cpp

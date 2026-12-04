@@ -294,7 +294,7 @@ namespace BloodborneLauncher.Core
             // "Display (auto)"; 1920 x 1080 when the display is unknown.
             var output = ScreenWidth == 0 ? "1920x1080"
                 : Choices.OutputResolutions.Select(c => c.Value).FirstOrDefault(v => v == $"{ScreenWidth}x{ScreenHeight}") ?? "auto";
-            Ini(L.T("Output resolution"), "output_res", output, Choices.OutputResolutions, "1920x1080");
+            Ini(L.T("Resolution"), "output_res", output, Choices.OutputResolutions, "1920x1080");
 
             // How far below the output the game renders: more for bigger outputs and smaller GPUs.
             var height = Choices.OutputSize(output).H;
