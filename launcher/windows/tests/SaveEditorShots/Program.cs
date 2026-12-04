@@ -159,7 +159,7 @@ internal static class Program
             {
                 settings.Set("party_mode", state == "join" ? "join" : "host");
                 settings.Set("party_host_public", state == "host-public" ? "1" : "0");
-                var page = new SeamlessPage(state == "host-public");
+                var page = new PlayPage(state == "host-public");
                 // Sectionize without Loaded: no timers, listeners, VPN calls or windows.
                 typeof(LauncherPage).GetMethod("Sectionize", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, null);
                 var content = (UIElement)page.Content; page.Content = null;
@@ -173,13 +173,13 @@ internal static class Program
                 Render(root, 820, 700, 1, Path.Combine(output, "coop-" + look.Name + "-" + state + ".png"));
                 Require(!Directory.Exists(Path.Combine(output, "fixture-config")), "Preview wrote configuration");
             }
-            if (look.Name == looks[0].Name) { settings.Set("party_mode", "host"); settings.Set("party_host_public", "1"); PageShot(output, new SeamlessPage(true), "coop-tall-host", shade); }
+            if (look.Name == looks[0].Name) { settings.Set("party_mode", "host"); settings.Set("party_host_public", "1"); PageShot(output, new PlayPage(true), "coop-tall-host", shade); }
             if (look.Name == looks[0].Name)
                 // Each of the host's Co-op tabs, whole.
                 foreach (var (tab, name) in new[] { (1, "rules"), (2, "progress"), (3, "preferences"), (4, "saves") })
                 {
-                    var page = new SeamlessPage(true);
-                    typeof(SeamlessPage).GetMethod("ShowTab", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, new object[] { tab, false });
+                    var page = new PlayPage(true);
+                    typeof(PlayPage).GetMethod("ShowTab", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, new object[] { tab, false });
                     if (tab == 3)
                     {
                         var hud = Logical((DependencyObject)page.Content).OfType<SettingRow>().Single(r => r.Title == BloodborneLauncher.Core.Localization.T("Party HUD"));
@@ -510,7 +510,7 @@ internal static class Program
     {
         Environment.SetEnvironmentVariable("BB_PARTY_VPNLOBBY_ADDR", "127.0.0.1:1");
         settings.Set("party_mode", "join");
-        var page = new SeamlessPage(false);
+        var page = new PlayPage(false);
         var build = PartyDiscovery.BuildPrefix(Updater.ReleaseVersion()) + "fixture";
         LobbyGame Game(string name, int players, int max, bool password, string b, string mods = "") =>
             new() { Name = name, Players = players, Max = max, Password = password, Build = b, Own = false, Ip = 0x0a080001, Port = 1, Mods = mods };
@@ -521,10 +521,10 @@ internal static class Program
             Game("Nocturne host", 1, 3, false, build, "nocturne@9.9"), Game("Modded host", 1, 3, false, build, "mods:3f9a12c0") };
         poller.Answered = true;
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        typeof(SeamlessPage).GetField("_lobby", flags)!.SetValue(page, poller);
-        typeof(SeamlessPage).GetField("_lobbyOn", flags)!.SetValue(page, true);
-        typeof(SeamlessPage).GetMethod("RefreshLobby", flags)!.Invoke(page, null);
-        var list = (StackPanel)typeof(SeamlessPage).GetField("_lobbyList", flags)!.GetValue(page)!;
+        typeof(PlayPage).GetField("_lobby", flags)!.SetValue(page, poller);
+        typeof(PlayPage).GetField("_lobbyOn", flags)!.SetValue(page, true);
+        typeof(PlayPage).GetMethod("RefreshLobby", flags)!.Invoke(page, null);
+        var list = (StackPanel)typeof(PlayPage).GetField("_lobbyList", flags)!.GetValue(page)!;
         Require(list.Children.Count == 6, "Lobby rows missing");
         switch (System.Windows.LogicalTreeHelper.GetParent(list))
         {

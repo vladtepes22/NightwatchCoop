@@ -12,7 +12,9 @@ using MessageBoxResult = System.Windows.MessageBoxResult;
 
 namespace BloodborneLauncher.Views;
 
-public sealed class SeamlessPage : LauncherPage
+/// <summary>Play: the Play button with Solo / Host / Join (PlayPage.Game.cs), then the co-op tabs: Party, Rules, Progress,
+/// Preferences and Saves.</summary>
+public sealed partial class PlayPage : LauncherPage
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     /// Rows and group headers shown only in some modes ("" single player, "host", "join").
@@ -27,12 +29,13 @@ public sealed class SeamlessPage : LauncherPage
     private static bool Hosting(string mode) => mode == "host";
     private static bool Joining(string mode) => mode == "join";
 
-    public SeamlessPage() : this(null) { }
+    public PlayPage() : this(null) { }
 
-    internal SeamlessPage(bool? previewPublic) : base(L.T("Co-op"),
-        L.T("Play the campaign together with visy's seamless co-op. The host shares a party code; everyone uses the same build, gameplay mods and party size."))
+    internal PlayPage(bool? previewPublic) : base(L.T("Play"),
+        L.T("Start the game alone, host a party or join one. The host shares a party code; everyone uses the same build, gameplay mods and party size."))
     {
         _previewPublic = previewPublic;
+        _mode = BuildTop();
         _tabs = new Segmented(new[] { new Choice(L.T("Party"), "party"), new Choice(L.T("Rules"), "rules"),
             new Choice(L.T("Progress"), "progress"), new Choice(L.T("Preferences"), "preferences"),
             new Choice(L.T("Saves"), "saves") })
@@ -45,10 +48,7 @@ public sealed class SeamlessPage : LauncherPage
         Body.Children.Add(_tabs);
         foreach (var tab in _tabPages) Body.Children.Add(tab);
         Target = _tabPages[0];
-        Group(L.T("Party"));
-        _mode = SettingCombo(SymbolRegular.People24, L.T("Mode"), L.T("Host starts the party; Join connects to the host."),
-            new[] { new Choice(L.T("Single player"), ""), new Choice(L.T("Host"), "host"), new Choice(L.T("Join"), "join") }, "party_mode",
-            changed: () => { ShowMode(); RunCheck(); }, buttons: true);
+        _byMode.Add((Group(L.T("Party")), InParty));
         var party = Rows(InParty);
         var nameBox = TextRow(SymbolRegular.Person24, L.T("Your name"),
             L.T("1–16 letters, numbers, underscores or hyphens.") + " " + L.T("Nightwatch Online lists your party under this name."), L.T("Hunter"),
@@ -129,27 +129,14 @@ public sealed class SeamlessPage : LauncherPage
         ShowGameMode();
         ModsPage.SwitchChanged += ShowGameMode; // the choice while it downloads, then the result
         _privateCodes = Rows(m => Hosting(m) && !IsPublic);
-        _internetButton = SmallButton(L.T("Copy Internet code"), SymbolRegular.Copy24, (_, _) => { if (_internetCode.Length > 0) Copy(_internetCode); });
-        _lanButton = SmallButton(L.T("Copy LAN / VPN code"), SymbolRegular.Copy24, (_, _) => { if (_lanCode.Length > 0) Copy(_lanCode); });
+        // Each code on its own line beside its Copy button, as text that can be clicked (copies it) or selected.
+        var codes = new StackPanel();
+        codes.Children.Add(CodeLine(L.T("Copy Internet code"), out _internetButton, out _internetBox));
+        var lanLine = CodeLine(L.T("Copy LAN / VPN code"), out _lanButton, out _lanBox);
+        lanLine.Margin = new Thickness(0, 12, 0, 0);
+        codes.Children.Add(lanLine);
         Add(Card(SymbolRegular.Link24, L.T("Party codes"), L.T("UPnP uses the Internet code; a VPN or the local network uses the LAN / VPN code."),
-            Row(_internetButton, _lanButton), out _inviteHint, wide: true), _privateCodes);
-        // Kick player only while this host's game runs: there is no party to remove anyone from before (user, 4 Nov).
-        var kick = Rows(m => Hosting(m) && Ws.Game.Running);
-        Ws.GameStateChanged += () =>
-            kick.Visibility = Hosting(S.Str("party_mode")) && Ws.Game.Running ? Visibility.Visible : Visibility.Collapsed;
-        Add(Card(SymbolRegular.People24, L.T("Kick player"), L.T("Host only. Enter the member's exact party name."),
-            SmallButton(L.T("Choose member"), SymbolRegular.People24, (_, _) => {
-                var status = SeamlessSession.Read(S);
-                if (status?.role != "host") { Prompt.Tell(L.T("Party"), L.T("Only the host can remove members.")); return; }
-                var members = status.members.Where(m => !m.local).ToArray();
-                if (members.Length == 0) { Prompt.Tell(L.T("Party"), L.T("No remote members to remove.")); return; }
-                var choice = Prompt.Choose(L.T("Remove member"), L.T("Choose a member to disconnect."), members.Select(m => m.name).ToArray());
-                if (choice >= 0) {
-                    try { SeamlessSession.Command(S, "kick", members[choice].name); }
-                    catch (Exception e) { Prompt.Tell(L.T("Party"), e.Message); }
-                }
-            }), out _), kick);
-
+            codes, out _inviteHint, wide: true), _privateCodes);
         var found = Rows(Joining);
         _searchBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = L.T("Search parties"), Width = 200, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         _searchBox.TextChanged += (_, _) => { RefreshLobby(); RefreshParties(); };
@@ -196,24 +183,19 @@ public sealed class SeamlessPage : LauncherPage
             Ini.Set("party_vpn", label); Ws.SaveSoon(); UpdateRoute();
         };
         _vpnPickRow = Add(Card(SymbolRegular.Router24, L.T("VPN"), L.T("More than one VPN is up: the one friends are in."), _vpnPick, out _), Rows(Hosting, network));
-        if (NightwatchVpn.Shipped != null)
-            ToggleRow(SymbolRegular.Globe24, L.T("Disconnect the VPN when idle"),
-                L.T("After 10 minutes with the launcher in the background and no game running. It reconnects when you bring the launcher back, open Co-op or press Play."),
-                () => S.Bool("vpn_idle_disconnect"), v => S.Set("vpn_idle_disconnect", v), network);
         Add(Card(SymbolRegular.Info24, L.T("Last session and firewall"), null,
             Row(SmallButton(L.T("Check"), SymbolRegular.Info24, (_, _) => CheckConnection()),
                 SmallButton(L.T("Fix firewall"), SymbolRegular.Wrench24, (_, _) => FixFirewall())), out _), network);
         party = Rows(InParty, network);
         TextRow(SymbolRegular.Router24, L.T("Party port"), L.T("TCP and UDP. Default: 9307."), "9307", () => S.Str("party_port"), v => S.Set("party_port", v), party, width: 120);
-        ToggleRow(SymbolRegular.Router24, L.T("UPnP"), L.T("Map the host's port automatically."), () => SeamlessSettings.Flag(S, "party_upnp"), v => S.Set("party_upnp", v), Rows(Hosting, network));
-        party = Rows(InParty, network);
-        ToggleRow(SymbolRegular.Globe24, L.T("DHT rendezvous"), L.T("Optional NAT traversal through the public BitTorrent DHT. Enable on every PC to use it."),
-            () => Ini.Get("party_rendezvous", "0") == "1", v => Ini.Set("party_rendezvous", v ? "1" : "0"), party);
-        // Kept in bbport.ini like the game's System > Party network rows, so both show the same value.
-        ToggleRow(SymbolRegular.People24, L.T("Relay for party members"), L.T("A member that cannot reach the host joins through you (party members only, capped upload)."),
-            () => Ini.Get("party_member_relay", "1") == "1", v => Ini.Set("party_member_relay", v ? "1" : "0"), party);
-        ToggleRow(SymbolRegular.Globe24, L.T("IPv6"), L.T("Try IPv6 when both PCs have it. A host without an open port then puts its IPv6 address into the party code."),
-            () => Ini.Get("party_ipv6", "0") == "1", v => Ini.Set("party_ipv6", v ? "1" : "0"), party);
+        // One switch for every route that is tried when the direct one fails (IPv6, the public DHT, a member's relay);
+        // kept in bbport.ini like the game's System > Party network row, so both show the same value.
+        ToggleRow(SymbolRegular.Globe24, L.T("Easier connection"),
+            L.T("Helps friends reach you when your router blocks a direct connection. If joining the normal way fails, the game tries other routes: ") +
+            L.T("over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ") +
+            L.T("For that last one, your internet address is posted there for a moment, under a code only your party can work out. Nothing is shared while the normal way works. ") +
+            L.T("Turn it off if you forward your port yourself or don't want your address shared; friends then join through your open port, a guest code or a VPN."),
+            () => Ini.Get("party_easy_connect", "1") == "1", v => Ini.Set("party_easy_connect", v ? "1" : "0"), party);
         TextRow(SymbolRegular.Server24, L.T("STUN server"), L.T("Empty uses stun.l.google.com:19302. Use off to disable."), L.T("Default"),
             () => S.Str("party_stun"), v => S.Set("party_stun", v), party);
         host = Rows(Hosting, network);
@@ -222,7 +204,7 @@ public sealed class SeamlessPage : LauncherPage
         Add(Card(SymbolRegular.Link24, L.T("Connect a guest"), L.T("Host: copy the guest's BBG1 code first, then add it here."),
             SmallButton(L.T("Add copied guest code"), SymbolRegular.Link24, (_, _) => {
                 try {
-                    var code = Clipboard.GetText();
+                    var code = ClipboardText.Get(out var holder) ?? throw new InvalidOperationException(ClipboardText.Busy(holder, reading: true));
                     if (SeamlessSession.Read(S)?.role != "host" || code.Length > 3500 ||
                         !(code.Contains("BBG1", StringComparison.OrdinalIgnoreCase) || code.Contains("BBG6", StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidOperationException(L.T("Host a party and copy the guest's BBG1 connection code first."));
@@ -230,21 +212,9 @@ public sealed class SeamlessPage : LauncherPage
                 } catch (Exception e) { Prompt.Tell(L.T("Party"), e.Message); }
             }), out _), host);
         var join = Rows(Joining, network);
+        // The code while the game runs (party_status.json), beside its Copy button; the timer keeps it current.
         Add(Card(SymbolRegular.Link24, L.T("Guest connection code"), L.T("Guests can share this with a host when NAT prevents a direct connection."),
-            SmallButton(L.T("Copy guest code"), SymbolRegular.Copy24, (_, _) => {
-                var code = SeamlessSession.Read(S)?.guest_code;
-                if (string.IsNullOrEmpty(code)) Prompt.Tell(L.T("Party"), L.T("No guest connection code is available yet."));
-                else Copy(code);
-            }), out _), join);
-        Add(Card(SymbolRegular.Link24, L.T("Join through a member"), L.T("Guest: when the host cannot be reached but another member can, copy that member's guest code and add it here."),
-            SmallButton(L.T("Add copied member code"), SymbolRegular.Link24, (_, _) => {
-                try {
-                    var code = Clipboard.GetText();
-                    if (SeamlessSession.Read(S)?.role != "guest" || code.Length > 3500 || !code.Contains("BBG1", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException(L.T("Join a party and copy another member's BBG1 guest code first."));
-                    SeamlessSession.Command(S, "add_relay_code", code);
-                } catch (Exception e) { Prompt.Tell(L.T("Party"), e.Message); }
-            }), out _), join);
+            CodeLine(L.T("Copy guest code"), out _guestButton, out _guestBox), out _guestHint, wide: true), join);
 
         // Party rules as in the game's System > Party rules (visy 0.7.3), here by topic. Joining: the rules are the host's and
         // reach you on connect; the start-up rules a guest must match are taken from the host's refusal by the main window
@@ -358,7 +328,10 @@ public sealed class SeamlessPage : LauncherPage
         IniToggles(Under(keyView, party), ("party_key_items_summoned", L.T("Key items at once"), true));
         IniToggles(party, ("party_grant_bells", L.T("Grant co-op bells"), true));
 
+        // Saves: the saves folder and single-player backups (PlayPage.Game.cs), then the party's own saves.
         Target = _tabPages[4];
+        Group(L.T("Saves"));
+        BuildSaves();
         Group(L.T("Party saves"));
         Target.Children.Add(Text(L.T("Seamless play uses its own savedata_party folder. Automatic snapshots keep single-player and party progress recoverable."), "Faint"));
         ComboRow(SymbolRegular.Timer24, L.T("Backup interval"), L.T("Minutes; session-start snapshots are always kept."),
@@ -367,11 +340,6 @@ public sealed class SeamlessPage : LauncherPage
         ComboRow(SymbolRegular.Save24, L.T("Backups to keep"), null,
             new[] { new Choice("10", "10"), new Choice("20", "20"), new Choice("50", "50"), new Choice("100", "100") },
             () => S.Str("party_backup_keep") is { Length: > 0 } n ? n : "10", v => S.Set("party_backup_keep", v));
-        Add(Card(SymbolRegular.Folder24, L.T("Save and backup folder"), null,
-            SmallButton(L.T("Open"), SymbolRegular.Folder24, (_, _) => {
-                var folder = GameEnvironment.UserDir(S); Directory.CreateDirectory(folder);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", folder) { UseShellExecute = true });
-            }), out _));
         Group(L.T("Restore and troubleshoot"));
         Add(Card(SymbolRegular.ArrowImport24, L.T("Import saves"),
             L.T("From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). You choose single player, multiplayer or both; saves that are replaced are backed up first."),
@@ -460,7 +428,24 @@ public sealed class SeamlessPage : LauncherPage
 
     public override void OnShown()
     {
+        RefreshGame();
         ShowGameMode();
+        if (InParty(S.Str("party_mode"))) FirstCoop();
+    }
+
+    /// <summary>Solo, Host or Join picked beside the Play button.</summary>
+    private void ModeChanged()
+    {
+        ShowMode();
+        RunCheck();
+        UpdateRunning();
+        if (InParty(S.Str("party_mode"))) FirstCoop();
+    }
+
+    /// <summary>Co-op shown (Host or Join on this page): the VPN comes back if it went idle, and the first time the co-op
+    /// setup wizard opens (after the page is on screen); later a new build offers the Nightwatch VPN once.</summary>
+    private void FirstCoop()
+    {
         _ = VpnIdleCheck(VpnIdleTrigger.CoopShown, windowActive: true, inactiveSince: null);
         if (S.Bool(CoopPresets.DoneKey)) { OfferVpnSetup(); return; }
         S.Set(CoopPresets.DoneKey, true);
@@ -511,14 +496,12 @@ public sealed class SeamlessPage : LauncherPage
     private readonly Wpf.Ui.Controls.TextBox _searchBox;
     private bool _changingHost;
     private readonly bool? _previewPublic;
-    private readonly FrameworkElement _mode;
+    private readonly Segmented _mode;
 
     /// <summary>Puts the party mode on Host, as picking it by hand does (the Randomizer page's Load).</summary>
     public void StartHosting()
     {
-        if (S.Str("party_mode") == "host") return;
-        if (_mode is Segmented buttons) buttons.Select(1, notify: true);
-        else if (_mode is System.Windows.Controls.ComboBox box) box.SelectedIndex = 1;
+        if (S.Str("party_mode") != "host") _mode.Select(1, notify: true);
     }
     private bool IsPublic => _previewPublic ?? (NightwatchVpn.Shipped != null && S.Str("party_host_public") != "0");
 
@@ -545,11 +528,65 @@ public sealed class SeamlessPage : LauncherPage
                 new Choice(L.T("6 (experimental)"), "6") };
     private static string PartySize() => S.Str("party_max") is { Length: > 0 } n ? n : "3";
 
-    /// <summary>Copies text; a clipboard another program holds open is reported instead of crashing the launcher.</summary>
-    private static void Copy(string text)
+    /// <summary>Copies text; a clipboard another program holds open is reported (naming it) instead of freezing or
+    /// crashing the launcher. True when it was copied.</summary>
+    private static bool Copy(string text)
     {
-        if (!ClipboardText.Set(text))
-            Prompt.Tell(L.T("Party"), L.T("Could not copy: another program is using the clipboard. Try again."));
+        if (ClipboardText.Set(text, out var holder)) return true;
+        Prompt.Tell(L.T("Party"), ClipboardText.Busy(holder));
+        return false;
+    }
+
+    /// <summary>A code beside its Copy button. The code is read-only text: a click on it copies it all, and a part of it
+    /// can be selected and copied with Ctrl+C or the right-click menu (both through <see cref="Copy"/>, not WPF's own
+    /// clipboard call, which froze on some PCs). The button reads "Copied" for a moment after a copy.</summary>
+    private static StackPanel CodeLine(string label, out Wpf.Ui.Controls.Button button, out System.Windows.Controls.TextBox box)
+    {
+        var text = new System.Windows.Controls.TextBox
+        {
+            IsReadOnly = true,
+            IsReadOnlyCaretVisible = false,
+            BorderThickness = new Thickness(0),
+            Background = System.Windows.Media.Brushes.Transparent,
+            Padding = new Thickness(4, 2, 4, 2),
+            Margin = new Thickness(10, 0, 0, 0),
+            MinWidth = 120,
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = L.T("Click to copy, or select a part and press Ctrl+C"),
+        };
+        text.SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
+        Wpf.Ui.Controls.Button copy = null!;
+        void CopyAll()
+        {
+            if (text.Text.Length == 0 || !Copy(text.Text)) return;
+            copy.Content = L.T("Copied");
+            var back = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            back.Tick += (_, _) => { back.Stop(); copy.Content = label; };
+            back.Start();
+        }
+        copy = SmallButton(label, SymbolRegular.Copy24, (_, _) => CopyAll());
+        copy.Margin = new Thickness(0);
+        text.PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            if (text.SelectionLength > 0) return;  // a part was selected by dragging: leave it for Ctrl+C
+            text.SelectAll();
+            CopyAll();
+        };
+        text.CommandBindings.Add(new System.Windows.Input.CommandBinding(System.Windows.Input.ApplicationCommands.Copy,
+            (_, e) => { Copy(text.SelectionLength > 0 ? text.SelectedText : text.Text); e.Handled = true; },
+            (_, e) => { e.CanExecute = text.Text.Length > 0; e.Handled = true; }));
+        button = copy;
+        box = text;
+        return Row(copy, text);
+    }
+
+    /// <summary>Shows a code in its line (only when it changed: the page's timer calls this every second, and setting
+    /// the same text again would drop a selection being made).</summary>
+    private static void ShowCode(System.Windows.Controls.TextBox box, Wpf.Ui.Controls.Button button, string code)
+    {
+        if (box.Text != code) box.Text = code;
+        button.IsEnabled = code.Length > 0;
     }
 
     /// <summary>Shows the firewall commands. Yes runs them in an administrator PowerShell, No copies them to paste by hand.</summary>
@@ -787,7 +824,7 @@ public sealed class SeamlessPage : LauncherPage
     }
 
     private static string BuildVersion() =>
-        (typeof(SeamlessPage).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        (typeof(PlayPage).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "").Split('+')[0];
 
     /// <summary>The Co-op tab on a PC without OpenVPN offers the setup once per launcher version: a new install, and again after an update.</summary>
@@ -908,9 +945,8 @@ public sealed class SeamlessPage : LauncherPage
     {
         if (NightwatchVpn.Shipped == null || NightwatchVpn.Backend() == null || !_vpnWanted) return;
         _adapters = await Task.Run(NetworkRoute.Enumerate);
-        var state = new VpnIdleState(S.Bool("vpn_idle_disconnect"), _vpnWanted, NightwatchVpn.OwnedHere,
-            VpnLobby.TunnelIp(_adapters) != null, _vpn.Busy || _vpnSetup, Ws.Game.Running, windowActive, inactiveSince,
-            VpnIdle.IdleAfter(S.Str("vpn_idle_minutes")), DateTime.UtcNow);
+        var state = new VpnIdleState(_vpnWanted, NightwatchVpn.OwnedHere,
+            VpnLobby.TunnelIp(_adapters) != null, _vpn.Busy || _vpnSetup, Ws.Game.Running, windowActive, inactiveSince, DateTime.UtcNow);
         switch (VpnIdle.Decide(state, trigger))
         {
             case VpnIdleAction.Disconnect:
@@ -1459,11 +1495,13 @@ public sealed class SeamlessPage : LauncherPage
         }
     }
 
-    private readonly Wpf.Ui.Controls.Button _internetButton, _lanButton, _onlineCodeButton;
+    private readonly Wpf.Ui.Controls.Button _internetButton, _lanButton, _guestButton, _onlineCodeButton;
+    private readonly System.Windows.Controls.TextBox _internetBox, _lanBox, _guestBox;
     private string _onlineCode = "";
-    private readonly TextBlock _inviteHint;
-    private string _internetCode = "", _lanCode = "";
+    private readonly TextBlock _inviteHint, _guestHint;
     private string? _publicIp;
+    private byte[]? _ipv6;
+    private DateTime _ipv6At;
     private string _publicKey = "";
     private DateTime _publicAt;
     private bool _publicLooking;
@@ -1516,22 +1554,43 @@ public sealed class SeamlessPage : LauncherPage
     {
         _privateCodes.Visibility = S.Str("party_mode") == "host" && !IsPublic ? Visibility.Visible : Visibility.Collapsed;
         UpdateOnlineCode();
-        if (S.Str("party_mode") != "host" || IsPublic) { _internetCode = _lanCode = ""; return; }
+        UpdateGuestCode();
+        if (S.Str("party_mode") != "host" || IsPublic) { ShowCode(_internetBox, _internetButton, ""); ShowCode(_lanBox, _lanButton, ""); return; }
         var password = S.PartyPassword.Length > 0;
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
         var file = Ws.Game.Running ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)) : (Internet: "", Lan: "");
         var secret = PartyCodes.HostSecret(GameEnvironment.UserDir(S), password, save: !Ws.Game.Running && _previewPublic == null);
-        _internetCode = file.Internet;
-        _lanCode = file.Lan;
-        if (_internetCode.Length == 0 && _publicIp != null && IPAddress.TryParse(_publicIp, out var ip))
-            _internetCode = PartyCodes.Encode(false, password, ip.GetAddressBytes(), port, secret);
+        var internet = file.Internet;
+        var lan = file.Lan;
+        if (internet.Length == 0 && _publicIp != null && IPAddress.TryParse(_publicIp, out var ip))
+        {
+            internet = PartyCodes.Encode(false, password, ip.GetAddressBytes(), port, secret);
+            // The IPv6 tail as the game adds it (Easier connection on, a stable global address), so a new address
+            // shows here within 5 s without starting the game.
+            if (DateTime.UtcNow - _ipv6At > TimeSpan.FromSeconds(5)) { _ipv6 = NetworkRoute.StableIpv6(); _ipv6At = DateTime.UtcNow; }
+            if (_ipv6 != null && Ini.Get("party_easy_connect", "1") == "1") internet += PartyCodes.Ipv6Tail(_ipv6);
+        }
         var route = NetworkRoute.Choose(_adapters, Ini.Get("party_vpn", "auto") == "off" ? "auto" : Ini.Get("party_vpn", "auto"), port);
-        if (_lanCode.Length == 0 && IPAddress.TryParse(route.Address.Split(':')[0], out var local))
-            _lanCode = PartyCodes.Encode(true, password, local.GetAddressBytes(), port, secret);
-        _internetButton.IsEnabled = _internetCode.Length > 0;
-        _lanButton.IsEnabled = _lanCode.Length > 0;
-        SetHint(_inviteHint, (_internetCode.Length > 0 ? _internetCode : L.T("Internet code unavailable until your public address is known.")) + "\n" +
-            (_lanCode.Length > 0 ? _lanCode : L.T("LAN code unavailable: no VPN or local network found.")));
+        if (lan.Length == 0 && IPAddress.TryParse(route.Address.Split(':')[0], out var local))
+            lan = PartyCodes.Encode(true, password, local.GetAddressBytes(), port, secret);
+        ShowCode(_internetBox, _internetButton, internet);
+        ShowCode(_lanBox, _lanButton, lan);
+        // Only what is missing, and why; the codes themselves are on their lines.
+        var missing = new List<string>();
+        if (internet.Length == 0) missing.Add(L.T("Internet code unavailable until your public address is known."));
+        if (lan.Length == 0) missing.Add(L.T("LAN code unavailable: no VPN or local network found."));
+        SetHint(_inviteHint, string.Join("\n", missing));
+    }
+
+    /// <summary>The guest's connection code while its game runs and joins (party_status.json; the game makes it once it
+    /// knows its outside address), so it can be copied while the join is still trying.</summary>
+    private void UpdateGuestCode()
+    {
+        var code = S.Str("party_mode") == "join" && Ws.Game.Running ? SeamlessSession.Read(S)?.guest_code ?? "" : "";
+        ShowCode(_guestBox, _guestButton, code);
+        SetHint(_guestHint, code.Length > 0 ? null
+            : Ws.Game.Running ? L.T("Not made yet: it shows here a few seconds after your game starts joining.")
+            : L.T("Shown here while your game is joining a party."));
     }
 
     /// <summary>Nightwatch Online with "Show my party" off: the party is not listed, so its code (made for this PC's tunnel
@@ -1749,6 +1808,7 @@ public sealed class SeamlessPage : LauncherPage
         var shown = 0;
         for (var i = 0; i < _tabPages.Length; i++) { _tabs.SetVisible(i, TabShown(i, mode)); if (TabShown(i, mode)) shown++; }
         _tabs.Width = shown * 112;
+        _tabs.Visibility = shown > 1 ? Visibility.Visible : Visibility.Collapsed;  // Solo: only Saves, no tab bar
         ShowTab(s_tab, scroll: false);
         MoveTo(_checkPanel, Joining(mode) ? _joinChecks : _hostChecks);
         SyncSharedRows();
@@ -1871,16 +1931,26 @@ public sealed class SeamlessPage : LauncherPage
         return rows;
     }
 
-    private static bool TabShown(int tab, string mode) => tab switch { 1 => Hosting(mode), 2 or 3 => InParty(mode), _ => true };
+    private static bool TabShown(int tab, string mode) => tab switch { 1 => Hosting(mode), 0 or 2 or 3 => InParty(mode), _ => true };
 
     private void ShowTab(int tab, bool scroll)
     {
-        if (!TabShown(tab, S.Str("party_mode"))) tab = 0;
+        if (!TabShown(tab, S.Str("party_mode"))) tab = InParty(S.Str("party_mode")) ? 0 : 4;
         s_tab = tab;
         _tabs.Select(tab, notify: false);
         for (var i = 0; i < _tabPages.Length; i++) _tabPages[i].Visibility = i == tab ? Visibility.Visible : Visibility.Collapsed;
         if (tab == 1) ShowPreset();
-        if (scroll) Scroller.ScrollToTop();
+        if (scroll) ScrollToTabs();
+    }
+
+    /// <summary>After a tab change further down the page: back up to the tab bar (the Play button and the game folder
+    /// stay above it), never down.</summary>
+    private void ScrollToTabs()
+    {
+        if (!_tabs.IsVisible) return;
+        UpdateLayout();
+        var top = _tabs.TransformToAncestor(Scroller).Transform(new Point(0, 0)).Y + Scroller.VerticalOffset;
+        if (Scroller.VerticalOffset > top) Scroller.ScrollToVerticalOffset(Math.Max(0, top - 8));
     }
 
     /// <summary>The setup wizard's answers against the recommended ones, under Co-op setup.</summary>

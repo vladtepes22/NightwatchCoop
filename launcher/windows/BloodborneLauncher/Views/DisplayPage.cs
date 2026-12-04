@@ -193,6 +193,29 @@ namespace BloodborneLauncher.Views
                 ((System.Windows.FrameworkElement)fpsParts.Children[^1]).Margin = new System.Windows.Thickness(24, 0, 0, 0);
             }
 
+            // The menus Nightwatch adds to the game. Two switches side by side (as Allow invasions | Mods on the Play page):
+            // the Nightwatch menus, and within them the new Settings screen (off = the game's System list with the PC
+            // pages), greyed while the menus are off. The grid sits in a StackPanel so it goes into the group's pane.
+            Group(L.T("Game UI"));
+            var menusRow = new Grid();
+            menusRow.ColumnDefinitions.Add(new ColumnDefinition());
+            menusRow.ColumnDefinitions.Add(new ColumnDefinition());
+            var menusCol = new StackPanel();
+            var screenCol = new StackPanel();
+            Grid.SetColumn(screenCol, 1);
+            menusRow.Children.Add(menusCol);
+            menusRow.Children.Add(screenCol);
+            Body.Children.Add(new StackPanel { Children = { menusRow } });
+            ToggleSwitch settingsScreen = null!;
+            var pcMenus = IniToggle(SymbolRegular.TextBulletListSquare24, L.T("Nightwatch menus in the game"),
+                L.T("The PC menus Nightwatch Co-op adds to the game: the extra pages in System (PC graphics, controls, camera), the title ") +
+                L.T("screen's entries and Rebirth at the Doll. Off: only the game's own menus, as on PS4; the launcher and the ") +
+                L.T("overlay (Insert or L3 + R3) still change every setting. Takes effect at the next start"),
+                "pc_menus", menusCol, () => settingsScreen.IsEnabled = Ini.Get("pc_menus", "1") != "0", on: true);
+            settingsScreen = IniToggle(SymbolRegular.Settings24, L.T("New Settings screen"),
+                L.T("New Settings screen: the pause menu's Settings page; off shows the game's System list with the PC pages instead. Only with the menus on."),
+                "settings_screen", screenCol, on: true);
+            settingsScreen.IsEnabled = pcMenus.IsChecked == true;
 
             // The in-game map's extras (bbport.ini map_*; also in game: Insert or L3 + R3 › Other), off
             // unless chosen, as in Hunter's Atlas.
@@ -280,8 +303,6 @@ namespace BloodborneLauncher.Views
                 Choices.HdrUiColor, () => Ini.Get("hdr_ui_color", "1"), v => Ini.Set("hdr_ui_color", v), hdrMore);
 
             Group(L.T("Language"));
-            ComboRow(SymbolRegular.LocalLanguage24, L.T("In-game menu language"), L.T("The port's settings menu (Insert or L3 + R3)"),
-                Choices.MenuLanguages, () => Ini.Get("menu_language", "en"), v => Ini.Set("menu_language", v));
             SettingCombo(SymbolRegular.Translate24, L.T("Game language"), L.T("The game's own text and voices"), Choices.GameLanguages, "language");
             SettingCombo(SymbolRegular.Keyboard24, L.T("In-game menu shortcut"),
                 L.T("What opens the port's settings menu while playing. Applied on the next launch"), Choices.OverlayKeys, "overlay_keys");

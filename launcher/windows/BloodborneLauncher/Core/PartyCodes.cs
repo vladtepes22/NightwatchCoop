@@ -9,7 +9,8 @@ namespace BloodborneLauncher.Core;
 /// (engine/gpu/shim/party/party_code.cpp: encode_v3, fit_secret_to_code), from the saved secret (party_secret.txt, the
 /// file the engine reads at every launch), the party port, whether a password is set and an address: this PC's public IPv4
 /// (STUN, or the Host public address) for the Internet code, the local network / VPN address for the LAN code. While the game
-/// hosts, the engine's own file wins (it also knows UPnP and the IPv6 tail).</summary>
+/// hosts, the engine's own file wins (it also knows UPnP). The IPv6 tail is added here too, from the PC's stable IPv6
+/// address (NetworkRoute.StableIpv6), as the engine adds it with Easier connection on.</summary>
 public static class PartyCodes
 {
     public const string DefaultStun = "stun.l.google.com:19302";
@@ -39,6 +40,37 @@ public static class PartyCodes
             for (var b = 0; b < 5; b++) value = value << 1 | bits[i * 5 + b];
             text.Append(Alphabet[value]);
         }
+        return text.ToString();
+    }
+
+    /// <summary>The "+6" tail the engine appends to the host's Internet code when it has IPv6 (party_code.cpp ipv6_tail):
+    /// "+6", then the 16 address bytes and their crc8 in 28 symbols, a dash every 4.</summary>
+    public static string Ipv6Tail(byte[] ipv6)
+    {
+        var raw = new byte[17];
+        ipv6.CopyTo(raw, 0);
+        byte crc = 0;
+        for (var i = 0; i < 16; i++)
+        {
+            crc ^= raw[i];
+            for (var b = 0; b < 8; b++) crc = (byte)((crc & 0x80) != 0 ? crc << 1 ^ 0x07 : crc << 1);
+        }
+        raw[16] = crc;
+        var text = new System.Text.StringBuilder("+6");
+        uint acc = 0;
+        int bits = 0, symbols = 0;
+        void Symbol(uint value)
+        {
+            if (symbols++ % 4 == 0) text.Append('-');
+            text.Append(Alphabet[(int)(value & 31)]);
+        }
+        foreach (var b in raw)
+        {
+            acc = acc << 8 | b;
+            bits += 8;
+            while (bits >= 5) { Symbol(acc >> (bits - 5)); bits -= 5; }
+        }
+        if (bits > 0) Symbol(acc << (5 - bits));
         return text.ToString();
     }
 

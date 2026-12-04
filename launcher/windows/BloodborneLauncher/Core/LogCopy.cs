@@ -1,10 +1,6 @@
 using System.IO;
-using System.Collections.Specialized;
 using System.Net;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Windows;
 
 namespace BloodborneLauncher.Core
 {
@@ -121,14 +117,14 @@ namespace BloodborneLauncher.Core
                 foreach (var old in Directory.GetFiles(dir))
                     try { File.Delete(old); } catch (IOException) { /* still attached somewhere: overwritten or left */ }
             Directory.CreateDirectory(dir);
-            var files = new StringCollection();
+            var files = new List<string>();
             foreach (var log in logs)
             {
                 var copy = Path.Combine(dir, Path.GetFileName(log));
                 File.WriteAllText(copy, Redact(Read(log) ?? "", Workspace.Current.Settings));
                 files.Add(copy);
             }
-            return SetClipboard(() => Clipboard.SetFileDropList(files)) ? files.Count : null;
+            return ClipboardText.SetFiles(files, out _) ? files.Count : null;
         }
 
         /// <summary>Keeps the crash's report (addresses hidden) for the log button.</summary>
@@ -143,23 +139,6 @@ namespace BloodborneLauncher.Core
         {
             if (Read(CrashReportFile) is not { Length: > 0 } report) return null;
             return ClipboardText.Set(report);
-        }
-
-        private static bool SetClipboard(Action set)
-        {
-            for (int attempt = 0; attempt < 10; attempt++)
-            {
-                try
-                {
-                    set();
-                    return true;
-                }
-                catch (ExternalException)
-                {
-                    Thread.Sleep(50);
-                }
-            }
-            return false;
         }
 
         internal static string? Read(string path)

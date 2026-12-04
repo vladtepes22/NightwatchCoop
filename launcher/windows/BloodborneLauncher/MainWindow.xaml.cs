@@ -669,9 +669,9 @@ namespace BloodborneLauncher
 
         private DateTime? _inactiveSince;
 
-        /// <summary>The Co-op page decides (VpnIdle); before it was ever shown the player never connected here.</summary>
+        /// <summary>The Play page decides (VpnIdle); before it was ever shown the player never connected here.</summary>
         private Task VpnIdleNow(VpnIdleTrigger trigger) =>
-            _pages.TryGetValue(typeof(SeamlessPage), out var page) && page is SeamlessPage coop
+            _pages.TryGetValue(typeof(PlayPage), out var page) && page is PlayPage coop
                 ? coop.VpnIdleCheck(trigger, IsActive && WindowState != WindowState.Minimized, _inactiveSince)
                 : Task.CompletedTask;
 
@@ -700,12 +700,11 @@ namespace BloodborneLauncher
             item.Content as string ??
             (item.Content as Panel)?.Children.OfType<System.Windows.Controls.TextBlock>().FirstOrDefault()?.Text;
 
-        /// <summary>Shows a page: a tab ("seamless": Co-op, "advanced": Settings, "controls"), or one of More's ("output", "engine", "cheats", "trophies") or Workshop's ("mods").</summary>
+        /// <summary>Shows a page: a tab ("seamless": Play with its co-op tabs, "advanced": Settings, "controls"), or one of More's ("output", "engine", "cheats", "trophies") or Workshop's ("mods").</summary>
         public void Show(string page)
         {
             var item = page switch
             {
-                "seamless" => CoopItem,
                 "advanced" => SettingsItem,
                 "controls" => ControlsItem,
                 "mods" => WorkshopItem,
@@ -721,10 +720,10 @@ namespace BloodborneLauncher
                 ((WorkshopPage)workshop).ShowSection(page);
         }
 
-        /// <summary>Opens the Co-op page with the party mode on Host.</summary>
+        /// <summary>Opens the Play page with the party mode on Host.</summary>
         public void ShowHost()
         {
-            if (PageOf(typeof(SeamlessPage)) is SeamlessPage coop) coop.StartHosting();
+            if (PageOf(typeof(PlayPage)) is PlayPage coop) coop.StartHosting();
             Show("seamless");
         }
 
@@ -1134,9 +1133,9 @@ namespace BloodborneLauncher
                 Prompt.Tell(L.T("Nocturne"), Views.ModsPage.DownloadText()); // the game reads its mods at start: wait for the switch
                 return;
             }
-            if (Views.SeamlessPage.NeedsVpn(s))
+            if (Views.PlayPage.NeedsVpn(s))
             {
-                Views.SeamlessPage.TellVpnNeeded();
+                Views.PlayPage.TellVpnNeeded();
                 Show("seamless");
                 return;
             }
@@ -1300,7 +1299,7 @@ namespace BloodborneLauncher
             // bounded, then the game starts anyway (the Co-op tab says if the connection did not come up).
             if (s.Str("party_mode") is "host" or "join")
                 await Task.WhenAny(VpnIdleNow(VpnIdleTrigger.Play), Task.Delay(VpnIdle.PlayWait));
-            if (Views.SeamlessPage.HostsOnline(s) && PageOf(typeof(Views.SeamlessPage)) is Views.SeamlessPage coop && !await coop.ReadyToHostOnline())
+            if (Views.PlayPage.HostsOnline(s) && PageOf(typeof(Views.PlayPage)) is Views.PlayPage coop && !await coop.ReadyToHostOnline())
             {
                 Show("seamless");
                 return;

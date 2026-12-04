@@ -31,12 +31,12 @@ static class VpnTests
         throw new InvalidOperationException("VPN: " + what + ": no failure");
     }
 
-    /// <summary>VpnIdle: an idle tunnel goes after the set minutes, comes back when needed, and never against the player's choice.</summary>
+    /// <summary>VpnIdle: an idle tunnel goes after 10 minutes, comes back when needed, and never against the player's choice.</summary>
     private static void IdleRules()
     {
         var t0 = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
-        var idle = new VpnIdleState(Enabled: true, Wanted: true, Owned: true, Up: true, Busy: false, GameRunning: false,
-            WindowActive: false, InactiveSince: t0, IdleAfter: TimeSpan.FromMinutes(10), Now: t0.AddMinutes(10));
+        var idle = new VpnIdleState(Wanted: true, Owned: true, Up: true, Busy: false, GameRunning: false,
+            WindowActive: false, InactiveSince: t0, Now: t0.AddMinutes(10));
         var tick = VpnIdleTrigger.Tick;
         Check(VpnIdle.Decide(idle, tick) == VpnIdleAction.Disconnect, "idle 10 min: disconnect");
         Check(VpnIdle.Decide(idle with { Now = t0.AddMinutes(9) }, tick) == VpnIdleAction.None, "idle 9 min: keep");
@@ -45,7 +45,6 @@ static class VpnTests
         Check(VpnIdle.Decide(idle with { InactiveSince = null }, tick) == VpnIdleAction.None, "no idle start: keep");
         Check(VpnIdle.Decide(idle with { Owned = false }, tick) == VpnIdleAction.None, "another launcher's tunnel: keep");
         Check(VpnIdle.Decide(idle with { Busy = true }, tick) == VpnIdleAction.None, "a change under way: wait");
-        Check(VpnIdle.Decide(idle with { Enabled = false }, tick) == VpnIdleAction.None, "setting off: keep");
         Check(VpnIdle.Decide(idle with { Wanted = false }, tick) == VpnIdleAction.None, "not this launcher's wish: keep");
         Check(VpnIdle.Decide(idle, VpnIdleTrigger.WindowActivated) == VpnIdleAction.None, "an up tunnel is not dropped on a trigger");
         var down = idle with { Up = false, WindowActive = true, InactiveSince = null };
@@ -53,10 +52,6 @@ static class VpnTests
             Check(VpnIdle.Decide(down, trigger) == VpnIdleAction.Connect, "back on demand: " + trigger);
         Check(VpnIdle.Decide(down, tick) == VpnIdleAction.None, "a tick never connects");
         Check(VpnIdle.Decide(down with { Wanted = false }, VpnIdleTrigger.Play) == VpnIdleAction.None, "never connects a player who did not");
-        Check(VpnIdle.Decide(down with { Enabled = false }, VpnIdleTrigger.Play) == VpnIdleAction.None, "setting off: no auto connect");
-        Check(VpnIdle.IdleAfter("25") == TimeSpan.FromMinutes(25) && VpnIdle.IdleAfter("0") == VpnIdle.DefaultIdle &&
-              VpnIdle.IdleAfter("x") == VpnIdle.DefaultIdle && VpnIdle.IdleAfter(null) == VpnIdle.DefaultIdle &&
-              VpnIdle.IdleAfter("999") == VpnIdle.DefaultIdle, "idle minutes setting");
     }
 
     private static void SetupAndConnectionRules()
