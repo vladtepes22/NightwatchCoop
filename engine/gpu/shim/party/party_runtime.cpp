@@ -2357,7 +2357,7 @@ void start_host(LinkConfig cfg) {
                                                 : blocked + " (" + nat::advice(host_nat, true, false, rdv, port) + ")";
         plog("NAT: %s (%s); %s", nat::type_name(host_nat),
              port_open ? "port open" : !blocked.empty() ? nat::outside_name(outside) : "no open port", adv.c_str());
-        if (has_code6) plog("IPv6: the Internet code carries this PC's IPv6 address (the IPv4 port is not open)");
+        if (has_code6) plog("IPv6: the Internet code carries this PC's IPv6 address");
         if (!lb) {
             connwarn::HostCheckFirewall(port);  // connection warnings: the firewall
         }
