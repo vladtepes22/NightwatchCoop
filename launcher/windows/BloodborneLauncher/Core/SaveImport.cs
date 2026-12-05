@@ -63,21 +63,19 @@ namespace BloodborneLauncher.Core
             return temp;
         }
 
-        /// <summary>Saves in the places other builds keep them (shadPS4's user folder), newest first.</summary>
-        public static List<Source> Known(LauncherSettings s)
+        /// <summary>The saves folder the game can play from as it is, for a save folder found in it:
+        /// &lt;root&gt;\savedata(_party)\1\&lt;game id&gt;\SPRJ0005 gives &lt;root&gt;; any other layout gives null.</summary>
+        public static string? PlayRoot(LauncherSettings s, string saveDir)
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            var roots = new[]
-            {
-                (Path.Combine(appData, "shadPS4"), "shadPS4"),
-                (Path.Combine(documents, "shadPS4"), "shadPS4"),
-            };
-            var ours = Path.GetFullPath(Target(s));
-            return roots.Where(r => Directory.Exists(r.Item1))
-                .SelectMany(r => Find(r.Item1, r.Item2, 5))
-                .Where(f => !string.Equals(Path.GetFullPath(f.Dir), ours, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(f => f.Saved).ToList();
+            var save = new DirectoryInfo(saveDir);
+            var id = save.Parent;
+            var user = id?.Parent;
+            var data = user?.Parent;
+            static bool Is(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            return Is(save.Name, SaveDir) && Is(id?.Name, GameId(s)) && Is(user?.Name, "1") &&
+                   (Is(data?.Name, "savedata") || Is(data?.Name, "savedata_party")) && data!.Parent != null
+                ? data.Parent.FullName
+                : null;
         }
 
         /// <summary>Save folders under `root` (it, or a few folders down), newest first.</summary>

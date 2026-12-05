@@ -127,18 +127,21 @@ public sealed partial class PlayPage
             Body.Children.Add(Notice(discord));
         }
 
-        // The game folder; Steam (Bloodborne.exe as a non-Steam game, Core/SteamShortcut.cs) is one of its buttons.
+        // The game folder, and below it in the same card the setup guide and Steam (Bloodborne.exe as a
+        // non-Steam game, Core/SteamShortcut.cs), kept apart from the folder's own buttons.
         Group(L.T("Game"));
         var gameCard = Card(SymbolRegular.Folder24, L.T("Game folder"), "", Row(
-            SmallButton(L.T("Setup guide"), SymbolRegular.Lightbulb24, (_, _) => SetupGuide.Open()),
             SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) => ChooseGame()),
-            IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.GameDir(S))),
-            Tip(SmallButton(L.T("Add to Steam"), SymbolRegular.Games24, (_, _) => AddToSteam()),
-                L.T("Nightwatch Co-op as a non-Steam game in your Steam library: Steam Input, the overlay and Big Picture work with it"))),
+            IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.GameDir(S)))),
             out _gameHint);
         _gameIcon = gameCard.Icon;
         gameCard.ShowIcon = true;
         Add(gameCard);
+        Add(Card(SymbolRegular.Lightbulb24, L.T("Setup and Steam"), "", Row(
+            SmallButton(L.T("Setup guide"), SymbolRegular.Lightbulb24, (_, _) => SetupGuide.Open()),
+            Tip(SmallButton(L.T("Add to Steam"), SymbolRegular.Games24, (_, _) => AddToSteam()),
+                L.T("Nightwatch Co-op as a non-Steam game in your Steam library: Steam Input, the overlay and Big Picture work with it"))),
+            out _));
 
         _clock.Tick += (_, _) => UpdateRunning();
         Ws.PortChanged += RefreshGame;
@@ -155,8 +158,11 @@ public sealed partial class PlayPage
             Ws.SaveSoon();
             RefreshGame();
         });
+        // Browse: the player picks saves (never found for them), then imports them or plays from that folder.
+        var browse = SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) => ChooseSaves());
+        browse.ToolTip = L.T("From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). You choose single player, multiplayer or both; saves that are replaced are backed up first.");
         Add(Card(SymbolRegular.Save24, L.T("Saves folder"), "", Row(
-            SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) => ChooseUser()),
+            browse,
             IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.SavesRoot(S))),
             _resetUser), out _userHint));
 
@@ -449,15 +455,9 @@ public sealed partial class PlayPage
         RefreshGame();
     }
 
-    private void ChooseUser()
+    /// <summary>Play from `path`: the game keeps its saves there from now on.</summary>
+    private void UseSavesFolder(string path)
     {
-        if (Ws.Game.Running)
-        {
-            Prompt.Tell(L.T("Saves folder"), L.T("Close the game first: it has the saves open."));
-            return;
-        }
-        var path = PickFolder(L.T("Saves folder"), GameEnvironment.SavesRoot(S));
-        if (path == null) return;
         S.Set("user_dir", path);
         Ws.SaveSoon();
         RefreshGame();

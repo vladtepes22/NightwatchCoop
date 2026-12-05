@@ -196,6 +196,9 @@ public sealed partial class PlayPage : LauncherPage
             () => Ini.Get("party_ipv6", "0") == "1", v => Ini.Set("party_ipv6", v ? "1" : "0"), party);
         TextRow(SymbolRegular.Server24, L.T("STUN server"), L.T("Empty uses stun.l.google.com:19302. Use off to disable."), L.T("Default"),
             () => S.Str("party_stun"), v => S.Set("party_stun", v), party);
+        ComboRow(SymbolRegular.Document24, L.T("Party log detail"), L.T("Verbose and trace logging add overhead."),
+            new[] { new Choice(L.T("Normal"), ""), new Choice(L.T("Verbose"), "verbose"), new Choice(L.T("Trace"), "trace") },
+            () => S.Str("party_log"), v => S.Set("party_log", v), party);
         host = Rows(Hosting, network);
         TextRow(SymbolRegular.Globe24, L.T("Host public address"), L.T("Leave on Automatic unless guests reach you another way: your VPN address, or your public IP or DNS name when you forwarded the port yourself (host or host:port). The party code then carries it."), L.T("Automatic"),
             () => S.Str("party_public_addr"), v => S.Set("party_public_addr", v), host);
@@ -335,11 +338,12 @@ public sealed partial class PlayPage : LauncherPage
         IniToggles(Under(keyView, party), ("party_key_items_summoned", L.T("Key items at once"), true));
         IniToggles(party, ("party_grant_bells", L.T("Grant co-op bells"), true));
 
-        // Saves: the saves folder and single-player backups (PlayPage.Game.cs), then the party's own saves.
+        // Saves: the saves folder and single-player backups (PlayPage.Game.cs), then the party's own saves
+        // (Host and Join only: a solo player never uses savedata_party).
         Target = _tabPages[4];
         Group(L.T("Saves"));
         BuildSaves();
-        Group(L.T("Party saves"));
+        Target = Section(L.T("Party saves"), InParty);
         Target.Children.Add(Text(L.T("Seamless play uses its own savedata_party folder. Automatic snapshots keep single-player and party progress recoverable."), "Faint"));
         ComboRow(SymbolRegular.Timer24, L.T("Backup interval"), L.T("Minutes; session-start snapshots are always kept."),
             new[] { new Choice(L.T("5 min"), "5"), new Choice(L.T("10 min"), "10"), new Choice(L.T("30 min"), "30"), new Choice(L.T("At start"), "0") },
@@ -347,10 +351,6 @@ public sealed partial class PlayPage : LauncherPage
         ComboRow(SymbolRegular.Save24, L.T("Backups to keep"), null,
             new[] { new Choice("10", "10"), new Choice("20", "20"), new Choice("50", "50"), new Choice("100", "100") },
             () => S.Str("party_backup_keep") is { Length: > 0 } n ? n : "10", v => S.Set("party_backup_keep", v));
-        Group(L.T("Restore and troubleshoot"));
-        Add(Card(SymbolRegular.ArrowImport24, L.T("Import saves"),
-            L.T("From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). You choose single player, multiplayer or both; saves that are replaced are backed up first."),
-            SmallButton(L.T("Import…"), SymbolRegular.FolderArrowRight24, (_, _) => ImportSaves()), out _));
         Add(Card(SymbolRegular.Copy24, L.T("Copy single-player progress into party saves"), L.T("Existing party saves are backed up before replacement."),
             SmallButton(L.T("Copy progress"), SymbolRegular.Copy24, async (_, _) => {
                 if (!Prompt.Confirm(L.T("Copy progress"), L.T("Copy this profile's single-player saves into its party save folder? Existing party progress will be backed up."), L.T("Copy"))) return;
@@ -366,9 +366,6 @@ public sealed partial class PlayPage : LauncherPage
         // visy 0.7.7 (scripts/party_offline.py): the party-only state is cleaned out of the copy.
         Add(Card(SymbolRegular.Copy24, L.T("Copy party character to offline"), L.T("A party character goes into the same single-player slot, cleaned for offline play. The party save is not changed."),
             SmallButton(L.T("Copy to offline"), SymbolRegular.Copy24, async (_, _) => await CopyPartyToOffline()), out _));
-        ComboRow(SymbolRegular.Document24, L.T("Party log detail"), L.T("Verbose and trace logging add overhead."),
-            new[] { new Choice(L.T("Normal"), ""), new Choice(L.T("Verbose"), "verbose"), new Choice(L.T("Trace"), "trace") },
-            () => S.Str("party_log"), v => S.Set("party_log", v));
 
         _timer.Tick += (_, _) => {
             RefreshPublic();
@@ -528,9 +525,6 @@ public sealed partial class PlayPage : LauncherPage
         Add(Card(SymbolRegular.Password24, title, hint, box, out _), into);
         return box;
     }
-
-    private System.Windows.Controls.ComboBox PartySizeRow(Panel into, string hint) =>
-        (System.Windows.Controls.ComboBox)ComboRow(SymbolRegular.People24, L.T("Party size"), hint, PartySizes(), PartySize, v => S.Set("party_max", v), into);
 
     private static Choice[] PartySizes() =>
         new[] { new Choice("2", "2"), new Choice("3", "3"), new Choice("4", "4"), new Choice(L.T("5 (experimental)"), "5"),
@@ -1980,52 +1974,73 @@ public sealed partial class PlayPage : LauncherPage
         foreach (var (key, label, value) in rows)
             TextRow(SymbolRegular.Settings24, label, PartyInfo(key), value.ToString(), () => Ini.Get(key, value.ToString()), v => Ini.Set(key, v), into, width: 120);
     }
-    /// <summary>Import saves (moved here from the Play page): asks where they go, then copies them in.</summary>
-    private void ImportSaves()
+    /// <summary>Saves folder › Browse: the player picks a folder or a save file (nothing is searched
+    /// for them: a wrong find only shows once the game loads it), then imports those saves (copies
+    /// them into this profile's folder) or uses that folder (the game plays and saves there).</summary>
+    private void ChooseSaves()
+    {
+        var title = L.T("Saves folder");
+        if (Ws.Game.Running) { Prompt.Tell(title, L.T("Close the game first: it has the saves open.")); return; }
+        var how = Prompt.Choose(title,
+            L.T("Choose the folder with your saves (another port's whole folder is fine), or a save file: ") +
+            L.T("a .zip of the save, or one of its files (userdata0000)."),
+            L.T("Cancel"), L.T("A folder…"), L.T("A file or .zip…"));
+        if (how <= 0) return;
+        string? folder;
+        if (how == 1) folder = PickFolder(L.T("The folder with your saves (another port's whole folder is fine)"), GameEnvironment.SavesRoot(S));
+        else
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = L.T("A save file: a .zip of the save, or one of its files (userdata0000)"),
+                Filter = L.T("Bloodborne saves (*.zip;userdata*)|*.zip;userdata*|All files|*.*"),
+            };
+            try { folder = dialog.ShowDialog() == true ? SaveImport.FolderOfFile(dialog.FileName) : null; }
+            catch (Exception e) { Prompt.Tell(title, L.T("Could not open that file: ") + e.Message); return; }
+        }
+        if (folder == null) return;
+        if (SaveImport.Find(folder, L.T("chosen folder")).FirstOrDefault() is not { } found)
+        {
+            if (SaveImport.HasEncryptedPs4Save(folder))
+                Prompt.Tell(title,
+                    L.T("That is a PS4 save as the console copies it to USB: it is encrypted with that PS4's own keys, ") +
+                    L.T("which only the console has, so no PC program can open it.\n\n") +
+                    L.T("Export it decrypted instead: on a jailbroken PS4 with Apollo Save Tool (Copy save game → decrypted, to USB), ") +
+                    L.T("or with Save Wizard for PS4. Then import that folder here."));
+            else if (how != 1)
+                Prompt.Tell(title, L.T("No Bloodborne saves in that folder or the folders under it (a SPRJ0005 folder with userdata files)."));
+            // An empty folder can still be the saves folder: the game starts there with no characters.
+            else if (Prompt.Choose(title,
+                         L.T("No Bloodborne saves in that folder or the folders under it (a SPRJ0005 folder with userdata files).") + "\n\n" +
+                         L.T("Use it as your saves folder anyway? The game then starts with no characters."),
+                         L.T("Cancel"), L.T("Use")) == 1)
+                UseSavesFolder(folder);
+            return;
+        }
+        // Use needs a folder the game plays from as it is; a file or .zip is unpacked to a temporary folder.
+        var playRoot = how == 1 ? SaveImport.PlayRoot(S, found.Dir) : null;
+        if (playRoot != null && string.Equals(Path.GetFullPath(playRoot), Path.GetFullPath(GameEnvironment.UserDir(S)), StringComparison.OrdinalIgnoreCase))
+        {
+            Prompt.Tell(title, L.T("Those are already this profile's saves."));
+            return;
+        }
+        var what = L.F($"Bloodborne saves found ({found.From}), last saved {found.Saved:d MMM yyyy, HH:mm}:\n{found.Dir}") + "\n\n";
+        var choice = playRoot != null
+            ? Prompt.Choose(title, what + L.T("Import copies them into your Nightwatch saves folder; the originals are not changed.\n") +
+                                   L.T("Use plays from that folder as it is: the game saves there too."),
+                L.T("Cancel"), L.T("Import"), L.T("Use"))
+            : Prompt.Choose(title, what + L.T("Import copies them into your Nightwatch saves folder; the originals are not changed.\n") +
+                                   L.T("They can only be imported: the game cannot play from them where they are."),
+                L.T("Cancel"), L.T("Import"));
+        if (choice <= 0) return;
+        if (choice == 2) { UseSavesFolder(playRoot!); return; }
+        ImportSaves(found.Dir);
+    }
+
+    /// <summary>Copies the saves in `from` into this profile's single-player and/or multiplayer saves.</summary>
+    private void ImportSaves(string from)
     {
         var title = L.T("Import saves");
-        if (Ws.Game.Running) { Prompt.Tell(title, L.T("Close the game first: it has the saves open.")); return; }
-        string? from = null;
-        if (SaveImport.Known(S).FirstOrDefault() is { } found)
-        {
-            var choice = Prompt.Choose(title,
-                L.F($"Bloodborne saves found ({found.From}), last saved {found.Saved:d MMM yyyy, HH:mm}:\n{found.Dir}"),
-                L.T("Cancel"), L.T("Choose others…"), L.T("Import these"));
-            if (choice <= 0) return;
-            if (choice == 2) from = found.Dir;
-        }
-        if (from == null)
-        {
-            var how = Prompt.Choose(title,
-                L.T("Choose the folder with your saves (another port's whole folder is fine), or a save file: ") +
-                L.T("a .zip of the save, or one of its files (userdata0000)."),
-                L.T("Cancel"), L.T("A folder…"), L.T("A file or .zip…"));
-            if (how <= 0) return;
-            string? folder;
-            if (how == 1) folder = PickFolder(L.T("The folder with your saves (another port's whole folder is fine)"), "");
-            else
-            {
-                var dialog = new Microsoft.Win32.OpenFileDialog
-                {
-                    Title = L.T("A save file: a .zip of the save, or one of its files (userdata0000)"),
-                    Filter = L.T("Bloodborne saves (*.zip;userdata*)|*.zip;userdata*|All files|*.*"),
-                };
-                try { folder = dialog.ShowDialog() == true ? SaveImport.FolderOfFile(dialog.FileName) : null; }
-                catch (Exception e) { Prompt.Tell(title, L.T("Could not open that file: ") + e.Message); return; }
-            }
-            if (folder == null) return;
-            if (SaveImport.Find(folder, L.T("chosen folder")).FirstOrDefault() is not { } inside)
-            {
-                Prompt.Tell(title, SaveImport.HasEncryptedPs4Save(folder)
-                    ? L.T("That is a PS4 save as the console copies it to USB: it is encrypted with that PS4's own keys, ") +
-                      L.T("which only the console has, so no PC program can open it.\n\n") +
-                      L.T("Export it decrypted instead: on a jailbroken PS4 with Apollo Save Tool (Copy save game → decrypted, to USB), ") +
-                      L.T("or with Save Wizard for PS4. Then import that folder here.")
-                    : L.T("No Bloodborne saves in that folder or the folders under it (a SPRJ0005 folder with userdata files)."));
-                return;
-            }
-            from = inside.Dir;
-        }
         var pick = Prompt.Choose(title, L.T("Where should these saves go?"),
             L.T("Cancel"), L.T("Single player"), L.T("Multiplayer"), L.T("Both"));
         if (pick <= 0) return;

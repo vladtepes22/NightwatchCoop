@@ -5,19 +5,59 @@ using System.Windows.Controls;
 
 namespace BloodborneLauncher.Views
 {
-    /// <summary>Screen, FPS counter, HDR and the language of the port's in-game menu.</summary>
+    /// <summary>Screen and frame rate, frame generation, FPS counter, HDR and the language of the port's in-game menu.</summary>
     public sealed class DisplayPage : LauncherPage
     {
         private readonly ComboBox _monitor = new() { Width = 360, VerticalAlignment = VerticalAlignment.Center };
         private bool _refreshingMonitors;
         // Native+'s tone mapper row and the Highlight boost Native+ does not use.
         private FrameworkElement? _hdrBoostRow, _hdrToneMapperRow;
+        private readonly System.Windows.Controls.TextBlock _frameGenHint;
+        private readonly SettingRow _frameGenFramesCard, _frameGenDynamicCard, _reflexCard, _frameGenCapCard;
 
         public override void OnShown()
         {
             RefreshMonitors();
             RefreshNativePlusRows();
+            UpdateFrameGen();
         }
+
+        /// <summary>Frame generation: only the rows that apply to the chosen kind (DLSS's own with DLSS, even pacing
+        /// with either, nothing when it is off), and what stands in its way. The upscaler is chosen on the Graphics
+        /// page, so this runs again whenever the page is shown.</summary>
+        private void UpdateFrameGen()
+        {
+            static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+            var frameGen = Ini.Get("frame_gen", "off");
+            _frameGenFramesCard.Visibility = Shown(frameGen == "dlss");
+            _frameGenDynamicCard.Visibility = Shown(frameGen == "dlss");
+            _reflexCard.Visibility = Shown(frameGen == "dlss");
+            _frameGenCapCard.Visibility = Shown(frameGen != "off");
+            SetHint(_frameGenHint, frameGen switch
+            {
+                "dlss" when !StreamlineFound() => L.T("NVIDIA Streamline (sl.interposer.dll, sl.dlss_g.dll) is missing from the engine folder: the game uses no frame generation"),
+                "dlss" when !DlssFrameGenGpu() => L.T("Needs an NVIDIA RTX 40 or 50 GPU with Hardware-accelerated GPU scheduling on; other GPUs: choose FSR 3.1"),
+                "dlss" => L.T("RTX 40: 2x; RTX 50: up to 6x. Loaded when the game starts; in game you can switch it off and on (Insert or L3 + R3)"),
+                "fsr3" => L.T("Any GPU. Not in menus, movies or with HDR output"),
+                _ => null,
+            });
+            if (frameGen != "off" && Ini.Get("upscaler") == "off")
+                SetHint(_frameGenHint, L.T("Frame generation needs an upscaler (or TAA): choose one on the Graphics page"));
+            // NW-666485f: with frame generation the game itself runs near half the shown rate, under what the 90-144
+            // patches' timing expects, and lifts drop riders. 60 (or Uncapped with even pacing) keeps them in step.
+            else if (frameGen != "off" && S.Str("fps_mode") is "90" or "120" or "144")
+                SetHint(_frameGenHint, L.T("With frame generation the game itself runs at about half the frame rate shown, slower than the 90 to 144 FPS patches expect, and lifts can drop you. Choose 60 FPS (or Uncapped with even pacing) for frame generation"));
+        }
+
+        /// <summary>An RTX 40 or 50 card (desktop or laptop): the GPUs NVIDIA's frame generation runs on.</summary>
+        private static bool DlssFrameGenGpu() =>
+            Hardware.Detect() is { Rtx: true } hardware &&
+            System.Text.RegularExpressions.Regex.IsMatch(hardware.Gpu, @"RTX\s*(PRO\s*)?[45]0\d\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// <summary>NVIDIA Streamline's runtime beside the engine (tools/fetch_streamline.sh): DLSS Frame Generation.</summary>
+        private static bool StreamlineFound() =>
+            System.IO.File.Exists(System.IO.Path.Combine(Paths.BinariesDir, "sl.interposer.dll")) &&
+            System.IO.File.Exists(System.IO.Path.Combine(Paths.BinariesDir, "sl.dlss_g.dll"));
 
         /// <summary>hdr_mode, Native+'s name before Native+ 0.9.38.2 (psychov30) read as nativeplus.</summary>
         private string HdrMode()
@@ -146,10 +186,35 @@ namespace BloodborneLauncher.Views
                 });
             ToggleRow(SymbolRegular.RatioOneToOne24, L.T("Widescreen"), L.T("Outputs that are not 16:9 (21:9, 32:9, 16:10, 5:4) with the right field of view and the UI kept in shape"),
                 () => Ini.Get("widescreen", "1") != "0", v => Ini.Set("widescreen", v ? "1" : "0"));
+            // The frame rate (from the Graphics page, 5 Dec), with frame generation right under the Screen card.
+            SettingCombo(SymbolRegular.Gauge24, L.T("Frame rate"), L.T("Nightwatch Co-op runs the game at the rate you pick and keeps its timing right there, also when a scene runs slower. 30 FPS is the game's own"), Choices.FpsModes, "fps_mode", changed: UpdateFrameGen);
+            IniToggle(SymbolRegular.Clock24, L.T("Live FPS clock"),
+                L.T("The game steps by each frame's measured time (Mrsuss60's clock, from visy's 0.7.8) instead of the fixed frame-rate code: cloth, animation and moving platforms follow real time. On by default; not used at 30 FPS. The target can be changed in game (Insert menu, Live FPS)"), "live_fps");
             var screenMore = Advanced();
             IniCombo(SymbolRegular.ArrowSync24, L.T("Live resolution change"),
                 L.T("Change the resolution in the game menu without restarting. Off is faster; turn on only if you switch resolutions in game"), Choices.LiveResolution, "live_resolution", into: screenMore);
             SettingCombo(SymbolRegular.Image24, L.T("Presentation mode"), null, Choices.PresentModes, "present_mode", into: screenMore);
+
+            Group(L.T("Frame generation"));
+            IniCombo(SymbolRegular.FastForward24, L.T("Method"),
+                L.T("Extra frames between the game's own: smoother motion, a little more input lag. Needs an upscaler. Off by default"),
+                Choices.FrameGeneration, "frame_gen", changed: UpdateFrameGen);
+            _frameGenHint = (System.Windows.Controls.TextBlock)((SettingRow)Body.Children[^1]).Tag;
+            IniCombo(SymbolRegular.Layer24, L.T("DLSS generated frames"),
+                L.T("Frames shown per frame the game renders. More than 2x needs an RTX 50 GPU; the engine keeps to what the GPU allows"),
+                Choices.FrameGenFrames, "frame_gen_frames");
+            _frameGenFramesCard = (SettingRow)Body.Children[^1];
+            IniToggle(SymbolRegular.TopSpeed24, L.T("DLSS dynamic frame generation"),
+                L.T("RTX 50: the driver picks 2x, 3x or 4x moment by moment to reach your refresh rate, up to the generated frames above. Fewer generated frames when the game is fast: less lag, fewer artifacts. Also in game, with a target FPS"), "frame_gen_dynamic");
+            _frameGenDynamicCard = (SettingRow)Body.Children[^1];
+            IniCombo(SymbolRegular.Flash24, L.T("NVIDIA Reflex"),
+                L.T("Keeps the GPU's queue short for lower input lag. Always on while DLSS Frame Generation runs"),
+                Choices.Reflex, "reflex");
+            _reflexCard = (SettingRow)Body.Children[^1];
+            IniToggle(SymbolRegular.Timer24, L.T("Frame generation: even pacing (Uncapped)"),
+                L.T("With the Uncapped frame rate: the game at the refresh rate divided by the frames shown per game frame, so every generated frame reaches the screen. The fixed rates (30 to 144) are left as they are"), "frame_gen_cap");
+            _frameGenCapCard = (SettingRow)Body.Children[^1];
+            UpdateFrameGen();
 
             // bbport: the FPS counter (was on the Graphics page among the upscaler settings).
             Group(L.T("FPS counter"));

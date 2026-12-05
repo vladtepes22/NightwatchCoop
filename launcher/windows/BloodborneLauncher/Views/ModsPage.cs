@@ -110,7 +110,14 @@ namespace BloodborneLauncher.Views
                 SyncMerge();
             }
 
-            Group(L.T("Third-party patches"));
+            Group(L.T("Patches"));
+            IniCombo(SymbolRegular.Camera24, L.T("Follow camera"), L.T("Original keeps the game's camera distance, angle and follow speed at 60 FPS and above"), Choices.CameraTuning, "camera_tuning");
+            foreach (var effect in Choices.Effects.Where(e => Choices.GameplayEffect(e.Key)))
+            {
+                var toggle = IniToggle(EffectIcon(effect.Key), effect.Title, effect.Hint, effect.Key, on: effect.Default);
+                if (effect.Key is "debug_camera" or "debug_menu")
+                    _coopOff.Add((toggle, ((SettingRow)Body.Children[^1]).Hint, effect.Hint));
+            }
             Body.Children.Add(Text(L.T("shadPS4-format XML patches for version 01.09 that you put in the patches folder. Put each in a file of its own: Bloodborne.xml is replaced on every update."), "Faint"));
             Add(Card(SymbolRegular.Folder24, L.T("Patches folder"), "", Row(
                 SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) =>
@@ -330,8 +337,27 @@ namespace BloodborneLauncher.Views
             ShowMode();
             RefreshMods();
             RefreshPatches();
+            UpdateCoopOff();
         }
 
+        private static SymbolRegular EffectIcon(string key) => key switch
+        {
+            "skip_intro" => SymbolRegular.FastForward24,
+            "debug_camera" => SymbolRegular.Camera24,
+            "debug_menu" => SymbolRegular.Bug24,
+            _ => SymbolRegular.Color24,
+        };
+
+        // Free camera and the debug menu are game patches that count in the party patch hash: in co-op every
+        // player needs the same setting (a join with another one is refused naming them), and the rows say so.
+        private void UpdateCoopOff()
+        {
+            var coop = SeamlessSettings.Enabled(S);
+            foreach (var (_, hint, text) in _coopOff)
+                SetHint(hint, coop ? L.T("Co-op: every player in the party needs the same setting, else joins are refused") : text);
+        }
+
+        private readonly List<(ToggleSwitch Toggle, TextBlock Hint, string? Text)> _coopOff = new();
         private int _modReads, _patchReads;
         private string? _modsShown, _patchesShown;
 
