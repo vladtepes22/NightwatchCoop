@@ -147,12 +147,7 @@ namespace BloodborneLauncher
                 if (Environment.GetCommandLineArgs().Contains("--test-trophy"))
                     TrophyToast.Announce(TrophyTracker.ById[14]);
                 // --test-prompt <png>: a picture of a sample dialog over the launcher, drawn off-screen.
-                // --test-import: the import dialog with a long pasted code instead.
-                if (Prompt.SnapshotPath != null && Environment.GetCommandLineArgs().Contains("--test-import"))
-                    _ = Dispatcher.BeginInvoke(() => Prompt.Ask(L.T("Import settings"), L.F($"Paste the code someone shared (it starts with {SharedSettings.CodePrefix})."),
-                            new Prompt.Field(L.T("Code"), SharedSettings.ToCode(SharedSettings.Take(ws.Ini, ws.Settings)), "", Multiline: true)),
-                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                else if (Prompt.SnapshotPath != null)
+                if (Prompt.SnapshotPath != null)
                     _ = Dispatcher.BeginInvoke(() => Prompt.Confirm(L.T("Change language"), L.T("Restart the launcher to apply the language."), L.T("Restart now")),
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 ws.Log(Paths.IsPortDir(Paths.PortDir)
