@@ -511,7 +511,11 @@ private:
     std::mutex dynamic_mutex;
     std::unordered_map<u64, std::pair<u32, u32>> cpu_write_frames; ///< block -> last frame, frames
     std::unordered_map<u64, std::pair<u32, u32>> gpu_write_frames; ///< written range -> last frame, frames
-    std::vector<u64> demote_requests;
+    struct DemoteRequest {
+        u64 block;
+        bool ring; ///< written by the game's cloth ring writer (NoteCpuWrite DynamicWriters)
+    };
+    std::vector<DemoteRequest> demote_requests;
     std::atomic<bool> demotes_requested{false};
     struct Demotion {
         u64 block;
@@ -519,6 +523,7 @@ private:
         bool cpu_written; ///< written by the CPU often: in place from now on (else: handed out again)
         bool idle = false;  ///< bbport: not bound for BB_VRAM_IDLE_SECONDS (ProcessIdleBlocks)
         bool force = false; ///< bbport: its chunk is emptied, idle or not (back once bound)
+        bool ring = false;  ///< bbport: a block of the cloth ring (DemoteRequest::ring)
     };
     std::vector<Demotion> demotions_waiting;
     IntervalList<> dynamic_blocks;                     ///< bound in place even when Garlic
@@ -592,9 +597,10 @@ private:
     struct DynamicRetry {
         u32 since = 0;   ///< the coarse second it went in place (or was last retried)
         u32 strikes = 0; ///< times it went in place for CPU writes
+        bool ring = false; ///< bbport: the cloth ring's (rewritten by design): never retried
     };
     std::unordered_map<u64, DynamicRetry> dynamic_retry;
-    void NoteDynamic(u64 block);
+    void NoteDynamic(u64 block, bool ring);
     void ProcessDynamicRetries(u32 now);
     /// Blocks QueuePromotions gave a VRAM copy: uploaded whole at the next packet. Their slot may
     /// hold another block's bytes, and vertex buffers are bound without a size and shaders read
@@ -626,6 +632,7 @@ private:
     /// Sparse binds before submissions (recording threads): calls, calls that waited for a
     /// submission to finish on the GPU, ranges, nanoseconds in vkQueueBindSparse and the longest.
     std::atomic<u64> bind_calls{0}, bind_waits{0}, bind_ranges{0}, bind_ns{0}, bind_max_ns{0};
+    std::atomic<u64> retry_resets{0}, retry_capped{0}, retry_ring{0}; ///< 60 s report (NoteDynamic)
     u32 residency_report_second = 0;
     u64 residency_report_frame = 0;
     void ReportResidency(u32 now);

@@ -2456,7 +2456,7 @@ void BufferCache::NoteCpuWrite(VAddr address, u64 guest_rip) {
     if (dynamic_writer && frames < Frames) {
         frames = Frames;
         last = frame;
-        demote_requests.push_back(block);
+        demote_requests.push_back({block, true});
         demotes_requested.store(true, std::memory_order_release);
         return;
     }
@@ -2466,7 +2466,7 @@ void BufferCache::NoteCpuWrite(VAddr address, u64 guest_rip) {
     frames = frame - last > Window ? 1 : frames + 1;
     last = frame;
     if (frames == Frames) {
-        demote_requests.push_back(block);
+        demote_requests.push_back({block, false});
         demotes_requested.store(true, std::memory_order_release);
     }
 }
@@ -2474,8 +2474,9 @@ void BufferCache::NoteCpuWrite(VAddr address, u64 guest_rip) {
 void BufferCache::ProcessDemotions() {
     if (demotes_requested.load(std::memory_order_acquire)) {
         std::scoped_lock lk{dynamic_mutex};
-        for (const u64 block : demote_requests) {
-            demotions_waiting.push_back({block, scheduler.CurrentTick(), true});
+        for (const auto& request : demote_requests) {
+            demotions_waiting.push_back(
+                {request.block, scheduler.CurrentTick(), true, false, false, request.ring});
         }
         demote_requests.clear();
         demotes_requested.store(false, std::memory_order_release);
@@ -2486,14 +2487,14 @@ void BufferCache::ProcessDemotions() {
     static std::atomic<u64> moved_bytes{0}, kept{0};
     const u64 submitted_below = scheduler.CurrentTick(); // ticks under it are submitted
     std::erase_if(demotions_waiting, [&](const Demotion& request) {
-        const auto [block, tick, cpu_written, idle, force] = request;
+        const auto [block, tick, cpu_written, idle, force, ring] = request;
         if (tick >= submitted_below) {
             return false; // its uploads are still being recorded
         }
         const VAddr address = block << block_shift;
         if (cpu_written) {
             if (!dynamic_blocks.Contains(block)) {
-                NoteDynamic(block);
+                NoteDynamic(block, ring);
             }
             dynamic_blocks.Add({block, block + 1}); // bound in place when it is next used
         }
@@ -2586,9 +2587,30 @@ void BufferCache::ProcessDemotions() {
     });
 }
 
-void BufferCache::NoteDynamic(u64 block) {
+/// bbport BB_RING_RETRY=1: blocks of the cloth ring are retried as the others (as before 5 Dec).
+static bool RingRetry() {
+    static const bool on = [] {
+        const char* env = std::getenv("BB_RING_RETRY");
+        return env && env[0] == '1';
+    }();
+    return on;
+}
+
+void BufferCache::NoteDynamic(u64 block, bool ring) {
     const u32 now = BbStats::coarse_second.load(std::memory_order_relaxed);
     auto& retry = dynamic_retry[block];
+    // bbport (5 Dec): the game's cloth ring (NoteCpuWrite DynamicWriters) rewrites each of its blocks
+    // now and then by design: a retry gave it a VRAM copy until its next pass, then it came back in
+    // place, two sparse binds that each wait for the GPU (in-world 1500 a minute, GPU idle between
+    // submissions). Its blocks stay in place; the retry is for blocks written a few frames once.
+    if (ring && !RingRetry()) {
+        if (!retry.ring) {
+            retry.ring = true;
+            retry_ring.fetch_add(1, std::memory_order_relaxed);
+        }
+        retry.since = now;
+        return;
+    }
     // Long in VRAM since its last retry (four times its wait): what the CPU writes there now is
     // new, and it starts over.
     const u32 limit = DynamicRetryStrikes();
@@ -2599,8 +2621,12 @@ void BufferCache::NoteDynamic(u64 block) {
     if (retry.strikes != 0 &&
         now - retry.since > 4 * (DynamicRetrySeconds() << std::min<u32>(retry.strikes - 1, 5))) {
         retry.strikes = 0;
+        retry_resets.fetch_add(1, std::memory_order_relaxed);
     }
     retry.strikes = std::min<u32>(retry.strikes + 1, 16);
+    if (limit != 0 && retry.strikes >= limit) {
+        retry_capped.fetch_add(1, std::memory_order_relaxed);
+    }
     retry.since = now;
 }
 
@@ -2618,7 +2644,7 @@ void BufferCache::ProcessDynamicRetries(u32 now) {
             break;
         }
         if (now - retry.since < (base << std::min<u32>(retry.strikes - 1, 5)) ||
-            (DynamicRetryStrikes() != 0 && retry.strikes >= DynamicRetryStrikes())) {
+            (DynamicRetryStrikes() != 0 && retry.strikes >= DynamicRetryStrikes()) || retry.ring) {
             continue;
         }
         const u64 group = std::min<u64>((block << block_shift) >> USE_GROUP_BITS, group_use.size() - 1);
@@ -2713,6 +2739,14 @@ void BufferCache::ReportResidency(u32 now) {
         bind_max_ns.exchange(0) / 1e6, mib(vram), mib(in_place), mib(dynamic_in_place),
         bound_in_place_bytes.exchange(0) / (frames * 1e6),
         bound_dynamic_bytes.exchange(0) / (frames * 1e6));
+    if (DynamicRetrySeconds() != 0) {
+        std::printf("Guest memory retries, last %u s: %llu blocks back in place after a long time in VRAM (strikes "
+                    "reset), %llu reached the limit (in place for good), %llu of the cloth ring (never "
+                    "retried); %zu blocks tracked\n",
+                    seconds, static_cast<unsigned long long>(retry_resets.exchange(0)),
+                    static_cast<unsigned long long>(retry_capped.exchange(0)),
+                    static_cast<unsigned long long>(retry_ring.exchange(0)), dynamic_retry.size());
+    }
     if (ChunkBuffers()) {
         std::array<unsigned long long, ChunkRoutes> calls{}, written{};
         for (u32 route = 0; route < ChunkRoutes; ++route) {
