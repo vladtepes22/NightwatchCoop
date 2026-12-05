@@ -56,6 +56,7 @@ extern "C" uint64_t runtime_heap_growths(void);
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "bbport_timeline.h"
 
 extern std::unique_ptr<Vulkan::Presenter> presenter;
 extern std::unique_ptr<AmdGpu::Liverpool> liverpool;
@@ -568,6 +569,8 @@ void VideoOutDriver::Flip(const Request& req) {
         static u64 load_flips = 0, load_slow = 0;
         static double load_worst_ms = 0.0;
         const auto flip_time = std::chrono::steady_clock::now();
+        static u64 timeline_flips = 0;
+        BbTimeline::Note(BbTimeline::Flip, 0, ++timeline_flips);
         const double flip_ms =
             std::chrono::duration<double, std::milli>(flip_time - load_last).count();
         load_last = flip_time;
