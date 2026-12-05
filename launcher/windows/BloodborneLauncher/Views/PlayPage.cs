@@ -348,9 +348,6 @@ public sealed partial class PlayPage : LauncherPage
             new[] { new Choice("10", "10"), new Choice("20", "20"), new Choice("50", "50"), new Choice("100", "100") },
             () => S.Str("party_backup_keep") is { Length: > 0 } n ? n : "10", v => S.Set("party_backup_keep", v));
         Group(L.T("Restore and troubleshoot"));
-        Add(Card(SymbolRegular.ArrowImport24, L.T("Import saves"),
-            L.T("From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). You choose single player, multiplayer or both; saves that are replaced are backed up first."),
-            SmallButton(L.T("Import…"), SymbolRegular.FolderArrowRight24, (_, _) => ImportSaves()), out _));
         Add(Card(SymbolRegular.Copy24, L.T("Copy single-player progress into party saves"), L.T("Existing party saves are backed up before replacement."),
             SmallButton(L.T("Copy progress"), SymbolRegular.Copy24, async (_, _) => {
                 if (!Prompt.Confirm(L.T("Copy progress"), L.T("Copy this profile's single-player saves into its party save folder? Existing party progress will be backed up."), L.T("Copy"))) return;
@@ -1980,7 +1977,7 @@ public sealed partial class PlayPage : LauncherPage
         foreach (var (key, label, value) in rows)
             TextRow(SymbolRegular.Settings24, label, PartyInfo(key), value.ToString(), () => Ini.Get(key, value.ToString()), v => Ini.Set(key, v), into, width: 120);
     }
-    /// <summary>Import saves (moved here from the Play page): asks where they go, then copies them in.</summary>
+    /// <summary>Import saves (Saves folder row): asks where they go, then copies them in.</summary>
     private void ImportSaves()
     {
         var title = L.T("Import saves");

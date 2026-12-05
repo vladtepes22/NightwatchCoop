@@ -155,8 +155,12 @@ public sealed partial class PlayPage
             Ws.SaveSoon();
             RefreshGame();
         });
+        // Import copies saves into this folder; the folder button changes which folder the game uses.
+        var import = SmallButton(L.T("Import…"), SymbolRegular.FolderArrowRight24, (_, _) => ImportSaves());
+        import.ToolTip = L.T("From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). You choose single player, multiplayer or both; saves that are replaced are backed up first.");
         Add(Card(SymbolRegular.Save24, L.T("Saves folder"), "", Row(
-            SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) => ChooseUser()),
+            import,
+            IconButton(SymbolRegular.FolderOpen24, L.T("Choose folder"), (_, _) => ChooseUser()),
             IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.SavesRoot(S))),
             _resetUser), out _userHint));
 
