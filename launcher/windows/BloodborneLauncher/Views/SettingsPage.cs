@@ -23,7 +23,9 @@ namespace BloodborneLauncher.Views
         private readonly TextBlock _versionHint;
         private IReadOnlyList<Updater.Release>? _releases;
         private bool _versionsLoading;
-        private readonly StackPanel _themeColour = new(), _picture = new();
+        private readonly StackPanel _themeColour = new();
+        private Wpf.Ui.Controls.Button _pictureButton = null!;
+        private ComboBox _blur = null!;
         private TextBlock _pictureHint = null!;
 
         public SettingsPage() : base(L.T("Launcher"), L.T("How the launcher looks, sharing settings, files and keeping the launcher up to date."))
@@ -84,20 +86,36 @@ namespace BloodborneLauncher.Views
                 L.T("Pick a dot or type a colour as #RRGGBB"), presets, out _), _themeColour);
             Body.Children.Add(_themeColour);
 
-            SettingCombo(SymbolRegular.ImageEdit24, L.T("Background"),
-                L.T("The picture behind the glass panes"),
-                new[] { new Choice(L.T("Game artwork"), "game"), new Choice(L.T("Your picture"), "custom"), new Choice(L.T("None"), "none") },
-                "ui_background", changed: () =>
+            // Background: one row. The picture's Choose button shows for Your picture, the blur for any picture.
+            ComboBox Combo(Choice[] choices, string key, double width, Action changed)
+            {
+                var box = new ComboBox { Width = width, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+                foreach (var choice in choices)
+                    box.Items.Add(new ComboBoxItem { Content = choice.Label, Tag = choice.Value });
+                box.SelectedIndex = Math.Max(0, Choices.IndexOf(choices, S.Str(key)));
+                box.SelectionChanged += (_, _) =>
                 {
+                    if (box.SelectedItem is not ComboBoxItem { Tag: string value }) return;
+                    S.Set(key, value);
+                    Ws.SaveSoon();
+                    changed();
+                };
+                return box;
+            }
+            _pictureButton = SmallButton(L.T("Choose"), SymbolRegular.FolderOpen24, (_, _) => ChoosePicture());
+            _blur = Combo(new[] { new Choice(L.T("Strong"), "strong"), new Choice(L.T("Light"), "light"), new Choice(L.T("Off"), "off") },
+                "ui_background_blur", 130, () => MainWindow.Instance?.ApplyBackdrop());
+            _blur.ToolTip = L.T("Background blur");
+            var background = Combo(new[] { new Choice(L.T("Game artwork"), "game"), new Choice(L.T("Your picture"), "custom"), new Choice(L.T("None"), "none") },
+                "ui_background", 200, () =>
+                {
+                    // Your picture with none chosen yet: pick one now.
+                    if (S.Str("ui_background") == "custom" && S.Str("ui_background_image").Length == 0) ChoosePicture();
                     ShowAppearance();
                     MainWindow.Instance?.ApplyBackdrop();
                 });
-            Add(Card(SymbolRegular.ImageEdit24, L.T("Picture"), L.T("A PNG, JPG or BMP; it fills the window"),
-                SmallButton(L.T("Choose"), SymbolRegular.FolderOpen24, (_, _) => ChoosePicture()), out _pictureHint), _picture);
-            Body.Children.Add(_picture);
-            SettingCombo(SymbolRegular.Blur24, L.T("Background blur"), null,
-                new[] { new Choice(L.T("Strong"), "strong"), new Choice(L.T("Light"), "light"), new Choice(L.T("Off"), "off") },
-                "ui_background_blur", changed: () => MainWindow.Instance?.ApplyBackdrop());
+            Add(Card(SymbolRegular.ImageEdit24, L.T("Background"), L.T("The picture behind the glass panes"),
+                Row(_pictureButton, _blur, background), out _pictureHint));
             ShowAppearance();
 
             Group(L.T("Files"));
@@ -115,72 +133,6 @@ namespace BloodborneLauncher.Views
                 Row(SmallButton(L.T("Export catalog"), SymbolRegular.Save24, (_, _) => ExportShaderCache()),
                     SmallButton(L.T("Add catalog"), SymbolRegular.FolderOpen24, (_, _) => ImportShaderCache())), out _));
 
-            Group(L.T("Share settings"));
-            Add(Card(SymbolRegular.Share24, L.T("Share your settings"),
-                L.T("Graphics, effects, camera, controls, cheats and engine options, as a code to paste in Discord or a file. ") +
-                L.T("Not included: display and HDR, the online account, folders and languages"),
-                Row(SmallButton(L.T("Copy code"), SymbolRegular.Copy24, (_, _) => CopySettingsCode()),
-                    SmallButton(L.T("Save as file"), SymbolRegular.Save24, (_, _) => SaveSettingsFile())), out _));
-            Add(Card(SymbolRegular.ArrowImport24, L.T("Import settings"), L.T("Someone's code or file. You see what changes before anything is applied"),
-                Row(SmallButton(L.T("Paste code"), SymbolRegular.ClipboardPaste24, (_, _) => ImportSettingsCode()),
-                    SmallButton(L.T("Open file"), SymbolRegular.FolderOpen24, (_, _) => ImportSettingsFile())), out _));
-
-            Group(L.T("Community"));
-            // Discord status: a preview of the card, and for Custom every part Discord lets a game set.
-            var discordPreview = new DiscordPreview();
-            var discordCustom = new StackPanel();
-            var discordGame = new StackPanel();
-            var discordLink = new StackPanel();
-            var discordOwn = new StackPanel();
-            void DiscordChanged()
-            {
-                var mode = S.Str("discord_status");
-                discordGame.Visibility = mode is "lantern" or "custom" ? Visibility.Visible : Visibility.Collapsed;
-                discordCustom.Visibility = mode == "custom" ? Visibility.Visible : Visibility.Collapsed;
-                discordLink.Visibility = S.Str("discord_picture") == "url" ? Visibility.Visible : Visibility.Collapsed;
-                // The Name combo has one entry (own app) and never fires a change, so "discord_app" is never saved: always show the ID rows.
-                discordOwn.Visibility = Visibility.Visible;
-                discordPreview.Show(DiscordPresence.LookOf(S, LiveGame.Example));
-                Ws.SaveSoon();
-                MainWindow.Instance?.UpdateDiscord();
-            }
-            Wpf.Ui.Controls.TextBox DiscordText(string title, string placeholder, string key, string? hint = null) =>
-                TextRow(SymbolRegular.TextDescription24, title, hint, placeholder, () => S.Str(key),
-                    v => { S.Set(key, v); DiscordChanged(); }, discordCustom, 380);
-            SettingCombo(SymbolRegular.PeopleCommunity24, L.T("Discord status"),
-                L.T("Shows that you're playing on your Discord profile while the game runs. Custom: your own lines, picture and buttons"),
-                Choices.DiscordStatus, "discord_status", changed: DiscordChanged);
-            Body.Children.Add(discordPreview);
-            ToggleRow(SymbolRegular.Globe24, L.T("Show where you are"), L.T("The area you're in, or the boss you're fighting"),
-                () => S.Bool("discord_game_place"), v => S.Set("discord_game_place", v), discordGame, DiscordChanged);
-            ToggleRow(SymbolRegular.Trophy24, L.T("Show your level, Blood Echoes and Insight"), null,
-                () => S.Bool("discord_game_stats"), v => S.Set("discord_game_stats", v), discordGame, DiscordChanged);
-            Body.Children.Add(discordGame);
-            ComboRow(SymbolRegular.Rename24, L.T("Name"), L.T("The name in bold is the Discord app's. My own Discord app: make one on discord.com/developers with any name and paste its Application ID"),
-                DiscordPresence.Names, () => "own",
-                v => S.Set("discord_app", v), discordCustom, changed: DiscordChanged);
-            TextRow(SymbolRegular.Key24, L.T("Application ID"), L.T("From your app's General Information page"), L.T("e.g. 1234567890123456789"),
-                () => S.Str("discord_app_id"), v => { S.Set("discord_app_id", v); DiscordChanged(); }, discordOwn, 380);
-            TextRow(SymbolRegular.Rename24, L.T("Your app's name"), L.T("Only for the preview: Discord shows the name you gave the app"), "Hunt night",
-                () => S.Str("discord_app_name"), v => { S.Set("discord_app_name", v); DiscordChanged(); }, discordOwn, 380);
-            discordCustom.Children.Add(discordOwn);
-            DiscordText(L.T("First line"), "Hunting together", "discord_details", L.T("{version} shows the launcher's version; {area}, {boss}, {level}, {echoes} and {insight} show the game's"));
-            DiscordText(L.T("Second line"), L.T("Optional"), "discord_state");
-            ComboRow(SymbolRegular.Image24, L.T("Picture"), null, DiscordPresence.Pictures, () => S.Str("discord_picture") == "url" ? "url" : "none",
-                v => S.Set("discord_picture", v), discordCustom, changed: DiscordChanged);
-            TextRow(SymbolRegular.Link24, L.T("Picture link"), L.T("An https link to a PNG, JPG or GIF: Discord downloads it, so a file on your PC can't be used"),
-                "https://…", () => S.Str("discord_image_url"), v => { S.Set("discord_image_url", v); DiscordChanged(); }, discordLink, 380);
-            discordCustom.Children.Add(discordLink);
-            DiscordText(L.T("Picture hover text"), "Nightwatch Co-op", "discord_image_text");
-            DiscordText(L.T("Small badge link"), L.T("Optional https link"), "discord_badge_url", L.T("A small round picture on the corner of the big one"));
-            DiscordText(L.T("Badge hover text"), L.T("Optional"), "discord_badge_text");
-            ToggleRow(SymbolRegular.Timer24, L.T("Show play time"), null, () => S.Bool("discord_timer"), v => S.Set("discord_timer", v), discordCustom, DiscordChanged);
-            DiscordText(L.T("Button 1 text"), L.T("Optional, e.g. Join my Discord"), "discord_button1_label", L.T("Other people see the buttons; Discord hides them on your own profile"));
-            DiscordText(L.T("Button 1 link"), "https://…", "discord_button1_url");
-            DiscordText(L.T("Button 2 text"), L.T("Optional"), "discord_button2_label");
-            DiscordText(L.T("Button 2 link"), "https://…", "discord_button2_url");
-            Body.Children.Add(discordCustom);
-            DiscordChanged();
             Group(L.T("Updates"));
             _updateNow = SmallButton(L.T("Update now"), SymbolRegular.ArrowDownload24, async (_, _) => await MainWindow.Instance!.InstallUpdateAsync(),
                 ControlAppearance.Primary);
@@ -301,10 +253,13 @@ namespace BloodborneLauncher.Views
         private void ShowAppearance()
         {
             _themeColour.Visibility = S.Str("ui_theme") == "custom" ? Visibility.Visible : Visibility.Collapsed;
-            _picture.Visibility = S.Str("ui_background") == "custom" ? Visibility.Visible : Visibility.Collapsed;
+            var mode = S.Str("ui_background");
+            _pictureButton.Visibility = mode == "custom" ? Visibility.Visible : Visibility.Collapsed;
+            _blur.Visibility = mode == "none" ? Visibility.Collapsed : Visibility.Visible;
             var own = S.Str("ui_background_image");
-            SetHint(_pictureHint, own.Length == 0 ? L.T("None chosen yet: the game artwork shows")
-                : File.Exists(own) ? own : L.F($"{own} is missing: the game artwork shows"));
+            SetHint(_pictureHint, mode != "custom" ? L.T("The picture behind the glass panes")
+                : own.Length == 0 ? L.T("None chosen yet: the game artwork shows")
+                : File.Exists(own) ? Path.GetFileName(own) : L.F($"{own} is missing: the game artwork shows"));
         }
 
         private void ChoosePicture()
@@ -428,135 +383,6 @@ namespace BloodborneLauncher.Views
             {
                 Prompt.Tell(L.T("Shader cache not used"), L.T("This file doesn't fit: ") + e.Message + ".");
             }
-        }
-
-        // ---------------------------------------------------------------- shared settings
-
-        private void CopySettingsCode()
-        {
-            if (!ClipboardText.Set(SharedSettings.ToCode(SharedSettings.Take(Ini, S))))
-            {
-                Ws.Log(L.T("Could not copy: another program is using the clipboard. Try again, or use Save settings file."), LogLevel.Warn);
-                return;
-            }
-            Ws.Log(L.T("Settings code copied. Paste it in Discord; others import it in Launcher › Share settings."), LogLevel.Good);
-            Prompt.Tell(L.T("Settings code copied"), L.T("Paste it in Discord or anywhere else. Others use Import settings › Paste code."));
-        }
-
-        private void SaveSettingsFile()
-        {
-            var dialog = new Microsoft.Win32.SaveFileDialog { Title = L.T("Save settings"), FileName = "Nightwatch Co-op settings.json", Filter = L.T("Settings|*.json") };
-            if (dialog.ShowDialog() != true) return;
-            try
-            {
-                File.WriteAllText(dialog.FileName, SharedSettings.ToJson(SharedSettings.Take(Ini, S)));
-                Ws.Log(L.T("Settings saved: ") + dialog.FileName, LogLevel.Good);
-            }
-            catch (Exception e)
-            {
-                Ws.Log(L.T("Could not save the settings: ") + e.Message, LogLevel.Bad);
-            }
-        }
-
-        private void ImportSettingsCode()
-        {
-            string clipboard;
-            try { clipboard = Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
-            catch (System.Runtime.InteropServices.ExternalException) { clipboard = ""; }
-            var values = Prompt.Ask(L.T("Import settings"), L.F($"Paste the code someone shared (it starts with {SharedSettings.CodePrefix})."),
-                new Prompt.Field(L.T("Code"), clipboard.Contains(SharedSettings.CodePrefix, StringComparison.OrdinalIgnoreCase) ? clipboard.Trim() : "",
-                    SharedSettings.CodePrefix + "…", Multiline: true));
-            if (values == null || values[0].Trim().Length == 0) return;
-            OfferSettings(values[0]);
-        }
-
-        private void ImportSettingsFile()
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Title = L.T("Import settings"), Filter = L.T("Settings|*.json;*.txt|All files|*.*") };
-            if (dialog.ShowDialog() != true) return;
-            try
-            {
-                if (new FileInfo(dialog.FileName).Length > 256 * 1024)
-                    throw new FormatException(L.T("That file is far too large to be shared settings."));
-                OfferSettings(File.ReadAllText(dialog.FileName));
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
-            {
-                Prompt.Tell(L.T("Could not import"), e.Message);
-            }
-        }
-
-        /// <summary>Shows what imported settings change and, if accepted, applies them (the previous ones are
-        /// kept in a file) and restarts the launcher so every page shows them.</summary>
-        private void OfferSettings(string text)
-        {
-            if (Ws.Game.Running)
-            {
-                Prompt.Tell(L.T("Close the game first"), L.T("The game changes these settings too while it runs."));
-                return;
-            }
-            SharedSettings.Snapshot shared;
-            try
-            {
-                shared = SharedSettings.Parse(text);
-            }
-            catch (FormatException e)
-            {
-                Prompt.Tell(L.T("Could not import"), e.Message);
-                return;
-            }
-
-            var everything = new HashSet<SharedSettings.Part> { SharedSettings.Part.Settings, SharedSettings.Part.Controls, SharedSettings.Part.Cheats };
-            var changes = SharedSettings.Changes(shared, Ini, S, everything);
-            if (changes.Count == 0)
-            {
-                Prompt.Tell(L.T("Nothing to change"), L.T("These settings are the same as yours."));
-                return;
-            }
-            var settings = changes.Count(c => c.Part == SharedSettings.Part.Settings);
-            var controls = changes.Count(c => c.Part == SharedSettings.Part.Controls);
-            var cheats = changes.Count(c => c.Part == SharedSettings.Part.Cheats);
-            var counts = string.Join(", ", new[]
-            {
-                settings > 0 ? L.F($"{settings} graphics and engine") : null,
-                controls > 0 ? L.F($"{controls} controls") : null,
-                cheats > 0 ? L.F($"{cheats} cheats") : null,
-            }.Where(p => p != null));
-            const int shown = 12;
-            var list = string.Join("\n", changes.Take(shown).Select(SharedSettings.Describe)) +
-                       (changes.Count > shown ? L.F($"\n…and {changes.Count - shown} more") : "");
-            var message = L.F($"From {shared.From}: {changes.Count} changes ({counts}).\n\n{list}\n\n") +
-                          L.T("Your current settings are saved first. The launcher restarts to show the new ones.");
-
-            HashSet<SharedSettings.Part> parts;
-            if (settings > 0 && controls + cheats > 0)
-            {
-                var choice = Prompt.Choose(L.T("Import settings"), message, L.T("Cancel"), L.T("Keep my controls and cheats"), L.T("Import all"));
-                if (choice <= 0) return;
-                parts = choice == 2 ? everything : new() { SharedSettings.Part.Settings };
-            }
-            else if (!Prompt.Confirm(L.T("Import settings"), message, L.T("Import")))
-            {
-                return;
-            }
-            else
-            {
-                parts = everything;
-            }
-
-            try
-            {
-                var backup = Path.Combine(Paths.ConfigDir, "settings-before-import.json");
-                File.WriteAllText(backup, SharedSettings.ToJson(SharedSettings.Take(Ini, S)));
-                SharedSettings.Apply(shared, Ini, S, parts);
-                Ws.Log(L.F($"Imported settings from {shared.From}. Your previous ones: {backup} (Import settings › Open file)."), LogLevel.Good);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                Prompt.Tell(L.T("Could not import"), e.Message);
-                return;
-            }
-            Restart();
         }
 
         // ---------------------------------------------------------------- rebuild

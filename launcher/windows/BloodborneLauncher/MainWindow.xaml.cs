@@ -30,7 +30,6 @@ namespace BloodborneLauncher
             ws.Logged += OnLogged;
             ws.Saved += () => SavedText.Text = L.F($"Saved {DateTime.Now:HH:mm:ss}");
             ws.GameStateChanged += UpdatePlayButton;
-            ws.GameStateChanged += UpdateDiscord;
             ws.GameCrashed += OnGameCrashed;
             ws.Initialise();
             // A guest the host refused for its start-up rules takes the host's values and restarts the game to join
@@ -148,12 +147,7 @@ namespace BloodborneLauncher
                 if (Environment.GetCommandLineArgs().Contains("--test-trophy"))
                     TrophyToast.Announce(TrophyTracker.ById[14]);
                 // --test-prompt <png>: a picture of a sample dialog over the launcher, drawn off-screen.
-                // --test-import: the import dialog with a long pasted code instead.
-                if (Prompt.SnapshotPath != null && Environment.GetCommandLineArgs().Contains("--test-import"))
-                    _ = Dispatcher.BeginInvoke(() => Prompt.Ask(L.T("Import settings"), L.F($"Paste the code someone shared (it starts with {SharedSettings.CodePrefix})."),
-                            new Prompt.Field(L.T("Code"), SharedSettings.ToCode(SharedSettings.Take(ws.Ini, ws.Settings)), "", Multiline: true)),
-                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                else if (Prompt.SnapshotPath != null)
+                if (Prompt.SnapshotPath != null)
                     _ = Dispatcher.BeginInvoke(() => Prompt.Confirm(L.T("Change language"), L.T("Restart the launcher to apply the language."), L.T("Restart now")),
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 ws.Log(Paths.IsPortDir(Paths.PortDir)
@@ -530,17 +524,6 @@ namespace BloodborneLauncher
                 chrome.CaptionHeight = 40 * factor;
         }
 
-        private DateTime? _gameStartedUtc;
-
-        /// <summary>Discord status: shown while the game runs (Core/DiscordPresence).</summary>
-        public void UpdateDiscord()
-        {
-            var running = Workspace.Current.Game.Running;
-            if (running && _gameStartedUtc == null) _gameStartedUtc = DateTime.UtcNow;
-            if (!running) _gameStartedUtc = null;
-            DiscordPresence.Update(Workspace.Current.Settings, running, _gameStartedUtc);
-        }
-
         /// <summary>The size and position the window had when it was last closed (settings.json:
         /// window_width, window_height, window_x, window_y, window_maximized), else the default size.
         /// Either way it is made to fit the screen: 1040 x 780 does not fit a 1080p screen at 150% or
@@ -628,7 +611,6 @@ namespace BloodborneLauncher
         {
             SaveWindowPlacement();
             Workspace.Current.SaveNow();
-            DiscordPresence.Stop();
             // Closing stops making the map (it starts over at the next start).
             if (!_closing && MapPrep.State == MapPrep.Phase.Preparing &&
                 System.Windows.MessageBox.Show(this,
