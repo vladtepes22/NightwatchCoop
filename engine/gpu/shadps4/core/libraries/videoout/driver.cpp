@@ -25,6 +25,7 @@
 #include "bbport_toggles.h"
 #include "bbport_heap_sites.h"
 #include "bbport_wait_trace.h"
+#include "bbport_pass_stats.h"
 #include "bbport_freeze.h"
 #include "bbport_settings.h"
 #include "bbport_latency.h"
@@ -1021,6 +1022,7 @@ void VideoOutDriver::Flip(const Request& req) {
                 std::printf("Recording: %.1f submissions/frame, %.2f command buffers each\n",
                             frames ? double(submits) / frames : 0.0, double(segments) / submits);
             }
+            BbPassStats::Report(double(frames));
             BbWaitTrace::Report(window);
             // Frame pacing: spread of the guest flip intervals (judder that the mean hides).
             if (intervals.size() > 2) {

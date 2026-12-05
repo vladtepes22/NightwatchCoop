@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "bbport_stall_probe.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -58,6 +59,7 @@ void GpuProfiler::BeginFrame() {
         pending[slice] = true;
     }
     slice = (slice + 1) % NumSlices;
+    begun_ns[slice] = BbStallProbe::ClockNs();
     // The oldest slice, from four frames ago. Its results are read without waiting: during a
     // load frames pass with no submission, so its timestamps may not have reached the GPU yet
     // (waiting for them here stopped the GPU thread for good). Such a slice stays as it is,
@@ -100,13 +102,13 @@ bool GpuProfiler::Collect(u32 which) {
         frame_total += ms;
     }
     ++frames;
-    NoteSpike(frame_total);
+    NoteSpike(frame_total, which);
     return true;
 }
 
 // bbport: a frame whose GPU work runs 20 % over the running average names the labels that grew
 // (frame ms vs each label's running average), so a periodic GPU spike shows its pass.
-void GpuProfiler::NoteSpike(double frame_total) {
+void GpuProfiler::NoteSpike(double frame_total, u32 which) {
     constexpr double Alpha = 0.02;
     const bool spike = avg_frame_ms > 0 && frame_total > avg_frame_ms * 1.2 && spike_reports < 400;
     if (spike) {
@@ -131,6 +133,12 @@ void GpuProfiler::NoteSpike(double frame_total) {
         }
         std::printf("\n");
         ++spike_reports;
+        // The CPU side recorded this frame from its slice's start to the next one's (BB_STALL_PROBE_DUMP).
+        const auto idle = std::ranges::find_if(frame_ms, [&](const auto& kv) {
+            return described[kv.first].starts_with("(between submissions");
+        });
+        BbStallProbe::DumpGpuSpike(begun_ns[which] - 5'000'000, begun_ns[(which + 1) % NumSlices], frame_total,
+                                   idle == frame_ms.end() ? 0.0 : idle->second.ms);
     }
     avg_frame_ms = avg_frame_ms > 0 ? avg_frame_ms + Alpha * (frame_total - avg_frame_ms) : frame_total;
     avg_labels += Alpha * (double(frame_ms.size()) - avg_labels);

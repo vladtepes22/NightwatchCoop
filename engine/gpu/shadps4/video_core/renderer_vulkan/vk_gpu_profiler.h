@@ -60,7 +60,7 @@ private:
     void WriteTimestamp(u64 key);
     bool Collect(u32 slice);
     void Print();
-    void NoteSpike(double frame_total);
+    void NoteSpike(double frame_total, u32 which);
 
     static constexpr u32 NumSlices = 4;
     static constexpr u32 SliceQueries = 4096;
@@ -77,6 +77,7 @@ private:
     /// A slice whose results were not ready when its turn came (its timestamps may sit in a
     /// submission not sent yet, during loads): not written again until they are read.
     std::array<bool, NumSlices> held{};
+    std::array<u64, NumSlices> begun_ns{}; ///< CPU clock (stall probe) when each slice's frame began
     u64 skipped_frames = 0;
     std::unordered_map<u64, std::string> described;
     struct Total {

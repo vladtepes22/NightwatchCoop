@@ -16,6 +16,7 @@
 #include <functional>
 
 #include "bbport_copy.h"
+#include "bbport_pass_stats.h"
 #include "bbport_platform.h"
 #include "bbport_sections.h"
 #include "bbport_submit_result.h"
@@ -217,7 +218,19 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     // in the next command buffer without clearing its attachments again.
     const bool resume = resume_rendering && !is_rendering && render_state == new_state;
     resume_rendering = false;
-    EndRendering();
+    if (BbStats::enabled) {
+        BbPassStats::begun.fetch_add(1, std::memory_order_relaxed);
+        if (resume) {
+            BbPassStats::resumed.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (is_rendering) {
+            BbPassStats::next_pass.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    if (is_rendering) {
+        is_rendering = false;
+        Record([](vk::CommandBuffer cmdbuf) { cmdbuf.endRendering(); });
+    }
     is_rendering = true;
     render_state = new_state;
 
@@ -286,9 +299,12 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     });
 }
 
-void Scheduler::EndRendering() {
+[[gnu::noinline]] void Scheduler::EndRendering() {
     if (!is_rendering) {
         return;
+    }
+    if (BbStats::enabled) {
+        BbPassStats::NoteBreak(__builtin_return_address(0));
     }
     is_rendering = false;
     Record([](vk::CommandBuffer cmdbuf) { cmdbuf.endRendering(); });
