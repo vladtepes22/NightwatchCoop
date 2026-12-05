@@ -170,7 +170,13 @@ void GpuProfiler::Print() {
                 sum / frames, static_cast<unsigned long long>(frames), sorted.size(),
                 static_cast<unsigned long long>(skipped_frames));
     skipped_frames = 0;
-    for (size_t i = 0; i < std::min<size_t>(sorted.size(), 30); ++i) {
+    // bbport: BB_GPU_PROFILE_TOP=<n> prints n labels (default 30; 0 = all).
+    static const size_t top = [] {
+        const char* env = std::getenv("BB_GPU_PROFILE_TOP");
+        const size_t n = env ? std::strtoull(env, nullptr, 10) : 30;
+        return n ? n : SIZE_MAX;
+    }();
+    for (size_t i = 0; i < std::min<size_t>(sorted.size(), top); ++i) {
         const auto& [key, total] = sorted[i];
         std::printf("  %6.3f ms/frame %5.1f/frame  %s\n", total.ms / frames,
                     double(total.segments) / frames, described[key].c_str());

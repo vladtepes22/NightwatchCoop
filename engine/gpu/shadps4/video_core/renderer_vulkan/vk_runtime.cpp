@@ -720,6 +720,7 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
 void Runtime::ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRange& range,
                          const vk::ClearValue& clear_value) {
     scheduler.EndRendering();
+    const TransferMark mark{*this, "image clear", *dst}; // bbport: its own GPU profile label
 
     const bool needs_flush =
         Transit(dst, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits2::eClear,

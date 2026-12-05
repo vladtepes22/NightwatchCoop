@@ -27,7 +27,7 @@ namespace BbStallProbe {
 using u64 = std::uint64_t;
 
 /// BB_STALL_PROBE: unset, empty, "0" or "off" -> 0 (off); "1" / "on" -> the default threshold
-/// (250 ms); a number from 20 to 60000 -> that threshold in ms (below 20: 20).
+/// (250 ms); a number from 10 to 60000 -> that threshold in ms (below 10: 10).
 inline int ThresholdMsFromEnv(const char* v) {
     if (!v || !*v || !std::strcmp(v, "0") || !std::strcmp(v, "off")) {
         return 0;
@@ -40,7 +40,7 @@ inline int ThresholdMsFromEnv(const char* v) {
     if (end == v || n <= 0) {
         return 0;
     }
-    return int(std::clamp(n, 20L, 60000L));
+    return int(std::clamp(n, 10L, 60000L));
 }
 
 struct Split {

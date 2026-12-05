@@ -23,6 +23,7 @@ enum Event : std::uint32_t {
     FrameRetired,
     DecoderIdleBegin,
     DecoderIdleEnd,
+    Flip,  // videoout driver, after the present (arg2: flips so far)
 };
 
 struct Entry {
@@ -32,7 +33,7 @@ struct Entry {
     std::uint64_t arg2;
 };
 
-inline constexpr std::uint64_t Capacity = 400000;
+inline constexpr std::uint64_t Capacity = 1200000;  // ~1 min at the save spot (24 B each)
 
 struct State {
     const char* path = std::getenv("BB_TIMELINE");
