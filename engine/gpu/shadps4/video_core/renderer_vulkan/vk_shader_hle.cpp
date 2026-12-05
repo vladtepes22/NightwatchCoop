@@ -34,6 +34,17 @@ struct AccessRange {
     u64 src_min, src_max, dst_min, dst_max;
 };
 
+// bbport BB_COPY_CEILING=1 (bench gate only, its output may be wrong; research perf-copy-barriers.md
+// Step 0): no barrier before a copy and its write not tracked (no barrier after it either), to
+// measure what the copy drains cost at most.
+static bool CopyCeiling() {
+    static const bool on = [] {
+        const char* env = std::getenv("BB_COPY_CEILING");
+        return env && env[0] == '1';
+    }();
+    return on;
+}
+
 // bbport: the copy shader runs ~57 times per frame with ~1024 small ranges each. As one
 // vkCmdCopyBuffer with that many regions it cost ~37 ns of GPU time per range (~2.1 ms per
 // frame) plus the recording; buffer_multi_copy.comp copies all ranges in one dispatch.
@@ -145,7 +156,7 @@ static bool MultiCopy(Rasterizer& rasterizer, const VideoCore::Buffer* src,
             }
         }
     }
-    if (flush) {
+    if (flush && !CopyCeiling()) {
         savings.hle_barriers.fetch_add(1, std::memory_order_relaxed);
         runtime.FlushBarriers();
     }
@@ -171,6 +182,9 @@ static bool MultiCopy(Rasterizer& rasterizer, const VideoCore::Buffer* src,
                              &count);
         cmdbuf.dispatch(count, 1, 1);
     });
+    if (CopyCeiling()) {
+        return true;
+    }
     if (ranges.empty()) {
         runtime.AccessBuffer(src, src_min, src_size, vk::PipelineStageFlagBits2::eComputeShader,
                              vk::AccessFlagBits2::eShaderRead);
