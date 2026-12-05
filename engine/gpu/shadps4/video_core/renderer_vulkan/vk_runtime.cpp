@@ -19,6 +19,7 @@
 #include "video_core/texture_cache/image.h"
 
 #include <vulkan/vulkan_format_traits.hpp>
+#include "bbport_pass_stats.h"
 
 namespace Vulkan {
 
@@ -937,7 +938,10 @@ void Runtime::AccessBuffer(const VideoCore::Buffer* handle, u64 offset, u64 size
     memory_barrier.srcAccessMask |= src_access & WRITE_MASK;
 }
 
-void Runtime::FlushBarriers() {
+[[gnu::noinline]] void Runtime::FlushBarriers() {
+    // Pass stats (BB_FRAME_STATS): a pass this barrier ends counts at the caller.
+    const BbPassStats::Via via{BbStats::enabled && !BbPassStats::via ? __builtin_return_address(0)
+                                                                     : BbPassStats::via};
     BeforeImageAccess();
     // bbport BB_CHUNK_BUFFERS: an aliased access is done with once this barrier follows it (or
     // after a few barriers without it: a binding taken for residency only is never accessed).

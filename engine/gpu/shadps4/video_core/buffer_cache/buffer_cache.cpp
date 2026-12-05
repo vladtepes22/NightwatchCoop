@@ -2456,7 +2456,7 @@ void BufferCache::NoteCpuWrite(VAddr address, u64 guest_rip) {
     if (dynamic_writer && frames < Frames) {
         frames = Frames;
         last = frame;
-        demote_requests.push_back({block, true});
+        demote_requests.push_back({block, true, guest_rip});
         demotes_requested.store(true, std::memory_order_release);
         return;
     }
@@ -2466,7 +2466,7 @@ void BufferCache::NoteCpuWrite(VAddr address, u64 guest_rip) {
     frames = frame - last > Window ? 1 : frames + 1;
     last = frame;
     if (frames == Frames) {
-        demote_requests.push_back({block, false});
+        demote_requests.push_back({block, false, guest_rip});
         demotes_requested.store(true, std::memory_order_release);
     }
 }
@@ -2476,7 +2476,7 @@ void BufferCache::ProcessDemotions() {
         std::scoped_lock lk{dynamic_mutex};
         for (const auto& request : demote_requests) {
             demotions_waiting.push_back(
-                {request.block, scheduler.CurrentTick(), true, false, false, request.ring});
+                {request.block, scheduler.CurrentTick(), true, false, false, request.ring, request.rip});
         }
         demote_requests.clear();
         demotes_requested.store(false, std::memory_order_release);
@@ -2487,14 +2487,14 @@ void BufferCache::ProcessDemotions() {
     static std::atomic<u64> moved_bytes{0}, kept{0};
     const u64 submitted_below = scheduler.CurrentTick(); // ticks under it are submitted
     std::erase_if(demotions_waiting, [&](const Demotion& request) {
-        const auto [block, tick, cpu_written, idle, force, ring] = request;
+        const auto [block, tick, cpu_written, idle, force, ring, rip] = request;
         if (tick >= submitted_below) {
             return false; // its uploads are still being recorded
         }
         const VAddr address = block << block_shift;
         if (cpu_written) {
             if (!dynamic_blocks.Contains(block)) {
-                NoteDynamic(block, ring);
+                NoteDynamic(block, ring, rip);
             }
             dynamic_blocks.Add({block, block + 1}); // bound in place when it is next used
         }
@@ -2596,7 +2596,7 @@ static bool RingRetry() {
     return on;
 }
 
-void BufferCache::NoteDynamic(u64 block, bool ring) {
+void BufferCache::NoteDynamic(u64 block, bool ring, u64 rip) {
     const u32 now = BbStats::coarse_second.load(std::memory_order_relaxed);
     auto& retry = dynamic_retry[block];
     // bbport (5 Dec): the game's cloth ring (NoteCpuWrite DynamicWriters) rewrites each of its blocks
@@ -2622,6 +2622,9 @@ void BufferCache::NoteDynamic(u64 block, bool ring) {
         now - retry.since > 4 * (DynamicRetrySeconds() << std::min<u32>(retry.strikes - 1, 5))) {
         retry.strikes = 0;
         retry_resets.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (retry.strikes != 0) {
+        ++retried_writers[rip]; // a retried block written again
     }
     retry.strikes = std::min<u32>(retry.strikes + 1, 16);
     if (limit != 0 && retry.strikes >= limit) {
@@ -2746,6 +2749,19 @@ void BufferCache::ReportResidency(u32 now) {
                     seconds, static_cast<unsigned long long>(retry_resets.exchange(0)),
                     static_cast<unsigned long long>(retry_capped.exchange(0)),
                     static_cast<unsigned long long>(retry_ring.exchange(0)), dynamic_retry.size());
+        std::vector<std::pair<u32, u64>> writers;
+        for (const auto& [rip, n] : retried_writers) {
+            writers.emplace_back(n, rip);
+        }
+        retried_writers.clear();
+        std::sort(writers.rbegin(), writers.rend());
+        if (!writers.empty()) {
+            std::printf("Guest memory retries, written again by:");
+            for (std::size_t i = 0; i < std::min<std::size_t>(writers.size(), 8); ++i) {
+                std::printf(" %#llx %u;", static_cast<unsigned long long>(writers[i].second), writers[i].first);
+            }
+            std::printf("\n");
+        }
     }
     if (ChunkBuffers()) {
         std::array<unsigned long long, ChunkRoutes> calls{}, written{};

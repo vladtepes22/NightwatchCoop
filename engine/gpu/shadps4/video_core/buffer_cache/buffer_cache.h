@@ -514,6 +514,7 @@ private:
     struct DemoteRequest {
         u64 block;
         bool ring; ///< written by the game's cloth ring writer (NoteCpuWrite DynamicWriters)
+        u64 rip;   ///< the guest code whose write made it dynamic (60 s report)
     };
     std::vector<DemoteRequest> demote_requests;
     std::atomic<bool> demotes_requested{false};
@@ -524,6 +525,7 @@ private:
         bool idle = false;  ///< bbport: not bound for BB_VRAM_IDLE_SECONDS (ProcessIdleBlocks)
         bool force = false; ///< bbport: its chunk is emptied, idle or not (back once bound)
         bool ring = false;  ///< bbport: a block of the cloth ring (DemoteRequest::ring)
+        u64 rip = 0;        ///< bbport: DemoteRequest::rip
     };
     std::vector<Demotion> demotions_waiting;
     IntervalList<> dynamic_blocks;                     ///< bound in place even when Garlic
@@ -600,7 +602,8 @@ private:
         bool ring = false; ///< bbport: the cloth ring's (rewritten by design): never retried
     };
     std::unordered_map<u64, DynamicRetry> dynamic_retry;
-    void NoteDynamic(u64 block, bool ring);
+    void NoteDynamic(u64 block, bool ring, u64 rip);
+    std::unordered_map<u64, u32> retried_writers; ///< guest rip -> retried blocks it wrote again (60 s)
     void ProcessDynamicRetries(u32 now);
     /// Blocks QueuePromotions gave a VRAM copy: uploaded whole at the next packet. Their slot may
     /// hold another block's bytes, and vertex buffers are bound without a size and shaders read

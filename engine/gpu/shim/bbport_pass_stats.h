@@ -26,6 +26,13 @@ constexpr std::size_t Sites = 64;
 inline std::array<std::atomic<std::uintptr_t>, Sites> site{};
 inline std::array<std::atomic<std::uint64_t>, Sites> count{};
 inline std::atomic<std::uint64_t> other_sites{0};
+/// Set by a helper that ends passes for its callers (FlushBarriers): its caller is the site.
+inline thread_local void* via = nullptr;
+struct Via {
+    explicit Via(void* at) : saved{via} { via = at; }
+    ~Via() { via = saved; }
+    void* saved;
+};
 
 /// A pass ended by code at `at` (not by the next pass).
 inline void NoteBreak(void* at) {

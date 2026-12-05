@@ -304,7 +304,7 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
         return;
     }
     if (BbStats::enabled) {
-        BbPassStats::NoteBreak(__builtin_return_address(0));
+        BbPassStats::NoteBreak(BbPassStats::via ? BbPassStats::via : __builtin_return_address(0));
     }
     is_rendering = false;
     Record([](vk::CommandBuffer cmdbuf) { cmdbuf.endRendering(); });
