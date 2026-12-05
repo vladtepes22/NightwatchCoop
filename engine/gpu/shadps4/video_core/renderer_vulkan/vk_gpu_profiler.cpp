@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "bbport_stall_probe.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -75,6 +76,7 @@ void GpuProfiler::BeginFrame() {
     used[slice] = 0;
     keys[slice].clear();
     pending[slice] = false;
+    begun_ns[slice] = BbStallProbe::ClockNs(); // after Collect read this slot's old frame
     Print();
 }
 
@@ -87,14 +89,69 @@ bool GpuProfiler::Collect(u32 which) {
     if (result != vk::Result::eSuccess) {
         return false; // eNotReady: not all of them executed yet
     }
+    frame_ms.clear();
+    double frame_total = 0;
     for (u32 i = 0; i + 1 < count; ++i) {
         const double ms = double(stamps[i + 1] - stamps[i]) * period_ns / 1e6;
         auto& total = totals[keys[which][i]];
         total.ms += ms;
         ++total.segments;
+        auto& f = frame_ms[keys[which][i]];
+        f.ms += ms;
+        ++f.segments;
+        frame_total += ms;
     }
     ++frames;
+    NoteSpike(frame_total, which);
     return true;
+}
+
+// bbport: a frame whose GPU work runs 20 % over the running average names the labels that grew
+// (frame ms vs each label's running average), so a periodic GPU spike shows its pass.
+void GpuProfiler::NoteSpike(double frame_total, u32 which) {
+    constexpr double Alpha = 0.02;
+    const bool spike = avg_frame_ms > 0 && frame_total > avg_frame_ms * 1.2 && spike_reports < 400;
+    if (spike) {
+        std::vector<std::pair<double, u64>> grew;
+        for (const auto& [key, f] : frame_ms) {
+            const auto it = avg_ms.find(key);
+            const double avg = it == avg_ms.end() ? 0.0 : it->second.ms;
+            if (f.ms - avg > 0.1) {
+                grew.emplace_back(f.ms - avg, key);
+            }
+        }
+        std::ranges::sort(grew, [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::printf("GPU spike: %.2f ms vs %.2f ms average, %zu labels (%.0f average):", frame_total,
+                    avg_frame_ms, frame_ms.size(), avg_labels);
+        for (size_t i = 0; i < std::min<size_t>(grew.size(), 6); ++i) {
+            const auto& f = frame_ms[grew[i].second];
+            const auto it = avg_ms.find(grew[i].second);
+            std::printf(" [+%.2f ms, %llu x (avg %.1f) %s]", grew[i].first,
+                        static_cast<unsigned long long>(f.segments),
+                        it == avg_ms.end() ? 0.0 : it->second.segments,
+                        described[grew[i].second].substr(0, 90).c_str());
+        }
+        std::printf("\n");
+        ++spike_reports;
+        // The CPU side recorded this frame from its slice's start to the next one's (BB_STALL_PROBE_DUMP).
+        const auto idle = std::ranges::find_if(frame_ms, [&](const auto& kv) {
+            return described[kv.first].starts_with("(between submissions");
+        });
+        BbStallProbe::DumpGpuSpike(begun_ns[which] - 5'000'000, begun_ns[(which + 1) % NumSlices], frame_total,
+                                   idle == frame_ms.end() ? 0.0 : idle->second.ms);
+    }
+    avg_frame_ms = avg_frame_ms > 0 ? avg_frame_ms + Alpha * (frame_total - avg_frame_ms) : frame_total;
+    avg_labels += Alpha * (double(frame_ms.size()) - avg_labels);
+    for (auto& [key, a] : avg_ms) {
+        const auto it = frame_ms.find(key);
+        a.ms += Alpha * ((it == frame_ms.end() ? 0.0 : it->second.ms) - a.ms);
+        a.segments += Alpha * ((it == frame_ms.end() ? 0.0 : double(it->second.segments)) - a.segments);
+    }
+    for (const auto& [key, f] : frame_ms) {
+        if (!avg_ms.contains(key)) {
+            avg_ms.emplace(key, Average{f.ms * Alpha, double(f.segments) * Alpha});
+        }
+    }
 }
 
 void GpuProfiler::Print() {

@@ -8,10 +8,13 @@
 #include "party/coop_hooks.h"
 #include "party/game_state.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace BbFastFades {
 
@@ -62,9 +65,65 @@ void FadesFrame() {
     }
 }
 
+// bbport (5 Dec, GPU spikes): with BB_FRAME_STATS=1 the game's frame limiter (SprjFlipper::Update spins on the
+// clock until its target) is timed per frame: the game's work before it and the wait in it, one line per 5 s.
+struct LimiterStats {
+    std::vector<double> work, wait;
+    std::chrono::steady_clock::time_point last_exit{}, window = std::chrono::steady_clock::now();
+};
+
+double Percentile(std::vector<double>& v, double q) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, std::size_t(q * double(v.size())))];
+}
+
+void ReportLimiter(LimiterStats& st) {
+    const std::size_t n = st.wait.size();
+    double wait_sum = 0, work_sum = 0, long_wait = 0;
+    std::size_t waited = 0, long_frames = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        wait_sum += st.wait[i];
+        work_sum += st.work[i];
+        waited += st.wait[i] > 1.0;
+        if (st.work[i] + st.wait[i] > 14.0) {
+            ++long_frames;
+            long_wait += st.wait[i];
+        }
+    }
+    std::printf("Frame limiter: %zu frames, game work %.2f ms (p99 %.2f, max %.2f), limiter wait %.2f ms (p99 %.2f, "
+                "max %.2f), %zu waits over 1 ms; %zu frames over 14 ms, waiting %.2f ms of them on average\n",
+                n, work_sum / double(n), Percentile(st.work, 0.99), Percentile(st.work, 1.0), wait_sum / double(n),
+                Percentile(st.wait, 0.99), Percentile(st.wait, 1.0), waited, long_frames,
+                long_frames ? long_wait / double(long_frames) : 0.0);
+    st.work.clear();
+    st.wait.clear();
+}
+
 BB_COOP_SYSV void FlipperUpdateHook(u64 flipper) {
     FadesFrame();
+    static const bool timed = [] {
+        const char* e = std::getenv("BB_FRAME_STATS");
+        return e && e[0] == '1';
+    }();
+    if (!timed) {
+        reinterpret_cast<FlipperUpdateFn>(coop::Guest(kFlipperUpdate))(flipper);
+        return;
+    }
+    static LimiterStats st;
+    using clock = std::chrono::steady_clock;
+    const auto entry = clock::now();
     reinterpret_cast<FlipperUpdateFn>(coop::Guest(kFlipperUpdate))(flipper);
+    const auto exit = clock::now();
+    if (st.last_exit != clock::time_point{}) {
+        st.work.push_back(std::chrono::duration<double, std::milli>(entry - st.last_exit).count());
+        st.wait.push_back(std::chrono::duration<double, std::milli>(exit - entry).count());
+    }
+    st.last_exit = exit;
+    if (exit - st.window >= std::chrono::seconds(5) && !st.wait.empty()) {
+        st.window = exit;
+        ReportLimiter(st);
+    }
 }
 
 }  // namespace

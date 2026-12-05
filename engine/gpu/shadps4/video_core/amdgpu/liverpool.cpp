@@ -206,6 +206,7 @@ void Liverpool::Process(std::stop_token stoken) {
     gpu_tid = gettid();
 #elif defined(_WIN32)
     gpu_tid = BbPlatform::CurrentThreadId();
+    BbStats::gpu_tid.store(gpu_tid); // stall probe dump (G)
 #endif
 
     while (!stoken.stop_requested()) {

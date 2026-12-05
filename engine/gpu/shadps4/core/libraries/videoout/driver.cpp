@@ -25,6 +25,7 @@
 #include "bbport_toggles.h"
 #include "bbport_heap_sites.h"
 #include "bbport_wait_trace.h"
+#include "bbport_pass_stats.h"
 #include "bbport_freeze.h"
 #include "bbport_settings.h"
 #include "bbport_latency.h"
@@ -695,12 +696,12 @@ void VideoOutDriver::Flip(const Request& req) {
         }
         // bbport stall diagnostic (perf-verdict T4): the slowest single protection change in this
         // frame and who made it, and whether blocks moved to VRAM or sparse binds ran with it.
+        const u64 binds = BbStats::frame_bind_calls.exchange(0, std::memory_order_relaxed);
+        const u64 bind_ns = BbStats::frame_bind_ns.exchange(0, std::memory_order_relaxed);
         {
             const u64 max_ns = BbStats::frame_protect_max_ns.exchange(0, std::memory_order_relaxed);
             const unsigned who = BbStats::frame_protect_max_who.load(std::memory_order_relaxed);
             const u64 promote = BbStats::frame_promote_bytes.exchange(0, std::memory_order_relaxed);
-            const u64 binds = BbStats::frame_bind_calls.exchange(0, std::memory_order_relaxed);
-            const u64 bind_ns = BbStats::frame_bind_ns.exchange(0, std::memory_order_relaxed);
             if (frame_ms > 40.0 && last_gpu_ns != 0) {
                 static constexpr const char* who_names[BbStats::WhoCount] = {
                     "stage B upload", "stage B texture", "stage B other",
@@ -737,7 +738,7 @@ void VideoOutDriver::Flip(const Request& req) {
                                    "refresh_ms,write_fault_ms,read_faults,guest_copy_mb,draws,"
                                    "dispatches,submissions,compiles,preupload_mb,kernel_ms,alloc_mb,"
                                    "free_mb,gc_evicted,gc_evicted_mb,gc_write_backs,gc_ms,gc_level,"
-                                   "gc_used_mb\n");
+                                   "gc_used_mb,sparse_binds,sparse_bind_ms\n");
             }
             return file;
         }();
@@ -756,7 +757,7 @@ void VideoOutDriver::Flip(const Request& req) {
             std::fprintf(frame_log,
                          "%.4f,%.2f,%.2f,%.2f,%.2f,%llu,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%llu,"
                          "%.2f,%llu,%llu,%llu,%llu,%.2f,%.2f,%.1f,%.1f,%llu,%.1f,%llu,%.2f,%u,"
-                         "%llu\n",
+                         "%llu,%llu,%.2f\n",
                          std::chrono::duration<double>(now - log_start).count(), frame_ms,
                          delta(present, log_present) / 1e6, delta(tick, log_tick) / 1e6,
                          last_gpu_ns ? (gpu_ns - last_gpu_ns) / 1e6 : 0.0,
@@ -782,7 +783,8 @@ void VideoOutDriver::Flip(const Request& req) {
                              delta(BbStats::gc_write_backs_total.load(), log_gc_wb)),
                          delta(BbStats::gc_ns_total.load(), log_gc_ns) / 1e6,
                          BbStats::gc_level.load(),
-                         static_cast<unsigned long long>(BbStats::gc_used_bytes.load() >> 20));
+                         static_cast<unsigned long long>(BbStats::gc_used_bytes.load() >> 20),
+                         static_cast<unsigned long long>(binds), bind_ns / 1e6);
             static u32 unflushed = 0;
             if (++unflushed >= 120) {
                 std::fflush(frame_log);
@@ -1021,6 +1023,7 @@ void VideoOutDriver::Flip(const Request& req) {
                 std::printf("Recording: %.1f submissions/frame, %.2f command buffers each\n",
                             frames ? double(submits) / frames : 0.0, double(segments) / submits);
             }
+            BbPassStats::Report(double(frames));
             BbWaitTrace::Report(window);
             // Frame pacing: spread of the guest flip intervals (judder that the mean hides).
             if (intervals.size() > 2) {

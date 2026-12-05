@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <mutex>
 #include <thread>
 
 #include "bbport_toggles.h"
@@ -544,6 +545,21 @@ void Install() {
     std::printf("Stall probe: on (BB_STALL_PROBE): frames over %d ms split into main work / frame end%s\n",
                 g_threshold_ms, b ? ", render thread done seen" : " (render thread done hook not installed)");
     std::thread(SamplerMain).detach();
+}
+
+// bbport (GPU spike, 5 Dec): the GPU profiler found a frame whose GPU sat idle between submissions;
+// the sampled threads during the CPU recording of that frame go to the dump (BB_STALL_PROBE_DUMP).
+void DumpGpuSpike(std::uint64_t from_ns, std::uint64_t to_ns, double gpu_ms, double idle_ms) {
+    static std::mutex lock;
+    std::scoped_lock lk{lock};
+    if (g_dump) {
+        std::fprintf(g_dump, "gpu spike %.2f ms, GPU idle between submissions %.2f ms\n", gpu_ms, idle_ms);
+    }
+    DumpFrame(from_ns, to_ns, gpu_ms, idle_ms, 0);
+}
+
+std::uint64_t ClockNs() {
+    return NowNs();
 }
 
 } // namespace BbStallProbe

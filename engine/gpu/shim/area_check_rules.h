@@ -25,7 +25,7 @@ namespace coop::areacheck {
 struct Place {
     const char* id;
     const char* name;
-    std::uint32_t return_point;    ///< ReturnPointParam row the lamp travel takes
+    std::uint32_t return_point;    ///< ReturnPointParam row the lamp travel takes; 0: no travel (the save's spot)
     bool dlc;                      ///< needs The Old Hunters
     bool has_view;                 ///< false: stay where the travel puts the player
     bool fog;                      ///< the view is a fog wall's (x, y, z, deg: the wall); else a standpoint
@@ -59,6 +59,9 @@ inline constexpr Place kPlaces[] = {
      -27.02f, 35.16f, -135.0f, {0, 0}},
     {"cainhurst-courtyard", "Forsaken Cainhurst Castle: the courtyard", 2502950, false, false, false, 0, 0, 0, 0,
      {12500000, 0}},
+    // No travel (return point 0): the spot the continued save stands at, facing as the save loads. A bench save
+    // made where a player sees a drop measures exactly that spot (user's sickroom save, 4 Dec).
+    {"save-spot", "Where the save stands (no travel)", 0, false, false, false, 0, 0, 0, 0, {0, 0}},
 };
 
 inline constexpr float kFogStandoff = 1.0f;  ///< behind a fog wall (m)

@@ -220,6 +220,13 @@ void TickImpl(double now) {
         g.place = g.route[g.idx++];
         const Place& p = kPlaces[g.place];
         for (u32 f : p.flags) SetFlag(f);
+        if (p.return_point == 0) {  // no travel: measure where the continued save stands
+            Log("at the save's spot %s (%s): no travel", p.id, p.name);
+            g.stage = Stage::Arrive;
+            g.stage_at = now;
+            g.steady_since = 0;
+            return;
+        }
         Log("travel %s (%s): lamp %u", p.id, p.name, p.return_point);
         reinterpret_cast<void(BB_COOP_SYSV*)(u32)>(Guest(kLampWarp))(p.return_point);
         g.stage = Stage::WaitLoad;

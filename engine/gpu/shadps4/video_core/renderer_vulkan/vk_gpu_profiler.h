@@ -60,6 +60,7 @@ private:
     void WriteTimestamp(u64 key);
     bool Collect(u32 slice);
     void Print();
+    void NoteSpike(double frame_total, u32 which);
 
     static constexpr u32 NumSlices = 4;
     static constexpr u32 SliceQueries = 4096;
@@ -76,6 +77,7 @@ private:
     /// A slice whose results were not ready when its turn came (its timestamps may sit in a
     /// submission not sent yet, during loads): not written again until they are read.
     std::array<bool, NumSlices> held{};
+    std::array<u64, NumSlices> begun_ns{}; ///< CPU clock (stall probe) when each slice's frame began
     u64 skipped_frames = 0;
     std::unordered_map<u64, std::string> described;
     struct Total {
@@ -83,6 +85,15 @@ private:
         u64 segments = 0;
     };
     std::unordered_map<u64, Total> totals;
+    std::unordered_map<u64, Total> frame_ms; ///< the collected frame, per label
+    struct Average {
+        double ms = 0;
+        double segments = 0;
+    };
+    std::unordered_map<u64, Average> avg_ms; ///< running average per label (spike report)
+    double avg_frame_ms = 0;
+    double avg_labels = 0;
+    u32 spike_reports = 0;
     u64 frames = 0;
     u64 current = 0;
     std::chrono::steady_clock::time_point window = std::chrono::steady_clock::now();

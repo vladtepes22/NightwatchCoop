@@ -44,6 +44,10 @@ bool SetFrameEndCallback(FrameEndFn fn);
 /// start, all committed readable memory from 0x800000000 to 0x2000000000 is searched for the descriptor's
 /// first 16 bytes and every hit is printed with the 12 qwords before and the 8 from it on ("T# find:"
 /// lines). Each search stalls the caller for a second or more. Any thread.
+/// GPU profiler spike: dump the sampled threads between the two clock times (ClockNs) to the dump file.
+void DumpGpuSpike(std::uint64_t from_ns, std::uint64_t to_ns, double gpu_ms, double idle_ms);
+std::uint64_t ClockNs();
+
 void NoteTsharp(const void* tsharp32, std::uint64_t address, unsigned width);
 
 } // namespace BbStallProbe

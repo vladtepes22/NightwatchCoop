@@ -24,7 +24,7 @@ int main() {
         assert(ids.insert(p.id).second);
         float v[4];
         assert(View(p, v) == p.has_view);
-        assert(p.return_point >= 2000000 && p.return_point < 4000000);
+        assert(p.return_point == 0 || (p.return_point >= 2000000 && p.return_point < 4000000));
     }
 
     // Options.
