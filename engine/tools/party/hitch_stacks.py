@@ -79,7 +79,7 @@ def main():
     for _, f in sel:
         for _, _, st in f["s"]:
             for x in st:
-                if x[0] == "e":
+                if x[0] == "e" and "+" not in x:
                     exe_offs.add(int(x[1:], 16))
     names = addr2line(a.exe, exe_offs, a.addr2line) if exe_offs else {}
     fns = load_functions(a.functions)
@@ -91,7 +91,7 @@ def main():
                 return names.get(int(x[1:], 16), x)
             except ValueError:
                 return x
-        if x[0] == "g":
+        if x[0] == "g" and "+" not in x:  # a module name such as graphics-hook64.dll+d514 stays as it is
             o = int(x[1:], 16)
             i = bisect.bisect_right(keys, o) - 1
             return "g:%s+0x%x" % (fns[i][1], o - fns[i][0]) if i >= 0 else "g:+0x%x" % o
