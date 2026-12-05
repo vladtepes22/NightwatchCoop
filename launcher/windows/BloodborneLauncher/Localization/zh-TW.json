@@ -2938,7 +2938,6 @@
   "PvP": "PvP",
   "Chat and sharing": "聊天與分享",
   "Loading and rejoining": "載入與重新加入",
-  "Restore and troubleshoot": "還原與疑難排解",
   "Back to recommended": "恢復建議設定",
   "Set the setup wizard's rules (guest health, scaling, rot on death, level sync, boss drops, travel votes) back to the recommended values?": "將設定精靈的規則（訪客生命值、縮放、死亡腐化、等級同步、首領掉落、移動投票）恢復為建議值？",
   "Scaling: {0}. Everything as recommended.": "縮放：{0}。全部為建議設定。",

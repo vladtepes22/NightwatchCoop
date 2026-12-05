@@ -335,11 +335,12 @@ public sealed partial class PlayPage : LauncherPage
         IniToggles(Under(keyView, party), ("party_key_items_summoned", L.T("Key items at once"), true));
         IniToggles(party, ("party_grant_bells", L.T("Grant co-op bells"), true));
 
-        // Saves: the saves folder and single-player backups (PlayPage.Game.cs), then the party's own saves.
+        // Saves: the saves folder and single-player backups (PlayPage.Game.cs), then the party's own saves
+        // (Host and Join only: a solo player never uses savedata_party).
         Target = _tabPages[4];
         Group(L.T("Saves"));
         BuildSaves();
-        Group(L.T("Party saves"));
+        Target = Section(L.T("Party saves"), InParty);
         Target.Children.Add(Text(L.T("Seamless play uses its own savedata_party folder. Automatic snapshots keep single-player and party progress recoverable."), "Faint"));
         ComboRow(SymbolRegular.Timer24, L.T("Backup interval"), L.T("Minutes; session-start snapshots are always kept."),
             new[] { new Choice(L.T("5 min"), "5"), new Choice(L.T("10 min"), "10"), new Choice(L.T("30 min"), "30"), new Choice(L.T("At start"), "0") },
@@ -347,7 +348,6 @@ public sealed partial class PlayPage : LauncherPage
         ComboRow(SymbolRegular.Save24, L.T("Backups to keep"), null,
             new[] { new Choice("10", "10"), new Choice("20", "20"), new Choice("50", "50"), new Choice("100", "100") },
             () => S.Str("party_backup_keep") is { Length: > 0 } n ? n : "10", v => S.Set("party_backup_keep", v));
-        Group(L.T("Restore and troubleshoot"));
         Add(Card(SymbolRegular.Copy24, L.T("Copy single-player progress into party saves"), L.T("Existing party saves are backed up before replacement."),
             SmallButton(L.T("Copy progress"), SymbolRegular.Copy24, async (_, _) => {
                 if (!Prompt.Confirm(L.T("Copy progress"), L.T("Copy this profile's single-player saves into its party save folder? Existing party progress will be backed up."), L.T("Copy"))) return;

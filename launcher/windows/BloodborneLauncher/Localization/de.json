@@ -2938,7 +2938,6 @@
   "PvP": "PvP",
   "Chat and sharing": "Chat und Teilen",
   "Loading and rejoining": "Laden und Wiedereinstieg",
-  "Restore and troubleshoot": "Wiederherstellen und Fehlersuche",
   "Back to recommended": "Zurück zur Empfehlung",
   "Set the setup wizard's rules (guest health, scaling, rot on death, level sync, boss drops, travel votes) back to the recommended values?": "Die Regeln des Einrichtungsassistenten (Gästegesundheit, Skalierung, Fäulnis beim Tod, Levelangleichung, Bossbeute, Reiseabstimmung) auf die empfohlenen Werte zurücksetzen?",
   "Scaling: {0}. Everything as recommended.": "Skalierung: {0}. Alles wie empfohlen.",

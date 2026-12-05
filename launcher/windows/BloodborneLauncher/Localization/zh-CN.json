@@ -2939,7 +2939,6 @@
   "PvP": "PvP",
   "Chat and sharing": "聊天与共享",
   "Loading and rejoining": "加载与重新加入",
-  "Restore and troubleshoot": "恢复与故障排除",
   "Back to recommended": "恢复推荐设置",
   "Set the setup wizard's rules (guest health, scaling, rot on death, level sync, boss drops, travel votes) back to the recommended values?": "将设置向导的规则（访客生命值、缩放、死亡腐化、等级同步、首领掉落、移动投票）恢复为推荐值？",
   "Scaling: {0}. Everything as recommended.": "缩放：{0}。全部为推荐设置。",
