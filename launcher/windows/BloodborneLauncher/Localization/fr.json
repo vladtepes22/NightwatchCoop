@@ -3057,5 +3057,6 @@
   "Use it as your saves folder anyway? The game then starts with no characters.": "L'utiliser quand même comme dossier de sauvegardes ? Le jeu démarre alors sans personnage.",
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "Importer les copie dans votre dossier de sauvegardes Nightwatch ; les originaux ne sont pas modifiés.\n",
   "Use plays from that folder as it is: the game saves there too.": "Utiliser joue depuis ce dossier tel quel : le jeu y sauvegarde aussi.",
-  "They can only be imported: the game cannot play from them where they are.": "Elles peuvent seulement être importées : le jeu ne peut pas les utiliser là où elles sont."
+  "They can only be imported: the game cannot play from them where they are.": "Elles peuvent seulement être importées : le jeu ne peut pas les utiliser là où elles sont.",
+  "Setup and Steam": "Configuration et Steam"
 }

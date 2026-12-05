@@ -3057,5 +3057,6 @@
   "Use it as your saves folder anyway? The game then starts with no characters.": "それでもセーブフォルダーとして使いますか？ゲームはキャラクターなしで始まります。",
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "インポートは Nightwatch のセーブフォルダーにコピーします。元のファイルは変更されません。\n",
   "Use plays from that folder as it is: the game saves there too.": "使用はそのフォルダーからそのままプレイします。ゲームもそこにセーブします。",
-  "They can only be imported: the game cannot play from them where they are.": "インポートのみ可能です: ゲームはその場所のままではプレイできません。"
+  "They can only be imported: the game cannot play from them where they are.": "インポートのみ可能です: ゲームはその場所のままではプレイできません。",
+  "Setup and Steam": "セットアップと Steam"
 }

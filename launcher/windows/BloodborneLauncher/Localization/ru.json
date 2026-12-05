@@ -3057,5 +3057,6 @@
   "Use it as your saves folder anyway? The game then starts with no characters.": "Всё равно использовать как папку сохранений? Игра начнётся без персонажей.",
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "«Импорт» копирует их в папку сохранений Nightwatch; оригиналы не меняются.\n",
   "Use plays from that folder as it is: the game saves there too.": "«Использовать» запускает игру прямо из этой папки: игра будет сохраняться туда же.",
-  "They can only be imported: the game cannot play from them where they are.": "Их можно только импортировать: игра не может работать с ними там, где они лежат."
+  "They can only be imported: the game cannot play from them where they are.": "Их можно только импортировать: игра не может работать с ними там, где они лежат.",
+  "Setup and Steam": "Настройка и Steam"
 }

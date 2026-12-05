@@ -3057,5 +3057,6 @@
   "Use it as your saves folder anyway? The game then starts with no characters.": "Yine de kayıt klasörü olarak kullanılsın mı? Oyun karaktersiz başlar.",
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "İçe aktar, onları Nightwatch kayıt klasörünüze kopyalar; asılları değişmez.\n",
   "Use plays from that folder as it is: the game saves there too.": "Kullan, o klasörden olduğu gibi oynar: oyun da oraya kaydeder.",
-  "They can only be imported: the game cannot play from them where they are.": "Yalnızca içe aktarılabilirler: oyun onlarla bulundukları yerde oynayamaz."
+  "They can only be imported: the game cannot play from them where they are.": "Yalnızca içe aktarılabilirler: oyun onlarla bulundukları yerde oynayamaz.",
+  "Setup and Steam": "Kurulum ve Steam"
 }

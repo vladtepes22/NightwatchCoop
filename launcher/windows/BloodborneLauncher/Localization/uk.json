@@ -3057,5 +3057,6 @@
   "Use it as your saves folder anyway? The game then starts with no characters.": "Усе одно використати як теку збережень? Гра почнеться без персонажів.",
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "«Імпорт» копіює їх у теку збережень Nightwatch; оригінали не змінюються.\n",
   "Use plays from that folder as it is: the game saves there too.": "«Використати» запускає гру просто з цієї теки: гра зберігатиме туди ж.",
-  "They can only be imported: the game cannot play from them where they are.": "Їх можна лише імпортувати: гра не може працювати з ними там, де вони лежать."
+  "They can only be imported: the game cannot play from them where they are.": "Їх можна лише імпортувати: гра не може працювати з ними там, де вони лежать.",
+  "Setup and Steam": "Налаштування і Steam"
 }

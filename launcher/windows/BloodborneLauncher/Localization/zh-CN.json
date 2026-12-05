@@ -3058,5 +3058,6 @@
   "Use it as your saves folder anyway? The game then starts with no characters.": "仍要将其用作存档文件夹吗？游戏将从没有角色开始。",
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "“导入”会把它们复制到你的 Nightwatch 存档文件夹；原文件不会改变。\n",
   "Use plays from that folder as it is: the game saves there too.": "“使用”会直接从该文件夹游玩：游戏也会保存到那里。",
-  "They can only be imported: the game cannot play from them where they are.": "它们只能导入：游戏无法在原位置使用它们。"
+  "They can only be imported: the game cannot play from them where they are.": "它们只能导入：游戏无法在原位置使用它们。",
+  "Setup and Steam": "设置与 Steam"
 }
