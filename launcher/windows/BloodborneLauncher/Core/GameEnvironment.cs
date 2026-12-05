@@ -150,6 +150,8 @@ namespace BloodborneLauncher.Core
                 ["BB_FPS_LIMIT"] = fps == "uncap" ? "0" : fps,
                 ["BB_VBLANK_HZ"] = fps switch { "90" => "90", "30" or "60" => "60", _ => "0" },
                 ["PYTHONUNBUFFERED"] = "1",
+                // The engine's game-status hook (area, boss, level for a Discord status) has no reader: not installed.
+                ["LANTERN_GAME_STATUS"] = "0",
             };
             // The Old Hunters always load when they are there: there is no DLC switch (an old
             // settings file's dlc_enabled=false is ignored, so no party member runs without it).
