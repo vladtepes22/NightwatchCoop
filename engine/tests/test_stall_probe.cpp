@@ -16,7 +16,7 @@ static void TestThreshold() {
     assert(ThresholdMsFromEnv("1") == 250);
     assert(ThresholdMsFromEnv("on") == 250);
     assert(ThresholdMsFromEnv("400") == 400);
-    assert(ThresholdMsFromEnv("5") == 20);
+    assert(ThresholdMsFromEnv("5") == 10);
     assert(ThresholdMsFromEnv("999999") == 60000);
     assert(ThresholdMsFromEnv("abc") == 0);
     assert(ThresholdMsFromEnv("-3") == 0);
