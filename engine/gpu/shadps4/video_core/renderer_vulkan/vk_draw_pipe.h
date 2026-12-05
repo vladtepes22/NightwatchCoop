@@ -13,6 +13,7 @@
 
 #include <cstdlib>
 #include "bbport_platform.h"
+#include "bbport_toggles.h"
 #include "bbport_threads.h"
 #include "bbport_sections.h"
 
@@ -320,6 +321,9 @@ private:
     void Run(std::stop_token stop) {
         Common::SetCurrentThreadName("bb:DrawRec");
         BbThreads::MakeCritical();
+#ifdef _WIN32
+        BbStats::drawrec_tid.store(BbPlatform::CurrentThreadId()); // stall probe dump (B)
+#endif
         on_stage_b = true;
         BbSections::recording_thread = true;
         stage_b_tid.store(BbPlatform::CurrentThreadId(), std::memory_order_release);
