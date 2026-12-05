@@ -60,6 +60,7 @@ private:
     void WriteTimestamp(u64 key);
     bool Collect(u32 slice);
     void Print();
+    void NoteSpike(double frame_total);
 
     static constexpr u32 NumSlices = 4;
     static constexpr u32 SliceQueries = 4096;
@@ -83,6 +84,15 @@ private:
         u64 segments = 0;
     };
     std::unordered_map<u64, Total> totals;
+    std::unordered_map<u64, Total> frame_ms; ///< the collected frame, per label
+    struct Average {
+        double ms = 0;
+        double segments = 0;
+    };
+    std::unordered_map<u64, Average> avg_ms; ///< running average per label (spike report)
+    double avg_frame_ms = 0;
+    double avg_labels = 0;
+    u32 spike_reports = 0;
     u64 frames = 0;
     u64 current = 0;
     std::chrono::steady_clock::time_point window = std::chrono::steady_clock::now();
