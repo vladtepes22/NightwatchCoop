@@ -3044,22 +3044,18 @@ void p2p_punch6(const char* label, const udp::Ep6& e6) {
     if (!port || !sock_ok(port->fd6.load())) return;
     const std::string name = label ? label : "peer";
     std::thread([port, e6, name] {
-        // Opens our IPv6 firewall (most home routers keep a pinhole per outbound flow) towards it, and keeps it
-        // open: the guest tries IPv6 only once per round of its paths (every few minutes), and a router drops
-        // an idle pinhole within a minute or two, so one short burst missed it (Nightwatch, 4 Dec).
+        // Opens our IPv6 firewall (most home routers keep a pinhole per outbound flow) towards it.
         udp::Wire w;
         w.v6 = true;
         w.addr6 = e6.addr;
         w.port = e6.port;
         w.data.assign(udp::kProbe, udp::kProbe + sizeof(udp::kProbe));
-        const std::string who = name + " [" + udp::ip6_text(e6.addr) + "]:" + std::to_string(bswap16(e6.port));
-        log("punch %s over IPv6: our firewall kept open towards it for 10 min (a probe a second)", who.c_str());
         int sent = 0;
-        for (int i = 0; i < 600 && !port->stop.load(std::memory_order_relaxed); ++i) {
+        for (int i = 0; i < 40 && !port->stop.load(std::memory_order_relaxed); ++i) {
             if (wire_send(*port, w) >= 0) ++sent;
-            std::this_thread::sleep_for(std::chrono::seconds(1));
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
         }
-        log("punch %s over IPv6: done, %d probes", who.c_str(), sent);
+        log("punch %s [%s]:%u over IPv6: %d probes", name.c_str(), udp::ip6_text(e6.addr).c_str(), bswap16(e6.port), sent);
     }).detach();
 }
 
@@ -3104,14 +3100,12 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
             if (!udp::ip6_global(ip) || (ip.b[0] == 0x20 && ip.b[1] == 0x01 && ip.b[2] == 0 && ip.b[3] == 0) ||
                 (ip.b[0] == 0x20 && ip.b[1] == 0x02))
                 continue;
-            // The stable address (Nightwatch, 4 Dec; was the shortest-lived, a temporary privacy
-            // address): the longest-lived preferred one, so the party code does not change each time
-            // Windows rotates its temporary address and the launcher shows the same code before the
-            // game starts (launcher NetworkRoute.StableIpv6 repeats this choice). Windows makes the
-            // stable one from a random interface ID by default, not from the MAC.
+            // Privacy first (F2 review L5): the shortest-lived preferred address, i.e. a temporary
+            // privacy address where Windows makes them, not the stable one (on some systems built
+            // from the adapter's MAC). The host's code then changes when that address rotates.
             if (u->PreferredLifetime == 0) continue;
-            if (!found || u->PreferredLifetime > best_pref ||
-                (u->PreferredLifetime == best_pref && u->ValidLifetime > best_valid)) {
+            if (!found || u->PreferredLifetime < best_pref ||
+                (u->PreferredLifetime == best_pref && u->ValidLifetime < best_valid)) {
                 found = true;
                 *out = ip;
                 best_valid = u->ValidLifetime;

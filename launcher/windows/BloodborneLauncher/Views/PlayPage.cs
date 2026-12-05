@@ -186,14 +186,14 @@ public sealed partial class PlayPage : LauncherPage
                 SmallButton(L.T("Fix firewall"), SymbolRegular.Wrench24, (_, _) => FixFirewall())), out _), network);
         party = Rows(InParty, network);
         TextRow(SymbolRegular.Router24, L.T("Party port"), L.T("TCP and UDP. Default: 9307."), "9307", () => S.Str("party_port"), v => S.Set("party_port", v), party, width: 120);
-        // One switch for every route that is tried when the direct one fails (IPv6, the public DHT, a member's relay);
-        // kept in bbport.ini like the game's System > Party network row, so both show the same value.
-        ToggleRow(SymbolRegular.Globe24, L.T("Easier connection"),
-            L.T("Helps friends reach you when your router blocks a direct connection. Friends first join through your open party port (UPnP opens it for you); if that fails, the game tries other routes: ") +
-            L.T("over IPv6, through another player already in the party, or by meeting up through the public BitTorrent network (the DHT that torrent apps use). ") +
-            L.T("What it posts there is encrypted: only your party can read it. ") +
-            L.T("Turn it off if you forward your port yourself; friends then join through your open port, a guest code or a VPN."),
-            () => Ini.Get("party_easy_connect", "1") == "1", v => Ini.Set("party_easy_connect", v ? "1" : "0"), party);
+        ToggleRow(SymbolRegular.Router24, L.T("UPnP"), L.T("Map the host's port automatically."), () => SeamlessSettings.Flag(S, "party_upnp"), v => S.Set("party_upnp", v), Rows(Hosting, network));
+        ToggleRow(SymbolRegular.Globe24, L.T("DHT rendezvous"), L.T("Optional NAT traversal through the public BitTorrent DHT. Enable on every PC to use it."),
+            () => Ini.Get("party_rendezvous", "0") == "1", v => Ini.Set("party_rendezvous", v ? "1" : "0"), party);
+        // Kept in bbport.ini like the game's System > Party network rows, so both show the same value.
+        ToggleRow(SymbolRegular.People24, L.T("Relay for party members"), L.T("A member that cannot reach the host joins through you (party members only, capped upload)."),
+            () => Ini.Get("party_member_relay", "1") == "1", v => Ini.Set("party_member_relay", v ? "1" : "0"), party);
+        ToggleRow(SymbolRegular.Globe24, L.T("IPv6"), L.T("Try IPv6 when both PCs have it. A host without an open port then puts its IPv6 address into the party code."),
+            () => Ini.Get("party_ipv6", "0") == "1", v => Ini.Set("party_ipv6", v ? "1" : "0"), party);
         TextRow(SymbolRegular.Server24, L.T("STUN server"), L.T("Empty uses stun.l.google.com:19302. Use off to disable."), L.T("Default"),
             () => S.Str("party_stun"), v => S.Set("party_stun", v), party);
         host = Rows(Hosting, network);
@@ -213,6 +213,15 @@ public sealed partial class PlayPage : LauncherPage
         // The code while the game runs (party_status.json), beside its Copy button; the timer keeps it current.
         Add(Card(SymbolRegular.Link24, L.T("Guest connection code"), L.T("Guests can share this with a host when NAT prevents a direct connection."),
             CodeLine(L.T("Copy guest code"), out _guestButton, out _guestBox), out _guestHint, wide: true), join);
+        Add(Card(SymbolRegular.Link24, L.T("Join through a member"), L.T("Guest: when the host cannot be reached but another member can, copy that member's guest code and add it here."),
+            SmallButton(L.T("Add copied member code"), SymbolRegular.Link24, (_, _) => {
+                try {
+                    var code = ClipboardText.Get(out var holder) ?? throw new InvalidOperationException(ClipboardText.Busy(holder, reading: true));
+                    if (SeamlessSession.Read(S)?.role != "guest" || code.Length > 3500 || !code.Contains("BBG1", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException(L.T("Join a party and copy another member's BBG1 guest code first."));
+                    SeamlessSession.Command(S, "add_relay_code", code);
+                } catch (Exception e) { Prompt.Tell(L.T("Party"), e.Message); }
+            }), out _), join);
 
         // Party rules as in the game's System > Party rules (visy 0.7.3), here by topic. Joining: the rules are the host's and
         // reach you on connect; the start-up rules a guest must match are taken from the host's refusal by the main window
@@ -1500,8 +1509,6 @@ public sealed partial class PlayPage : LauncherPage
     private string _onlineCode = "";
     private readonly TextBlock _inviteHint, _guestHint;
     private string? _publicIp;
-    private byte[]? _ipv6;
-    private DateTime _ipv6At;
     private string _publicKey = "";
     private DateTime _publicAt;
     private bool _publicLooking;
@@ -1565,10 +1572,6 @@ public sealed partial class PlayPage : LauncherPage
         if (internet.Length == 0 && _publicIp != null && IPAddress.TryParse(_publicIp, out var ip))
         {
             internet = PartyCodes.Encode(false, password, ip.GetAddressBytes(), port, secret);
-            // The IPv6 tail as the game adds it (Easier connection on, a stable global address), so a new address
-            // shows here within 5 s without starting the game.
-            if (DateTime.UtcNow - _ipv6At > TimeSpan.FromSeconds(5)) { _ipv6 = NetworkRoute.StableIpv6(); _ipv6At = DateTime.UtcNow; }
-            if (_ipv6 != null && Ini.Get("party_easy_connect", "1") == "1") internet += PartyCodes.Ipv6Tail(_ipv6);
         }
         var route = NetworkRoute.Choose(_adapters, Ini.Get("party_vpn", "auto") == "off" ? "auto" : Ini.Get("party_vpn", "auto"), port);
         if (lan.Length == 0 && IPAddress.TryParse(route.Address.Split(':')[0], out var local))

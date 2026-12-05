@@ -140,12 +140,12 @@ void Rot(int kind[kRotKinds]);
 bool Enabled();
 
 // --- commands: UI -> party code ---
-enum class CommandType : std::uint8_t { Leave, Rejoin, Kick, AddGuestCode, NewCode, Gather };
+enum class CommandType : std::uint8_t { Leave, Rejoin, Kick, AddGuestCode, NewCode, Gather, AddRelayCode };
 const char* CommandName(CommandType type);
 
 struct Command {
     CommandType type = CommandType::Leave;
-    std::string name;  // Kick: the member's name; AddGuestCode: the code text
+    std::string name;  // Kick: the member's name; AddGuestCode / AddRelayCode: the code text
 };
 
 void RequestLeave();
@@ -171,6 +171,9 @@ bool RequestAddGuestCodeFromClipboard(std::string* got = nullptr);
 bool RequestAddGuestCode(const std::string& text);
 /// Guest (F2, 0.7.1): queues a member's guest code on the clipboard: a member that may relay for us
 /// when the host cannot be reached directly ("Join through a member"). False when it holds no BBG1.
+bool RequestAddRelayCodeFromClipboard(std::string* got = nullptr);
+/// The same for a code the launcher passes (party_command.json add_relay_code).
+bool RequestAddRelayCode(const std::string& text);
 /// The director, once a frame: true and *out filled while commands are queued (FIFO; at most 16
 /// kept, a repeated Leave / Rejoin / Kick of the same name is coalesced).
 bool PopCommand(Command* out);

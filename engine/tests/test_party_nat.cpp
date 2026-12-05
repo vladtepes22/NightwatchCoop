@@ -18,7 +18,6 @@
 #include "party/party_nat.h"
 #include "party/party_netpath.h"
 #include "party/party_rdv.h"
-#include "../gpu/third_party/monocypher/monocypher-ed25519.h"
 #include "party/party_rudp.h"
 #include "party/party_sock.h"
 
@@ -124,7 +123,7 @@ static void test_classify() {
     CHECK(advice(Type::Cone, true, false, on, 9307).find("automatically") != std::string::npos);
     CHECK(advice(Type::Cone, true, true, on, 9307).find("open") != std::string::npos);
     // The DHT rendezvous is opt-in: off, the host's and the guest's lines say to turn it on on both PCs.
-    CHECK(advice(Type::Cone, true, false, off, 9307).find("Easier connection on both PCs") != std::string::npos);
+    CHECK(advice(Type::Cone, true, false, off, 9307).find("DHT option on both PCs") != std::string::npos);
     CHECK(advice(Type::Cone, true, false, off, 9307).find("automatically") == std::string::npos);
     CHECK(advice(Type::Restricted, false, false, off, 9307).find(kRendezvousOffHint) != std::string::npos);
     CHECK(advice(Type::Restricted, false, false, na, 9307).find("DHT") == std::string::npos);
@@ -266,8 +265,7 @@ struct FakeNode {
     Endpoint ep;
     std::vector<std::pair<rdv::Id, Endpoint>> known;
     std::map<rdv::Id, std::vector<Endpoint>> store;
-    std::map<rdv::Id, rdv::BNode> items;  // BEP 44: target -> {k, seq, sig, v}
-    int announces = 0, puts = 0;
+    int announces = 0;
     std::string token_for(const Endpoint& from) const {
         return "tk" + std::string(reinterpret_cast<const char*>(&from.addr), 4);
     }
@@ -281,59 +279,7 @@ struct FakeNode {
         rdv::BNode r;
         r.kind = rdv::BNode::Dict;
         r.dict.emplace_back("id", rdv::BNode::str(std::string(reinterpret_cast<const char*>(id.data()), 20)));
-        if (q->s == "get" || q->s == "put") {
-            // BEP 44 mutable items: the target is SHA-1(k || salt); a put needs our token, a valid
-            // Ed25519 signature and a seq not below the stored one.
-            if (q->s == "put") {
-                const rdv::BNode* k = a->get("k");
-                const rdv::BNode* sig = a->get("sig");
-                const rdv::BNode* seq = a->get("seq");
-                const rdv::BNode* v = a->get("v");
-                const rdv::BNode* salt = a->get("salt");
-                const rdv::BNode* tok = a->get("token");
-                const std::string s = salt ? salt->s : std::string();
-                bool ok = k && k->s.size() == 32 && sig && sig->s.size() == 64 && seq && v && tok && tok->s == token_for(from);
-                rdv::Id target{};
-                if (ok) {
-                    const std::string m = rdv::signed_part(s, seq->i, rdv::bencode(*v));
-                    ok = crypto_ed25519_check(reinterpret_cast<const std::uint8_t*>(sig->s.data()),
-                                              reinterpret_cast<const std::uint8_t*>(k->s.data()),
-                                              reinterpret_cast<const std::uint8_t*>(m.data()), m.size()) == 0;
-                    const std::string kt = k->s + s;
-                    target = rdv::sha1(kt.data(), kt.size());
-                    if (auto it = items.find(target); ok && it != items.end() && it->second.get("seq")->i > seq->i) ok = false;
-                }
-                if (!ok) {
-                    rdv::BNode e;
-                    e.kind = rdv::BNode::Dict;
-                    e.dict.emplace_back("t", *t);
-                    e.dict.emplace_back("y", rdv::BNode::str("e"));
-                    return rdv::bencode(e);
-                }
-                rdv::BNode it;
-                it.kind = rdv::BNode::Dict;
-                it.dict = {{"k", *k}, {"seq", *seq}, {"sig", *sig}, {"v", *v}};
-                items[target] = it;
-                ++puts;
-            } else {
-                const rdv::BNode* tg = a->get("target");
-                if (!tg || tg->s.size() != 20) return {};
-                rdv::Id target;
-                std::memcpy(target.data(), tg->s.data(), 20);
-                r.dict.emplace_back("token", rdv::BNode::str(token_for(from)));
-                auto k = known;
-                std::sort(k.begin(), k.end(), [&](auto& x, auto& y) { return rdv::closer(target, x.first, y.first); });
-                std::string nodes;
-                for (std::size_t i = 0; i < k.size() && i < 8; ++i) {
-                    nodes.append(reinterpret_cast<const char*>(k[i].first.data()), 20);
-                    nodes.append(reinterpret_cast<const char*>(&k[i].second.addr), 4);
-                    nodes.append(reinterpret_cast<const char*>(&k[i].second.port), 2);
-                }
-                r.dict.emplace_back("nodes", rdv::BNode::str(nodes));
-                if (auto it = items.find(target); it != items.end())
-                    for (const auto& kv : it->second.dict) r.dict.push_back(kv);
-            }
-        } else if (q->s == "get_peers") {
+        if (q->s == "get_peers") {
             const rdv::BNode* ih = a->get("info_hash");
             if (!ih || ih->s.size() != 20) return {};
             rdv::Id target;
@@ -414,55 +360,6 @@ static void test_bencode() {
           !usable_node({ip(100, 64, 1, 1), nbo(6881)}, false));
 }
 
-static std::string unhex(const char* h) {
-    std::string out;
-    for (std::size_t i = 0; h[i] && h[i + 1]; i += 2) {
-        auto nib = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
-        out.push_back(static_cast<char>(nib(h[i]) << 4 | nib(h[i + 1])));
-    }
-    return out;
-}
-
-// BEP 44 (the guest code item): the spec's test vectors, then seal / open.
-static void test_bep44() {
-    using namespace rdv;
-    const char* abc = "abc";
-    CHECK(sha1(abc, 3) == [] { Id x; std::memcpy(x.data(), unhex("a9993e364706816aba3e25717850c26c9cd0d89d").data(), 20); return x; }());
-    const std::string pk = unhex("77ff84905a91936367c01360803104f92432fcd904a43511876df5cdf3e7e548");
-    const std::string v = bencode(BNode::str("Hello World!"));
-    auto checks = [&](const std::string& salt, const char* sig_hex, const char* target_hex) {
-        const std::string sig = unhex(sig_hex);
-        const std::string m = signed_part(salt, 1, v);
-        const std::string kt = pk + salt;
-        const Id tg = sha1(kt.data(), kt.size());
-        return crypto_ed25519_check(reinterpret_cast<const std::uint8_t*>(sig.data()),
-                                    reinterpret_cast<const std::uint8_t*>(pk.data()),
-                                    reinterpret_cast<const std::uint8_t*>(m.data()), m.size()) == 0 &&
-               std::string(reinterpret_cast<const char*>(tg.data()), 20) == unhex(target_hex);
-    };
-    CHECK(checks("", "305ac8aeb6c9c151fa120f120ea2cfb923564e11552d06a5d856091e5e853cff1260d3f39e4999684aa92eb73ffd136e6f4f3ecbfda0ce53a1608ecd7ae21f01",
-                 "4a533d47ec9c7d95b1ad75f576cffc641853b750"));
-    CHECK(checks("foobar", "6834284b6b24c3204eb2fea824d82f88883a3d95e8b4a21b8c0ded553d17d17ddf9a8a7104b1258f30bed3787e6cb896fca78c58f8e03b5f18f14951a87d9a08",
-                 "411eba73b6f087ca51a3795d9c8c938d365e32c1"));
-    // Our item: the same key gives the same item; seal / open round trip; a wrong key or a flipped byte fails.
-    std::uint8_t k1[32] = {7}, k2[32] = {8};
-    const Item a = guest_code_item(k1, 32), b = guest_code_item(k1, 32), c = guest_code_item(k2, 32);
-    CHECK(a.pk == b.pk && a.target == b.target && !(a.target == c.target));
-    const std::string code = "BBG1-ABCD-EFGH-JKMN, BBG6-0123-4567";
-    std::string sealed = seal(a, code), back;
-    CHECK(open(b, sealed, &back) && back == code && !open(c, sealed, &back));
-    sealed[45] ^= 1;
-    CHECK(!open(a, sealed, &back));
-    // A put we make carries a signature a node accepts.
-    BNode m;
-    const std::string put = make_put("pt", Id{}, a, seal(a, code), 42, "tok");
-    CHECK(bdecode(reinterpret_cast<const std::uint8_t*>(put.data()), put.size(), &m) && m.get("q")->s == "put");
-    const BNode* args = m.get("a");
-    CHECK(args && item_signed(a, 42, bencode(*args->get("v")), args->get("sig")->s) &&
-          !item_signed(c, 42, bencode(*args->get("v")), args->get("sig")->s) &&
-          !item_signed(a, 43, bencode(*args->get("v")), args->get("sig")->s));
-}
-
 // 300 simulated DHT nodes, each knowing 12 others: the guest's announce lands on the nodes
 // closest to the hash and the host's lookup (a fresh node id, the same bootstrap) finds it.
 static void test_lookup_sim() {
@@ -538,37 +435,6 @@ static void test_lookup_sim() {
     run(h2, {ip(203, 0, 113, 1), nbo(9307)}, 0);
     CHECK(h2.done() && !h2.peers().empty() && h2.queried() <= 12);
     std::printf("  re-poll seeded with the closest nodes: %d queries\n", h2.queried());
-    // The guest code item (BEP 44): the guest puts it sealed, the host gets the newest and opens it.
-    const Item item = guest_code_item(key, 32);
-    const std::string code = "BBG1-AAAA-BBBB-CCCC, BBG6-DDDD-EEEE";
-    for (int seq : {100, 101}) {
-        Lookup::Options po;
-        po.item = &item;
-        po.announce = true;
-        po.put_value = seal(item, seq == 100 ? std::string("BBG1-OLD") : code);
-        po.put_seq = seq;
-        Lookup p(item.target, gid, po, Clock::now());
-        p.seed(net[2].ep);
-        run(p, guest_pub, 0.05);
-        CHECK(p.done() && p.announced() >= 4);
-    }
-    Lookup::Options go2;
-    go2.item = &item;
-    Lookup hg(item.target, hid, go2, Clock::now());
-    hg.seed(net[3].ep);
-    run(hg, {ip(203, 0, 113, 1), nbo(9307)}, 0.05);
-    std::string got;
-    CHECK(hg.done() && hg.found_item() && open(item, hg.item_value(), &got) && got == code);
-    // Another party's key does not find it.
-    std::uint8_t other[32] = {3};
-    const Item stranger = guest_code_item(other, 32);
-    Lookup::Options go3;
-    go3.item = &stranger;
-    Lookup hs(stranger.target, hid, go3, Clock::now());
-    hs.seed(net[3].ep);
-    run(hs, {ip(203, 0, 113, 1), nbo(9307)}, 0);
-    CHECK(hs.done() && !hs.found_item());
-    std::printf("  guest code over the DHT: put at %d+ nodes, host's get asked %d and opened it\n", 4, hg.queried());
 }
 
 // Fake DHT nodes on loopback sockets, served by one thread.
@@ -827,13 +693,14 @@ static void test_route_basics() {
         if (!pc0.lan_partial) CHECK(again == ex);
         CHECK(again.find('+') == std::string::npos);
     }
-    // The tail with IPv6 on, its socket and an address (an open IPv4 port no longer matters).
+    // The tail only with IPv6 on, its socket, an address and no open IPv4 port.
     using netpath::code_carries_ipv6;
-    for (int m = 0; m < 8; ++m) {
-        const bool on = m & 1, sock = m & 2, addr = m & 4;
-        CHECK(code_carries_ipv6(on, sock, addr) == (on && sock && addr));
+    for (int m = 0; m < 16; ++m) {
+        const bool on = m & 1, sock = m & 2, addr = m & 4, open = m & 8;
+        CHECK(code_carries_ipv6(on, sock, addr, open) == (on && sock && addr && !open));
     }
-    CHECK(!code_carries_ipv6(false, true, true));  // Easier connection off: never
+    CHECK(!code_carries_ipv6(false, true, true, false));  // IPv6 off (the default): never
+    CHECK(!code_carries_ipv6(true, true, true, true));    // UPnP / forward / public IP: never
 }
 
 static void test_chooser() {
@@ -858,10 +725,6 @@ static void test_chooser() {
     CHECK(c.failed(at(35000)).route == Route::Ipv6);  // round again: direct steps keep their turns
     CHECK(c.failed(at(42000)).route == Route::Direct);
     CHECK(c.failed(at(49000)).route == Route::Relay);
-    // The join's log line: the path that won, the time, what failed on the way.
-    const std::string joined = c.join_summary(at(50500));
-    CHECK(joined.find("joined over member relay") == 0 && joined.find("after 50.5 s") != std::string::npos &&
-          joined.find("failed first: IPv6, TCP / UDP over IPv4, IPv6") != std::string::npos);
     c.connected();  // the relay worked: reconnects stay on it
     c.lost();
     CHECK(c.failed(at(60000)).route == Route::Relay);
@@ -870,7 +733,6 @@ static void test_chooser() {
     // Without IPv6 or relays it stays direct.
     Chooser d;
     d.start(t0);
-    CHECK(d.join_summary(at(1200)) == "joined over TCP / UDP over IPv4 after 1.2 s (first try)");
     CHECK(d.failed(at(30000)).route == Route::Direct && d.failed(at(60000)).route == Route::Direct);
 }
 
@@ -2124,7 +1986,6 @@ int main() {
     std::printf("bencode / KRPC\n");
     test_bencode();
     std::printf("DHT lookup (simulated)\n");
-    test_bep44();
     test_lookup_sim();
     std::printf("rendezvous over loopback sockets\n");
     test_rendezvous_sockets();

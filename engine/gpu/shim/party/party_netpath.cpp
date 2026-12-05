@@ -15,8 +15,7 @@ const char* route_name(Route r) {
 }
 
 void Chooser::start(Clock::time_point now) {
-    start_ = join_start_ = now;
-    tried_.clear();
+    start_ = now;
     pos_ = 0;
     stuck_ = false;
     stick_left_ = 0;
@@ -59,7 +58,6 @@ Step Chooser::failed(Clock::time_point now) {
         cur_ = round(now).front();
         return cur_;
     }
-    if (tried_.size() < 16) tried_.push_back(describe(cur_));
     const std::vector<Step> r = round(now);
     std::size_t at = 0;
     for (std::size_t i = 0; i < r.size(); ++i)
@@ -74,17 +72,6 @@ void Chooser::connected() {
     stick_left_ = cfg_.stick_failures;
     if (cur_.route == Route::Relay && cur_.relay >= 0 && cur_.relay < static_cast<int>(relays_.size()))
         relays_[static_cast<std::size_t>(cur_.relay)].failures = 0;
-}
-
-std::string Chooser::join_summary(Clock::time_point now) const {
-    const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - join_start_).count();
-    char secs[32];
-    std::snprintf(secs, sizeof secs, "%.1f", static_cast<double>(ms) / 1000.0);
-    std::string line = "joined over " + describe(cur_) + " after " + secs + " s";
-    if (tried_.empty()) return line + " (first try)";
-    line += "; failed first: ";
-    for (std::size_t i = 0; i < tried_.size(); ++i) line += (i ? ", " : "") + tried_[i];
-    return line;
 }
 
 void Chooser::lost() {

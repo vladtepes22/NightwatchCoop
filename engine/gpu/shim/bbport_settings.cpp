@@ -283,8 +283,12 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.party_share_lamps = i != 0;
     } else if (key == "party_guests_bring_lamps") {
         v.party_guests_bring_lamps = i != 0;
-    } else if (key == "party_easy_connect") {
-        v.party_easy_connect = party::traversal::rendezvous_switch(value.c_str(), true);
+    } else if (key == "party_rendezvous") {
+        v.party_rendezvous = party::traversal::rendezvous_switch(value.c_str(), false);
+    } else if (key == "party_member_relay") {
+        v.party_member_relay = party::traversal::rendezvous_switch(value.c_str(), true);
+    } else if (key == "party_ipv6") {
+        v.party_ipv6 = party::traversal::rendezvous_switch(value.c_str(), false);
     } else if (key == "party_vpn") {
         const std::string pref = VpnPref(value);
         v.party_vpn = pref == "auto" ? 0 : pref == "off" ? 1 : 2;
@@ -985,8 +989,11 @@ void Load() {
             Set(v, key, value);
         }
     }
-    // Easier connection (tests, scripted runs): BB_PARTY_EASY_CONNECT wins over the ini.
-    v.party_easy_connect = party::traversal::rendezvous_switch(std::getenv("BB_PARTY_EASY_CONNECT"), v.party_easy_connect);
+    // The DHT rendezvous opt-in: the launcher's Party tab (BB_PARTY_RENDEZVOUS) wins over the ini.
+    v.party_rendezvous = party::traversal::rendezvous_switch(std::getenv("BB_PARTY_RENDEZVOUS"), v.party_rendezvous);
+    // F2 (0.7.1): the member relay and IPv6 (on by default): the launcher's Party tab wins over the ini.
+    v.party_member_relay = party::traversal::rendezvous_switch(std::getenv("BB_PARTY_MEMBER_RELAY"), v.party_member_relay);
+    v.party_ipv6 = party::traversal::rendezvous_switch(std::getenv("BB_PARTY_IPV6"), v.party_ipv6);
     // I1 friendly fire (tests, scripted hosts): BB_PARTY_FRIENDLY_FIRE=0/1 wins over the ini.
     if (const char* ff = std::getenv("BB_PARTY_FRIENDLY_FIRE"); ff && (ff[0] == '0' || ff[0] == '1'))
         v.party_friendly_fire = ff[0] == '1';
@@ -1175,7 +1182,9 @@ void Save() {
     put("party_friendly_fire", flag(v.party_friendly_fire));
     put("party_share_lamps", flag(v.party_share_lamps));
     put("party_guests_bring_lamps", flag(v.party_guests_bring_lamps));
-    put("party_easy_connect", flag(v.party_easy_connect));
+    put("party_rendezvous", flag(v.party_rendezvous));
+    put("party_member_relay", flag(v.party_member_relay));
+    put("party_ipv6", flag(v.party_ipv6));
     {
         std::lock_guard<std::mutex> lk(g_vpn_mu);
         put("party_vpn", v.party_vpn == 0 ? "auto" : v.party_vpn == 1 ? "off" : g_vpn_name);

@@ -134,6 +134,12 @@ public static partial class SeamlessSettings
             ini.Set(key, s.Bool(key) ? "1" : "0");
             moved = true;
         }
+        // The DHT rendezvous (System > Party network "Find via public DHT"), off by default.
+        if (ini.Raw("party_rendezvous") == null && s.All.Any(item => item.Key == "party_rendezvous"))
+        {
+            ini.Set("party_rendezvous", s.Bool("party_rendezvous") ? "1" : "0");
+            moved = true;
+        }
         if (ini.Raw("party_guest_insight") == null && s.Str("party_guest_insight") is "full" or "0")
         {
             ini.Set("party_guest_insight", s.Str("party_guest_insight"));
@@ -236,6 +242,7 @@ public static partial class SeamlessSettings
         env["BB_PARTY_CODE"] = Code(s).Trim();
         env["BB_PARTY_PASSWORD"] = Password(s);
         env["BB_PARTY_MAX"] = PartyDiscovery.PartySize(int.TryParse(s.Str("party_max"), out var max) ? max : 0) ?? "3";
+        env["BB_PARTY_UPNP"] = Flag(s, "party_upnp") ? "1" : "0";
         env["BB_PARTY_STUN"] = s.Str("party_stun");
         env["BB_PARTY_PUBLIC_ADDR"] = s.Str("party_mode") == "host" ? s.Str("party_public_addr") : "";
         env["BB_PARTY_SAVE"] = "separate";

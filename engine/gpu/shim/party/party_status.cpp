@@ -95,6 +95,7 @@ const char* CommandName(CommandType type) {
     case CommandType::Kick: return "kick";
     case CommandType::AddGuestCode: return "add_guest_code";
     case CommandType::NewCode: return "new_code";
+    case CommandType::AddRelayCode: return "add_relay_code";
     case CommandType::Gather: return "gather";
     }
     return "?";
@@ -391,6 +392,17 @@ bool RequestAddGuestCode(const std::string& text) {
     return true;
 }
 
+bool RequestAddRelayCodeFromClipboard(std::string* got) {
+    const std::string text = clipboard_text();
+    if (got) *got = text;
+    return RequestAddRelayCode(text);
+}
+
+bool RequestAddRelayCode(const std::string& text) {
+    if (text.size() > 4096 || upper_of(text).find("BBG1") == std::string::npos) return false;
+    Queue({CommandType::AddRelayCode, text});
+    return true;
+}
 
 namespace {
 bool CopyText(const std::string& code) {

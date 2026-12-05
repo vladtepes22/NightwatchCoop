@@ -210,10 +210,11 @@ var moveSettings = new LauncherSettings();
 moveSettings.Set("party_items", false);
 moveSettings.Set("party_story", true);
 moveSettings.Set("party_guest_insight", "full");
+moveSettings.Set("party_rendezvous", true);
 var moveIni = new IniFile();
 moveIni.Set("party_story", "0");  // changed in the game already: kept
 Check(SeamlessSettings.MoveToIni(moveSettings, moveIni) && moveIni.Raw("party_items") == "0" && moveIni.Raw("party_story") == "0"
-      && moveIni.Raw("party_guest_insight") == "full" && moveIni.Raw("party_progress") == null,
+      && moveIni.Raw("party_guest_insight") == "full" && moveIni.Raw("party_rendezvous") == "1" && moveIni.Raw("party_progress") == null,
       "An older launcher's co-op switches did not move to bbport.ini as they were");
 Check(!SeamlessSettings.MoveToIni(moveSettings, moveIni), "The co-op switches moved to bbport.ini a second time");
 Check(env["BB_PARTY_AUTOCONTINUE"] == "0" && env["BB_PARTY_RESTARTED"] == "0", "Manual launch inherited automated Continue");

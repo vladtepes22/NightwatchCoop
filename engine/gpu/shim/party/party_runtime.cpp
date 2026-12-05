@@ -1960,7 +1960,7 @@ void write_code_files(const std::string& internet, const std::string& lan) {
     if (const char* cf = env("BB_PARTY_CODE_FILE")) write_text_file(cf, text);
 }
 
-// The DHT rendezvous (Easier connection) under the party key of `secret`: guests' endpoints and codes.
+// The DHT rendezvous (opt-in) under the party key of `secret`.
 void start_host_rendezvous(const std::string& password, const std::array<std::uint8_t, 8>& secret, bool lb) {
     const crypto::Key key = crypto::derive_party_key(password, secret.data());
     traversal::start_host(
@@ -1968,16 +1968,6 @@ void start_host_rendezvous(const std::string& password, const std::array<std::ui
         [](std::uint32_t a, std::uint16_t p) {
             if (PartyLink* l = runtime_link()) l->punch_guest(a, p);
             netroute::HostPunched(a, p);  // a member may have to relay for it
-        },
-        [](const std::string& text) {
-            // A guest's code from the DHT: added as if pasted (Add copied guest code); repeats are dropped there.
-            static std::mutex mu;
-            static std::set<std::string> told;
-            {
-                std::lock_guard<std::mutex> lk(mu);
-                if (told.size() < 64 && told.insert(text).second) plog("rendezvous: a guest's code found in the DHT: %s", text.c_str());
-            }
-            runtime_add_guest_code(text);
         },
         [](const std::string& m) { plog("%s", m.c_str()); });
 }
@@ -2294,9 +2284,10 @@ void start_host(LinkConfig cfg) {
     std::uint8_t flags = 0;
     if (!cfg.password.empty()) flags |= kCodeFlagPasswordRequired;
     const std::string pub_text = source.empty() ? std::string() : format_ipv4(pub) + ":" + std::to_string(pub_port);
-    // F2 (0.7.1): the Internet code carries our IPv6 address whenever we have one (party_netpath.h).
+    // F2 (0.7.1): the Internet code carries our IPv6 address only while the IPv4 port is not open.
+    const bool v4_port_open = upnp_ok || source == "override" || host_nat == nat::Type::Open;
     std::array<std::uint8_t, 16> code6{};
-    const bool has_code6 = !source.empty() && netroute::HostCodeIpv6(&code6);
+    const bool has_code6 = !source.empty() && netroute::HostCodeIpv6(v4_port_open, &code6);
     {
         std::lock_guard<std::mutex> lk(r.mu);
         r.st.public_address = source.empty() ? "unknown" : pub_text + " (" + source + ")";
@@ -2346,7 +2337,7 @@ void start_host(LinkConfig cfg) {
         const bool upnp_opens = upnp_ok && (outside == nat::Outside::Public || outside == nat::Outside::Unknown);
         const bool port_open = upnp_opens || source == "override" || host_nat == nat::Type::Open || g_open_proven.load();
         g_party_port_hosted.store(port);
-        // The DHT rendezvous (Easier connection, on by default), only while our port is not open.
+        // The DHT rendezvous is opt-in (launcher Party tab / System > Party members; both PCs).
         const bool rdv_on = !port_open && !internet.empty() && traversal::rendezvous_enabled(lb);
         const nat::Rendezvous rdv = internet.empty()                     ? nat::Rendezvous::NotApplicable
                                     : traversal::rendezvous_enabled(lb) ? nat::Rendezvous::On
@@ -2357,7 +2348,7 @@ void start_host(LinkConfig cfg) {
                                                 : blocked + " (" + nat::advice(host_nat, true, false, rdv, port) + ")";
         plog("NAT: %s (%s); %s", nat::type_name(host_nat),
              port_open ? "port open" : !blocked.empty() ? nat::outside_name(outside) : "no open port", adv.c_str());
-        if (has_code6) plog("IPv6: the Internet code carries this PC's IPv6 address");
+        if (has_code6) plog("IPv6: the Internet code carries this PC's IPv6 address (the IPv4 port is not open)");
         if (!lb) {
             connwarn::HostCheckFirewall(port);  // connection warnings: the firewall
         }
@@ -2533,10 +2524,6 @@ void guest_traversal(const LinkConfig& cfg, const PartyCode& code, bool lan_code
                     return false;
                 }
                 return Clock::now() - *since > std::chrono::seconds(3);  // TCP had its chance
-            },
-            [] {
-                std::lock_guard<std::mutex> lk(R().mu);
-                return R().st.guest_code;
             },
             [](const std::string& m) { plog("%s", m.c_str()); });
     }
@@ -3075,7 +3062,7 @@ void start_guest(LinkConfig cfg) {
     }
     std::uint32_t nbo = 0;
     std::memcpy(&nbo, ip.data(), 4);
-    // The failure hint: with Easier connection off (no DHT rendezvous), only a guest code or a VPN helps.
+    // The failure hint: with the DHT rendezvous off (opt-in), only a guest code or the option on both PCs helps.
     cfg.auto_punch = !code.plain && !(code.flags & kCodeFlagLan) && traversal::rendezvous_enabled(loopback_mode());
     auto* link = new PartyLink(cfg, make_callbacks(false));
     attach_udp_path(link);
@@ -3564,6 +3551,8 @@ PartyLink* runtime_link() {
     std::lock_guard<std::mutex> lk(R().mu);
     return R().link;
 }
+
+int runtime_add_relay_code(const std::string& text) { return netroute::AddRelayText(text, "pasted guest code"); }
 
 void set_local_state(MemberState state, std::uint32_t map_id) {
     Runtime& r = R();

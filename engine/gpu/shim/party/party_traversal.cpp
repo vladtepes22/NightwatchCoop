@@ -78,16 +78,14 @@ nat::Type detect(const Stun& stun, const nat::StunSample& first, std::uint32_t l
 }
 
 bool rendezvous_enabled(bool loopback) {
-    if (!BbSettings::Get().party_easy_connect.load()) return false;  // Easier connection (on by default)
+    if (!BbSettings::Get().party_rendezvous.load()) return false;  // opt-in (default off)
     return !loopback || env("BB_PARTY_DHT_BOOTSTRAP");
 }
 
 void start_host(const std::uint8_t* key, bool loopback,
-                std::function<void(std::uint32_t, std::uint16_t)> punch,
-                std::function<void(const std::string&)> on_code, Log log) {
+                std::function<void(std::uint32_t, std::uint16_t)> punch, Log log) {
     auto last = std::make_shared<std::map<std::uint64_t, std::chrono::steady_clock::time_point>>();
     auto r = std::make_unique<rdv::Rendezvous>(rdv::info_hash(key, 32), bootstrap(), loopback, log);
-    r->set_item(rdv::guest_code_item(key, 32), nullptr, std::move(on_code));
     const bool ok = r->start_host(
         [punch, last](const rdv::Endpoint& e) {
             const std::uint64_t k = static_cast<std::uint64_t>(e.addr) << 16 | e.port;
@@ -103,15 +101,13 @@ void start_host(const std::uint8_t* key, bool loopback,
         if (log) log("rendezvous: no UDP socket for the DHT");
         return;
     }
-    if (log) log("rendezvous: looking for guests in the DHT every 5 s (no open port; Easier connection is on)");
+    if (log) log("rendezvous: looking for guests in the DHT every 5 s (no open port; the DHT option is on)");
     std::lock_guard<std::mutex> lk(g_mu);
     g_host = std::move(r);
 }
 
-void start_guest(const std::uint8_t* key, bool loopback, std::uint16_t port, std::function<bool()> want,
-                 std::function<std::string()> code, Log log) {
+void start_guest(const std::uint8_t* key, bool loopback, std::uint16_t port, std::function<bool()> want, Log log) {
     auto r = std::make_unique<rdv::Rendezvous>(rdv::info_hash(key, 32), bootstrap(), loopback, log);
-    r->set_item(rdv::guest_code_item(key, 32), std::move(code), nullptr);
     if (!r->start_guest(port, std::move(want), 45000)) {
         if (log) log("rendezvous: no UDP socket for the DHT");
         return;

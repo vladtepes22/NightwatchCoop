@@ -4,8 +4,6 @@
 #include <algorithm>
 #include <cstring>
 
-#include "../../third_party/monocypher/monocypher-ed25519.h"
-
 #include "party/party_addr.h"
 #include "party/party_crypto.h"
 #include "party/party_sock.h"
@@ -20,103 +18,6 @@ Id info_hash(const std::uint8_t* party_key, std::size_t n) {
     Id id{};
     std::memcpy(id.data(), h.data(), id.size());
     return id;
-}
-
-// ---- BEP 44 item ----
-
-Id sha1(const void* data, std::size_t n) {
-    // FIPS 180-4 SHA-1: only for the BEP 44 target (SHA-1(k || salt)), which the DHT defines that way.
-    std::uint32_t h[5] = {0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u};
-    const auto* in = static_cast<const std::uint8_t*>(data);
-    std::vector<std::uint8_t> m(in, in + n);
-    m.push_back(0x80);
-    while (m.size() % 64 != 56) m.push_back(0);
-    const std::uint64_t bits = static_cast<std::uint64_t>(n) * 8;
-    for (int i = 7; i >= 0; --i) m.push_back(static_cast<std::uint8_t>(bits >> (i * 8)));
-    auto rol = [](std::uint32_t x, int s) { return (x << s) | (x >> (32 - s)); };
-    for (std::size_t off = 0; off < m.size(); off += 64) {
-        std::uint32_t w[80];
-        for (int i = 0; i < 16; ++i)
-            w[i] = static_cast<std::uint32_t>(m[off + i * 4]) << 24 | static_cast<std::uint32_t>(m[off + i * 4 + 1]) << 16 |
-                   static_cast<std::uint32_t>(m[off + i * 4 + 2]) << 8 | m[off + i * 4 + 3];
-        for (int i = 16; i < 80; ++i) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-        std::uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
-        for (int i = 0; i < 80; ++i) {
-            std::uint32_t f, k;
-            if (i < 20) f = (b & c) | (~b & d), k = 0x5A827999u;
-            else if (i < 40) f = b ^ c ^ d, k = 0x6ED9EBA1u;
-            else if (i < 60) f = (b & c) | (b & d) | (c & d), k = 0x8F1BBCDCu;
-            else f = b ^ c ^ d, k = 0xCA62C1D6u;
-            const std::uint32_t tmp = rol(a, 5) + f + e + k + w[i];
-            e = d;
-            d = c;
-            c = rol(b, 30);
-            b = a;
-            a = tmp;
-        }
-        h[0] += a, h[1] += b, h[2] += c, h[3] += d, h[4] += e;
-    }
-    Id out{};
-    for (int i = 0; i < 5; ++i)
-        for (int j = 0; j < 4; ++j) out[static_cast<std::size_t>(i * 4 + j)] = static_cast<std::uint8_t>(h[i] >> (24 - j * 8));
-    return out;
-}
-
-namespace {
-crypto::Key labelled(const char* label, const std::uint8_t* key, std::size_t n) {
-    std::vector<std::uint8_t> buf(label, label + std::strlen(label));
-    buf.insert(buf.end(), key, key + n);
-    return crypto::blake2b256(buf.data(), buf.size());
-}
-}  // namespace
-
-Item guest_code_item(const std::uint8_t* party_key, std::size_t n) {
-    Item it;
-    crypto::Key seed = labelled("bbport guest code sign v1", party_key, n);
-    crypto_ed25519_key_pair(it.sk.data(), it.pk.data(), seed.data());  // wipes the seed
-    const crypto::Key box = labelled("bbport guest code seal v1", party_key, n);
-    std::memcpy(it.box.data(), box.data(), 32);
-    it.salt = "nightwatch guest code";
-    std::string kt(reinterpret_cast<const char*>(it.pk.data()), 32);
-    kt += it.salt;
-    it.target = sha1(kt.data(), kt.size());
-    return it;
-}
-
-std::string seal(const Item& item, const std::string& text) {
-    std::uint8_t nonce[24];
-    crypto::random_bytes(nonce, sizeof nonce);
-    std::string out(24 + 16 + text.size(), '\0');
-    auto* o = reinterpret_cast<std::uint8_t*>(&out[0]);
-    std::memcpy(o, nonce, 24);
-    crypto_aead_lock(o + 40, o + 24, item.box.data(), nonce, nullptr, 0,
-                     reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    return out;
-}
-
-bool open(const Item& item, const std::string& sealed, std::string* text) {
-    if (sealed.size() < 40 || sealed.size() > 1000) return false;
-    const auto* s = reinterpret_cast<const std::uint8_t*>(sealed.data());
-    std::string plain(sealed.size() - 40, '\0');
-    if (crypto_aead_unlock(reinterpret_cast<std::uint8_t*>(&plain[0]), s + 24, item.box.data(), s, nullptr, 0, s + 40,
-                           plain.size()) != 0)
-        return false;
-    *text = std::move(plain);
-    return true;
-}
-
-std::string signed_part(const std::string& salt, std::int64_t seq, const std::string& v_bencoded) {
-    std::string m;
-    if (!salt.empty()) m += "4:salt" + std::to_string(salt.size()) + ":" + salt;
-    m += "3:seqi" + std::to_string(seq) + "e1:v" + v_bencoded;
-    return m;
-}
-
-bool item_signed(const Item& item, std::int64_t seq, const std::string& v_bencoded, const std::string& sig) {
-    if (sig.size() != 64) return false;
-    const std::string m = signed_part(item.salt, seq, v_bencoded);
-    return crypto_ed25519_check(reinterpret_cast<const std::uint8_t*>(sig.data()), item.pk.data(),
-                                reinterpret_cast<const std::uint8_t*>(m.data()), m.size()) == 0;
 }
 
 // ---- bencode ----
@@ -273,32 +174,6 @@ std::string make_find_node(const std::string& tid, const Id& self, const Id& tar
     return bencode(query(tid, "find_node", std::move(a)));
 }
 
-std::string make_get(const std::string& tid, const Id& self, const Id& target) {
-    BNode a;
-    a.kind = BNode::Dict;
-    a.dict.emplace_back("id", BNode::str(id_str(self)));
-    a.dict.emplace_back("target", BNode::str(id_str(target)));
-    return bencode(query(tid, "get", std::move(a)));
-}
-
-std::string make_put(const std::string& tid, const Id& self, const Item& item, const std::string& value,
-                     std::int64_t seq, const std::string& token) {
-    const std::string v = bencode(BNode::str(value));
-    const std::string m = signed_part(item.salt, seq, v);
-    std::uint8_t sig[64];
-    crypto_ed25519_sign(sig, item.sk.data(), reinterpret_cast<const std::uint8_t*>(m.data()), m.size());
-    BNode a;
-    a.kind = BNode::Dict;
-    a.dict.emplace_back("id", BNode::str(id_str(self)));
-    a.dict.emplace_back("k", BNode::str(std::string(reinterpret_cast<const char*>(item.pk.data()), 32)));
-    if (!item.salt.empty()) a.dict.emplace_back("salt", BNode::str(item.salt));
-    a.dict.emplace_back("seq", BNode::num(seq));
-    a.dict.emplace_back("sig", BNode::str(std::string(reinterpret_cast<const char*>(sig), 64)));
-    a.dict.emplace_back("token", BNode::str(token));
-    a.dict.emplace_back("v", BNode::str(value));
-    return bencode(query(tid, "put", std::move(a)));
-}
-
 std::string make_announce(const std::string& tid, const Id& self, const Id& target, std::uint16_t port,
                           const std::string& token) {
     BNode a;
@@ -342,18 +217,6 @@ bool parse_reply(const std::uint8_t* d, std::size_t n, Reply* out) {
             std::memcpy(&e.addr, x.s.data(), 4);
             std::memcpy(&e.port, x.s.data() + 4, 2);
             if (out->values.size() < 200) out->values.push_back(e);
-        }
-    }
-    if (const BNode* v = r->get("v")) {
-        const BNode* seq = r->get("seq");
-        const BNode* sig = r->get("sig");
-        const BNode* k = r->get("k");
-        if (seq && seq->kind == BNode::Int && sig && sig->kind == BNode::Str && k && k->kind == BNode::Str) {
-            out->has_item = true;
-            out->v = bencode(*v);
-            out->seq = seq->i;
-            out->sig = sig->s;
-            out->k = k->s;
         }
     }
     if (const BNode* ns = r->get("nodes"); ns && ns->kind == BNode::Str) {
@@ -477,15 +340,6 @@ void Lookup::on_datagram(const Endpoint& from, const std::uint8_t* d, std::size_
         node->has_id = true;
     }
     node->token = r.token;
-    // BEP 44: keep the newest value signed by the item's own key (a node may hold an older one).
-    if (opt_.item && r.has_item && r.seq > item_seq_ && r.k.size() == 32 &&
-        std::memcmp(r.k.data(), opt_.item->pk.data(), 32) == 0 && item_signed(*opt_.item, r.seq, r.v, r.sig)) {
-        BNode v;
-        if (bdecode(reinterpret_cast<const std::uint8_t*>(r.v.data()), r.v.size(), &v) && v.kind == BNode::Str) {
-            item_seq_ = r.seq;
-            item_value_ = v.s;
-        }
-    }
     for (const Endpoint& e : r.values) {
         if (!usable_node(e, opt_.allow_private)) continue;
         if (std::find(peers_.begin(), peers_.end(), e) == peers_.end() && peers_.size() < 64) peers_.push_back(e);
@@ -528,7 +382,7 @@ void Lookup::poll(Clock::time_point now, std::vector<Datagram>& out) {
                     ++n->tries;
                     ++in_flight;
                     ++queried_;
-                    const std::string m = opt_.item ? make_get(n->tid, self_, target_) : make_get_peers(n->tid, self_, target_);
+                    const std::string m = make_get_peers(n->tid, self_, target_);
                     out.push_back({n->ep, std::vector<std::uint8_t>(m.begin(), m.end())});
                 }
             }
@@ -547,8 +401,7 @@ void Lookup::poll(Clock::time_point now, std::vector<Datagram>& out) {
         if (sent >= opt_.k) break;
         if (n->st != NState::Answered || n->token.empty()) continue;
         n->tid = next_tid();
-        const std::string m = opt_.item ? make_put(n->tid, self_, *opt_.item, opt_.put_value, opt_.put_seq, n->token)
-                                        : make_announce(n->tid, self_, target_, opt_.announce_port, n->token);
+        const std::string m = make_announce(n->tid, self_, target_, opt_.announce_port, n->token);
         out.push_back({n->ep, std::vector<std::uint8_t>(m.begin(), m.end())});
         ++sent;
     }
@@ -595,14 +448,6 @@ bool Rendezvous::start_guest(std::uint16_t port, std::function<bool()> want, int
     return true;
 }
 
-void Rendezvous::set_item(const Item& item, std::function<std::string()> code,
-                          std::function<void(const std::string&)> on_code) {
-    has_item_ = true;
-    item_ = item;
-    code_ = std::move(code);
-    on_code_ = std::move(on_code);
-}
-
 void Rendezvous::stop() {
     stop_ = true;
     if (th_.joinable()) th_.join();
@@ -629,8 +474,6 @@ void Rendezvous::run(bool host, std::uint16_t port, int period_ms) {
         }
     };
     std::unique_ptr<Lookup> lk;
-    bool item_turn = false;  // lk is the guest code item's get / put
-    std::vector<Endpoint> item_prev;
     Clock::time_point next = Clock::now();
     bool reported_empty = false, first = true;
     std::vector<Endpoint> told;  // peers already logged
@@ -665,23 +508,7 @@ void Rendezvous::run(bool host, std::uint16_t port, int period_ms) {
                 ::sendto(s, reinterpret_cast<const char*>(d.data.data()), static_cast<int>(d.data.size()), 0,
                          reinterpret_cast<const sockaddr*>(&to), sizeof to);
             }
-            if (lk->done() && item_turn) {
-                if (!lk->closest().empty()) item_prev = lk->closest();
-                if (host) {
-                    std::string text;
-                    const bool got = lk->found_item() && open(item_, lk->item_value(), &text);
-                    if (got && on_code_) on_code_(text);
-                    if (log_ && (first || lookups_ % 12 == 0))
-                        log_(std::string("rendezvous: guest code search: ") + (got ? "found" : "none in the DHT") + "; " +
-                             std::to_string(lk->responses()) + " DHT nodes answered of " + std::to_string(lk->queried()));
-                } else if (log_ && first) {
-                    log_("rendezvous: guest code put in the DHT: stored at " + std::to_string(lk->announced()));
-                }
-                first = false;
-                item_turn = false;
-                lk.reset();
-                next = Clock::now() + milliseconds(period_ms);
-            } else if (lk->done()) {
+            if (lk->done()) {
                 ++lookups_;
                 const std::vector<Endpoint> c = lk->closest();
                 if (!c.empty()) prev = c;
@@ -699,34 +526,14 @@ void Rendezvous::run(bool host, std::uint16_t port, int period_ms) {
                 } else {
                     announces_ += lk->announced();
                 }
-                if (log_ && (first || (!host) || lk->responses() == 0 || lookups_ % 12 == 0))
+                if (log_ && (first || (!host) || lk->responses() == 0))
                     log_(std::string("rendezvous: ") + (host ? "lookup" : "announce") + " done: " +
                          std::to_string(lk->responses()) + " DHT nodes answered of " + std::to_string(lk->queried()) +
                          (host ? ", " + std::to_string(lk->peers().size()) + " guest endpoint(s)"
                                : ", stored at " + std::to_string(lk->announced())));
+                first = false;
                 lk.reset();
                 next = Clock::now() + milliseconds(period_ms);
-                // Then the guest code item (BEP 44): the host gets it, the guest puts its code.
-                const std::string code = !host && code_ ? code_() : std::string();
-                if (has_item_ && (host || !code.empty())) {
-                    Lookup::Options o;
-                    o.item = &item_;
-                    o.announce = !host;
-                    o.allow_private = loopback_;
-                    if (!host) {
-                        o.put_value = seal(item_, code);
-                        // Newer than any earlier put (a node keeps the highest seq): the time in seconds.
-                        o.put_seq = static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
-                                        std::chrono::system_clock::now().time_since_epoch()).count());
-                    }
-                    lk = std::make_unique<Lookup>(item_.target, self_, o, Clock::now());
-                    for (const Endpoint& e : item_prev) lk->seed(e);
-                    for (const Endpoint& e : prev) lk->seed(e);
-                    for (const Endpoint& e : boot) lk->seed(e);
-                    item_turn = true;
-                } else {
-                    first = false;
-                }
             }
         }
         sock::PollFd pfd{};

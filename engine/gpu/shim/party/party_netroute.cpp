@@ -58,7 +58,7 @@ struct State {
     std::string own_name;
     bool connected = false;
     std::string base_line;
-    bool rdv = false;  // Easier connection: announce our relay, look members up
+    bool rdv = false;  // the DHT option: announce our relay, look members up
     std::uint32_t own_addr = 0;  // our party port's public mapping (the guest code's)
     std::uint16_t own_port = 0;
     Clock::time_point down_since = Clock::now();
@@ -125,9 +125,8 @@ void log(const std::string& line) {
     const Env e = env_copy();
     if (e.log) e.log(line);
 }
-// Easier connection (bbport.ini party_easy_connect) covers both.
-bool relay_on() { return BbSettings::Get().party_easy_connect.load(); }
-bool ipv6_on() { return BbSettings::Get().party_easy_connect.load(); }
+bool relay_on() { return BbSettings::Get().party_member_relay.load(); }
+bool ipv6_on() { return BbSettings::Get().party_ipv6.load(); }
 
 // The relay handshake's PAKE (CPace on X25519) under the party's relay key (N1: no offline oracle).
 udp::Router::Pake pake_for(const crypto::Key& k) {
@@ -459,7 +458,7 @@ void guest_tick(bool* serving, std::size_t* served_n, bool* net6_sent, bool* dia
         v.set("Nonces", std::move(list));
         link->send_event(0, kNet6EchoEvent, json::dump(v, 0));
     }
-    // Easier connection: while our link is down for 10 s, members that relay are looked up there.
+    // The DHT option: while our link is down for 10 s, members that relay are looked up there.
     bool rdv, lb;
     Clock::time_point down;
     {
@@ -550,7 +549,7 @@ void HostStart(bool loopback, const std::string& password, const std::array<std:
         else
             log("IPv6: on; no global IPv6 address here (" + how + "): IPv4 only");
     } else {
-        log("IPv6: off (Easier connection off)");
+        log("IPv6: off (BB_PARTY_IPV6=0 / System > Party network)");
     }
     bbnet::p2p_router().set_keyed_mac(keyed_mac);
     if (relay_on()) {
@@ -558,7 +557,7 @@ void HostStart(bool loopback, const std::string& password, const std::array<std:
         bbnet::p2p_router().accept_relayed(true);
         log("member relay: on (a member that a guest reaches may relay that guest to us)");
     } else {
-        log("member relay: off (Easier connection off)");
+        log("member relay: off (BB_PARTY_MEMBER_RELAY=0 / System > Party network)");
     }
     std::thread([] {
         for (;;) {
@@ -570,10 +569,10 @@ void HostStart(bool loopback, const std::string& password, const std::array<std:
     }).detach();
 }
 
-bool HostCodeIpv6(std::array<std::uint8_t, 16>* out) {
+bool HostCodeIpv6(bool port_open, std::array<std::uint8_t, 16>* out) {
     udp::Ip6 a;
     const bool on = ipv6_on();
-    if (!netpath::code_carries_ipv6(on, on && bbnet::p2p_ipv6_open(), on && bbnet::local_ipv6(&a)))
+    if (!netpath::code_carries_ipv6(on, on && bbnet::p2p_ipv6_open(), on && bbnet::local_ipv6(&a), port_open))
         return false;
     std::memcpy(out->data(), a.b.data(), 16);
     return true;
@@ -614,7 +613,7 @@ void GuestStart(PartyLink* link, const LinkConfig& cfg, const PartyCode& code, s
             "; the party code " + (host6 ? "has the host's [" + udp::ip6_text(h6) + "]" : "has no IPv6 address") +
             (have6 && host6 ? ": the link tries IPv6 after TCP" : ""));
     } else {
-        log("IPv6: off (Easier connection off)");
+        log("IPv6: off (BB_PARTY_IPV6=0 / System > Party network)");
     }
     bbnet::p2p_router().set_keyed_mac(keyed_mac);
     const crypto::Key relay = crypto::relay_key_for(cfg.password, code.secret.data());
@@ -647,7 +646,7 @@ void GuestStart(PartyLink* link, const LinkConfig& cfg, const PartyCode& code, s
     }
     log(std::string("member relay: ") +
         (relay_on() ? "on (we relay for members that cannot reach the host, and use one when we cannot)"
-                    : "off (Easier connection off)"));
+                    : "off (BB_PARTY_MEMBER_RELAY=0 / System > Party network)"));
     link->set_udp_route_hint([](std::uint32_t a, std::uint16_t p) {
         return key_of(a, p) == g_hint_key.load() ? g_hint.load() : 0;
     });
@@ -674,11 +673,6 @@ void GuestLinkState(LinkState st) {
     if (st == LinkState::Connected) {
         if (!s.connected) {
             s.connected = true;
-            // The first connect of this join: which path won, how long it took, what failed.
-            if (!s.chooser.stuck()) {
-                const Env e = env_copy();
-                if (e.log) e.log("network path: " + s.chooser.join_summary(Clock::now()));
-            }
             s.chooser.connected();
         }
         return;

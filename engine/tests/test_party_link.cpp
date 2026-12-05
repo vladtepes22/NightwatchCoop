@@ -1262,7 +1262,7 @@ static void test_host_no_answer_hint() {
     CHECK(host_no_answer_hint(-1).find("automatic punching is off") != std::string::npos);
     CHECK(host_no_answer_hint(-1).find("guest code") != std::string::npos);
     CHECK(host_no_answer_hint(-1, true).find("automatic punching is off") == std::string::npos);
-    CHECK(host_no_answer_hint(-1, true).find("Easier connection on too") != std::string::npos);
+    CHECK(host_no_answer_hint(-1, true).find("DHT option on too") != std::string::npos);
     CHECK(LinkConfig{}.auto_punch == false);
 }
 

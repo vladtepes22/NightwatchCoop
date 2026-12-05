@@ -67,9 +67,6 @@ public:
 
     // "IPv6", "UDP over IPv4 (straight in or punched)", "member relay via 1.2.3.4:9307 (guest code)".
     std::string describe(const Step& s) const;
-    // The join's one log line once the link is up (call before connected()): the path that won, the
-    // seconds since start() and the paths that failed on the way (Nightwatch, 4 Dec).
-    std::string join_summary(Clock::time_point now) const;
 
 private:
     std::vector<Step> round(Clock::time_point now) const;
@@ -79,18 +76,15 @@ private:
     Step cur_;
     std::size_t pos_ = 0;
     Clock::time_point start_{};
-    Clock::time_point join_start_{};  // start(): the join's clock (start_ restarts with each round)
-    std::vector<std::string> tried_;  // steps that failed since start()
     bool stuck_ = false;
     int stick_left_ = 0;
 };
 
-// The host's Internet code carries its IPv6 address ("+6" tail) with IPv6 on (Easier connection),
-// an IPv6 socket on the party port and a global address, also when the IPv4 port is open
-// (Nightwatch, 4 Dec: a guest whose IPv4 path fails still has IPv6, and the launcher shows the code
-// before the game knows whether UPnP works).
-inline bool code_carries_ipv6(bool ipv6_on, bool ipv6_socket, bool have_address) {
-    return ipv6_on && ipv6_socket && have_address;
+// The host's Internet code carries its IPv6 address ("+6" tail) only with IPv6 on, an IPv6 socket
+// on the party port, a global address and an IPv4 port that is not open (UPnP, forward or public
+// IP: then the code is exactly the 0.7.0 one).
+inline bool code_carries_ipv6(bool ipv6_on, bool ipv6_socket, bool have_address, bool v4_port_open) {
+    return ipv6_on && ipv6_socket && have_address && !v4_port_open;
 }
 
 }  // namespace party::netpath

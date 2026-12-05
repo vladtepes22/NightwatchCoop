@@ -11,8 +11,8 @@
 // to the host over its party link (relay_key); a member's IPv6 endpoint enters net6_table only once a
 // nonce the host sent there came back over its link (net6_echo); password / relay lockouts count an
 // IPv6 /64 as one address (LinkConfig throttle_key).
-// Switch: BbSettings party_easy_connect ("Easier connection", BB_PARTY_EASY_CONNECT; on by default)
-// covers both the relay and IPv6; BB_PARTY_RELAY_VIA (comma list of a.b.c.d:port or BBG1 guest codes: members
+// Switches: BbSettings party_member_relay (BB_PARTY_MEMBER_RELAY) and party_ipv6 (BB_PARTY_IPV6),
+// both on by default; BB_PARTY_RELAY_VIA (comma list of a.b.c.d:port or BBG1 guest codes: members
 // to relay through) and BB_PARTY_IPV6_ADDR (this PC's IPv6 address, ::1 for loopback tests).
 #pragma once
 
@@ -45,7 +45,7 @@ void Configure(Env env);
 void HostStart(bool loopback, const std::string& password, const std::array<std::uint8_t, 8>& secret);
 // The IPv6 address for the party code's tail: only with IPv6 on, a global address (or the test
 // override) and an IPv4 port that is not open. False: the code stays IPv4 only.
-bool HostCodeIpv6(std::array<std::uint8_t, 16>* out);
+bool HostCodeIpv6(bool port_open, std::array<std::uint8_t, 16>* out);
 // The host punched a guest endpoint (guest code / DHT): the members open their NAT to it too.
 void HostPunched(std::uint32_t addr_nbo, std::uint16_t port_nbo);
 // The NAT advice line the host shows; relayed members are appended to it.
@@ -66,7 +66,7 @@ std::string GuestPathText(bool udp);
 std::string GuestCode6();
 // The guest's Network line ("Connected over ... <advice>"); "relaying for N" is appended to it.
 void GuestNetworkLine(const std::string& line);
-// With Easier connection on (the default): our relay is announced while we serve, and members that relay
+// With the DHT option on (opt-in): our relay is announced while we serve, and members that relay
 // are looked up while our own link is down (traversal start_relay_*). `addr` / `port`: our party
 // port's public mapping (the guest code's), network order; never taken as a member.
 void GuestRendezvous(std::uint32_t addr_nbo, std::uint16_t port_nbo);

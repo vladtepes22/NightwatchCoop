@@ -308,7 +308,7 @@ add_library(bbgpu ${BBGPU_LIBRARY_TYPE} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${
     shadps4/core/libraries/videoout/driver.cpp shadps4/core/libraries/videoout/video_out.cpp
     shadps4/core/libraries/kernel/equeue.cpp ${AVPLAYER}
     shadps4/core/libraries/videodec/video_utils.cpp)
-target_sources(bbgpu PRIVATE third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
+target_sources(bbgpu PRIVATE third_party/monocypher/monocypher.c)
 file(GLOB_RECURSE BB_ID_SOURCES CONFIGURE_DEPENDS shim/*.cpp shim/*.h ../src/*.c ../src/*.h)
 # The co-op mod's version: in the party build id (host and guests must match) and in the log.
 # Read whole from the repo's VERSION file (0.2.6-beta.6), so the lobby can tell betas apart; a change there reconfigures the build.
