@@ -59,7 +59,6 @@ void GpuProfiler::BeginFrame() {
         pending[slice] = true;
     }
     slice = (slice + 1) % NumSlices;
-    begun_ns[slice] = BbStallProbe::ClockNs();
     // The oldest slice, from four frames ago. Its results are read without waiting: during a
     // load frames pass with no submission, so its timestamps may not have reached the GPU yet
     // (waiting for them here stopped the GPU thread for good). Such a slice stays as it is,
@@ -77,6 +76,7 @@ void GpuProfiler::BeginFrame() {
     used[slice] = 0;
     keys[slice].clear();
     pending[slice] = false;
+    begun_ns[slice] = BbStallProbe::ClockNs(); // after Collect read this slot's old frame
     Print();
 }
 
