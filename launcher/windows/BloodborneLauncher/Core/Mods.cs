@@ -165,7 +165,33 @@ namespace BloodborneLauncher.Core
     public static class Patches
     {
         public sealed record Patch(string Key, string Name, string File, string Author, string Note, bool DefaultOn,
-            bool ChangesRegion = false, bool SetsResolution = false);
+            bool ChangesRegion = false, bool SetsResolution = false, bool Cosmetic = false);
+
+        // Patches that change only what one machine draws or plays back: party members may differ in them. Every other
+        // patch counts in the party patch hash, and a join with another set is refused. The same rule as
+        // engine/start/party.cpp PatchIsCosmetic (and scripts/patches.py patch_is_cosmetic): keep the three in step.
+        private static readonly HashSet<string> CosmeticNames = new(StringComparer.Ordinal)
+        {
+            "30 FPS++", "60 FPS++", "90 FPS++", "Uncap FPS++", "Sprint Fix (High FPS)", "60 FPS++ (Deltatime)",
+            "Optimal 1080p", "Increased Graphics Heap Sizes",
+            "Disable AA", "Disable Chromatic Aberration", "Disable DoF", "Disable Dynamic Light Shadows (perf increase)",
+            "Disable Motion Blur (perf increase)", "Disable SSAO", "Enable Screen Space Reflections (READ NOTE)",
+            "Model LOD -2 (Highest)", "Model LOD 1 (Lower)", "Model LOD 2 (Lowest)", "Performance Patch (perf increase)",
+            "Intel Black Tonemap Fix", "Intel 12th Gen+ SFX workaround", "FMOD Crash Fix",
+            "50% Text scale", "Skip Intro", "Unlock Game Region", "Bookmark and Capture outputs",
+            "Increased camera distance", "Disable Camera Auto Rotation via Movement", "Sensitive Analog Input (easier to run)",
+            "Party: Fast join", "Party: Fast rejoin", "Party: Fast bell sign", "Party: Fast multiplayer messages",
+            "Party: Hide bell searching messages",
+        };
+
+        public static bool IsCosmetic(string name, string? partyMark)
+        {
+            var mark = (partyMark ?? "").Trim().ToLowerInvariant();
+            if (mark == "cosmetic") return true;
+            if (mark == "gameplay") return false;
+            return CosmeticNames.Contains(name) || name.StartsWith("Resolution Patch ", StringComparison.Ordinal) ||
+                   name.Contains("Light Grid", StringComparison.Ordinal);
+        }
 
         // The game's region function (scripts/patches.py REGION_FUNCTION, as patch addresses).
         // "Unlock Game Region" makes it return a region with no Bloodborne server.
@@ -286,7 +312,8 @@ namespace BloodborneLauncher.Core
                         string.Equals((string?)meta.Attribute("isEnabled"), "true", StringComparison.OrdinalIgnoreCase),
                         meta.Descendants("Line").Any(WritesRegion),
                         meta.Descendants("Line").Select(Range).Any(r => r is { } w &&
-                            footprint.Any(f => f.Start < w.End && w.Start < f.End))));
+                            footprint.Any(f => f.Start < w.End && w.Start < f.End)),
+                        IsCosmetic(name, (string?)meta.Attribute("Party"))));
                 }
             }
             return found;

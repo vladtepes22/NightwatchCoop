@@ -111,14 +111,18 @@ namespace BloodborneLauncher.Views
             }
 
             Group(L.T("Patches"));
-            IniCombo(SymbolRegular.Camera24, L.T("Follow camera"), L.T("Original keeps the game's camera distance, angle and follow speed at 60 FPS and above"), Choices.CameraTuning, "camera_tuning");
+            IniCombo(SymbolRegular.Camera24, L.T("Follow camera"), L.T("Original keeps the game's camera distance, angle and follow speed at 60 FPS and above. Only with the Live FPS clock off (Display): the clock keeps the game's camera"), Choices.CameraTuning, "camera_tuning");
             foreach (var effect in Choices.Effects.Where(e => Choices.GameplayEffect(e.Key)))
             {
                 var toggle = IniToggle(EffectIcon(effect.Key), effect.Title, effect.Hint, effect.Key, on: effect.Default);
                 if (effect.Key is "debug_camera" or "debug_menu")
-                    _coopOff.Add((toggle, ((SettingRow)Body.Children[^1]).Hint, effect.Hint));
+                {
+                    var row = (SettingRow)Body.Children[^1];
+                    row.TitleLine.Children.Add(CoopBadge());
+                    _coopOff.Add((toggle, row.Hint, effect.Hint));
+                }
             }
-            Body.Children.Add(Text(L.T("shadPS4-format XML patches for version 01.09 that you put in the patches folder. Put each in a file of its own: Bloodborne.xml is replaced on every update."), "Faint"));
+            Body.Children.Add(Text(L.T("shadPS4-format XML patches for version 01.09 that you put in the patches folder. Put each in a file of its own: Bloodborne.xml is replaced on every update. Patches marked Co-op: must match change gameplay, so every player in the party needs them on too; the others are your own choice."), "Faint"));
             Add(Card(SymbolRegular.Folder24, L.T("Patches folder"), "", Row(
                 SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) =>
                 {
@@ -355,6 +359,14 @@ namespace BloodborneLauncher.Views
             var coop = SeamlessSettings.Enabled(S);
             foreach (var (_, hint, text) in _coopOff)
                 SetHint(hint, coop ? L.T("Co-op: every player in the party needs the same setting, else joins are refused") : text);
+        }
+
+        // Marks a patch that counts in the party patch hash: in co-op every player needs the same setting.
+        private static Border CoopBadge()
+        {
+            var badge = Badge(L.T("Co-op: must match"), warning: true);
+            badge.ToolTip = L.T("Counts in co-op: every player in the party needs the same setting, else joins are refused");
+            return badge;
         }
 
         private readonly List<(ToggleSwitch Toggle, TextBlock Hint, string? Text)> _coopOff = new();
@@ -858,6 +870,7 @@ namespace BloodborneLauncher.Views
                 var hint = patch.Note.Length > 0 ? patch.Note + "\n\n" + source : source;
                 var card = Card(SymbolRegular.DocumentText24, patch.Name, hint, toggle, out _);
                 card.Margin = new Thickness(24, 0, 0, 4);
+                if (!patch.Cosmetic) card.TitleLine.Children.Add(CoopBadge());
                 if (patch.Note.Length > 0)
                     card.ToolTip = patch.Note;
                 _patchList.Children.Add(card);
