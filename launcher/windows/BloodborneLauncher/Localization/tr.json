@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  geri yüklemeden önce",
   "Close the game first: it has the saves open.": "Önce oyunu kapatın: kayıtlar onda açık.",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "Bloodborne kayıtları bulundu ({0}), son kayıt {1:d MMM yyyy, HH:mm}:\n{2}",
-  "Choose others…": "Başkalarını seç…",
-  "Import these": "Bunları içe aktar",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "Kayıtlarınızın bulunduğu klasörü (başka bir portun tüm klasörü de olur) veya bir kayıt dosyasını seçin: ",
   "a .zip of the save, or one of its files (userdata0000).": "kaydın bir .zip dosyası veya dosyalarından biri (userdata0000).",
   "A folder…": "Bir klasör…",
@@ -903,7 +901,6 @@
   "Open the backups folder": "Yedek klasörünü aç",
   "Import saves": "Kayıtları içe aktar",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "shadPS4'ten, başka bir Bloodborne portundan veya şifresi çözülmüş olarak dışa aktarılmış bir PS4 kaydından (Apollo Save Tool, Save Wizard). Bu profilin kayıtları önce yedeklenir",
-  "Import…": "İçe aktar…",
   "Not chosen": "Seçilmedi",
   "The game folder needs attention": "Oyun klasörü ilgi gerektiriyor",
   "Check the game": "Oyunu denetle",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "Kopyalanan üye kodunu ekle",
   "Join a party and copy another member's BBG1 guest code first.": "Bir partiye katılın ve önce başka bir üyenin BBG1 misafir kodunu kopyalayın.",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "Host'un portunu otomatik olarak yönlendir."
+  "Map the host's port automatically.": "Host'un portunu otomatik olarak yönlendir.",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "Yine de kayıt klasörü olarak kullanılsın mı? Oyun karaktersiz başlar.",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "İçe aktar, onları Nightwatch kayıt klasörünüze kopyalar; asılları değişmez.\n",
+  "Use plays from that folder as it is: the game saves there too.": "Kullan, o klasörden olduğu gibi oynar: oyun da oraya kaydeder.",
+  "They can only be imported: the game cannot play from them where they are.": "Yalnızca içe aktarılabilirler: oyun onlarla bulundukları yerde oynayamaz."
 }

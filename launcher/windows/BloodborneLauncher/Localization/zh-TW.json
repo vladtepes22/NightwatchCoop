@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  還原前",
   "Close the game first: it has the saves open.": "請先關閉遊戲：遊戲正在使用存檔。",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "找到 Bloodborne 存檔（{0}），上次儲存於 {1:d MMM yyyy, HH:mm}：\n{2}",
-  "Choose others…": "選擇其他…",
-  "Import these": "匯入這些",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "選擇存放存檔的資料夾（其他移植版的整個資料夾也可以），或選擇存檔檔案： ",
   "a .zip of the save, or one of its files (userdata0000).": "存檔的 .zip，或其中一個檔案（userdata0000）。",
   "A folder…": "資料夾…",
@@ -910,7 +908,6 @@
   "Open the backups folder": "開啟備份資料夾",
   "Import saves": "匯入存檔",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "來自 shadPS4、其他 Bloodborne 移植版，或解密匯出的 PS4 存檔（Apollo Save Tool、Save Wizard）。會先備份此設定檔的存檔",
-  "Import…": "匯入…",
   "Not chosen": "未選擇",
   "The game folder needs attention": "遊戲資料夾需要處理",
   "Check the game": "檢查遊戲",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "加入已複製的隊員代碼",
   "Join a party and copy another member's BBG1 guest code first.": "請先加入隊伍，並複製另一位隊員的 BBG1 訪客代碼。",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "自動為房主的連接埠設定映射。"
+  "Map the host's port automatically.": "自動為房主的連接埠設定映射。",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "仍要將其用作存檔資料夾嗎？遊戲將從沒有角色開始。",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "「匯入」會把它們複製到你的 Nightwatch 存檔資料夾；原檔案不會改變。\n",
+  "Use plays from that folder as it is: the game saves there too.": "「使用」會直接從該資料夾遊玩：遊戲也會存檔到那裡。",
+  "They can only be imported: the game cannot play from them where they are.": "它們只能匯入：遊戲無法在原位置使用它們。"
 }

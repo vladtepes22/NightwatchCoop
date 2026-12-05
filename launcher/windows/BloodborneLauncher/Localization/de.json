@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  vor einer Wiederherstellung",
   "Close the game first: it has the saves open.": "Schließen Sie zuerst das Spiel: Es hat die Spielstände geöffnet.",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "Bloodborne-Spielstände gefunden ({0}), zuletzt gespeichert {1:d MMM yyyy, HH:mm}:\n{2}",
-  "Choose others…": "Andere wählen…",
-  "Import these": "Diese importieren",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "Wählen Sie den Ordner mit Ihren Spielständen (der gesamte Ordner eines anderen Ports geht auch) oder eine Spielstanddatei: ",
   "a .zip of the save, or one of its files (userdata0000).": "ein .zip des Spielstands oder eine seiner Dateien (userdata0000).",
   "A folder…": "Einen Ordner…",
@@ -903,7 +901,6 @@
   "Open the backups folder": "Sicherungsordner öffnen",
   "Import saves": "Spielstände importieren",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "Aus shadPS4, einem anderen Bloodborne-Port oder einem entschlüsselt exportierten PS4-Spielstand (Apollo Save Tool, Save Wizard). Die Spielstände dieses Profils werden zuerst gesichert",
-  "Import…": "Importieren…",
   "Not chosen": "Nicht gewählt",
   "The game folder needs attention": "Der Spielordner braucht Aufmerksamkeit",
   "Check the game": "Spiel prüfen",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "Kopierten Mitgliedscode hinzufügen",
   "Join a party and copy another member's BBG1 guest code first.": "Erst beitreten und BBG1-Gast-Code eines anderen Mitglieds kopieren.",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "Host-Port automatisch freigeben."
+  "Map the host's port automatically.": "Host-Port automatisch freigeben.",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "Trotzdem als Spielstandordner verwenden? Das Spiel startet dann ohne Charaktere.",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "Importieren kopiert sie in Ihren Nightwatch-Spielstandordner; die Originale bleiben unverändert.\n",
+  "Use plays from that folder as it is: the game saves there too.": "Verwenden spielt direkt aus diesem Ordner: Das Spiel speichert auch dort.",
+  "They can only be imported: the game cannot play from them where they are.": "Sie können nur importiert werden: Das Spiel kann nicht von dort spielen, wo sie liegen."
 }

@@ -506,8 +506,6 @@
   "  ·  before a restore": "  ·  恢复前备份",
   "Close the game first: it has the saves open.": "请先退出游戏：游戏正在使用存档。",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "找到 Bloodborne 存档（{0}），上次保存时间：{1:d MMM yyyy, HH:mm}：\n{2}",
-  "Choose others…": "选择其他存档…",
-  "Import these": "导入这些存档",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "选择存档所在文件夹（其他移植版本的完整文件夹也可以），或选择存档文件：",
   "a .zip of the save, or one of its files (userdata0000).": "存档的 .zip 压缩包，或其中一个文件（userdata0000）。",
   "A folder…": "选择文件夹…",
@@ -907,7 +905,6 @@
   "Open the backups folder": "打开备份文件夹",
   "Import saves": "导入存档",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "从 shadPS4、其他 Bloodborne 移植版，或已解密导出的 PS4 存档 (Apollo Save Tool、Save Wizard) 导入。会先备份此档案的存档",
-  "Import…": "导入…",
   "Not chosen": "未选择",
   "The game folder needs attention": "游戏文件夹需要检查",
   "Check the game": "检查游戏",
@@ -3057,5 +3054,9 @@
   "Add copied member code": "添加已复制的队员代码",
   "Join a party and copy another member's BBG1 guest code first.": "请先加入队伍并复制其他队员的 BBG1 访客代码。",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "自动为房主映射端口。"
+  "Map the host's port automatically.": "自动为房主映射端口。",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "仍要将其用作存档文件夹吗？游戏将从没有角色开始。",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "“导入”会把它们复制到你的 Nightwatch 存档文件夹；原文件不会改变。\n",
+  "Use plays from that folder as it is: the game saves there too.": "“使用”会直接从该文件夹游玩：游戏也会保存到那里。",
+  "They can only be imported: the game cannot play from them where they are.": "它们只能导入：游戏无法在原位置使用它们。"
 }

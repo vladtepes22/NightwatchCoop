@@ -155,12 +155,11 @@ public sealed partial class PlayPage
             Ws.SaveSoon();
             RefreshGame();
         });
-        // Import copies saves into this folder; the folder button changes which folder the game uses.
-        var import = SmallButton(L.T("Import…"), SymbolRegular.FolderArrowRight24, (_, _) => ImportSaves());
-        import.ToolTip = L.T("From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). You choose single player, multiplayer or both; saves that are replaced are backed up first.");
+        // Browse: the player picks saves (never found for them), then imports them or plays from that folder.
+        var browse = SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) => ChooseSaves());
+        browse.ToolTip = L.T("From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). You choose single player, multiplayer or both; saves that are replaced are backed up first.");
         Add(Card(SymbolRegular.Save24, L.T("Saves folder"), "", Row(
-            import,
-            IconButton(SymbolRegular.FolderOpen24, L.T("Choose folder"), (_, _) => ChooseUser()),
+            browse,
             IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(GameEnvironment.SavesRoot(S))),
             _resetUser), out _userHint));
 
@@ -453,15 +452,9 @@ public sealed partial class PlayPage
         RefreshGame();
     }
 
-    private void ChooseUser()
+    /// <summary>Play from `path`: the game keeps its saves there from now on.</summary>
+    private void UseSavesFolder(string path)
     {
-        if (Ws.Game.Running)
-        {
-            Prompt.Tell(L.T("Saves folder"), L.T("Close the game first: it has the saves open."));
-            return;
-        }
-        var path = PickFolder(L.T("Saves folder"), GameEnvironment.SavesRoot(S));
-        if (path == null) return;
         S.Set("user_dir", path);
         Ws.SaveSoon();
         RefreshGame();

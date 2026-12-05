@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  перед відновленням",
   "Close the game first: it has the saves open.": "Спершу закрийте гру: у ній відкрито збереження.",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "Знайдено збереження Bloodborne ({0}), останнє збереження {1:d MMM yyyy, HH:mm}:\n{2}",
-  "Choose others…": "Вибрати інші…",
-  "Import these": "Імпортувати ці",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "Виберіть теку зі збереженнями (підійде вся тека іншого порту) або файл збереження: ",
   "a .zip of the save, or one of its files (userdata0000).": ".zip збереження або один з його файлів (userdata0000).",
   "A folder…": "Теку…",
@@ -903,7 +901,6 @@
   "Open the backups folder": "Відкрити теку резервних копій",
   "Import saves": "Імпорт збережень",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "Із shadPS4, іншого порту Bloodborne або збереження PS4, експортованого в розшифрованому вигляді (Apollo Save Tool, Save Wizard). Спершу буде створено резервну копію збережень цього профілю",
-  "Import…": "Імпортувати…",
   "Not chosen": "Не вибрано",
   "The game folder needs attention": "Тека гри потребує уваги",
   "Check the game": "Перевірте гру",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "Додати скопійований код учасника",
   "Join a party and copy another member's BBG1 guest code first.": "Приєднайтеся до групи й спершу скопіюйте BBG1-код гостя іншого учасника.",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "Автоматично відкривати порт хоста."
+  "Map the host's port automatically.": "Автоматично відкривати порт хоста.",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "Усе одно використати як теку збережень? Гра почнеться без персонажів.",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "«Імпорт» копіює їх у теку збережень Nightwatch; оригінали не змінюються.\n",
+  "Use plays from that folder as it is: the game saves there too.": "«Використати» запускає гру просто з цієї теки: гра зберігатиме туди ж.",
+  "They can only be imported: the game cannot play from them where they are.": "Їх можна лише імпортувати: гра не може працювати з ними там, де вони лежать."
 }

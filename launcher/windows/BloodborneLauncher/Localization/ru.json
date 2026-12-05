@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  перед восстановлением",
   "Close the game first: it has the saves open.": "Сначала закройте игру: у неё открыты сохранения.",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "Найдены сохранения Bloodborne ({0}), последнее сохранение {1:d MMM yyyy, HH:mm}:\n{2}",
-  "Choose others…": "Выбрать другие…",
-  "Import these": "Импортировать эти",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "Выберите папку с сохранениями (подойдёт и вся папка другого порта) или файл сохранения: ",
   "a .zip of the save, or one of its files (userdata0000).": ".zip сохранения или один из его файлов (userdata0000).",
   "A folder…": "Папку…",
@@ -903,7 +901,6 @@
   "Open the backups folder": "Открыть папку резервных копий",
   "Import saves": "Импорт сохранений",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "Из shadPS4, другого порта Bloodborne или сохранения PS4, экспортированного в расшифрованном виде (Apollo Save Tool, Save Wizard). Сначала создаётся резервная копия сохранений этого профиля",
-  "Import…": "Импорт…",
   "Not chosen": "Не выбрано",
   "The game folder needs attention": "Папка игры требует внимания",
   "Check the game": "Проверьте игру",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "Добавить скопированный код участника",
   "Join a party and copy another member's BBG1 guest code first.": "Вступите в группу и сначала скопируйте гостевой код BBG1 другого участника.",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "Автоматически открывать порт хоста."
+  "Map the host's port automatically.": "Автоматически открывать порт хоста.",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "Всё равно использовать как папку сохранений? Игра начнётся без персонажей.",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "«Импорт» копирует их в папку сохранений Nightwatch; оригиналы не меняются.\n",
+  "Use plays from that folder as it is: the game saves there too.": "«Использовать» запускает игру прямо из этой папки: игра будет сохраняться туда же.",
+  "They can only be imported: the game cannot play from them where they are.": "Их можно только импортировать: игра не может работать с ними там, где они лежат."
 }

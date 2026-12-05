@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  복원 전",
   "Close the game first: it has the saves open.": "먼저 게임을 닫으세요. 게임이 세이브를 열고 있습니다.",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "Bloodborne 세이브를 찾았습니다({0}). 마지막 저장 {1:d MMM yyyy, HH:mm}:\n{2}",
-  "Choose others…": "다른 항목 선택…",
-  "Import these": "이 세이브 가져오기",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "세이브가 있는 폴더(다른 포트의 폴더 전체도 가능) 또는 세이브 파일을 선택하세요: ",
   "a .zip of the save, or one of its files (userdata0000).": "세이브의 .zip 또는 세이브 파일 중 하나(userdata0000).",
   "A folder…": "폴더…",
@@ -903,7 +901,6 @@
   "Open the backups folder": "백업 폴더 열기",
   "Import saves": "세이브 가져오기",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "shadPS4, 다른 Bloodborne 포트, 또는 복호화하여 내보낸 PS4 세이브(Apollo Save Tool, Save Wizard)에서 가져옵니다. 이 프로필의 세이브를 먼저 백업합니다",
-  "Import…": "가져오기…",
   "Not chosen": "선택 안 됨",
   "The game folder needs attention": "게임 폴더를 확인해야 합니다",
   "Check the game": "게임 확인",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "복사한 파티원 코드 추가",
   "Join a party and copy another member's BBG1 guest code first.": "먼저 파티에 참가하고 다른 파티원의 BBG1 게스트 코드를 복사하세요.",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "호스트의 포트를 자동으로 매핑합니다."
+  "Map the host's port automatically.": "호스트의 포트를 자동으로 매핑합니다.",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "그래도 저장 폴더로 사용할까요? 게임은 캐릭터 없이 시작합니다.",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "가져오기는 Nightwatch 저장 폴더로 복사합니다. 원본은 바뀌지 않습니다.\n",
+  "Use plays from that folder as it is: the game saves there too.": "사용은 그 폴더에서 그대로 플레이합니다. 게임도 그곳에 저장합니다.",
+  "They can only be imported: the game cannot play from them where they are.": "가져오기만 할 수 있습니다: 게임은 지금 위치에서 이 저장 데이터로 플레이할 수 없습니다."
 }

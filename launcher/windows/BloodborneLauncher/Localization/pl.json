@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  przed przywróceniem",
   "Close the game first: it has the saves open.": "Najpierw zamknij grę: ma otwarte zapisy.",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "Znaleziono zapisy Bloodborne ({0}), ostatni zapis {1:d MMM yyyy, HH:mm}:\n{2}",
-  "Choose others…": "Wybierz inne…",
-  "Import these": "Importuj te",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "Wybierz folder z zapisami (może to być cały folder innego portu) lub plik zapisu: ",
   "a .zip of the save, or one of its files (userdata0000).": "plik .zip z zapisem lub jeden z jego plików (userdata0000).",
   "A folder…": "Folder…",
@@ -903,7 +901,6 @@
   "Open the backups folder": "Otwórz folder kopii zapasowych",
   "Import saves": "Importuj zapisy",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "Z shadPS4, innego portu Bloodborne lub zapisu PS4 wyeksportowanego bez szyfrowania (Apollo Save Tool, Save Wizard). Najpierw tworzona jest kopia zapasowa zapisów tego profilu",
-  "Import…": "Importuj…",
   "Not chosen": "Nie wybrano",
   "The game folder needs attention": "Folder gry wymaga uwagi",
   "Check the game": "Sprawdź grę",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "Dodaj skopiowany kod członka",
   "Join a party and copy another member's BBG1 guest code first.": "Najpierw dołącz do drużyny i skopiuj kod gościa BBG1 innego członka.",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "Automatycznie przekieruj port gospodarza."
+  "Map the host's port automatically.": "Automatycznie przekieruj port gospodarza.",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "Użyć go mimo to jako folderu zapisów? Gra zacznie wtedy bez postaci.",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "Importuj kopiuje je do folderu zapisów Nightwatch; oryginały się nie zmieniają.\n",
+  "Use plays from that folder as it is: the game saves there too.": "Użyj gra prosto z tego folderu: gra też tam zapisuje.",
+  "They can only be imported: the game cannot play from them where they are.": "Można je tylko zaimportować: gra nie może z nich grać tam, gdzie są."
 }

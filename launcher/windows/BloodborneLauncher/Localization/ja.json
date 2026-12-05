@@ -512,8 +512,6 @@
   "  ·  before a restore": "  ·  復元前",
   "Close the game first: it has the saves open.": "先にゲームを閉じてください: セーブデータを使用中です。",
   "Bloodborne saves found ({0}), last saved {1:d MMM yyyy, HH:mm}:\n{2}": "Bloodborne のセーブデータが見つかりました ({0})。最終セーブ {1:d MMM yyyy, HH:mm}:\n{2}",
-  "Choose others…": "ほかを選択…",
-  "Import these": "これをインポート",
   "Choose the folder with your saves (another port's whole folder is fine), or a save file: ": "セーブデータのあるフォルダー (別の移植版のフォルダー全体でも可)、またはセーブファイルを選択してください: ",
   "a .zip of the save, or one of its files (userdata0000).": "セーブデータの .zip、またはそのファイルの 1 つ (userdata0000)。",
   "A folder…": "フォルダー…",
@@ -903,7 +901,6 @@
   "Open the backups folder": "バックアップフォルダーを開く",
   "Import saves": "セーブデータのインポート",
   "From shadPS4, another Bloodborne port, or a PS4 save exported decrypted (Apollo Save Tool, Save Wizard). This profile's saves are backed up first": "shadPS4、別の Bloodborne 移植版、または復号してエクスポートした PS4 のセーブデータ (Apollo Save Tool、Save Wizard) から。このプロファイルのセーブデータは先にバックアップされます",
-  "Import…": "インポート…",
   "Not chosen": "未選択",
   "The game folder needs attention": "ゲームフォルダーに問題があります",
   "Check the game": "ゲームを確認",
@@ -3056,5 +3053,9 @@
   "Add copied member code": "コピーしたメンバーコードを追加",
   "Join a party and copy another member's BBG1 guest code first.": "先にパーティーに参加し、他のメンバーの BBG1 ゲストコードをコピーしてください。",
   "UPnP": "UPnP",
-  "Map the host's port automatically.": "ホストのポートを自動で開放します。"
+  "Map the host's port automatically.": "ホストのポートを自動で開放します。",
+  "Use it as your saves folder anyway? The game then starts with no characters.": "それでもセーブフォルダーとして使いますか？ゲームはキャラクターなしで始まります。",
+  "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "インポートは Nightwatch のセーブフォルダーにコピーします。元のファイルは変更されません。\n",
+  "Use plays from that folder as it is: the game saves there too.": "使用はそのフォルダーからそのままプレイします。ゲームもそこにセーブします。",
+  "They can only be imported: the game cannot play from them where they are.": "インポートのみ可能です: ゲームはその場所のままではプレイできません。"
 }
