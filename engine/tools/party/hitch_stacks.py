@@ -68,7 +68,7 @@ def main():
         if line.startswith("frame "):
             p = line.split()
             frames.append({"ms": float(p[1]), "main": float(p[4]), "end": float(p[6]), "at": float(p[8]), "s": []})
-        elif frames:
+        elif frames and not line.startswith("gpu spike "):  # DumpGpuSpike header (its frame line follows)
             p = line.split()
             if len(p) >= 3:
                 frames[-1]["s"].append((p[0], float(p[1]), p[2:]))
