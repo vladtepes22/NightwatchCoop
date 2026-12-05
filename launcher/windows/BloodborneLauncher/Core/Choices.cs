@@ -155,6 +155,9 @@
         /// <summary>Index of the first lighting row in <see cref="Effects"/> (engine EffectFirstLighting).</summary>
         public const int FirstLightingEffect = 10;
 
+        /// <summary>The effect switches that are gameplay patches, not graphics: on Mods & Patches, not Graphics.</summary>
+        public static bool GameplayEffect(string key) => key is "skip_intro" or "debug_camera" or "debug_menu";
+
         // Hint pieces, each translated on its own; a lighting row's hint is a few of them joined.
         private static string NeedsUpscaler => L.T("Needs an upscaler on");
         private static string NeedsAo => L.T("Needs Ambient occlusion on");

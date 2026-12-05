@@ -196,6 +196,9 @@ public sealed partial class PlayPage : LauncherPage
             () => Ini.Get("party_ipv6", "0") == "1", v => Ini.Set("party_ipv6", v ? "1" : "0"), party);
         TextRow(SymbolRegular.Server24, L.T("STUN server"), L.T("Empty uses stun.l.google.com:19302. Use off to disable."), L.T("Default"),
             () => S.Str("party_stun"), v => S.Set("party_stun", v), party);
+        ComboRow(SymbolRegular.Document24, L.T("Party log detail"), L.T("Verbose and trace logging add overhead."),
+            new[] { new Choice(L.T("Normal"), ""), new Choice(L.T("Verbose"), "verbose"), new Choice(L.T("Trace"), "trace") },
+            () => S.Str("party_log"), v => S.Set("party_log", v), party);
         host = Rows(Hosting, network);
         TextRow(SymbolRegular.Globe24, L.T("Host public address"), L.T("Leave on Automatic unless guests reach you another way: your VPN address, or your public IP or DNS name when you forwarded the port yourself (host or host:port). The party code then carries it."), L.T("Automatic"),
             () => S.Str("party_public_addr"), v => S.Set("party_public_addr", v), host);
@@ -363,9 +366,6 @@ public sealed partial class PlayPage : LauncherPage
         // visy 0.7.7 (scripts/party_offline.py): the party-only state is cleaned out of the copy.
         Add(Card(SymbolRegular.Copy24, L.T("Copy party character to offline"), L.T("A party character goes into the same single-player slot, cleaned for offline play. The party save is not changed."),
             SmallButton(L.T("Copy to offline"), SymbolRegular.Copy24, async (_, _) => await CopyPartyToOffline()), out _));
-        ComboRow(SymbolRegular.Document24, L.T("Party log detail"), L.T("Verbose and trace logging add overhead."),
-            new[] { new Choice(L.T("Normal"), ""), new Choice(L.T("Verbose"), "verbose"), new Choice(L.T("Trace"), "trace") },
-            () => S.Str("party_log"), v => S.Set("party_log", v));
 
         _timer.Tick += (_, _) => {
             RefreshPublic();
@@ -525,9 +525,6 @@ public sealed partial class PlayPage : LauncherPage
         Add(Card(SymbolRegular.Password24, title, hint, box, out _), into);
         return box;
     }
-
-    private System.Windows.Controls.ComboBox PartySizeRow(Panel into, string hint) =>
-        (System.Windows.Controls.ComboBox)ComboRow(SymbolRegular.People24, L.T("Party size"), hint, PartySizes(), PartySize, v => S.Set("party_max", v), into);
 
     private static Choice[] PartySizes() =>
         new[] { new Choice("2", "2"), new Choice("3", "3"), new Choice("4", "4"), new Choice(L.T("5 (experimental)"), "5"),
