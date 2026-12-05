@@ -144,9 +144,6 @@ namespace BloodborneLauncher.Core
             OnUnless0("LANTERN_JOB_SLOTS", Fixes, L.T("Cutscene freeze fix"),
                 L.T("A physics job that boss cutscenes start (Rom, Ludwig, the Queen) gives its memory slot back when it has to try again, ") +
                 L.T("so the game no longer waits for ever on a black screen. Off: the game's own behaviour")),
-            OnUnless0("LANTERN_GAME_STATUS", Fixes, L.T("Live Discord status"),
-                L.T("The game tells the launcher the area, the boss, your level, Blood Echoes and Insight, so the Discord status can show them. ") +
-                L.T("Off: the status shows only its own lines")),
             OnUnless0("BB_SOUND_HACK", Fixes, L.T("Weapon sound save fix"),
                 L.T("Sets the flag in the game's save that some weapon and player sounds need (without it they never play), before ") +
                 L.T("the game reads the save. Off leaves saves untouched")),
