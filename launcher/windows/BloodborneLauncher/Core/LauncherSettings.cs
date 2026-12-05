@@ -97,7 +97,7 @@ namespace BloodborneLauncher.Core
             ["exp_sfx_workaround"] = false,
             ["exp_camera_easing"] = false,
             ["borderless_fullscreen"] = false,
-            // The new engine features (EnginePreset New): on since 0.9.34, stable builds too.
+            // The newer engine features: on since 0.9.34, stable builds too.
             // Beta 9.9: off by default (objects and floors popped in late or flickered).
             ["exp_occlusion"] = false,
             ["exp_fast_draws"] = true,

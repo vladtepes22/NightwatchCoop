@@ -21,11 +21,8 @@ namespace BloodborneLauncher.Views
     {
         private readonly List<Action> _resets = new();
         private readonly TextBlock _changedHint;
-        private readonly FrameworkElement _enginePreset;
-        private readonly Dictionary<string, Wpf.Ui.Controls.ToggleSwitch> _features = new();
         private readonly TextBlock _portHint;
         private readonly StackPanel _customRows = new();
-        private bool _syncing;
 
         public EnginePage() : base(L.T("Engine"), L.T("Where the engine is, how the game starts, and every engine option in one place."))
         {
@@ -56,11 +53,6 @@ namespace BloodborneLauncher.Views
 
             // Engine features from 0.9.4, each with a switch of its own (were on the Graphics page).
             Group(L.T("Engine features"));
-            // Engine preset: New or Legacy (0.9.33) turns the newer features below on or off at
-            // once; a feature changed by hand shows Custom.
-            _enginePreset = ComboRow(SymbolRegular.Options24, L.T("Engine preset"),
-                L.T("New is the current engine. Legacy runs it the way 0.9.33 did: try it if the game crashes or draws something wrong"),
-                EnginePreset.Choices, () => EnginePreset.Current(S), v => EnginePreset.Apply(S, v), changed: SyncFeatures);
             var exp = Advanced(L.T("Experimental engine features"));
             ToggleRow(SymbolRegular.Storage24, L.T("Background save writes (experimental)"),
                 L.T("May reduce the freezes of a few seconds some guests see when the game saves. Closing a save file hands the flush to disk and the rename to a background thread, so a slow or synced save folder cannot freeze the game for seconds. Experimental. Restart required."),
@@ -80,7 +72,7 @@ namespace BloodborneLauncher.Views
             SettingToggle(SymbolRegular.Timer24, L.T("Precise frame pacing"),
                 L.T("A high-resolution timer and even spacing between frames: steadier frame times and less VRR flicker. Uses a little CPU. On by default"),
                 "exp_frame_pacing", exp);
-            Feature(SymbolRegular.Storage24, L.T("Use more VRAM for textures"),
+            SettingToggle(SymbolRegular.Storage24, L.T("Use more VRAM for textures"),
                 L.T("Keeps textures in video memory up to 80% of the card instead of about 40%, so they aren't thrown out and loaded again (the cause of most stutters on 8 GB cards)"),
                 "exp_vram_budget", exp);
             SettingToggle(SymbolRegular.TopSpeed24, L.T("Graphics threads first"),
@@ -95,10 +87,10 @@ namespace BloodborneLauncher.Views
             SettingToggle(SymbolRegular.EyeOff24, L.T("Occlusion culling"),
                 L.T("Off by default. The game skips objects hidden behind walls: higher FPS in dense areas, but objects and floors can appear late or flicker"),
                 "exp_occlusion", exp);
-            Feature(SymbolRegular.FastForward24, L.T("Faster draw thread"),
+            SettingToggle(SymbolRegular.FastForward24, L.T("Faster draw thread"),
                 L.T("Remembers texture and sampler lookups and hands the end of each frame to the draw thread: higher FPS in busy areas. New: turn it off if the game hangs or crashes"),
                 "exp_fast_draws", exp);
-            Feature(SymbolRegular.Shapes24, L.T("No shader freezes"),
+            SettingToggle(SymbolRegular.Shapes24, L.T("No shader freezes"),
                 L.T("While a new shader compiles, the objects that need it appear a moment later instead of the game freezing. New: turn it off if something stays missing"),
                 "exp_compile_skip", exp);
             SettingToggle(SymbolRegular.ArrowForward24, L.T("Fast loading"),
@@ -320,29 +312,6 @@ namespace BloodborneLauncher.Views
             Ws.SaveSoon();
             ShowPort();
         }
-
-        /// <summary>A switch the engine preset sets: changing it by hand shows the preset it now matches.</summary>
-        private void Feature(SymbolRegular icon, string title, string hint, string key, Panel into) =>
-            _features[key] = SettingToggle(icon, title, hint, key, into, changed: SyncPreset);
-
-        /// <summary>The preset was picked: its switches show their new values.</summary>
-        private void SyncFeatures()
-        {
-            foreach (var (key, toggle) in _features)
-                toggle.IsChecked = S.Bool(key);
-            SyncPreset();
-        }
-
-        private void SyncPreset()
-        {
-            if (_syncing) return;
-            _syncing = true;
-            var index = Choices.IndexOf(EnginePreset.Choices, EnginePreset.Current(S));
-            if (_enginePreset is Segmented segmented) segmented.Select(index, notify: false);
-            else if (_enginePreset is ComboBox box) box.SelectedIndex = index;
-            _syncing = false;
-        }
-
 
         private static SymbolRegular GroupIcon(string group) => group switch
         {
