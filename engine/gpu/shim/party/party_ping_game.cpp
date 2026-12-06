@@ -138,7 +138,8 @@ void Forward(const BbCamera::State& cam, float yaw, float out[3]) {
         out[0] = cam.view[8], out[1] = cam.view[9], out[2] = cam.view[10];
         return;
     }
-    out[0] = std::sin(yaw), out[1] = 0.0f, out[2] = std::cos(yaw);
+    // The game's forward at yaw y is -(sin y, cos y) (party_bullet_debug.cpp).
+    out[0] = -std::sin(yaw), out[1] = 0.0f, out[2] = -std::cos(yaw);
 }
 
 void Send(party::PartyLink* link, State& st, const float pos[3], bool hit, const char* how) {

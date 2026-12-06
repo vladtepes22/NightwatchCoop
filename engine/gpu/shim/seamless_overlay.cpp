@@ -184,10 +184,11 @@ Axes DirectionAxes(const party::hud::Board& b, const BbCamera::State& cam) {
             }
         }
     }
-    a.fx = std::sin(b.me_yaw);
-    a.fz = std::cos(b.me_yaw);
-    a.rx = std::cos(b.me_yaw);
-    a.rz = -std::sin(b.me_yaw);
+    // The game's forward at yaw y is -(sin y, cos y) (party_bullet_debug.cpp).
+    a.fx = -std::sin(b.me_yaw);
+    a.fz = -std::cos(b.me_yaw);
+    a.rx = -std::cos(b.me_yaw);
+    a.rz = std::sin(b.me_yaw);
     return a;
 }
 

@@ -323,8 +323,11 @@ ImU32 MemberBase(const party::hud::Companion& c) {
 }
 
 // The player's symbol, shared by us and every companion: the map's "player" icon turned to its
-// facing (forward = (sin, -cos) on the map) in a dark disc with a halo, tinted `base`.
-void PlayerSymbol(ImDrawList* draw, bool art, ImVec2 p, float s, float yaw, ImU32 base) {
+// facing in a dark disc with a halo, tinted `base`. `game_yaw` is the character's yaw as the game
+// stores it: its forward is -(sin, cos) in world (x, z) (live-checked, party_bullet_debug.cpp), so
+// the arrow is turned half a circle past it: forward = (sin, -cos) of that on the map.
+void PlayerSymbol(ImDrawList* draw, bool art, ImVec2 p, float s, float game_yaw, ImU32 base) {
+    const float yaw = game_yaw + 3.14159265f;
     const ImU32 tint = WithAlpha(base, 230), ring = WithAlpha(base, 120), halo = WithAlpha(base, 27);
     draw->AddCircleFilled(p, 18.5f * s, halo, 32);
     draw->AddCircleFilled(p, 16.0f * s, IM_COL32(20, 29, 29, 210), 32);
@@ -721,7 +724,7 @@ CanvasResult Canvas(ImDrawList* draw, ImVec2 origin, ImVec2 size, float s, bool 
             tips.push_back({p, 18 * s, label});
         }
     }
-    // The player, facing their way (the character's yaw: forward = (sin, 0, cos)).
+    // The player, facing their way (the character's yaw: forward = -(sin, 0, cos)).
     if (here) PlayerSymbol(draw, art, project(w.x, w.z), s, w.yaw, kSelfBase);
     // The controller's pointer.
     const ImVec2 pointer = pad && v.controller ? ImVec2(origin.x + size.x * v.pu, origin.y + size.y * v.pv) : io.MousePos;
