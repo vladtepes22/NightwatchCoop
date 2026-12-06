@@ -149,9 +149,10 @@ public sealed partial class PlayPage
         return mode;
     }
 
-    /// <summary>The saves folder and the single-player save backups, at the top of the Saves tab.</summary>
+    /// <summary>The player profile, the saves folder and the single-player save backups, at the top of the Saves tab.</summary>
     private void BuildSaves()
     {
+        BuildProfile();
         _resetUser = IconButton(SymbolRegular.ArrowUndo24, L.T("Back to the default folder"), (_, _) =>
         {
             S.Set("user_dir", "");
@@ -210,6 +211,7 @@ public sealed partial class PlayPage
         var root = GameEnvironment.SavesRoot(S);
         SetHint(_userHint, custom ? root : L.F($"Default: {root}"));
         _resetUser.IsEnabled = custom;
+        RefreshProfile();
         RefreshBackups();
         _engineCard.Visibility = Updater.EngineOutdated ? Visibility.Visible : Visibility.Collapsed;
         UpdateRunning();

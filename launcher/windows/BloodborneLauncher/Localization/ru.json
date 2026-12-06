@@ -2980,5 +2980,17 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "«Импорт» копирует их в папку сохранений Nightwatch; оригиналы не меняются.\n",
   "Use plays from that folder as it is: the game saves there too.": "«Использовать» запускает игру прямо из этой папки: игра будет сохраняться туда же.",
   "They can only be imported: the game cannot play from them where they are.": "Их можно только импортировать: игра не может работать с ними там, где они лежат.",
-  "Setup and Steam": "Настройка и Steam"
+  "Setup and Steam": "Настройка и Steam",
+  "Player profile": "Профиль игрока",
+  "Each profile has its own save files and trophies, so several people can play their own runs on this PC": "У каждого профиля свои файлы сохранений и призы, так что на этом ПК могут играть несколько человек, каждый своё прохождение",
+  "  ·  saves found": "  ·  сохранения найдены",
+  "  ·  no saves yet; the game creates them here": "  ·  сохранений пока нет; игра создаст их здесь",
+  "  ·  {0} / {1} trophies": "  ·  призов: {0} / {1}",
+  "  ·  {0} played": "  ·  наиграно {0}",
+  "Player profile: {0}.": "Профиль игрока: {0}.",
+  "Close the game before changing profiles: it is using this profile's saves.": "Закройте игру перед сменой профиля: она использует сохранения этого профиля.",
+  "Remove profile": "Удалить профиль",
+  "Could not rename its folder: ": "Не удалось переименовать папку: ",
+  "New profile": "Новый профиль",
+  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} убирается из списка. Его сохранения и трофеи не удаляются: они остаются в {1}, и профиль с тем же именем вернёт их."
 }

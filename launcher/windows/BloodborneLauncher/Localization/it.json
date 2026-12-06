@@ -2980,5 +2980,17 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "Importa li copia nella tua cartella dei salvataggi di Nightwatch; gli originali non vengono modificati.\n",
   "Use plays from that folder as it is: the game saves there too.": "Usa gioca da quella cartella così com'è: il gioco salva anche lì.",
   "They can only be imported: the game cannot play from them where they are.": "Possono solo essere importati: il gioco non può usarli dove si trovano.",
-  "Setup and Steam": "Configurazione e Steam"
+  "Setup and Steam": "Configurazione e Steam",
+  "Player profile": "Profilo giocatore",
+  "Each profile has its own save files and trophies, so several people can play their own runs on this PC": "Ogni profilo ha i propri file di salvataggio e trofei, così più persone possono giocare le proprie partite su questo PC",
+  "  ·  saves found": "  ·  salvataggi trovati",
+  "  ·  no saves yet; the game creates them here": "  ·  ancora nessun salvataggio; il gioco li crea qui",
+  "  ·  {0} / {1} trophies": "  ·  {0} / {1} trofei",
+  "  ·  {0} played": "  ·  {0} di gioco",
+  "Player profile: {0}.": "Profilo giocatore: {0}.",
+  "Close the game before changing profiles: it is using this profile's saves.": "Chiudi il gioco prima di cambiare profilo: sta usando i salvataggi di questo profilo.",
+  "Remove profile": "Rimuovi profilo",
+  "Could not rename its folder: ": "Impossibile rinominare la sua cartella: ",
+  "New profile": "Nuovo profilo",
+  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} viene tolto dall'elenco. I suoi salvataggi e trofei non vengono eliminati: restano in {1}, e aggiungendo un profilo con lo stesso nome tornano."
 }

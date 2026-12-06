@@ -2980,5 +2980,17 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "가져오기는 Nightwatch 저장 폴더로 복사합니다. 원본은 바뀌지 않습니다.\n",
   "Use plays from that folder as it is: the game saves there too.": "사용은 그 폴더에서 그대로 플레이합니다. 게임도 그곳에 저장합니다.",
   "They can only be imported: the game cannot play from them where they are.": "가져오기만 할 수 있습니다: 게임은 지금 위치에서 이 저장 데이터로 플레이할 수 없습니다.",
-  "Setup and Steam": "설정 및 Steam"
+  "Setup and Steam": "설정 및 Steam",
+  "Player profile": "플레이어 프로필",
+  "Each profile has its own save files and trophies, so several people can play their own runs on this PC": "프로필마다 세이브 파일과 트로피가 따로 있어, 이 PC에서 여러 사람이 각자 플레이할 수 있습니다",
+  "  ·  saves found": "  ·  세이브 발견",
+  "  ·  no saves yet; the game creates them here": "  ·  아직 세이브 없음. 게임이 여기에 생성합니다",
+  "  ·  {0} / {1} trophies": "  ·  트로피 {0} / {1}",
+  "  ·  {0} played": "  ·  플레이 시간 {0}",
+  "Player profile: {0}.": "플레이어 프로필: {0}.",
+  "Close the game before changing profiles: it is using this profile's saves.": "프로필을 바꾸기 전에 게임을 닫으세요. 게임이 이 프로필의 세이브를 사용 중입니다.",
+  "Remove profile": "프로필 제거",
+  "Could not rename its folder: ": "폴더 이름을 바꾸지 못했습니다: ",
+  "New profile": "새 프로필",
+  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0}을(를) 목록에서 뺍니다. 세이브와 트로피는 삭제되지 않고 {1}에 남으며, 같은 이름의 프로필을 추가하면 다시 돌아옵니다."
 }

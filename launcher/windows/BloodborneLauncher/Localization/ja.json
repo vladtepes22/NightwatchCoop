@@ -2980,5 +2980,17 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "インポートは Nightwatch のセーブフォルダーにコピーします。元のファイルは変更されません。\n",
   "Use plays from that folder as it is: the game saves there too.": "使用はそのフォルダーからそのままプレイします。ゲームもそこにセーブします。",
   "They can only be imported: the game cannot play from them where they are.": "インポートのみ可能です: ゲームはその場所のままではプレイできません。",
-  "Setup and Steam": "セットアップと Steam"
+  "Setup and Steam": "セットアップと Steam",
+  "Player profile": "プレイヤープロファイル",
+  "Each profile has its own save files and trophies, so several people can play their own runs on this PC": "プロファイルごとに専用のセーブファイルとトロフィーがあるため、この PC で複数の人がそれぞれのプレイを進められます",
+  "  ·  saves found": "  ·  セーブデータあり",
+  "  ·  no saves yet; the game creates them here": "  ·  セーブデータはまだありません。ゲームがここに作成します",
+  "  ·  {0} / {1} trophies": "  ·  トロフィー {0} / {1}",
+  "  ·  {0} played": "  ·  プレイ時間 {0}",
+  "Player profile: {0}.": "プレイヤープロファイル: {0}。",
+  "Close the game before changing profiles: it is using this profile's saves.": "プロファイルを変更する前にゲームを閉じてください: このプロファイルのセーブデータを使用中です。",
+  "Remove profile": "プロファイルの削除",
+  "Could not rename its folder: ": "フォルダー名を変更できませんでした: ",
+  "New profile": "新しいプロファイル",
+  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} を一覧から外します。セーブとトロフィーは削除されず {1} に残ります。同じ名前のプロファイルを追加すると元に戻ります。"
 }

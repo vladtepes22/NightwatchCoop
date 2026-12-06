@@ -2980,5 +2980,17 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "Importar las copia en tu carpeta de partidas de Nightwatch; los originales no cambian.\n",
   "Use plays from that folder as it is: the game saves there too.": "Usar juega desde esa carpeta tal cual: el juego también guarda allí.",
   "They can only be imported: the game cannot play from them where they are.": "Solo se pueden importar: el juego no puede jugar con ellas donde están.",
-  "Setup and Steam": "Configuración y Steam"
+  "Setup and Steam": "Configuración y Steam",
+  "Player profile": "Perfil de jugador",
+  "Each profile has its own save files and trophies, so several people can play their own runs on this PC": "Cada perfil tiene sus propios archivos de guardado y trofeos, así que varias personas pueden jugar sus propias partidas en este PC",
+  "  ·  saves found": "  ·  partidas guardadas encontradas",
+  "  ·  no saves yet; the game creates them here": "  ·  aún no hay partidas guardadas; el juego las crea aquí",
+  "  ·  {0} / {1} trophies": "  ·  {0} / {1} trofeos",
+  "  ·  {0} played": "  ·  {0} jugado",
+  "Player profile: {0}.": "Perfil de jugador: {0}.",
+  "Close the game before changing profiles: it is using this profile's saves.": "Cierra el juego antes de cambiar de perfil: está usando las partidas guardadas de este perfil.",
+  "Remove profile": "Quitar perfil",
+  "Could not rename its folder: ": "No se pudo cambiar el nombre de su carpeta: ",
+  "New profile": "Nuevo perfil",
+  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} se quita de la lista. Sus partidas guardadas y trofeos no se borran: siguen en {1}, y crear un perfil con el mismo nombre los recupera."
 }

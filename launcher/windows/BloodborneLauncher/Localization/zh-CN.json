@@ -2981,5 +2981,17 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "“导入”会把它们复制到你的 Nightwatch 存档文件夹；原文件不会改变。\n",
   "Use plays from that folder as it is: the game saves there too.": "“使用”会直接从该文件夹游玩：游戏也会保存到那里。",
   "They can only be imported: the game cannot play from them where they are.": "它们只能导入：游戏无法在原位置使用它们。",
-  "Setup and Steam": "设置与 Steam"
+  "Setup and Steam": "设置与 Steam",
+  "Player profile": "玩家档案",
+  "Each profile has its own save files and trophies, so several people can play their own runs on this PC": "每个档案有独立的存档和奖杯，方便多人在此电脑上各自游玩",
+  "  ·  saves found": "  ·  已找到存档",
+  "  ·  no saves yet; the game creates them here": "  ·  尚无存档；游戏会在此创建存档",
+  "  ·  {0} / {1} trophies": "  ·  已获得 {0}/{1} 个奖杯",
+  "  ·  {0} played": "  ·  已游戏 {0}",
+  "Player profile: {0}.": "玩家档案：{0}。",
+  "Close the game before changing profiles: it is using this profile's saves.": "请先退出游戏再切换玩家档案：游戏正在使用当前档案的存档。",
+  "Remove profile": "移除玩家档案",
+  "Could not rename its folder: ": "无法重命名其文件夹：",
+  "New profile": "新建档案",
+  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} 将从列表中移除。它的存档和奖杯不会被删除：它们仍在 {1}，添加同名档案即可恢复。"
 }
