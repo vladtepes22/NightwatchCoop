@@ -2989,8 +2989,10 @@
   "  ·  {0} played": "  ·  {0} oynandı",
   "Player profile: {0}.": "Oyuncu profili: {0}.",
   "Close the game before changing profiles: it is using this profile's saves.": "Profil değiştirmeden önce oyunu kapatın: bu profilin kayıtlarını kullanıyor.",
-  "Remove profile": "Profili kaldır",
   "Could not rename its folder: ": "Klasörü yeniden adlandırılamadı: ",
   "New profile": "Yeni profil",
-  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} listeden kaldırılır. Kayıtları ve kupaları silinmez: {1} içinde kalır ve aynı adla bir profil eklemek onları geri getirir."
+  "Delete profile": "Profili sil",
+  "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "Bu profili silmek istediğinizden emin misiniz? Tüm ayarları ve kayıtları kalıcı olarak kaybolacak.",
+  "Could not delete the profile: ": "Profil silinemedi: ",
+  "Player profile deleted: {0}.": "Oyuncu profili silindi: {0}."
 }

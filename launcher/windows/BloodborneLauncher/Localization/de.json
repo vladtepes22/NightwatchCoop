@@ -2989,8 +2989,10 @@
   "  ·  {0} played": "  ·  {0} gespielt",
   "Player profile: {0}.": "Spielerprofil: {0}.",
   "Close the game before changing profiles: it is using this profile's saves.": "Schließen Sie das Spiel, bevor Sie das Profil wechseln: Es verwendet die Spielstände dieses Profils.",
-  "Remove profile": "Profil entfernen",
   "Could not rename its folder: ": "Der Ordner konnte nicht umbenannt werden: ",
   "New profile": "Neues Profil",
-  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} wird aus der Liste entfernt. Seine Spielstände und Trophäen werden nicht gelöscht: Sie bleiben in {1}, und ein neues Profil mit demselben Namen bringt sie zurück."
+  "Delete profile": "Profil löschen",
+  "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "Möchten Sie dieses Profil wirklich löschen? Alle seine Einstellungen und Spielstände gehen dauerhaft verloren.",
+  "Could not delete the profile: ": "Das Profil konnte nicht gelöscht werden: ",
+  "Player profile deleted: {0}.": "Spielerprofil gelöscht: {0}."
 }

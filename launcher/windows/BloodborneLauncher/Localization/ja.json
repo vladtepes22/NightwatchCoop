@@ -2989,8 +2989,10 @@
   "  ·  {0} played": "  ·  プレイ時間 {0}",
   "Player profile: {0}.": "プレイヤープロファイル: {0}。",
   "Close the game before changing profiles: it is using this profile's saves.": "プロファイルを変更する前にゲームを閉じてください: このプロファイルのセーブデータを使用中です。",
-  "Remove profile": "プロファイルの削除",
   "Could not rename its folder: ": "フォルダー名を変更できませんでした: ",
   "New profile": "新しいプロファイル",
-  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} を一覧から外します。セーブとトロフィーは削除されず {1} に残ります。同じ名前のプロファイルを追加すると元に戻ります。"
+  "Delete profile": "プロファイルを削除",
+  "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "このプロファイルを削除しますか？設定とセーブはすべて完全に失われます。",
+  "Could not delete the profile: ": "プロファイルを削除できませんでした: ",
+  "Player profile deleted: {0}.": "プレイヤープロファイルを削除しました: {0}。"
 }

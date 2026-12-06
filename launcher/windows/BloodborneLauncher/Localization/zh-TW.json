@@ -2989,8 +2989,10 @@
   "  ·  {0} played": "  ·  已遊玩 {0}",
   "Player profile: {0}.": "玩家設定檔：{0}。",
   "Close the game before changing profiles: it is using this profile's saves.": "變更設定檔前請先關閉遊戲：遊戲正在使用此設定檔的存檔。",
-  "Remove profile": "移除設定檔",
   "Could not rename its folder: ": "無法重新命名其資料夾： ",
   "New profile": "新增設定檔",
-  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} 將從清單中移除。它的存檔和獎盃不會被刪除：它們仍在 {1}，新增同名設定檔即可恢復。"
+  "Delete profile": "刪除設定檔",
+  "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "確定要刪除此設定檔嗎？它的所有設定和存檔都將永久遺失。",
+  "Could not delete the profile: ": "無法刪除設定檔：",
+  "Player profile deleted: {0}.": "已刪除玩家設定檔：{0}。"
 }

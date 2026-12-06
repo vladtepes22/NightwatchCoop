@@ -114,6 +114,8 @@ namespace BloodborneLauncher.Core
         public static void AddPlaytime(LauncherSettings s, string profile, TimeSpan time) =>
             s.Set(Key(profile), (int)Math.Min(int.MaxValue, Playtime(s, profile).TotalSeconds + time.TotalSeconds));
 
+        public static void ForgetPlaytime(LauncherSettings s, string profile) => s.Remove(Key(profile));
+
         private static string Key(string profile) => "playtime." + profile.ToLowerInvariant();
 
         private static double Parse(string value) => double.Parse(value, CultureInfo.InvariantCulture);

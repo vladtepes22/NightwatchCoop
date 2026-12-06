@@ -73,6 +73,10 @@ namespace BloodborneLauncher.Core
             return (found, saved);
         }
 
+        /// <summary>The guard's copies of one profile of the saves folder `root`.</summary>
+        public static string ProfileCopies(string root, string profile) =>
+            Path.Combine(VaultDir, PlaceId(root), PlayerProfiles.SafeName(profile));
+
         private static string PlaceId(string root)
         {
             var full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);

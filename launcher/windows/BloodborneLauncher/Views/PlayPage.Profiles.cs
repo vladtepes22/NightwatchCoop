@@ -14,7 +14,7 @@ using TextBox = Wpf.Ui.Controls.TextBox;
 namespace BloodborneLauncher.Views;
 
 /// <summary>The Saves tab's Player profile row: one button with the current profile's name. It opens a small list of the
-/// profiles: a click picks one, each has a rename and a remove icon (not Main), and + adds a row whose name is typed in
+/// profiles: a click picks one, each has a rename and a delete icon (not Main), and + adds a row whose name is typed in
 /// place, as a new folder in Explorer. Enter or a click elsewhere keeps the name, Escape drops it.</summary>
 public sealed partial class PlayPage
 {
@@ -151,7 +151,7 @@ public sealed partial class PlayPage
         if (!PlayerProfiles.IsMain(profile)) // Main is the saves folder itself: it keeps its name and its place
         {
             var rename = IconButton(SymbolRegular.Edit24, L.T("Rename"), (_, _) => StartEdit(profile));
-            var remove = IconButton(SymbolRegular.Delete24, L.T("Remove"), (_, _) => RemoveProfile(profile));
+            var remove = IconButton(SymbolRegular.Delete24, L.T("Delete"), (_, _) => DeleteProfile(profile));
             Grid.SetColumn(rename, 1);
             Grid.SetColumn(remove, 2);
             row.Children.Add(rename);
@@ -266,22 +266,33 @@ public sealed partial class PlayPage
         _profiles!.IsOpen = false;
     }
 
-    private void RemoveProfile(string name)
+    private void DeleteProfile(string name)
     {
         if (GameHoldsProfiles()) return;
         _profiles!.IsOpen = false;
-        if (!Prompt.Confirm(L.T("Remove profile"),
-                L.F($"{name} is taken off the list. Its saves and trophies are not deleted: they stay in {PlayerProfiles.Folder(S, name)}, and adding a profile with the same name brings them back."),
-                L.T("Remove")))
+        if (!Prompt.Confirm(L.T("Delete profile"),
+                L.T("Are you sure you want to delete this profile? All of its settings and saves will be permanently lost."),
+                L.T("Delete")))
         {
             ShowProfiles();
             return;
         }
-        PlayerProfiles.Remove(S, name);
+        string? failed = null;
+        try
+        {
+            PlayerProfiles.Delete(S, name);
+            Ws.Log(L.F($"Player profile deleted: {name}."), LogLevel.Step);
+        }
+        catch (Exception e)
+        {
+            failed = L.T("Could not delete the profile: ") + e.Message;
+            Ws.Log(failed, LogLevel.Bad);
+        }
         Ws.Trophies.SetUserDir(GameEnvironment.UserDir(S));
         Ws.SaveSoon();
         RefreshGame();
         ShowProfiles();
+        if (failed != null) ShowProfileError(failed);
     }
 
     /// <summary>The game plays from the current profile's folder: no profile changes until it is closed.</summary>

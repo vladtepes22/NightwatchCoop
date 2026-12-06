@@ -6,7 +6,7 @@ namespace BloodborneLauncher.Core
     /// Player profiles: several people progressing on one PC. The engine keeps saves and the trophy log
     /// in its user folder (BB_USER_DIR), so a profile is just its own folder: Main is the saves folder
     /// itself (what existed before profiles), every other profile is saves\profiles\&lt;name&gt;.
-    /// Profiles are never deleted from disk here; removing one only takes it off the list.
+    /// Deleting a profile removes its folder, backups and playtime for good (Main can't be deleted).
     /// </summary>
     public static class PlayerProfiles
     {
@@ -68,9 +68,21 @@ namespace BloodborneLauncher.Core
                 s.Set("player_profile", to);
         }
 
-        /// <summary>Takes a profile off the list; its folder (saves and trophies) stays on disk.</summary>
-        public static void Remove(LauncherSettings s, string name)
+        /// <summary>Deletes a profile for good: its folder (saves, trophies, randomized worlds' saves), its save backups,
+        /// the save guard's copies of it and its playtime, then takes it off the list. Throws when a file can't be
+        /// deleted; the profile stays listed then.</summary>
+        public static void Delete(LauncherSettings s, string name)
         {
+            if (IsMain(name) || SafeName(name).Length == 0) throw new InvalidOperationException("Main can't be deleted.");
+            var root = GameEnvironment.SavesRoot(s);
+            foreach (var dir in new[]
+                     {
+                         Folder(s, name),
+                         Path.Combine(root, "launcher-backups", name),
+                         SaveGuard.ProfileCopies(root, name),
+                     })
+                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            SessionStats.ForgetPlaytime(s, name);
             s.Set("player_profiles", string.Join("|", All(s).Where(p => !IsMain(p) && !p.Equals(name, StringComparison.OrdinalIgnoreCase))));
             if (Current(s).Equals(Main) || s.Str("player_profile").Equals(name, StringComparison.OrdinalIgnoreCase))
                 s.Set("player_profile", "");

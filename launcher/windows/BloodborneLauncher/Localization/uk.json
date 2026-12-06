@@ -2989,8 +2989,10 @@
   "  ·  {0} played": "  ·  зіграно {0}",
   "Player profile: {0}.": "Профіль гравця: {0}.",
   "Close the game before changing profiles: it is using this profile's saves.": "Закрийте гру перед зміною профілю: вона використовує збереження цього профілю.",
-  "Remove profile": "Вилучити профіль",
   "Could not rename its folder: ": "Не вдалося перейменувати його теку: ",
   "New profile": "Новий профіль",
-  "{0} is taken off the list. Its saves and trophies are not deleted: they stay in {1}, and adding a profile with the same name brings them back.": "{0} прибирається зі списку. Його збереження й трофеї не видаляються: вони лишаються в {1}, і профіль з тим самим іменем поверне їх."
+  "Delete profile": "Видалити профіль",
+  "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "Ви впевнені, що хочете видалити цей профіль? Усі його налаштування й збереження буде втрачено назавжди.",
+  "Could not delete the profile: ": "Не вдалося видалити профіль: ",
+  "Player profile deleted: {0}.": "Профіль гравця видалено: {0}."
 }
