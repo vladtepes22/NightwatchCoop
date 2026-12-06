@@ -947,6 +947,8 @@ void Load() {
         // rev 6 (0.3.2, visy 0.8.2): Hold the screen until smooth became on by default; the saves before wrote an
         // explicit 0 for everyone. Turn it on once; a later 0 stays.
         if (was < 6) v.party_settled_drop = true;
+        // rev 7 (0.3.4 beta 4): Rebirth at the Doll off once for everyone and off by default (user, 7 Dec 2026).
+        if (was < 7) v.rebirth = false;
         v.settings_rev = kSettingsRev;
         std::printf("Settings: bbport.ini settings_rev %d -> %d (one-time changes)\n", was, kSettingsRev);
         Save();  // every saved key rewritten with its value (the ones changed above too), settings_rev with it

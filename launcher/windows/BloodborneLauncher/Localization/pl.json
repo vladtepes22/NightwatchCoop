@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Nie udało się usunąć profilu: ",
   "Player profile deleted: {0}.": "Usunięto profil gracza: {0}.",
   "Isz chalice fix": "Poprawka kielicha Isz",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Naprawia błąd gry: po zebraniu wszystkich unikatowych skarbów Isz pula lochów nigdy się nie resetuje. Ustawia jednorazowo dwie flagi w twoim własnym zapisie; wyłączenie ich nie cofa"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Naprawia błąd gry: po zebraniu wszystkich unikatowych skarbów Isz pula lochów nigdy się nie resetuje. Ustawia jednorazowo dwie flagi w twoim własnym zapisie; wyłączenie ich nie cofa",
+  "Hunter's Dream mirror": "Lustro Snu Łowcy",
+  "Rebirth at the Doll": "Odrodzenie u Lalki",
+  "Manual NG+": "Ręczne NG+",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "Lustro w Śnie otwiera edytor wyglądu (nieużywane w grze „Załóż przebranie”). Wymaga menu Nightwatch w grze (Ekran)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "Lalka resetuje poziom i atrybuty oraz zwraca echa krwi (Ołtarz Rozpaczy, gdy mod zmienia jej rozmowę). Wymaga menu Nightwatch w grze (Ekran)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "Po zakończeniu zostajesz w Śnie Łowcy; poproś Lalkę, by rozpoczęła kolejny cykl. Wymaga menu Nightwatch w grze (Ekran)"
 }

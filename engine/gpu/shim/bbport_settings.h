@@ -527,7 +527,8 @@ struct Values {
     std::atomic<int> mouse_sensitivity{5};
     std::atomic<int> button_prompts{PromptsAuto};
     std::atomic<int> pad_icons{PadIconsAuto};
-    std::atomic<bool> change_appearance{true}, rebirth{true};  // on by default since 0.2.5 (settings_rev 3)
+    std::atomic<bool> change_appearance{true};  // on by default since 0.2.5 (settings_rev 3)
+    std::atomic<bool> rebirth{false};  // on by default 0.2.5 - 0.3.4 beta 3; off since beta 4 (settings_rev 7)
     std::atomic<bool> manual_ng_plus{true};  // an ending waits in the Dream; the Doll starts the next cycle
     /// Isz chalice fix: sets flags 5290/5291 in the player's own save once per load (party_isz_chalice_rules.h).
     std::atomic<bool> isz_chalice_fix{false};
@@ -682,7 +683,8 @@ extern const PartySwitch PartySwitches[];
 ///              party_guest_altar; off = party_phantom_hp.
 ///   5 (0.3.2): ll_pacing off once (it was on by default and every save wrote its 1; NW-69aae50).
 ///   6 (0.3.2, visy 0.8.2): party_settled_drop on once (on by default now; older saves wrote its 0).
-constexpr int kSettingsRev = 6;
+///   7 (0.3.4 beta 4): rebirth off once for everyone, and off by default (user, 7 Dec 2026); it can be switched back on.
+constexpr int kSettingsRev = 7;
 extern const int PartySwitchCount;
 /// party_guest_insight's ini / env values by index (parity, full, 0).
 const char* GuestInsightName(int mode);

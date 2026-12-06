@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Das Profil konnte nicht gelöscht werden: ",
   "Player profile deleted: {0}.": "Spielerprofil gelöscht: {0}.",
   "Isz chalice fix": "Isz-Kelch-Fix",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Behebt einen Spielfehler: Nach allen einzigartigen Schätzen von Isz setzt sich der Dungeon-Pool nie zurück. Setzt einmalig zwei Flags in deinem eigenen Spielstand; Ausschalten macht sie nicht rückgängig"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Behebt einen Spielfehler: Nach allen einzigartigen Schätzen von Isz setzt sich der Dungeon-Pool nie zurück. Setzt einmalig zwei Flags in deinem eigenen Spielstand; Ausschalten macht sie nicht rückgängig",
+  "Hunter's Dream mirror": "Spiegel im Traum des Jägers",
+  "Rebirth at the Doll": "Wiedergeburt bei der Puppe",
+  "Manual NG+": "Manuelles NG+",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "Der Spiegel im Traum öffnet den Aussehen-Editor (das ungenutzte „Verkleidung anlegen“ des Spiels). Braucht Nightwatch-Menüs im Spiel (Anzeige)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "Die Puppe setzt Stufe und Attribute zurück und gibt die Blutechos zurück (der Altar der Verzweiflung, wenn eine Mod ihr Gespräch ändert). Braucht Nightwatch-Menüs im Spiel (Anzeige)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "Nach einem Ende bleibst du im Traum des Jägers; bitte die Puppe, den nächsten Zyklus zu beginnen. Braucht Nightwatch-Menüs im Spiel (Anzeige)"
 }

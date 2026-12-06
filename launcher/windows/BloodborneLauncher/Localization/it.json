@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Impossibile eliminare il profilo: ",
   "Player profile deleted: {0}.": "Profilo giocatore eliminato: {0}.",
   "Isz chalice fix": "Correzione del calice di Isz",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corregge un bug del gioco: dopo tutti i tesori unici di Isz, il suo insieme di dungeon non si azzera mai. Imposta una volta due flag nel tuo salvataggio; disattivarla non li annulla"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corregge un bug del gioco: dopo tutti i tesori unici di Isz, il suo insieme di dungeon non si azzera mai. Imposta una volta due flag nel tuo salvataggio; disattivarla non li annulla",
+  "Hunter's Dream mirror": "Specchio del Sogno del cacciatore",
+  "Rebirth at the Doll": "Rinascita dalla Bambola",
+  "Manual NG+": "NG+ manuale",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "Lo specchio del Sogno apre l'editor dell'aspetto (il «Travestimento» inutilizzato del gioco). Richiede i menu Nightwatch nel gioco (Schermo)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "La Bambola azzera livello e attributi e restituisce gli echi del sangue (l'Altare della disperazione se una mod cambia il suo dialogo). Richiede i menu Nightwatch nel gioco (Schermo)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "Dopo un finale resti nel Sogno del cacciatore; chiedi alla Bambola di iniziare il ciclo successivo. Richiede i menu Nightwatch nel gioco (Schermo)"
 }

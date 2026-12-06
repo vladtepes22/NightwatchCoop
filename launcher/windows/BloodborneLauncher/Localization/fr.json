@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Impossible de supprimer le profil : ",
   "Player profile deleted: {0}.": "Profil de joueur supprimé : {0}.",
   "Isz chalice fix": "Correctif du calice d'Isz",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corrige un bug du jeu : après tous les trésors uniques d'Isz, sa liste de donjons ne se réinitialise jamais. Active une fois deux drapeaux dans votre propre sauvegarde ; le désactiver ne les annule pas"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corrige un bug du jeu : après tous les trésors uniques d'Isz, sa liste de donjons ne se réinitialise jamais. Active une fois deux drapeaux dans votre propre sauvegarde ; le désactiver ne les annule pas",
+  "Hunter's Dream mirror": "Miroir du Rêve du chasseur",
+  "Rebirth at the Doll": "Renaissance auprès de la Poupée",
+  "Manual NG+": "NG+ manuel",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "Le miroir du Rêve ouvre l'éditeur d'apparence (le « Se déguiser » inutilisé du jeu). Nécessite les menus Nightwatch dans le jeu (Affichage)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "La Poupée réinitialise votre niveau et vos attributs et vous rend les échos de sang (l'Autel du désespoir quand un mod change son dialogue). Nécessite les menus Nightwatch dans le jeu (Affichage)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "Après une fin, vous restez dans le Rêve du chasseur ; demandez à la Poupée de commencer le cycle suivant. Nécessite les menus Nightwatch dans le jeu (Affichage)"
 }

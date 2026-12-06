@@ -94,9 +94,9 @@ if ($LASTEXITCODE -ge 8) { throw "Copying the base package failed (robocopy $LAS
 $shippedSettings = Join-Path $base 'engine\lantern.default.ini'
 if (Test-Path -LiteralPath $shippedSettings) {
     Copy-Item -LiteralPath $shippedSettings -Destination (Join-Path $destinationRoot 'bbport.ini') -Force
-    # The Dream mirror and Rebirth (at the Doll) are on by default here (settings_rev 3).
+    # The Dream mirror is on by default here (settings_rev 3); Rebirth at the Doll is off (settings_rev 7, 0.3.4 beta 4).
     $ini = Join-Path $destinationRoot 'bbport.ini'
-    $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=0', 'rebirth=1'
+    $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=1', 'rebirth=0'
     [IO.File]::WriteAllText($ini, $text)
 }
 if (!$keepCatalog) { Remove-Item -LiteralPath (Join-Path $destinationRoot 'engine\shader-catalog') -Recurse -Force -ErrorAction SilentlyContinue }

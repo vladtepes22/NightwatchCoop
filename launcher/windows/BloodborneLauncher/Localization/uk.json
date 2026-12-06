@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Не вдалося видалити профіль: ",
   "Player profile deleted: {0}.": "Профіль гравця видалено: {0}.",
   "Isz chalice fix": "Виправлення чаші Ісза",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Виправляє помилку гри: після всіх унікальних скарбів Ісза набір підземель ніколи не скидається. Один раз ставить два прапорці у вашому збереженні; вимкнення їх не скасовує"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Виправляє помилку гри: після всіх унікальних скарбів Ісза набір підземель ніколи не скидається. Один раз ставить два прапорці у вашому збереженні; вимкнення їх не скасовує",
+  "Hunter's Dream mirror": "Дзеркало Сну мисливця",
+  "Rebirth at the Doll": "Переродження в Ляльки",
+  "Manual NG+": "Ручний NG+",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "Дзеркало у Сні відкриває редактор зовнішності (невикористане в грі «Перевдягнутися»). Потрібні меню Nightwatch у грі (Екран)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "Лялька скидає рівень і характеристики та повертає відлуння крові (Вівтар відчаю, якщо мод змінює її розмову). Потрібні меню Nightwatch у грі (Екран)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "Після фіналу ви лишаєтеся у Сні мисливця; попросіть Ляльку почати наступний цикл. Потрібні меню Nightwatch у грі (Екран)"
 }

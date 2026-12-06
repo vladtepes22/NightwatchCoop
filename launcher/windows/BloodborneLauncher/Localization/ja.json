@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "プロファイルを削除できませんでした: ",
   "Player profile deleted: {0}.": "プレイヤープロファイルを削除しました: {0}。",
   "Isz chalice fix": "イズの聖杯修正",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "ゲームのバグを修正します: イズの固有の宝をすべて取った後、ダンジョンの候補がリセットされません。自分のセーブにフラグを2つ一度だけ設定します。オフにしても元に戻りません"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "ゲームのバグを修正します: イズの固有の宝をすべて取った後、ダンジョンの候補がリセットされません。自分のセーブにフラグを2つ一度だけ設定します。オフにしても元に戻りません",
+  "Hunter's Dream mirror": "狩人の夢の鏡",
+  "Rebirth at the Doll": "人形でのリバース",
+  "Manual NG+": "手動NG+",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "夢の鏡で容姿エディターが開きます（ゲーム内で未使用の「変装する」）。ゲーム内のNightwatchメニューが必要です（ディスプレイ）",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "人形がレベルと能力値をリセットし、血の遺志を返します（Modが人形の会話を変える場合は絶望の祭壇）。ゲーム内のNightwatchメニューが必要です（ディスプレイ）",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "エンディング後も狩人の夢に留まり、人形に頼んで次の周回を始めます。ゲーム内のNightwatchメニューが必要です（ディスプレイ）"
 }

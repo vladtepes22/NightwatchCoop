@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Не удалось удалить профиль: ",
   "Player profile deleted: {0}.": "Профиль игрока удалён: {0}.",
   "Isz chalice fix": "Исправление чаши Иза",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Исправляет ошибку игры: после всех уникальных сокровищ Иза набор подземелий никогда не сбрасывается. Один раз ставит два флага в вашем сохранении; выключение их не отменяет"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Исправляет ошибку игры: после всех уникальных сокровищ Иза набор подземелий никогда не сбрасывается. Один раз ставит два флага в вашем сохранении; выключение их не отменяет",
+  "Hunter's Dream mirror": "Зеркало Сна охотника",
+  "Rebirth at the Doll": "Перерождение у Куклы",
+  "Manual NG+": "Ручной NG+",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "Зеркало во Сне открывает редактор внешности (неиспользуемое в игре «Надеть маскировку»). Нужны меню Nightwatch в игре (Экран)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "Кукла сбрасывает уровень и характеристики и возвращает отголоски крови (Алтарь отчаяния, если мод меняет её диалог). Нужны меню Nightwatch в игре (Экран)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "После концовки вы остаётесь во Сне охотника; попросите Куклу начать следующий цикл. Нужны меню Nightwatch в игре (Экран)"
 }

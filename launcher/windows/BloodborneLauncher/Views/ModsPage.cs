@@ -128,6 +128,17 @@ namespace BloodborneLauncher.Views
             IniToggle(SymbolRegular.Wrench24, L.T("Isz chalice fix"),
                 L.T("Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them"),
                 "isz_chalice_fix");
+            // The game's Enhancements tab (bbport_settings.h; defaults as there): each player's own, outside the party patch
+            // hash. They come with the Nightwatch menus (Display), which also carry the Doll's and the mirror's talk.
+            IniToggle(SymbolRegular.Person24, L.T("Hunter's Dream mirror"),
+                L.T("The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)"),
+                "change_appearance", on: true);
+            IniToggle(SymbolRegular.ArrowCounterclockwise24, L.T("Rebirth at the Doll"),
+                L.T("The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)"),
+                "rebirth");
+            IniToggle(SymbolRegular.ArrowRepeatAll24, L.T("Manual NG+"),
+                L.T("After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)"),
+                "manual_ng_plus", on: true);
             Add(Card(SymbolRegular.Folder24, L.T("Patches folder"), "", Row(
                 SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) =>
                 {

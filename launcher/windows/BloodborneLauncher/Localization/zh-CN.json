@@ -2997,5 +2997,11 @@
   "Could not delete the profile: ": "无法删除档案：",
   "Player profile deleted: {0}.": "已删除玩家档案：{0}。",
   "Isz chalice fix": "伊兹圣杯修复",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "修复游戏错误：取得伊兹的所有独特宝物后，其地下迷宫池永远不会重置。在你自己的存档中一次性设置两个标志；关闭不会撤销它们"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "修复游戏错误：取得伊兹的所有独特宝物后，其地下迷宫池永远不会重置。在你自己的存档中一次性设置两个标志；关闭不会撤销它们",
+  "Hunter's Dream mirror": "猎人梦境镜子",
+  "Rebirth at the Doll": "在人偶处重生",
+  "Manual NG+": "手动 NG+",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "梦境中的镜子打开外观编辑器（游戏中未使用的“伪装”）。需要游戏内的 Nightwatch 菜单（显示）",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "人偶重置你的等级和属性，并退还血之回响（模组改变她的对话时为绝望祭坛）。需要游戏内的 Nightwatch 菜单（显示）",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "结局之后你留在猎人梦境；请人偶开始下一周目。需要游戏内的 Nightwatch 菜单（显示）"
 }

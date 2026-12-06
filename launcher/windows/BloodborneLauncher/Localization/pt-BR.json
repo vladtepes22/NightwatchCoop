@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Não foi possível excluir o perfil: ",
   "Player profile deleted: {0}.": "Perfil de jogador excluído: {0}.",
   "Isz chalice fix": "Correção do cálice de Isz",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corrige um bug do jogo: depois de todos os tesouros únicos de Isz, o conjunto de masmorras nunca é reiniciado. Define uma vez duas flags no seu próprio save; desligar não as desfaz"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corrige um bug do jogo: depois de todos os tesouros únicos de Isz, o conjunto de masmorras nunca é reiniciado. Define uma vez duas flags no seu próprio save; desligar não as desfaz",
+  "Hunter's Dream mirror": "Espelho do Sonho do Caçador",
+  "Rebirth at the Doll": "Renascimento com a Boneca",
+  "Manual NG+": "NG+ manual",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "O espelho do Sonho abre o editor de aparência (o \"Usar disfarce\" não usado do jogo). Requer os menus do Nightwatch no jogo (Tela)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "A Boneca redefine seu nível e atributos e devolve os ecos de sangue (o Altar do Desespero quando um mod muda a fala dela). Requer os menus do Nightwatch no jogo (Tela)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "Depois de um final você fica no Sonho do Caçador; peça à Boneca para começar o próximo ciclo. Requer os menus do Nightwatch no jogo (Tela)"
 }

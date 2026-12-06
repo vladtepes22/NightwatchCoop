@@ -2996,5 +2996,11 @@
   "Could not delete the profile: ": "Profil silinemedi: ",
   "Player profile deleted: {0}.": "Oyuncu profili silindi: {0}.",
   "Isz chalice fix": "Isz kadehi düzeltmesi",
-  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Bir oyun hatasını düzeltir: Isz'in tüm benzersiz hazinelerinden sonra zindan havuzu hiç sıfırlanmaz. Kendi kaydınızda iki bayrağı bir kez ayarlar; kapatmak bunları geri almaz"
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Bir oyun hatasını düzeltir: Isz'in tüm benzersiz hazinelerinden sonra zindan havuzu hiç sıfırlanmaz. Kendi kaydınızda iki bayrağı bir kez ayarlar; kapatmak bunları geri almaz",
+  "Hunter's Dream mirror": "Avcının Rüyası aynası",
+  "Rebirth at the Doll": "Bebek'te yeniden doğuş",
+  "Manual NG+": "Elle NG+",
+  "The Dream's mirror opens the appearance editor (the game's unused \"Put on Disguise\"). Needs Nightwatch menus in the game (Display)": "Rüya'daki ayna görünüm düzenleyicisini açar (oyunun kullanılmayan \"Kılık değiştir\" seçeneği). Oyunda Nightwatch menüleri gerekir (Ekran)",
+  "The Doll resets your level and attributes and gives the blood echoes back (the Altar of Despair when a mod changes her talk). Needs Nightwatch menus in the game (Display)": "Bebek seviyeni ve niteliklerini sıfırlar, kan yankılarını geri verir (bir mod konuşmasını değiştirirse Umutsuzluk Sunağı). Oyunda Nightwatch menüleri gerekir (Ekran)",
+  "After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)": "Bir sondan sonra Avcının Rüyası'nda kalırsın; sonraki döngüyü başlatmasını Bebek'ten iste. Oyunda Nightwatch menüleri gerekir (Ekran)"
 }
