@@ -604,15 +604,29 @@ bool WindowSDL::PollEvents() {
     }
     {
         const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
-        bool unfocused = !(flags & SDL_WINDOW_INPUT_FOCUS);
+        const bool sdl_focus = (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
+        bool foreground = sdl_focus;
         bool minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
 #ifdef _WIN32
         if (const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
                 SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
-            unfocused = GetForegroundWindow() != hwnd;
+            foreground = GetForegroundWindow() == hwnd;
             minimized = IsIconic(hwnd) != FALSE;
         }
 #endif
+        // NW-eb8888d: the window counts as unfocused only when SDL and Windows agree. An overlay or popup that holds
+        // Windows' foreground while SDL still has the keyboard focus (Steam, Discord, NVIDIA) used to keep the
+        // background frame limit (30 FPS, 34.6 ms with its own flip time) on a window the player was playing in.
+        const bool unfocused = !sdl_focus && !foreground;
+        static int last_state = -1;
+        const int state = (unfocused ? 1 : 0) | (minimized ? 2 : 0);
+        if (state != last_state) {
+            last_state = state;
+            std::printf("Window: %s (SDL focus %d, Windows foreground %d, minimized %d); background frame limit %u FPS (0 = off)\n",
+                        state ? "in the background" : "in the foreground", int(sdl_focus), int(foreground), int(minimized),
+                        BackgroundFrameLimit());
+            std::fflush(stdout);
+        }
         window_unfocused.store(unfocused, std::memory_order_relaxed);
         window_minimized.store(minimized, std::memory_order_relaxed);
     }
