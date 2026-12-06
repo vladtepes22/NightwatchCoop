@@ -2980,5 +2980,7 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "İçe aktar, onları Nightwatch kayıt klasörünüze kopyalar; asılları değişmez.\n",
   "Use plays from that folder as it is: the game saves there too.": "Kullan, o klasörden olduğu gibi oynar: oyun da oraya kaydeder.",
   "They can only be imported: the game cannot play from them where they are.": "Yalnızca içe aktarılabilirler: oyun onlarla bulundukları yerde oynayamaz.",
-  "Setup and Steam": "Kurulum ve Steam"
+  "Setup and Steam": "Kurulum ve Steam",
+  "Isz chalice fix": "Isz kadehi düzeltmesi",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Bir oyun hatasını düzeltir: Isz'in tüm benzersiz hazinelerinden sonra zindan havuzu hiç sıfırlanmaz. Kendi kaydınızda iki bayrağı bir kez ayarlar; kapatmak bunları geri almaz"
 }

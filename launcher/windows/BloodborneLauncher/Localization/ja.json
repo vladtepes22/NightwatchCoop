@@ -2980,5 +2980,7 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "インポートは Nightwatch のセーブフォルダーにコピーします。元のファイルは変更されません。\n",
   "Use plays from that folder as it is: the game saves there too.": "使用はそのフォルダーからそのままプレイします。ゲームもそこにセーブします。",
   "They can only be imported: the game cannot play from them where they are.": "インポートのみ可能です: ゲームはその場所のままではプレイできません。",
-  "Setup and Steam": "セットアップと Steam"
+  "Setup and Steam": "セットアップと Steam",
+  "Isz chalice fix": "イズの聖杯修正",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "ゲームのバグを修正します: イズの固有の宝をすべて取った後、ダンジョンの候補がリセットされません。自分のセーブにフラグを2つ一度だけ設定します。オフにしても元に戻りません"
 }

@@ -111,6 +111,7 @@ namespace BloodborneLauncher.Views
             }
 
             Group(L.T("Patches"));
+            Body.Children.Add(Text(L.T("shadPS4-format XML patches for version 01.09 that you put in the patches folder. Put each in a file of its own: Bloodborne.xml is replaced on every update. Patches marked Co-op: must match change gameplay, so every player in the party needs them on too; the others are your own choice."), "Faint"));
             IniCombo(SymbolRegular.Camera24, L.T("Follow camera"), L.T("Original keeps the game's camera distance, angle and follow speed at 60 FPS and above. Only with the Live FPS clock off (Display): the clock keeps the game's camera"), Choices.CameraTuning, "camera_tuning");
             foreach (var effect in Choices.Effects.Where(e => Choices.GameplayEffect(e.Key)))
             {
@@ -122,7 +123,11 @@ namespace BloodborneLauncher.Views
                     _coopOff.Add((toggle, row.Hint, effect.Hint));
                 }
             }
-            Body.Children.Add(Text(L.T("shadPS4-format XML patches for version 01.09 that you put in the patches folder. Put each in a file of its own: Bloodborne.xml is replaced on every update. Patches marked Co-op: must match change gameplay, so every player in the party needs them on too; the others are your own choice."), "Faint"));
+            // Not an Effects row (those map to the engine's Effects[] indices) and no co-op badge: it writes only the
+            // player's own save and is not in the party patch hash (engine party_isz_chalice_rules.h).
+            IniToggle(SymbolRegular.Wrench24, L.T("Isz chalice fix"),
+                L.T("Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them"),
+                "isz_chalice_fix");
             Add(Card(SymbolRegular.Folder24, L.T("Patches folder"), "", Row(
                 SmallButton(L.T("Browse"), SymbolRegular.FolderOpen24, (_, _) =>
                 {

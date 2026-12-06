@@ -2980,5 +2980,7 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "「匯入」會把它們複製到你的 Nightwatch 存檔資料夾；原檔案不會改變。\n",
   "Use plays from that folder as it is: the game saves there too.": "「使用」會直接從該資料夾遊玩：遊戲也會存檔到那裡。",
   "They can only be imported: the game cannot play from them where they are.": "它們只能匯入：遊戲無法在原位置使用它們。",
-  "Setup and Steam": "設定與 Steam"
+  "Setup and Steam": "設定與 Steam",
+  "Isz chalice fix": "伊茲聖杯修正",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "修正遊戲錯誤：取得伊茲的所有獨特寶物後，其地下迷宮池永遠不會重置。在你自己的存檔中一次性設定兩個旗標；關閉不會復原它們"
 }

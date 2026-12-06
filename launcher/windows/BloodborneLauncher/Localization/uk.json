@@ -2980,5 +2980,7 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "«Імпорт» копіює їх у теку збережень Nightwatch; оригінали не змінюються.\n",
   "Use plays from that folder as it is: the game saves there too.": "«Використати» запускає гру просто з цієї теки: гра зберігатиме туди ж.",
   "They can only be imported: the game cannot play from them where they are.": "Їх можна лише імпортувати: гра не може працювати з ними там, де вони лежать.",
-  "Setup and Steam": "Налаштування і Steam"
+  "Setup and Steam": "Налаштування і Steam",
+  "Isz chalice fix": "Виправлення чаші Ісза",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Виправляє помилку гри: після всіх унікальних скарбів Ісза набір підземель ніколи не скидається. Один раз ставить два прапорці у вашому збереженні; вимкнення їх не скасовує"
 }

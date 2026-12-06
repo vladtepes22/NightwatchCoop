@@ -2980,5 +2980,7 @@
   "Import copies them into your Nightwatch saves folder; the originals are not changed.\n": "Importa li copia nella tua cartella dei salvataggi di Nightwatch; gli originali non vengono modificati.\n",
   "Use plays from that folder as it is: the game saves there too.": "Usa gioca da quella cartella così com'è: il gioco salva anche lì.",
   "They can only be imported: the game cannot play from them where they are.": "Possono solo essere importati: il gioco non può usarli dove si trovano.",
-  "Setup and Steam": "Configurazione e Steam"
+  "Setup and Steam": "Configurazione e Steam",
+  "Isz chalice fix": "Correzione del calice di Isz",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corregge un bug del gioco: dopo tutti i tesori unici di Isz, il suo insieme di dungeon non si azzera mai. Imposta una volta due flag nel tuo salvataggio; disattivarla non li annulla"
 }

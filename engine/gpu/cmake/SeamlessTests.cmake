@@ -446,6 +446,11 @@ add_executable(party-ownworld-rules-test EXCLUDE_FROM_ALL ../tests/test_party_ow
 target_compile_options(party-ownworld-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(party-ownworld-rules-test PRIVATE shim)
 set_target_properties(party-ownworld-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# Isz chalice fix: flags 5290/5291 once per load in the own world (party_isz_chalice_rules.h).
+add_executable(party-isz-chalice-rules-test EXCLUDE_FROM_ALL ../tests/test_party_isz_chalice_rules.cpp)
+target_compile_options(party-isz-chalice-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(party-isz-chalice-rules-test PRIVATE shim)
+set_target_properties(party-isz-chalice-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 # A guest the party keeps where it stands (party_stay_rules.h). ninja -C out/gpu party-stay-rules-test
 add_executable(party-stay-rules-test EXCLUDE_FROM_ALL ../tests/test_party_stay_rules.cpp)
 target_compile_options(party-stay-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

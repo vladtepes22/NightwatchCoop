@@ -506,6 +506,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.rebirth = i != 0;
     } else if (key == "manual_ng_plus") {
         v.manual_ng_plus = i != 0;
+    } else if (key == "isz_chalice_fix") {
+        v.isz_chalice_fix = i != 0;
     } else if (key == "camera_fov_scale") {
         v.camera_fov_scale = Clamp(std::isfinite(f) ? f : 1.0f, 1.0f, 1.5f);
     } else if (key == "camera_distance_scale") {
@@ -1345,6 +1347,7 @@ void Save() {
     put("change_appearance", flag(v.change_appearance));
     put("rebirth", flag(v.rebirth));
     put("manual_ng_plus", flag(v.manual_ng_plus));
+    put("isz_chalice_fix", flag(v.isz_chalice_fix));
     put("camera_fov_scale", fixed(v.camera_fov_scale, 2));
     put("camera_distance_scale", fixed(v.camera_distance_scale, 2));
     put("camera_height_scale", fixed(v.camera_height_scale, 2));
