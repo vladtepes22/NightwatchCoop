@@ -1100,6 +1100,14 @@ set_target_properties(depth-copy-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZAT
 add_test(NAME depth-copy-rules-test COMMAND depth-copy-rules-test)
 add_dependencies(seamless-tests depth-copy-rules-test)
 
+# Background import of the game's memory chunks leaves the rest to first use when free RAM is short (shim/bbport_preload_rules.h).
+add_executable(preload-rules-test EXCLUDE_FROM_ALL ../tests/test_preload_rules.cpp)
+target_compile_options(preload-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(preload-rules-test PRIVATE shim)
+set_target_properties(preload-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME preload-rules-test COMMAND preload-rules-test)
+add_dependencies(seamless-tests preload-rules-test)
+
 # BB_MAIN_CORE: the fast core for the game's main thread (shim/bbport_main_core_rules.h, header only).
 # ninja -C out/gpu main-core-rules-test
 add_executable(main-core-rules-test EXCLUDE_FROM_ALL ../tests/test_main_core_rules.cpp)

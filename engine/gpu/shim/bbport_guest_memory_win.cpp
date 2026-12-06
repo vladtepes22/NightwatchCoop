@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef _WIN32
 #include "bbport_guest_memory.h"
+#include "bbport_preload_rules.h"
 
 #include <algorithm>
 #include <array>
@@ -30,6 +31,13 @@ std::mutex mutex;
 std::array<Chunk*, MaxChunks> chunks{};
 std::array<bool, MaxChunks> failed{};
 std::atomic<u64> chunk_bytes{0};
+
+// BB_GUEST_PRELOAD: 0 = each chunk only on first use (0.3.4 beta 3); otherwise (default) the import thread also takes
+// the chunks the game has not asked for yet, in order, while free RAM allows (bbport_preload_rules.h).
+bool PreloadWanted() {
+    const char* v = std::getenv("BB_GUEST_PRELOAD");
+    return !(v && v[0] == '0');
+}
 
 std::uint32_t PickType(std::uint32_t bits) {
     const auto props = vk_instance->GetPhysicalDevice().getMemoryProperties();
@@ -189,8 +197,10 @@ void Install(const Vulkan::Instance& instance) {
         return;
     }
     std::printf("Guest memory: the GPU imports the game's memory in %llu MiB chunks "
-                "(VK_EXT_external_memory_host), each as it is first used, its pages read in first\n",
-                (unsigned long long)(ChunkSize >> 20));
+                "(VK_EXT_external_memory_host), its pages read in first; %s\n",
+                (unsigned long long)(ChunkSize >> 20),
+                PreloadWanted() ? "first use first, then the rest ahead while free RAM allows"
+                                : "each as it is first used (BB_GUEST_PRELOAD=0)");
 }
 
 namespace {
@@ -202,14 +212,73 @@ std::condition_variable wake;
 
 void ImportChunk(u64 n);
 
+// NW-beab6c6: on some PCs the import still holds the GPU side 70-190 ms after the read-in (3-7 ms on the bench), a
+// hitch wherever the game first touches a chunk, the first time a session passes there. So with nothing asked for,
+// the thread imports the next chunk the game has not touched yet, while Windows' commit and the free RAM stay above
+// the margins of bbport_preload_rules.h (imported chunks are locked RAM: all of them were 9152 MiB per game).
+bool PreloadFits(u64 size) {
+    MEMORYSTATUSEX st{.dwLength = sizeof(st)};
+    return GlobalMemoryStatusEx(&st) &&
+           GuestPreload::Fits(size, st.ullAvailPageFile, st.ullAvailPhys, st.ullTotalPhys);
+}
+
+u64 ChunkCount(u64 direct_size) {
+    return std::min<u64>(MaxChunks, (direct_size + ChunkSize - 1) / ChunkSize);
+}
+
+// The next chunk to import ahead (under the mutex, marked queued), or MaxChunks when none is left or RAM is short.
+u64 NextAhead(u64& next, u64 direct_size, bool& short_ram) {
+    for (; next < ChunkCount(direct_size); ++next) {
+        if (chunks[next] || failed[next] || queued[next]) {
+            continue;
+        }
+        if (!PreloadFits(std::min(ChunkSize, direct_size - next * ChunkSize))) {
+            short_ram = true;
+            return MaxChunks;
+        }
+        queued[next] = true;
+        return next++;
+    }
+    return MaxChunks;
+}
+
 void ImportThread() {
+    bool ahead = PreloadWanted();
+    u64 direct_size = 0;
+    runtime_memory_backing(&direct_size);
+    u64 next = 0;
+    u64 ahead_count = 0;
+    const auto started = std::chrono::steady_clock::now();
     for (;;) {
-        u64 n;
+        u64 n = MaxChunks;
         {
             std::unique_lock lk{mutex};
-            wake.wait(lk, [] { return !pending.empty(); });
-            n = pending.front();
-            pending.pop_front();
+            if (pending.empty() && ahead) {
+                bool short_ram = false;
+                n = NextAhead(next, direct_size, short_ram);
+                if (n == MaxChunks) {
+                    // Done, or RAM short: from here on chunks wait for first use (no second try, so a PC that
+                    // frees RAM later is not filled up behind the player's back).
+                    ahead = false;
+                    u64 left = 0;
+                    for (u64 i = 0; i < ChunkCount(direct_size); ++i) {
+                        left += !(chunks[i] || failed[i] || queued[i]);
+                    }
+                    const auto s = std::chrono::duration_cast<std::chrono::seconds>(
+                                       std::chrono::steady_clock::now() - started)
+                                       .count();
+                    std::printf("Guest memory: %llu chunks imported ahead in %lld s, %llu left to first use%s\n",
+                                (unsigned long long)ahead_count, (long long)s, (unsigned long long)left,
+                                short_ram ? " (free RAM or Windows commit under the margin)" : "");
+                } else {
+                    ++ahead_count;
+                }
+            }
+            if (n == MaxChunks) {
+                wake.wait(lk, [] { return !pending.empty(); });
+                n = pending.front();
+                pending.pop_front();
+            }
         }
         ImportChunk(n);
     }
@@ -220,8 +289,8 @@ void ImportThread() {
 // byte per page in 1 MiB slices that yield, the pages are resident and the import holds that lock 3-7 ms alone
 // (RTX 5060 bench; submits wait 0.03 ms during the reads), 33-123 ms in a running game. A read changes nothing in the
 // game's memory. Headless new game x3 vs first use x2 / start-up import of all x2: 5-6 frames over 60 ms
-// (365-463 ms) vs 12-35 (1.6-4.8 s) / 23-48 (2.6-7.5 s). So chunks are imported on first use only, as in 0.2.7, and
-// RAM follows what the game uses (importing all of them at start-up locked the whole 9152 MiB pool in RAM per game).
+// (365-463 ms) vs 12-35 (1.6-4.8 s) / 23-48 (2.6-7.5 s). The rest are imported ahead only while free RAM allows
+// (ImportThread; importing all of them at start-up locked the whole 9152 MiB pool in RAM per game).
 void ReadIn(const unsigned char* pages, u64 size) {
     constexpr u64 Page = 4096;
     constexpr u64 Slice = u64(1) << 20;
