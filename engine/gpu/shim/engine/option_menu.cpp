@@ -91,7 +91,7 @@ Setting Slider(std::uint32_t id, std::int32_t def, float base = 0, float step = 
 }
 Setting Pick(std::uint32_t id, std::int32_t def, std::span<const Choice> choices) { return {Kind::Pick, id, def, 0, 0, choices}; }
 
-Setting g_enhancements[] = {Toggle(124001, 0), Toggle(124002, 0), Toggle(124005, 1), Toggle(124004, 0)};
+Setting g_enhancements[] = {Toggle(124001, 1), Toggle(124002, 0), Toggle(124005, 1), Toggle(124004, 0)};
 Setting g_graphics[] = {Toggle(117001, 0, true),           Toggle(117000, 1, true),
                         Slider(117007, 5, 0, 0.2f, true),  Slider(117006, 0, 1, 0.2f, true),
                         Pick(117004, BbSettings::OutputDefault, kOutputs), Slider(117008, 10, 0, 0.1f, true)};
