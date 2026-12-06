@@ -2994,5 +2994,7 @@
   "Delete profile": "Eliminar perfil",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "¿Seguro que quieres eliminar este perfil? Todos sus ajustes y partidas guardadas se perderán para siempre.",
   "Could not delete the profile: ": "No se pudo eliminar el perfil: ",
-  "Player profile deleted: {0}.": "Perfil de jugador eliminado: {0}."
+  "Player profile deleted: {0}.": "Perfil de jugador eliminado: {0}.",
+  "Isz chalice fix": "Corrección del cáliz de Isz",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corrige un error del juego: tras todos los tesoros únicos de Isz, su grupo de mazmorras nunca se reinicia. Activa una vez dos marcas en tu propia partida; desactivarlo no las deshace"
 }

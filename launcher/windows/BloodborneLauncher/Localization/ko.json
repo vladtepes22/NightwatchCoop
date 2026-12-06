@@ -2994,5 +2994,7 @@
   "Delete profile": "프로필 삭제",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "이 프로필을 삭제할까요? 모든 설정과 세이브가 영구히 사라집니다.",
   "Could not delete the profile: ": "프로필을 삭제할 수 없습니다: ",
-  "Player profile deleted: {0}.": "플레이어 프로필 삭제됨: {0}."
+  "Player profile deleted: {0}.": "플레이어 프로필 삭제됨: {0}.",
+  "Isz chalice fix": "이즈 성배 수정",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "게임 버그를 수정합니다: 이즈의 고유 보물을 모두 얻은 뒤 던전 목록이 초기화되지 않습니다. 자신의 세이브에 플래그 두 개를 한 번 설정하며, 꺼도 되돌려지지 않습니다"
 }

@@ -2994,5 +2994,7 @@
   "Delete profile": "Usuń profil",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "Czy na pewno chcesz usunąć ten profil? Wszystkie jego ustawienia i zapisy zostaną bezpowrotnie utracone.",
   "Could not delete the profile: ": "Nie udało się usunąć profilu: ",
-  "Player profile deleted: {0}.": "Usunięto profil gracza: {0}."
+  "Player profile deleted: {0}.": "Usunięto profil gracza: {0}.",
+  "Isz chalice fix": "Poprawka kielicha Isz",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Naprawia błąd gry: po zebraniu wszystkich unikatowych skarbów Isz pula lochów nigdy się nie resetuje. Ustawia jednorazowo dwie flagi w twoim własnym zapisie; wyłączenie ich nie cofa"
 }

@@ -2994,5 +2994,7 @@
   "Delete profile": "Supprimer le profil",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "Voulez-vous vraiment supprimer ce profil ? Tous ses réglages et ses sauvegardes seront définitivement perdus.",
   "Could not delete the profile: ": "Impossible de supprimer le profil : ",
-  "Player profile deleted: {0}.": "Profil de joueur supprimé : {0}."
+  "Player profile deleted: {0}.": "Profil de joueur supprimé : {0}.",
+  "Isz chalice fix": "Correctif du calice d'Isz",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Corrige un bug du jeu : après tous les trésors uniques d'Isz, sa liste de donjons ne se réinitialise jamais. Active une fois deux drapeaux dans votre propre sauvegarde ; le désactiver ne les annule pas"
 }

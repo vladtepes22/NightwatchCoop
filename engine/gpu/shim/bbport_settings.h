@@ -529,6 +529,8 @@ struct Values {
     std::atomic<int> pad_icons{PadIconsAuto};
     std::atomic<bool> change_appearance{true}, rebirth{true};  // on by default since 0.2.5 (settings_rev 3)
     std::atomic<bool> manual_ng_plus{true};  // an ending waits in the Dream; the Doll starts the next cycle
+    /// Isz chalice fix: sets flags 5290/5291 in the player's own save once per load (party_isz_chalice_rules.h).
+    std::atomic<bool> isz_chalice_fix{false};
     std::atomic<bool> graphics_controls{false}, graphics_vignette{true};
     std::atomic<float> graphics_ao_strength{1},graphics_shadow_scale{1},graphics_bloom{1},graphics_saturation{1};
     /// Volumetric sunlight and lamp fog strengths (0-3), lamp fog's falloff and glow size (live).

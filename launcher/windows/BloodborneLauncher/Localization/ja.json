@@ -2994,5 +2994,7 @@
   "Delete profile": "プロファイルを削除",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "このプロファイルを削除しますか？設定とセーブはすべて完全に失われます。",
   "Could not delete the profile: ": "プロファイルを削除できませんでした: ",
-  "Player profile deleted: {0}.": "プレイヤープロファイルを削除しました: {0}。"
+  "Player profile deleted: {0}.": "プレイヤープロファイルを削除しました: {0}。",
+  "Isz chalice fix": "イズの聖杯修正",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "ゲームのバグを修正します: イズの固有の宝をすべて取った後、ダンジョンの候補がリセットされません。自分のセーブにフラグを2つ一度だけ設定します。オフにしても元に戻りません"
 }

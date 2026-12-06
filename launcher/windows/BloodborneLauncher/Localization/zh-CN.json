@@ -2995,5 +2995,7 @@
   "Delete profile": "删除档案",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "确定要删除此档案吗？它的所有设置和存档都将永久丢失。",
   "Could not delete the profile: ": "无法删除档案：",
-  "Player profile deleted: {0}.": "已删除玩家档案：{0}。"
+  "Player profile deleted: {0}.": "已删除玩家档案：{0}。",
+  "Isz chalice fix": "伊兹圣杯修复",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "修复游戏错误：取得伊兹的所有独特宝物后，其地下迷宫池永远不会重置。在你自己的存档中一次性设置两个标志；关闭不会撤销它们"
 }

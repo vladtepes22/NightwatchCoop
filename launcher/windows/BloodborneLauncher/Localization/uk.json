@@ -2994,5 +2994,7 @@
   "Delete profile": "Видалити профіль",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "Ви впевнені, що хочете видалити цей профіль? Усі його налаштування й збереження буде втрачено назавжди.",
   "Could not delete the profile: ": "Не вдалося видалити профіль: ",
-  "Player profile deleted: {0}.": "Профіль гравця видалено: {0}."
+  "Player profile deleted: {0}.": "Профіль гравця видалено: {0}.",
+  "Isz chalice fix": "Виправлення чаші Ісза",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Виправляє помилку гри: після всіх унікальних скарбів Ісза набір підземель ніколи не скидається. Один раз ставить два прапорці у вашому збереженні; вимкнення їх не скасовує"
 }

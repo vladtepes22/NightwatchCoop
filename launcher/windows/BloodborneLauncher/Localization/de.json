@@ -2994,5 +2994,7 @@
   "Delete profile": "Profil löschen",
   "Are you sure you want to delete this profile? All of its settings and saves will be permanently lost.": "Möchten Sie dieses Profil wirklich löschen? Alle seine Einstellungen und Spielstände gehen dauerhaft verloren.",
   "Could not delete the profile: ": "Das Profil konnte nicht gelöscht werden: ",
-  "Player profile deleted: {0}.": "Spielerprofil gelöscht: {0}."
+  "Player profile deleted: {0}.": "Spielerprofil gelöscht: {0}.",
+  "Isz chalice fix": "Isz-Kelch-Fix",
+  "Fixes a game bug: after all of Isz's unique treasures, its dungeon pool never resets. Sets two flags in your own save once; turning it off does not undo them": "Behebt einen Spielfehler: Nach allen einzigartigen Schätzen von Isz setzt sich der Dungeon-Pool nie zurück. Setzt einmalig zwei Flags in deinem eigenen Spielstand; Ausschalten macht sie nicht rückgängig"
 }
