@@ -3,7 +3,8 @@
 // the overlay menu's Map tab. The map follows the player; it pans (right stick, drag, arrows), zooms
 // (L2 / R2, wheel, - / +), browses the lit lamps of every area (L1 / R1, Q / E), selects the lamp
 // under the pointer (Cross, Enter, a click), steps through an area's floors (D-pad up / down, Page Up
-// / Page Down; else its floor follows the player or the shown lamp), recentres (Triangle, C) and
+// / Page Down; else its floor follows the player or the shown lamp), shows the Hunter's Dream (D-pad
+// left, D, the footer's button: its lamp, as L1 / R1 would select it), recentres (Triangle, C) and
 // toggles height shading (Square, H). Icons: lit lamps, ladders, gates, NPCs that are there now, the
 // party, the player's facing; optionally the pickups still lying there and boss reveal
 // (map_data_rules.h, bbport.ini map_*). The view and controls follow Hunter's Atlas
@@ -289,6 +290,13 @@ std::vector<LampRef> LitLamps(const FlagFn& flag) {
     return out;
 }
 
+// The Hunter's Dream's lamp in the lit lamps (-1: not shown yet, its conditions are not met).
+int DreamLamp(const std::vector<LampRef>& lamps) {
+    for (int i = 0; i < int(lamps.size()); ++i)
+        if (lamps[i].lamp->return_point == coop::lamptravel::kDreamReturnPoint) return i;
+    return -1;
+}
+
 // Centred text fitted into `width` (shrinks down to `min_size`).
 void Centered(ImDrawList* draw, const std::string& text, float x_center, float top, float size, float min_size,
               float width, ImU32 colour) {
@@ -444,6 +452,7 @@ CanvasResult Canvas(ImDrawList* draw, ImVec2 origin, ImVec2 size, float s, bool 
     float zoom_steps = 0;
     int lamp_step = 0;
     bool recentre = false;
+    bool dream = false;  // show the Hunter's Dream
     if (hovered) zoom_steps += io.MouseWheel;
     if (hovered && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
         Drag(&v.cx, &v.cz, io.MouseDelta.x, io.MouseDelta.y, v.zoom * s);
@@ -489,13 +498,14 @@ CanvasResult Canvas(ImDrawList* draw, ImVec2 origin, ImVec2 size, float s, bool 
         if (Pressed(ImGuiKey_GamepadFaceLeft) || Pressed(ImGuiKey_H)) v.shading = !v.shading;
         if (Pressed(ImGuiKey_GamepadDpadUp) || Pressed(ImGuiKey_PageUp)) floor_step = 1;
         if (Pressed(ImGuiKey_GamepadDpadDown) || Pressed(ImGuiKey_PageDown)) floor_step = -1;
+        if (Pressed(ImGuiKey_GamepadDpadLeft) || Pressed(ImGuiKey_D)) dream = true;
         if (Pressed(ImGuiKey_GamepadFaceDown) || Pressed(ImGuiKey_Enter) || Pressed(ImGuiKey_KeypadEnter)) confirm = true;
         if (marks_on && Pressed(ImGuiKey_GamepadR3)) mark = v.controller ? 2 : 3;
         if (marks_on && Pressed(ImGuiKey_P)) mark = hovered ? 1 : 3;
         for (ImGuiKey k : {ImGuiKey_GamepadL1, ImGuiKey_GamepadR1, ImGuiKey_GamepadFaceUp, ImGuiKey_GamepadFaceLeft, ImGuiKey_GamepadL2, ImGuiKey_GamepadR2,
-                           ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown})
+                           ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft})
             if (ImGui::IsKeyDown(k)) v.controller = true;
-        for (ImGuiKey k : {ImGuiKey_Q, ImGuiKey_E, ImGuiKey_H, ImGuiKey_C, ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_UpArrow, ImGuiKey_DownArrow,
+        for (ImGuiKey k : {ImGuiKey_Q, ImGuiKey_E, ImGuiKey_H, ImGuiKey_C, ImGuiKey_D, ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_UpArrow, ImGuiKey_DownArrow,
                            ImGuiKey_PageUp, ImGuiKey_PageDown, ImGuiKey_Enter})
             if (ImGui::IsKeyDown(k)) v.controller = false;
     }
@@ -509,6 +519,7 @@ CanvasResult Canvas(ImDrawList* draw, ImVec2 origin, ImVec2 size, float s, bool 
     case 7: floor_step = footer_side > 0 ? 1 : -1; break;
     case 8: confirm = true; break;
     case 9: mark = marks_on ? (v.controller ? 2 : 3) : 0; break;
+    case 10: dream = true; break;
     default: break;
     }
     if (zoom_steps != 0) v.zoom = WheelZoom(v.zoom, zoom_steps);
@@ -522,6 +533,7 @@ CanvasResult Canvas(ImDrawList* draw, ImVec2 origin, ImVec2 size, float s, bool 
     if (lamp_step && !lamps.empty())
         ShowLamp(lamps, CycleLamp(int(lamps.size()), v.lamp, lamp_step),
                  footer_action == 1 ? "footer" : ImGui::IsKeyDown(ImGuiKey_GamepadL1) || ImGui::IsKeyDown(ImGuiKey_GamepadR1) ? "L1 / R1" : "Q / E");
+    if (dream) ShowLamp(lamps, DreamLamp(lamps), footer_action == 10 ? "footer" : ImGui::IsKeyDown(ImGuiKey_GamepadDpadLeft) ? "D-pad left" : "D");
     if (v.preview && (v.lamp < 0 || v.lamp >= int(lamps.size()))) v.preview = false;  // a lamp went out (new save)
     if (!v.preview) {
         if (v.region != w.region) {
@@ -1043,9 +1055,12 @@ bool DrawView() {
     // The footer's controls (decided before the canvas so a click there acts this frame).
     const bool controller = v.controller;
     std::vector<Control> controls;
-    const bool any_lamp = !LitLamps(Flags()).empty();
+    const auto lit = LitLamps(Flags());
+    const bool any_lamp = !lit.empty();
     if (any_lamp)  // only once one is lit
         controls.push_back({BbSettings::MenuText("Lamps", "Фонари"), controller ? "L1/R1" : "Q/E", 1});
+    if (DreamLamp(lit) >= 0)
+        controls.push_back({BbSettings::MenuText("Hunter's Dream", "Сон Охотника"), controller ? "Left" : "D", 10});
     if (any_lamp)
         controls.push_back({v.travel ? BbSettings::MenuText("Travel", "Переместиться") : BbSettings::MenuText("Select", "Выбрать"),
                             controller ? "Cross" : "Enter", 8});
