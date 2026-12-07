@@ -67,8 +67,9 @@ internal sealed class ItemRow : RowBase
     public string Title => (_previewName ?? Item.Name ?? L.T("Unnamed item")) +
         (IsPending && Item.Count > 1 ? " × " + Item.Count : "");
     public string Meta => Item.Gem is { } gem ? GemMeta(gem with { Cursed = _previewCursed ?? gem.Cursed })
-        : (Item.Section == 0 ? "" : L.T("Key item") + " · ") + L.T("Item ID") + " " + Item.Number;
+        : (IsKey ? L.T("Key item") + " · " : "") + L.T("Item ID") + " " + Item.Number;
     public bool IsKey => Item.Section is 1 or 2;
+    public bool InStorage => Item.Section == SaveEditor.StorageSection;
     public bool Locked => Item.Locked;
     // Decoded off the UI thread when a row first shows; the row fills in a moment later.
     public ImageSource? Icon
@@ -216,6 +217,7 @@ internal sealed class FlagRow : RowBase
     public SaveEditor.Flag Flag { get; }
     public FlagRow(SaveEditor.Flag flag, Action changed) { Flag = flag; _on = flag.On; _changed = changed; }
     // Ending labels are the editor's own fixed strings; boss and lamp names come from the game's text.
+    public bool IsGesture => Flag.Kind == SaveEditorWindow.GestureKind;
     public string Label => Flag.Kind == "ending" ? L.T(Flag.Label) : Flag.Label;
     public string Group => Flag.Kind == "ending" ? L.T(Flag.Group) : Flag.Group;
     public bool On

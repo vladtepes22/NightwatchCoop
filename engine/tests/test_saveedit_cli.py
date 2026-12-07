@@ -425,6 +425,48 @@ class SaveEditorCliTests(unittest.TestCase):
                          [("goods", 1100, 30), ("weapon", 4000000, 1), ("armor", 40000, 1)])
         self.assertEqual(self.call("slots")[1][0]["name"], "Tester")
 
+    def gesture_catalogue(self):
+        return names.Catalogue({"names": {"goods": {1000: "Blood Vial", 1100: "Quicksilver Bullet", 800: "Point Forward",
+                                                    801: "Wave", 820: "Make Contact"},
+                                          "weapon": {4000000: "Hunter Axe"}},
+                                "ids": {"goods": [800, 801, 820, 1000, 1100], "weapon": [4000000]}})
+
+    def test_character_options_appearance_gestures_and_storage(self):
+        import base64
+        raw = bytearray(test_saveedit.full_save(name="Tester"))
+        n = test_saveedit.NAME_AT + model.NORMAL_BEHIND_NAME
+        test_saveedit.put_item(raw, n, 3, 0xB0000334, 0x40000334, 1, 0)  # Make Contact held as an item
+        struct.pack_into("<I", raw, n, 4)
+        self.file.write_bytes(bytes(raw))
+        with patch.object(names.Catalogue, "load", return_value=self.gesture_catalogue()):
+            shown = self.call("show")[1]
+            self.assertEqual([shown["character"][k] for k in ("gender", "voice", "origin")], [0, 0, 0])
+            self.assertEqual(base64.b64decode(shown["character"]["face"]), bytes(model.FACE_BYTES))
+            self.assertTrue(shown["storage"])
+            self.assertEqual([(g["id"], g["name"], g["on"]) for g in shown["gestures"]],
+                             [(800, "Point Forward", True), (801, "Wave", True), (820, "Make Contact", False)])
+            self.assertEqual(shown["findings"]["gesture_items"], ["Make Contact"])
+            # a gesture is not offered as an item and not added as one
+            self.assertEqual([r["number"] for r in self.call("catalog", dict(category=4))[1]], [1000, 1100])
+            for bad in (dict(add=[dict(category=4, number=820, count=1)]), dict(gender=2), dict(face="AAAA"),
+                        dict(gestures=[dict(id=1000, on=True)]), dict(gestures=[dict(id=800, on=1)]),
+                        dict(add=[dict(category=4, number=1100, count=1, storage=1)])):
+                self.assertEqual(self.call("apply", dict(revision=shown["revision"], **bad))[0], 1, bad)
+            self.assertEqual(self.file.read_bytes(), bytes(raw))
+            face = base64.b64encode(bytes(range(model.FACE_BYTES))).decode()
+            code, reply = self.call("apply", dict(
+                revision=shown["revision"], gender=1, voice=2, origin=8, face=face,
+                gestures=[dict(id=800, on=False)], repair=["gesture_items"],
+                add=[dict(category=4, number=1100, count=30, storage=True), dict(category=0, number=4000000, storage=True)]))
+            self.assertEqual(code, 0, reply)
+            after = self.call("show")[1]
+        self.assertEqual([after["character"][k] for k in ("gender", "voice", "origin", "face")], [1, 2, 8, face])
+        self.assertEqual([g["id"] for g in after["gestures"] if g["on"]], [801, 820])
+        self.assertEqual(after["findings"]["gesture_items"], [])
+        self.assertEqual([(r["kind"], r["number"], r["count"]) for r in after["items"] if r["section"] == model.STORAGE],
+                         [("goods", 1100, 30), ("weapon", 4000000, 1)])
+        self.assertEqual(len([r for r in after["items"] if r["section"] == 0]), 3)
+
     def test_add_items_refuses_what_is_not_offered(self):
         bad = ([dict(category=4, number=999)], [dict(category=4, number=1000, count=100)],
                [dict(category=4, number=1000, count=0)], [dict(category=0, number=4000100)],

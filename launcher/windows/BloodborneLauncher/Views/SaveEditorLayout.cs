@@ -80,6 +80,32 @@ public sealed partial class SaveEditorWindow
         var stack = new StackPanel();
         var name = new EditorField(L.T("Name"), null, null, UpdateState); _fields["name"] = name;
         stack.Children.Add(Surface(name));
+        stack.Children.Add(LauncherPage.Text(L.T("Hunter"), "GroupHeader"));
+        foreach (var text in new[] { L.T("Female"), L.T("Male") }) _gender.Items.Add(text);
+        foreach (var text in new[] { L.T("Young voice"), L.T("Mature voice"), L.T("Aged voice") }) _voice.Items.Add(text);
+        // The game's own origin names, in the order of its starting classes (CharaInitParam 2000..2008).
+        foreach (var text in new[] { L.T("Milquetoast"), L.T("Lone Survivor"), L.T("Troubled Childhood"), L.T("Violent Past"), L.T("Professional"),
+                     L.T("Military Veteran"), L.T("Noble Scion"), L.T("Cruel Fate"), L.T("Waste of Skin") }) _origin.Items.Add(text);
+        var choices = new WrapPanel();
+        foreach (var (label, box) in new[] { (L.T("Gender"), _gender), (L.T("Voice"), _voice), (L.T("Origin"), _origin) })
+        {
+            var choice = new StackPanel { Margin = new Thickness(0, 0, 14, 10) };
+            choice.Children.Add(LauncherPage.Text(label, "StatLabel"));
+            box.Margin = new Thickness(0, 4, 0, 0); AutomationProperties.SetName(box, label);
+            box.SelectionChanged += (_, _) => UpdateState();
+            choice.Children.Add(box); choices.Children.Add(choice);
+        }
+        var hunter = new StackPanel(); hunter.Children.Add(choices);
+        hunter.Children.Add(Wrapped(L.T("The origin is only the name shown on the status screen: stats are set below."), "StatLabel", 12));
+        var faceRow = new DockPanel();
+        _faceExport = new Button { Content = L.T("Export appearance"), Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+        _faceImport = new Button { Content = L.T("Import appearance"), Margin = new Thickness(0, 0, 14, 0), IsEnabled = false };
+        _faceExport.Click += (_, _) => ExportFace(); _faceImport.Click += (_, _) => ImportFace();
+        DockPanel.SetDock(_faceExport, Dock.Left); DockPanel.SetDock(_faceImport, Dock.Left);
+        _faceNote.TextWrapping = TextWrapping.Wrap; _faceNote.VerticalAlignment = VerticalAlignment.Center;
+        faceRow.Children.Add(_faceExport); faceRow.Children.Add(_faceImport); faceRow.Children.Add(_faceNote);
+        hunter.Children.Add(faceRow);
+        stack.Children.Add(Surface(hunter));
         stack.Children.Add(LauncherPage.Text(L.T("Stats"), "GroupHeader"));
         var stats = new Grid();
         for (int i = 0; i < Stats.Length; i++)
@@ -139,6 +165,10 @@ public sealed partial class SaveEditorWindow
         _searchPause.Tick += (_, _) => { _searchPause.Stop(); RefreshItems(); };
         _search.TextChanged += (_, _) => { _searchPause.Stop(); _searchPause.Start(); }; _changedOnly.Click += (_, _) => RefreshItems();
         DockPanel.SetDock(tools, Dock.Top); dock.Children.Add(tools);
+        // Which list: what the hunter carries, or the storage box in the Dream. Hidden for a save without a readable box.
+        _location = new Segments(new[] { L.T("Inventory"), L.T("Storage") }, _ => RefreshItems(), 6, 6);
+        _location.Select(0); _location.Panel.Margin = new Thickness(0, 0, 0, 10); _location.Panel.Visibility = Visibility.Collapsed;
+        DockPanel.SetDock(_location.Panel, Dock.Top); dock.Children.Add(_location.Panel);
         _itemKinds = new Segments(new[] { L.T("All items"), L.T("Goods"), L.T("Right hand"), L.T("Left hand"), L.T("Armor"), L.T("Accessories"), L.T("Gems"), L.T("Runes"), L.T("Key items") },
             _ => RefreshItems(), 4, 5, true);
         _itemKinds.Select(0); _itemKinds.Panel.Margin = new Thickness(0, 0, 0, 10);
@@ -177,6 +207,7 @@ public sealed partial class SaveEditorWindow
     }
     private bool ItemVisible(ItemRow row)
     {
+        if (row.InStorage != StorageShown) return false;
         var filter = ItemFilters[Math.Max(0, _itemKinds.Selected)];
         var matches = filter switch
         {
@@ -205,11 +236,12 @@ public sealed partial class SaveEditorWindow
     {
         if (_itemList.ItemsSource is not ListCollectionView view) return;
         _itemEmpty.Visibility = view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
-        _itemCount.Text = _items.Count == 0 ? "" : string.Format(L.T("Showing {0} of {1}"), view.Count, _items.Count);
+        var total = _items.Count(r => r.InStorage == StorageShown);
+        _itemCount.Text = total == 0 ? "" : string.Format(L.T("Showing {0} of {1}"), view.Count, total);
     }
 
     // ---- Progress --------------------------------------------------------------------------------------------
-    private static readonly string[] FlagKinds = { "boss", "lamp", "ending" };
+    private static readonly string[] FlagKinds = { "boss", "lamp", "ending", GestureKind };
     private UIElement ProgressPage()
     {
         var dock = new DockPanel();
@@ -223,14 +255,17 @@ public sealed partial class SaveEditorWindow
         DockPanel.SetDock(moonLabel, Dock.Left); DockPanel.SetDock(_moon, Dock.Left);
         moonRow.Children.Add(moonLabel); moonRow.Children.Add(_moon); moonRow.Children.Add(moonNote);
         DockPanel.SetDock(moonRow, Dock.Top); dock.Children.Add(moonRow);
-        _flagKinds = new Segments(new[] { L.T("Bosses"), L.T("Lamps"), L.T("Endings") }, _ => RefreshFlags(), 6, 8);
+        _flagKinds = new Segments(new[] { L.T("Bosses"), L.T("Lamps"), L.T("Endings"), L.T("Gestures") }, _ => { RefreshFlags(); UpdateState(); }, 6, 8);
         _flagKinds.Select(0); _flagKinds.Panel.Margin = new Thickness(0, 0, 0, 10);
         DockPanel.SetDock(_flagKinds.Panel, Dock.Top); dock.Children.Add(_flagKinds.Panel);
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var setAll = LauncherPage.SmallButton(L.T("Set all"), Wpf.Ui.Controls.SymbolRegular.CheckmarkCircle24, (_, _) => SetFlags(true));
         var clearAll = LauncherPage.SmallButton(L.T("Clear all"), Wpf.Ui.Controls.SymbolRegular.DismissCircle24, (_, _) => SetFlags(false));
-        DockPanel.SetDock(clearAll, Dock.Right); DockPanel.SetDock(setAll, Dock.Right);
-        bar.Children.Add(clearAll); bar.Children.Add(setAll);
+        _fixGestures = new Button { Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed,
+            ToolTip = L.T("An earlier editor added gestures as items. Used in game, such an item plays a broken effect. This removes those items and learns their gestures instead.") };
+        _fixGestures.Click += (_, _) => { _repairGestures = !_repairGestures; UpdateState(); };
+        DockPanel.SetDock(clearAll, Dock.Right); DockPanel.SetDock(setAll, Dock.Right); DockPanel.SetDock(_fixGestures, Dock.Right);
+        bar.Children.Add(_fixGestures); bar.Children.Add(clearAll); bar.Children.Add(setAll);
         _flagNote.TextWrapping = TextWrapping.Wrap; bar.Children.Add(_flagNote);
         DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar);
         var host = new Grid();
@@ -256,6 +291,7 @@ public sealed partial class SaveEditorWindow
         {
             0 => L.T("This only changes the boss' defeated status in the game. The boss might not fully reset when using this menu."),
             1 => L.T("A lit lamp can be used for warping straight away."),
+            3 => L.T("A learned gesture is in the gesture menu from the next load. Gestures are never items."),
             _ => L.T("Endings you have checked off as \"seen\" will unlock the associated shop and messenger items if they exist. The options below will never trigger the game credits or take away your key items.")
         };
     }

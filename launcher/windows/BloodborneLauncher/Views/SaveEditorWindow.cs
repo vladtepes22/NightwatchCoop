@@ -158,6 +158,17 @@ public sealed partial class SaveEditorWindow : Window
     // Gems and runes to copy (a handle may repeat); written by Apply like _added.
     private readonly List<ItemRow> _gemCopies = new();
     private Button _addItem = null!;
+    // Gestures sit in the Progress lists as rows of this kind; Apply sends them as gestures, not as flags.
+    internal const string GestureKind = "gesture";
+    private readonly ComboBox _gender = new() { MinWidth = 150 }, _voice = new() { MinWidth = 150 }, _origin = new() { MinWidth = 190 };
+    private readonly TextBlock _faceNote = LauncherPage.Text("", "Muted");
+    private Button _faceExport = null!, _faceImport = null!, _fixGestures = null!;
+    // An appearance file picked with Import (base64 of its 235 bytes) and its file name; written by Apply.
+    private string? _newFace, _newFaceName;
+    // Gestures held as items become learned gestures and leave the lists; written by Apply.
+    private bool _repairGestures;
+    private Segments _location = null!;
+    private bool StorageShown => _location != null && _location.Selected == 1;
     private SaveEditor.GemEffect[]? _effectChoices;
     private SaveEditor.Snapshot? _snapshot;
     private SaveEditor.Slot? _selected;
@@ -399,6 +410,7 @@ public sealed partial class SaveEditorWindow : Window
     private async Task OpenSlot()
     {
         _snapshot = null; _dirty = false; _added.Clear(); _gemCopies.Clear();
+        _newFace = _newFaceName = null; _repairGestures = false;
         _selected = (_slots.SelectedItem as ListBoxItem)?.Tag as SaveEditor.Slot;
         if (_selected == null) { ClearEditors(); ShowHunter(); UpdateState(); return; }
         _loading = true;
@@ -410,8 +422,12 @@ public sealed partial class SaveEditorWindow : Window
             _fields["echoes"].Load(c.Echoes.ToString(CultureInfo.InvariantCulture));
             _fields["insight"].Load(c.Insight.ToString(CultureInfo.InvariantCulture));
             _fields["ng_cycle"].Load(c.NgCycle.ToString(CultureInfo.InvariantCulture));
+            _gender.SelectedIndex = InRange(c.Gender, _gender); _voice.SelectedIndex = InRange(c.Voice, _voice);
+            _origin.SelectedIndex = InRange(c.Origin, _origin);
             _items = data.Items.Select(i => new ItemRow(i, UpdateState, row => _ = Guard(() => EditGem(row)), QueueGemCopy)).ToList();
             _flags = (data.Flags ?? []).Select(f => new FlagRow(f, UpdateState)).ToList();
+            _flags.AddRange((data.Gestures ?? []).Select(g => new FlagRow(new(g.Id, GestureKind, L.T("Gestures"), g.Name, g.On), UpdateState)));
+            _location.Select(0); _location.Panel.Visibility = data.Storage ? Visibility.Visible : Visibility.Collapsed;
             _moon.SelectedIndex = data.Moon ?? -1; _moon.IsEnabled = data.Moon != null;
             _itemList.ItemsSource = null;  // no refilter of the old list on the resets below
             _search.Text = ""; _changedOnly.IsChecked = false; _itemKinds.Select(0); _flagKinds.Select(0);
@@ -420,9 +436,11 @@ public sealed partial class SaveEditorWindow : Window
         finally { _loading = false; }
         ShowHunter(); UpdateState();
     }
+    private static int InRange(int value, ComboBox box) => value >= 0 && value < box.Items.Count ? value : -1;
     private void ClearEditors()
     {
         _items = new(); _flags = new(); BindItems(); BindFlags(); RefreshItems();
+        _gender.SelectedIndex = _voice.SelectedIndex = _origin.SelectedIndex = -1;
         _moon.SelectedIndex = -1; _moon.IsEnabled = false;
     }
     private void ShowHunter()
@@ -447,6 +465,14 @@ public sealed partial class SaveEditorWindow : Window
         {
             lines.Add(field.Label + ": " + field.Original + " → " + field.Value); perTab[CharacterTab]++;
         }
+        foreach (var (box, label, was) in new[] { (_gender, L.T("Gender"), _snapshot.Character.Gender),
+                     (_voice, L.T("Voice"), _snapshot.Character.Voice), (_origin, L.T("Origin"), _snapshot.Character.Origin) })
+            if (ChoiceChanged(box, was))
+            {
+                lines.Add(label + ": " + (InRange(was, box) < 0 ? was.ToString(CultureInfo.InvariantCulture) : box.Items[was]) + " → " + box.SelectedItem);
+                perTab[CharacterTab]++;
+            }
+        if (_newFace != null) { lines.Add(L.T("Appearance") + ": " + _newFaceName); perTab[CharacterTab]++; }
         foreach (var row in _items.Where(r => !r.IsPending && r.Changed))
         {
             var before = lines.Count; lines.AddRange(row.Describe());
@@ -456,7 +482,7 @@ public sealed partial class SaveEditorWindow : Window
         {
             var detail = pick.Category == 2 ? " · " + ItemRow.ShapeName(pick.Shape) + ": " +
                 string.Join(", ", (pick.Effects ?? []).Select(e => e.Text ?? e.Id.ToString(CultureInfo.InvariantCulture))) : "";
-            lines.Add(L.T("Add item") + ": " + pick.Name + (pick.Category == 4 && pick.Count > 1 ? " × " + pick.Count : "") + detail); perTab[InventoryTab]++;
+            lines.Add((pick.Storage ? L.T("Add to storage") : L.T("Add item")) + ": " + pick.Name + (pick.Category == 4 && pick.Count > 1 ? " × " + pick.Count : "") + detail); perTab[InventoryTab]++;
         }
         foreach (var copy in _gemCopies)
         {
@@ -464,7 +490,11 @@ public sealed partial class SaveEditorWindow : Window
         }
         foreach (var row in _flags.Where(f => f.Changed))
         {
-            lines.Add(row.Label + ": " + (row.On ? L.T("set") : L.T("cleared"))); perTab[ProgressTab]++;
+            lines.Add(row.Label + ": " + (row.IsGesture ? row.On ? L.T("learned") : L.T("forgotten") : row.On ? L.T("set") : L.T("cleared"))); perTab[ProgressTab]++;
+        }
+        if (_repairGestures)
+        {
+            lines.Add(L.T("Gestures held as items become learned gestures") + ": " + string.Join(", ", _snapshot.Findings?.GestureItems ?? [])); perTab[ProgressTab]++;
         }
         if (MoonChanged)
         {
@@ -472,6 +502,7 @@ public sealed partial class SaveEditorWindow : Window
         }
         return (lines, perTab);
     }
+    private static bool ChoiceChanged(ComboBox box, int was) => box.SelectedIndex >= 0 && box.SelectedIndex != was;
     private bool MoonChanged => _snapshot?.Moon is { } moon && _moon.SelectedIndex >= 0 && _moon.SelectedIndex != moon;
     private void UpdateState()
     {
@@ -480,6 +511,15 @@ public sealed partial class SaveEditorWindow : Window
         _dirty = lines.Count > 0;
         bool valid = _fields.Values.All(f => f.Valid) && _items.All(r => r.CountValid);
         if (_addItem != null) _addItem.IsEnabled = !_busy && _snapshot != null;
+        var face = _snapshot?.Character.Face != null;
+        _gender.IsEnabled = _voice.IsEnabled = _origin.IsEnabled = _snapshot != null;
+        _faceExport.IsEnabled = _faceImport.IsEnabled = !_busy && face;
+        _faceNote.Text = _snapshot == null ? "" : !face ? L.T("This save keeps no appearance where the editor looks for it.")
+            : _newFace != null ? string.Format(L.T("{0} replaces this character's appearance on Apply."), _newFaceName)
+            : L.T("Export saves this character's face and body sliders to a file; Import puts a file's onto this character.");
+        var heldGestures = _snapshot?.Findings?.GestureItems?.Length ?? 0;
+        _fixGestures.Visibility = heldGestures > 0 && _flagKinds.Selected == FlagKinds.Length - 1 ? Visibility.Visible : Visibility.Collapsed;
+        _fixGestures.Content = _repairGestures ? L.T("Keep the gesture items") : string.Format(L.T("Fix gesture items ({0})"), heldGestures);
         _apply.IsEnabled = !_busy && _dirty && valid; _revert.IsEnabled = !_busy && (_dirty || !valid);
         _status.Text = _snapshot != null && !_fields["name"].Valid ? L.T("Use a name of 1 to 16 characters.") :
             !valid && _snapshot != null ? L.T("Enter whole numbers within the allowed range.") :
@@ -522,9 +562,14 @@ public sealed partial class SaveEditorWindow : Window
             Stats = Stats.ToDictionary(s => s, s => _fields[s].Number), Echoes = _fields["echoes"].Number,
             Insight = _fields["insight"].Number, NgCycle = _fields["ng_cycle"].Number, Items = items, Gems = gems,
             pending.Add, pending.CopyGems, pending.AddGems,
-            Flags = _flags.Where(f => f.Changed).Select(f => new { f.Flag.Id, f.On }).ToArray(),
+            Flags = _flags.Where(f => f.Changed && !f.IsGesture).Select(f => new { f.Flag.Id, f.On }).ToArray(),
+            Gestures = _flags.Where(f => f.Changed && f.IsGesture).Select(f => new { f.Flag.Id, f.On }).ToArray(),
+            Gender = ChoiceChanged(_gender, _snapshot.Character.Gender) ? _gender.SelectedIndex : (int?)null,
+            Voice = ChoiceChanged(_voice, _snapshot.Character.Voice) ? _voice.SelectedIndex : (int?)null,
+            Origin = ChoiceChanged(_origin, _snapshot.Character.Origin) ? _origin.SelectedIndex : (int?)null,
+            Face = _newFace,
             Moon = MoonChanged ? _moon.SelectedIndex : (int?)null,
-            Repair = Array.Empty<string>() };
+            Repair = _repairGestures ? new[] { "gesture_items" } : Array.Empty<string>() };
         if (!Prompt.Confirm(L.T("Apply these edits?"), summary + "\n\n" + L.F($"All saves related to {_snapshot.Character.Name} will be backed up first."), L.T("Apply"))) return;
         var result = await Run<SaveEditor.WriteResult>("apply", _selected.SlotNumber, edit);
         Prompt.Tell(L.T("Backup folder"), result.Backup ?? ""); await Refresh(_selected.SlotNumber);
@@ -532,15 +577,23 @@ public sealed partial class SaveEditorWindow : Window
     private void AddItems()
     {
         if (_snapshot == null) return;
-        var held = _items.Where(r => r.Item.Section == 0 && r.Item.Kind == "goods").Select(r => (4, r.Item.Number))
-            .Concat(_added.Where(a => a.Category == 4).Select(a => (4, a.Number)));
+        // The list shown is the one added to: the inventory or the storage box (each holds its own stack of a goods item).
+        var storage = StorageShown;
+        var held = _items.Where(r => !r.IsPending && r.Item.Section == (storage ? SaveEditor.StorageSection : 0) && r.Item.Kind == "goods").Select(r => (4, r.Item.Number))
+            .Concat(_added.Where(a => a.Category == 4 && a.Storage == storage).Select(a => (4, a.Number)));
+        var gemsToInventory = false;
         var dialog = new SaveEditorAddDialog((category, text) => _source.Run("catalog", Kind, edit: new { category, text }), held, GemEffects) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        foreach (var pick in dialog.Result)
-            if (!_added.Any(a => a.Category == pick.Category && a.Number == pick.Number && a.Category == 4))
+        foreach (var picked in dialog.Result)
+        {
+            // New gems and runes are made in the inventory only.
+            var pick = picked with { Storage = storage && picked.Category is 0 or 1 or 4 };
+            gemsToInventory |= storage && !pick.Storage;
+            if (!_added.Any(a => a.Category == pick.Category && a.Number == pick.Number && a.Category == 4 && a.Storage == pick.Storage))
             {
                 _added.Add(pick);
-                var item = new SaveEditor.Item { Kind = pick.Category switch { 0 => "weapon", 1 => "armor", 4 => "goods", _ => "gem" },
+                var item = new SaveEditor.Item { Section = pick.Storage ? SaveEditor.StorageSection : 0,
+                    Kind = pick.Category switch { 0 => "weapon", 1 => "armor", 4 => "goods", _ => "gem" },
                     Number = pick.Number, Name = pick.Name, Count = pick.Count, Icon = pick.Icon,
                     // A rune's shape is its slot: 2 is the oath slot (the catalogue's RUNE_ROWS), 1 a Caryll rune.
                     Gem = pick.Category == 8 ? new(0, 2, pick.Shape, pick.Shape == 2 ? 2 : 1, false, [new(pick.Number, pick.Name)]) :
@@ -554,15 +607,19 @@ public sealed partial class SaveEditorWindow : Window
                 _items.Add(pending);
                 if (pick.Category == 2) _ = ShowGemPreview(pending);  // a new blood gem's name and icon come from its effects
             }
+        }
         BindItems(); RefreshItems();
         UpdateState();
+        if (gemsToInventory) Prompt.Tell(L.T("Save editor"), L.T("New gems and runes are added to the inventory, not the storage box."));
     }
     internal sealed record PendingPayload(object[] Add, long[] CopyGems, Dictionary<string, object>[] AddGems);
     internal static PendingPayload BuildPendingPayload(IEnumerable<SaveEditorAddDialog.Pick> adds, IEnumerable<ItemRow> copies)
     {
         var picks = adds.ToArray();
         return new(picks.Where(a => a.Category is 0 or 1 or 4)
-            .Select(a => (object)new { a.Category, a.Number, Count = a.Category == 4 ? a.Count : (int?)null }).ToArray(),
+            .Select(a => a.Storage
+                ? new { a.Category, a.Number, Count = a.Category == 4 ? a.Count : (int?)null, Storage = true }
+                : (object)new { a.Category, a.Number, Count = a.Category == 4 ? a.Count : (int?)null }).ToArray(),
             copies.Select(c => c.Item.Gem!.Handle).ToArray(),
             picks.Where(a => a.Category is 2 or 8).Select(a => a.Category == 8
                 ? new Dictionary<string, object> { ["type"] = 2, ["effect"] = a.Number }
@@ -617,6 +674,37 @@ public sealed partial class SaveEditorWindow : Window
     {
         try { await _source.Run("gem_icons", Kind); }
         catch (Exception e) when (e is InvalidOperationException or IOException or JsonException) { }
+    }
+    private void ExportFace()
+    {
+        if (_snapshot?.Character.Face is not { } face) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog { Title = L.T("Export appearance"), FileName = _snapshot.Character.Name + ".face",
+            Filter = L.T("Appearance files") + "|*.face|" + L.T("All files") + "|*.*" };
+        if (dialog.ShowDialog(this) != true) return;
+        try { File.WriteAllBytes(dialog.FileName, Convert.FromBase64String(face)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
+        {
+            Prompt.Tell(L.T("Save editor"), L.T("The appearance file could not be written."));
+        }
+    }
+    private void ImportFace()
+    {
+        if (_snapshot?.Character.Face == null) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = L.T("Import appearance"),
+            Filter = L.T("Appearance files") + "|*.face|" + L.T("All files") + "|*.*" };
+        if (dialog.ShowDialog(this) != true) return;
+        byte[] bytes;
+        try { bytes = new FileInfo(dialog.FileName).Length == SaveEditor.FaceBytes ? File.ReadAllBytes(dialog.FileName) : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { bytes = []; }
+        if (bytes.Length != SaveEditor.FaceBytes)
+        {
+            Prompt.Tell(L.T("Save editor"), string.Format(L.T("This is not an appearance file: one is exactly {0} bytes."), SaveEditor.FaceBytes));
+            return;
+        }
+        var face = Convert.ToBase64String(bytes);
+        // The character's own appearance picked again is no change.
+        (_newFace, _newFaceName) = face == _snapshot.Character.Face ? (null, null) : (face, Path.GetFileName(dialog.FileName));
+        UpdateState();
     }
     private async Task Restore(SaveEditor.Backup backup)
     {

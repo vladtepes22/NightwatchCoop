@@ -19,7 +19,7 @@ namespace BloodborneLauncher.Views;
 // window keeps the picks as unsaved changes until Apply.
 internal sealed class SaveEditorAddDialog : Window
 {
-    internal sealed record Pick(int Category, int Number, string Name, int Count, int Shape = 1, SaveEditor.GemEffect[]? Effects = null, string? Icon = null);
+    internal sealed record Pick(int Category, int Number, string Name, int Count, int Shape = 1, SaveEditor.GemEffect[]? Effects = null, string? Icon = null, bool Storage = false);
 
     public sealed class Row(int number, string name, ImageSource? icon, int category = 0, string? iconPath = null, int shape = 1)
     {

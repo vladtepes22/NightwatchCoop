@@ -38,16 +38,16 @@ internal static class Program
                 var settings = new LauncherSettings(); settings.Set("ui_theme", theme); LauncherTheme.Apply(settings, false);
                 CheckActionButton("charcoal " + theme);
                 foreach (var size in new[] { (900, 700), (1200, 800) })
-                foreach (var state in new[] { "character", "inventory", "weapons", "gems", "progress", "backups", "empty", "running" })
+                foreach (var state in new[] { "character", "inventory", "weapons", "gems", "storage", "progress", "gestures", "backups", "empty", "running" })
                 {
                     var source = new FakeSource(state == "empty", state == "running");
                     var window = new SaveEditorWindow(source);
                     window.LoadAsync().GetAwaiter().GetResult();
-                    window.SelectTab(state is "inventory" or "weapons" or "gems" ? 1 : state == "progress" ? 2 : state is "backups" or "empty" ? 3 : 0);
+                    window.SelectTab(state is "inventory" or "weapons" or "gems" or "storage" ? 1 : state is "progress" or "gestures" ? 2 : state is "backups" or "empty" ? 3 : 0);
                     var root = Mount(window, size.Item1, size.Item2);
-                    if (state is "weapons" or "gems")
+                    if (state is "weapons" or "gems" or "storage" or "gestures")
                     {
-                        Descendants(root).OfType<Button>().First(b => b.Content as string == (state == "gems" ? "Gems" : "Right hand"))
+                        Descendants(root).OfType<Button>().First(b => b.Content as string == (state == "gems" ? "Gems" : state == "storage" ? "Storage" : state == "gestures" ? "Gestures" : "Right hand"))
                             .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                         root.UpdateLayout();
                     }
@@ -83,7 +83,7 @@ internal static class Program
                 var source = new FakeSource(false, false, worlds, worlds[1].Folder);
                 var window = new SaveEditorWindow(source); window.LoadAsync().GetAwaiter().GetResult();
                 var root = Mount(window, 1200, 800);
-                var box = Descendants(root).OfType<ComboBox>().Single(c => c.Items.Count == 2);
+                var box = Descendants(root).OfType<ComboBox>().Single(c => c.Items.Count == 2 && c.Items[0] is ComboBoxItem);  // the world list (Gender has two plain entries)
                 var labels = box.Items.Cast<ComboBoxItem>().Select(i => i.Content as string).ToArray();
                 Require(labels.SequenceEqual(new[] { "Night run", "Anna's world (joined)" }), "Worlds: the list shows the names: " + string.Join(", ", labels));
                 Require(box.SelectedIndex == 1 && source.Used.LastOrDefault() == worlds[1].Folder, "Worlds: the world played now opens first");
@@ -709,6 +709,8 @@ internal static class Program
                 effects = new object[] { new { id = 13105, text = "Blunt ATK UP +3.8%" } }, socketed_in = new { number = 1000100, name = "Saw Cleaver" } } });
         rows[10] = new { section = 0, slot = 20, kind = "weapon", number = 1000300, name = "Saw Cleaver", count = 1, level = (int?)3, max_level = (int?)10, icon = IconPath,
             sockets = new object[] { new { shape = 2, gem = "Adept Blood Gemstone (1)" }, new { shape = 1, gem = (string?)null } } };
+        rows.Add(new { section = 4, slot = 0, kind = "goods", number = 1000, name = "Blood Vial", count = 20, level = (int?)null, max_level = (int?)null });
+        rows.Add(new { section = 4, slot = 1, kind = "weapon", number = 2000600, name = "Threaded Cane", count = 1, level = (int?)6, max_level = (int?)10 });
         rows.Add(new { section = 1, slot = 0, kind = "goods", number = 4000, name = "Iron Key", count = 1, level = (int?)null, max_level = (int?)null });
         rows.Add(new { section = 1, slot = 1, kind = "goods", number = 4001, name = "Beckoning Bell", count = 1, level = (int?)null, max_level = (int?)null });
         return rows.ToArray();
@@ -750,8 +752,12 @@ internal static class Program
                     new { slot = 1, name = "Rowan", level = 34, echoes = 8420 },
                     new { slot = 2, name = "Ash", level = 116, echoes = 980100 } },
                 "show" => new { revision = "fixture", character = new { name = "Evelyn", level = 82, echoes = 126450, insight = 24, ng_cycle = 1,
-                    stats = new { vigor = 28, endurance = 20, strength = 18, skill = 34, bloodtinge = 18, arcane = 14 } },
-                    items = Items(), flags = Flags(), moon = 2, findings = new { phantom = true, duplicate_keys = new[] { "Beckoning Bell" }, world_empty = false } },
+                    stats = new { vigor = 28, endurance = 20, strength = 18, skill = 34, bloodtinge = 18, arcane = 14 },
+                    gender = 0, voice = 1, origin = 6, face = Convert.ToBase64String(new byte[235]) },
+                    items = Items(), flags = Flags(), moon = 2, storage = true,
+                    gestures = new[] { new { id = 800, name = "Point Forward", on = true }, new { id = 808, name = "Wave", on = true },
+                        new { id = 815, name = "Roar", on = false }, new { id = 820, name = "Make Contact", on = false } },
+                    findings = new { phantom = true, duplicate_keys = new[] { "Beckoning Bell" }, world_empty = false, gesture_items = new[] { "Roar" } } },
                 "backups" => empty ? Array.Empty<object>() : new object[] {
                     new { name = "20261029-143200-before-edit", path = "fixture", reason = "before-edit" },
                     new { name = "20261028-201500-before-restore", path = "fixture", reason = "before-restore" },

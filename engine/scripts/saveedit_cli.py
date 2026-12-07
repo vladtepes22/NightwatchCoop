@@ -1,5 +1,6 @@
 """JSON interface to the save editor library; no GUI dependencies."""
 import argparse
+import base64
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -9,6 +10,7 @@ from pathlib import Path
 import sys
 
 from saveedit import flagsdata, icons, instances, names, store
+from saveedit.model import GESTURE_GOODS, STORAGE
 from save_editor import _update_party_characters
 
 
@@ -84,6 +86,12 @@ RUNE_CATEGORY = 8  # catalog only: a rune is added through add_gems, not "add"
 MOD_CATEGORY = 9  # catalog only: the items the Nocturne mod adds (each row names its own category)
 ADD_CATEGORIES = (0, 1, 4)  # weapons, armour, goods: what "add item" offers (gems and runes are copied: copy_gems)
 ADD_MAX_COUNT = 99
+LISTED = (0, 1, 2, STORAGE)  # the item lists the editor shows: inventory, the two key lists, the storage box
+
+
+def is_gesture(category, number):
+    """The goods rows that only name a gesture: never held, so never offered as an item (model.set_gesture)."""
+    return category == 4 and number in GESTURE_GOODS
 
 
 def catalog(catalogue, request, game, cache):
@@ -104,7 +112,7 @@ def catalog(catalogue, request, game, cache):
     category, text = request["category"], str(request.get("text", ""))[:60]
     rows = [(n, name) for n, name in catalogue.search(category, text)
             if catalogue.name(category, n) is not None and catalogue.fallback_name(category, n) is None
-            and (category, n) not in PLACEHOLDERS]
+            and (category, n) not in PLACEHOLDERS and not is_gesture(category, n)]
     # The whole list: a cap of 60 rows hid every later weapon from the list (the search still found it).
     wanted = {catalogue.icon(category, n) for n, _ in rows} - {None}
     paths = icons.ensure(game, cache, wanted) if game and wanted else {}
@@ -167,7 +175,7 @@ def describe(model, catalogue, icon_paths=lambda ids: {}):
     table = instances.read(model)
     gems = table.gems if table else {}
     rows = []
-    for i in model.items():
+    for i in model.items(LISTED):
         if (i.category, i.number) in PLACEHOLDERS:
             continue
         row = dict(section=i.section, slot=i.slot, kind=i.kind, number=i.number,
@@ -195,17 +203,42 @@ def describe(model, catalogue, icon_paths=lambda ids: {}):
     paths = icon_paths({r["icon"] for r in rows if r["icon"]})
     for r in rows:
         r["icon"] = paths.get(r["icon"])
+    learned = model.gestures
+    gestures = [dict(id=g, name=catalogue.name(4, g) or str(g), icon=catalogue.icon(4, g), on=on)
+                for g, on in (learned or {}).items() if catalogue.name(4, g)]
+    paths = icon_paths({g["icon"] for g in gestures if g["icon"]}) if gestures else {}
+    for g in gestures:
+        g["icon"] = paths.get(g["icon"])
+    face = model.face
     return dict(revision=revision(model), character=dict(name=model.name, stats=model.stats,
-                level=model.level, echoes=model.echoes, insight=model.insight, ng_cycle=model.ng_cycle),
+                level=model.level, echoes=model.echoes, insight=model.insight, ng_cycle=model.ng_cycle,
+                gender=model.gender, voice=model.voice, origin=model.origin,
+                face=base64.b64encode(face).decode("ascii") if face else None),
                 items=rows,
+                storage=bool(model.has_storage),
+                gestures=gestures,
                 flags=flags,
                 moon=flagsdata.moon_phase(model),
                 findings=dict(phantom=bool(model.phantom_mark),
+                              gesture_items=[catalogue.name(4, i.number) or str(i.number) for i in gesture_items(model)],
                               duplicate_keys=[catalogue.name(4, n) or str(n) for n in model.duplicate_keys()],
                               world_empty=bool(model.world_empty)))
 
 
-REPAIRS = ("phantom", "duplicate_keys")
+def gesture_items(model):
+    """Gesture goods rows held as items (an older editor added them; using one in game plays a broken effect)."""
+    return [i for i in model.items(LISTED) if is_gesture(i.category, i.number)]
+
+
+def repair_gesture_items(model):
+    """Each gesture held as an item becomes a learned gesture and leaves the lists."""
+    for item in gesture_items(model):
+        if model.gestures is not None:
+            model.set_gesture(item.number, True)
+        model.remove(item)
+
+
+REPAIRS = ("phantom", "duplicate_keys", "gesture_items")
 
 
 def mods_stamp(args):
@@ -288,7 +321,8 @@ def execute(args, edit=None, running=running_games, catalogues=None):
     if edit.get("revision") != revision(model):
         raise store.EditConflict("the save changed on disk; open it again")
     unknown = set(edit) - {"revision", "name", "stats", "echoes", "insight", "ng_cycle", "items", "flags", "repair",
-                           "moon", "gems", "add", "copy_gems", "add_gems"}
+                           "moon", "gems", "add", "copy_gems", "add_gems", "gender", "voice", "origin", "face",
+                           "gestures"}
     if unknown:
         raise ValueError("unknown edit fields")
     if "name" in edit:
@@ -298,9 +332,25 @@ def execute(args, edit=None, running=running_games, catalogues=None):
     for field in ("echoes", "insight", "ng_cycle"):
         if field in edit:
             getattr(model, "set_" + field)(edit[field])
+    for field in ("gender", "voice", "origin"):
+        if edit.get(field) is not None:  # the launcher sends null for "as it is"
+            model.set_character(field, edit[field])
+    if edit.get("face") is not None:
+        try:
+            face = base64.b64decode(edit["face"], validate=True)
+        except (TypeError, ValueError):
+            raise ValueError("the appearance is not readable") from None
+        model.set_face(face)
+    done = set()
+    for change in edit.get("gestures", []):
+        if (not isinstance(change, dict) or set(change) != {"id", "on"} or change["id"] in done
+                or not isinstance(change["on"], bool) or not catalogue.name(4, change["id"])):
+            raise ValueError("invalid or repeated gesture")
+        model.set_gesture(change["id"], change["on"])
+        done.add(change["id"])
     if edit.get("moon") is not None:
         flagsdata.set_moon_phase(model, edit["moon"])
-    items = {(i.section, i.slot): i for i in model.items()}
+    items = {(i.section, i.slot): i for i in model.items(LISTED)}
     seen = set()
     for change in edit.get("items", []):
         if set(change) - {"section", "slot", "count", "level", "remove"}:
@@ -350,15 +400,21 @@ def execute(args, edit=None, running=running_games, catalogues=None):
         model.repair_phantom_mark()
     if "duplicate_keys" in repairs:
         model.merge_duplicate_keys()
+    if "gesture_items" in repairs:
+        repair_gesture_items(model)
     # Last: adding a weapon or armour piece moves the data behind the item table, so no offset taken earlier holds.
     added = edit.get("add", [])
     if not isinstance(added, list) or len(added) > 50:
         raise ValueError("expected up to 50 items to add")
     for change in added:
-        if (not isinstance(change, dict) or set(change) - {"category", "number", "count"}
-                or change.get("category") not in ADD_CATEGORIES or type(change.get("number")) is not int):
+        if (not isinstance(change, dict) or set(change) - {"category", "number", "count", "storage"}
+                or change.get("category") not in ADD_CATEGORIES or type(change.get("number")) is not int
+                or not isinstance(change.get("storage", False), bool)):
             raise ValueError("invalid item to add")
         category, number = change["category"], change["number"]
+        section = STORAGE if change.get("storage") else 0
+        if is_gesture(category, number):
+            raise ValueError("a gesture is learned, not added as an item")
         mod_item = (category, number) in catalogue.mod_items
         if not mod_item and ((category, number) in PLACEHOLDERS or not catalogue.known(category, number)
                              or catalogue.name(category, number) is None
@@ -370,9 +426,9 @@ def execute(args, edit=None, running=running_games, catalogues=None):
             count = change.get("count", 1)
             if type(count) is not int or not 1 <= count <= ADD_MAX_COUNT:
                 raise ValueError(f"the count is 1 to {ADD_MAX_COUNT}")
-            model.add_goods(number, count, catalogue.goods_sort(number))
+            model.add_goods(number, count, catalogue.goods_sort(number), section)
         else:
-            model.add_gear(category, number, catalogue.weapon_slots(number))
+            model.add_gear(category, number, catalogue.weapon_slots(number), section)
     add_gems(model, catalogue, edit.get("add_gems", []))
     copies = edit.get("copy_gems", [])
     if not isinstance(copies, list) or len(copies) > 50:

@@ -19,8 +19,17 @@ Layout facts (name = the character name's UTF-16 field, 17 characters of 2 bytes
               entry {u32 handle, u32 item id (category << 28 | id), u32 count, u32 serial}; empty is
               {0, 0xFFFFFFFF, 0, 0}; weapons: id = base + 100 * reinforcement level
   event flags = the 150001-byte section (group key and bit: scripts/party_session._group_key)
+  name + 34 gender (u8: 0 female, 1 male), + 35 voice (u8: 0 young, 1 mature, 2 aged), + 38 origin (u8: the
+              CharaInitParam row 2000 + n, 0 Milquetoast .. 8 Waste of Skin)
+  appearance  = "FACE" + 0xEB bytes, 34044 bytes behind the normal list's count
+  storage box = the same three lists and closing counter as the inventory, 34284 bytes behind the normal list's
+              count (the byte after the appearance is 0 on every save we have)
+  gestures    = 30 u32 right behind the storage box's closing counter (name + 68544): display index << 16 |
+              param id << 1 | learned; param id = goods id - 799 (docs/party/items.md 11). A gesture is no
+              inventory item: the goods rows 800..822 only carry its name and icon.
 
-Adding items (add_goods, add_gear) follows noxde's Bloodborne Save Editor (github.com/Noxde/Bloodborne-save-editor,
+The gender, voice, origin, appearance and storage box offsets are those of noxde's editor (offsets.json,
+offsets.rs, appearance.rs), checked on our saves. Adding items (add_goods, add_gear) follows noxde's Bloodborne Save Editor (github.com/Noxde/Bloodborne-save-editor,
 GPL-3.0; src-tauri/src/data_handling/inventory.rs, add_item and add_armor_or_weapon), ported to this layout:
 the item instance table (file 0x54, 4096 slots) is a packed stream, so a weapon or armour record (60 bytes)
 replaces an empty slot (8 bytes) and moves everything behind it 52 bytes up; the last 52 bytes of the file
@@ -52,6 +61,19 @@ STAT_BACK = {"vigor": 0x68, "endurance": 0x60, "strength": 0x50, "skill": 0x48, 
 LEVEL_BASE = 50
 LEVEL_BACK, ECHOES_BACK, INSIGHT_BACK, HP_BACK, PHANTOM_BACK = 0x18, 0x14, 0x24, 0x94, 4
 CATEGORIES = {0: "weapon", 1: "armor", 2: "accessory", 4: "goods", 8: "gem"}
+STORAGE = 4  # item section of the storage box's list (3 is the editor's "gem in a weapon slot")
+FACE_BEHIND_NORMAL = 34044
+FACE_BYTES = 0xEB
+STORAGE_BEHIND_NORMAL = FACE_BEHIND_NORMAL + 4 + FACE_BYTES + 1
+LISTS_BYTES = 4 + NORMAL_ENTRIES * ENTRY + 2 * (4 + KEY_ENTRIES * ENTRY)  # the three lists; their counter follows
+GESTURES_BEHIND_NORMAL = STORAGE_BEHIND_NORMAL + LISTS_BYTES + 4
+GESTURE_ENTRIES = 30
+GESTURE_GOODS = range(800, 823)  # Point Forward .. League Oath; the table's last 7 entries are unused rows
+# The flag a talk script sets with the gesture it teaches (gpu/shim/party/party_gestures.cpp, TeachFlag)
+GESTURE_FLAGS = {**{g: 5940 + g for g in (804, 805, 806, 807, 809, 810, 811, 813, 814, 815, 816, 817, 818, 819, 820)},
+                 822: 6770}
+GENDER_AT, VOICE_AT, ORIGIN_AT = 34, 35, 38
+CHARACTER_RANGES = {"gender": 2, "voice": 3, "origin": 9}
 
 # CalcCorrectGraph rows the vitals follow: 100 (HP from vigor) and 101 (the endurance trio). They are read from
 # the player's own gameparam (names.Catalogue.graphs: {row: (stageMaxVal[5], stageMaxGrowVal[5], adjPt_maxGrowVal[5])}).
@@ -254,6 +276,81 @@ class SaveModel:
         return self.u32(self.name_at - back)
 
     @property
+    def gender(self):
+        return self.d[self.name_at + GENDER_AT]
+
+    @property
+    def voice(self):
+        return self.d[self.name_at + VOICE_AT]
+
+    @property
+    def origin(self):
+        return self.d[self.name_at + ORIGIN_AT]
+
+    def set_character(self, field, value):
+        """gender, voice or origin (CHARACTER_RANGES: how many values each has)."""
+        at = {"gender": GENDER_AT, "voice": VOICE_AT, "origin": ORIGIN_AT}.get(field)
+        if at is None or type(value) is not int or not 0 <= value < CHARACTER_RANGES[field]:
+            raise ValueError(f"not a {field}")
+        self.d[self.name_at + at] = value
+
+    # --- appearance ----------------------------------------------------------------------------
+    def _face_at(self):
+        at = self.normal_at + FACE_BEHIND_NORMAL
+        if bytes(self.d[at:at + 4]) != b"FACE":
+            raise ValueError("the appearance is not where this save version keeps it")
+        return at + 4
+
+    @property
+    def face(self):
+        """The appearance block (FACE_BYTES bytes), None when the save keeps none at the known place."""
+        try:
+            at = self._face_at()
+        except ValueError:
+            return None
+        return bytes(self.d[at:at + FACE_BYTES])
+
+    def set_face(self, data):
+        if not isinstance(data, (bytes, bytearray)) or len(data) != FACE_BYTES:
+            raise ValueError(f"an appearance is {FACE_BYTES} bytes")
+        at = self._face_at()
+        self.d[at:at + FACE_BYTES] = data
+
+    # --- gestures ------------------------------------------------------------------------------
+    def _gesture_entries(self):
+        """{goods id: offset of its entry}, None when the table does not check out."""
+        at = self.normal_at + GESTURES_BEHIND_NORMAL
+        if at + 4 * GESTURE_ENTRIES > SLOT_SIZE:
+            return None
+        out = {}
+        for k in range(GESTURE_ENTRIES):
+            v = self.u32(at + 4 * k)
+            if v >= 0xFFFF0000 or (v & 0xFFFE) == 0xFFFE:
+                continue  # empty
+            param = (v & 0xFFFF) >> 1
+            if not 1 <= param <= GESTURE_ENTRIES or v >> 16 >= 0x100 or 799 + param in out:
+                return None
+            out[799 + param] = at + 4 * k
+        return out if all(g in out for g in GESTURE_GOODS) else None
+
+    @property
+    def gestures(self):
+        """{goods id: learned} for the game's gestures, None when the save has no gesture table we can read."""
+        entries = self._gesture_entries()
+        return None if entries is None else {g: bool(self.u32(entries[g]) & 1) for g in GESTURE_GOODS}
+
+    def set_gesture(self, goods, on=True):
+        """Learn or forget a gesture the way a talk script teaches it: bit 0 of its entry and its taught flag
+        (cleared with the bit, so the one who teaches it offers it again)."""
+        entries = self._gesture_entries()
+        if entries is None or goods not in GESTURE_GOODS:
+            raise ValueError("not a gesture of this save")
+        self._put(entries[goods], (self.u32(entries[goods]) & ~1) | bool(on))
+        flag = GESTURE_FLAGS.get(goods)
+        if flag is not None and self.flag(flag) is not None:
+            self.set_flag(flag, bool(on))
+
+    @property
     def stats(self):
         return {k: self._field(STAT_BACK[k]) for k in STAT_NAMES}
 
@@ -345,12 +442,24 @@ class SaveModel:
     def _section_at(self, section):
         if section == 0:
             return self.normal_at, NORMAL_ENTRIES
+        if section == STORAGE:
+            return self.normal_at + STORAGE_BEHIND_NORMAL, NORMAL_ENTRIES
         base = self.normal_at + 4 + NORMAL_ENTRIES * ENTRY
         return base + (section - 1) * (4 + KEY_ENTRIES * ENTRY), KEY_ENTRIES
+
+    @property
+    def has_storage(self):
+        """True when the storage box's list checks out (its count fits its entries)."""
+        at, n = self._section_at(STORAGE)
+        if at + LISTS_BYTES + 4 > SLOT_SIZE:
+            return False
+        return _count_fits(self.u32(at), sum(1 for k in range(n) if not self._empty(at + 4 + k * ENTRY)))
 
     def items(self, sections=(0, 1, 2)):
         out = []
         for sec in sections:
+            if sec == STORAGE and not self.has_storage:
+                continue
             at, n = self._section_at(sec)
             for k in range(n):
                 o = at + 4 + k * ENTRY
@@ -413,31 +522,35 @@ class SaveModel:
         item.iid = new
 
     # --- adding items --------------------------------------------------------------------------------------
-    def _second_counter(self):
-        """The u32 right behind the key lists; it grows by one with every entry added to the inventory."""
-        return self.normal_at + 4 + NORMAL_ENTRIES * ENTRY + 2 * (4 + KEY_ENTRIES * ENTRY)
+    def _second_counter(self, section=0):
+        """The u32 right behind the key lists; it grows by one with every entry added to the inventory (section 0)
+        or the storage box (STORAGE)."""
+        return self._section_at(section)[0] + LISTS_BYTES
 
-    def has_item(self, category, number):
-        return any(i.category == category and i.number == number for i in self.items((0,)))
+    def has_item(self, category, number, section=0):
+        return any(i.category == category and i.number == number for i in self.items((section,)))
 
-    def _free_entry(self):
-        at = self.normal_at + 4
+    def _free_entry(self, section=0):
+        if section not in (0, STORAGE) or (section == STORAGE and not self.has_storage):
+            raise ValueError("items are added to the inventory or the storage box")
+        at = self._section_at(section)[0] + 4
         for k in range(NORMAL_ENTRIES):
             if self._empty(at + k * ENTRY):
                 return at + k * ENTRY
-        raise ValueError("the inventory is full")
+        raise ValueError("the storage box is full" if section == STORAGE else "the inventory is full")
 
     def _put_entry(self, o, handle, iid, count, sort_id=None):
         """sort_id (goods) sets the entry's menu index the way the game writes it: sortId << 12 | (slot + 64), the
         slot counted in the game's unified inventory (64 key entries first); the counter behind the key lists
         becomes the highest of those slots. An entry with index 0 is kept and counted but the menu never lists it."""
-        tail, slot = self._second_counter(), (o - self.normal_at - 4) // ENTRY
+        section = STORAGE if o >= self._section_at(STORAGE)[0] else 0  # the storage box lies behind the inventory
+        tail, slot = self._second_counter(section), (o - self._section_at(section)[0] - 4) // ENTRY
         index = 0 if sort_id is None else sort_id << 12 | (slot + KEY_ENTRIES)
         self.d[o:o + ENTRY] = struct.pack("<IIII", handle, iid, count, index)
-        self._recount(0)
+        self._recount(section)
         self._put(tail, self.u32(tail) + 1 if sort_id is None else max(self.u32(tail), slot + KEY_ENTRIES))
 
-    def add_goods(self, number, count, sort_id=None):
+    def add_goods(self, number, count, sort_id=None, section=0):
         """A consumable, material, key item or chalice. valid_ids is the caller's check (the game's goods list);
         an item the inventory already holds is edited with set_count, not added twice. sort_id is the goods row's
         sortId (the Catalogue has it); without it the entry gets index 0 and is not listed by the game's menu."""
@@ -446,11 +559,13 @@ class SaveModel:
             raise ValueError("the count is 1 to 999")
         if not 0 < number < 0x10000000:
             raise ValueError("not an item id")
-        if self.has_item(4, number):
-            raise ValueError("the inventory already holds this item; change its count")
+        if number in GESTURE_GOODS:
+            raise ValueError("a gesture is learned, not held: set_gesture")
+        if self.has_item(4, number, section):
+            raise ValueError("this list already holds the item; change its count")
         if sort_id is not None and not 0 <= sort_id < 1 << 20:
             raise ValueError("not a sort id")
-        self._put_entry(self._free_entry(), 0xB0000000 | number, 0x40000000 | number, count, sort_id)
+        self._put_entry(self._free_entry(section), 0xB0000000 | number, 0x40000000 | number, count, sort_id)
 
     def _ga_walk(self):
         """(offset of the first empty slot or None, highest handle number) over the instance table's slots."""
@@ -486,7 +601,7 @@ class SaveModel:
             o += GA_SIZES[kind]
         raise ValueError("the weapon is not in the item instance table")
 
-    def add_gear(self, category, number, slot_shapes=None):
+    def add_gear(self, category, number, slot_shapes=None, section=0):
         """A weapon (category 0) or armour piece (1). Its five gem slots are slot_shapes (the shapes of that
         weapon id the game opens, Catalogue.weapon_slots), closed when not given. The caller validates the id."""
         if category not in (0, 1) or not 0 < number < 0x10000000:
@@ -494,7 +609,7 @@ class SaveModel:
         shapes = list(slot_shapes) if category == 0 and slot_shapes else [NO_SLOT] * 5
         if len(shapes) != 5:
             raise ValueError("a weapon has five gem slots")
-        entry = self._free_entry()  # fails before anything moves
+        entry = self._free_entry(section)  # fails before anything moves
         first, top = self._ga_walk()
         if first is None or top >= 0xFFFF:
             raise ValueError("the save has no free item slot")
