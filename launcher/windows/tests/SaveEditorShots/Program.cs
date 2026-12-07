@@ -43,7 +43,7 @@ internal static class Program
                     var source = new FakeSource(state == "empty", state == "running");
                     var window = new SaveEditorWindow(source);
                     window.LoadAsync().GetAwaiter().GetResult();
-                    window.SelectTab(state is "inventory" or "weapons" or "gems" or "storage" ? 1 : state is "progress" or "gestures" ? 2 : state is "backups" or "empty" ? 3 : 0);
+                    window.SelectTab(state is "inventory" or "weapons" or "gems" or "storage" or "gestures" ? 1 : state == "progress" ? 2 : state is "backups" or "empty" ? 3 : 0);
                     var root = Mount(window, size.Item1, size.Item2);
                     if (state is "weapons" or "gems" or "storage" or "gestures")
                     {

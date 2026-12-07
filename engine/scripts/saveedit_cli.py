@@ -84,6 +84,7 @@ SOCKETED = 3  # item section of a gem sitting in a weapon slot (not in the inven
 GEM_EFFECTS = 3
 RUNE_CATEGORY = 8  # catalog only: a rune is added through add_gems, not "add"
 MOD_CATEGORY = 9  # catalog only: the items the Nocturne mod adds (each row names its own category)
+GESTURE_CATEGORY = 10  # catalog only: the game's gestures; one is learned through "gestures", never added as an item
 ADD_CATEGORIES = (0, 1, 4)  # weapons, armour, goods: what "add item" offers (gems and runes are copied: copy_gems)
 ADD_MAX_COUNT = 99
 LISTED = (0, 1, 2, STORAGE)  # the item lists the editor shows: inventory, the two key lists, the storage box
@@ -107,8 +108,14 @@ def catalog(catalogue, request, game, cache):
         return ([dict(number=n, name=name, icon=paths.get(catalogue.icon(c, n)), category=c) for c, n, name in found]
                 + [dict(number=e, name=name, icon=paths.get(catalogue.gem(g, s, [e])[1]), category=RUNE_CATEGORY, shape=s)
                    for g, e, s, name in runes])
+    if isinstance(request, dict) and request.get("category") == GESTURE_CATEGORY:
+        text = str(request.get("text", ""))[:60]
+        found = [(n, name) for n, name in catalogue.search(4, text) if is_gesture(4, n) and catalogue.name(4, n)]
+        wanted = {catalogue.icon(4, n) for n, _ in found} - {None}
+        paths = icons.ensure(game, cache, wanted) if game and wanted else {}
+        return [dict(number=n, name=name, icon=paths.get(catalogue.icon(4, n))) for n, name in found]
     if not isinstance(request, dict) or request.get("category") not in ADD_CATEGORIES:
-        raise ValueError("expected a category: 0 weapon, 1 armor, 4 goods, 8 rune")
+        raise ValueError("expected a category: 0 weapon, 1 armor, 4 goods, 8 rune, 10 gesture")
     category, text = request["category"], str(request.get("text", ""))[:60]
     rows = [(n, name) for n, name in catalogue.search(category, text)
             if catalogue.name(category, n) is not None and catalogue.fallback_name(category, n) is None

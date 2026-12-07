@@ -40,8 +40,10 @@ internal sealed class SaveEditorAddDialog : Window
     // Category 9 is the list of the Nocturne mod: each row carries its own category (goods, weapon or armour).
     // All (-1, the default; user 4 Nov) asks every list but the gem pick and merges them, each row keeping its category.
     private const int All = -1;
-    private static readonly int[] Categories = { All, 4, 0, 1, 2, 8, 9 };
-    private static readonly int[] AllLists = { 4, 0, 1, 8, 9 };
+    // Category 10 is the game's gestures: a pick is learned (the save's gesture list), never held as an item.
+    internal const int Gestures = 10;
+    private static readonly int[] Categories = { All, 4, 0, 1, 2, 8, Gestures, 9 };
+    private static readonly int[] AllLists = { 4, 0, 1, 8, Gestures, 9 };
     private const int SearchPauseMs = 200;
     private readonly Func<int, string, Task<string>> _catalog;
     private readonly ComboBox _kind = new(), _shape = new();
@@ -92,7 +94,7 @@ internal sealed class SaveEditorAddDialog : Window
         var top = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         top.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        foreach (var text in new[] { L.T("All"), L.T("Goods"), L.T("Weapons"), L.T("Armor"), L.T("Blood gem"), L.T("Caryll rune"), "Nocturne" }) _kind.Items.Add(text);
+        foreach (var text in new[] { L.T("All"), L.T("Goods"), L.T("Weapons"), L.T("Armor"), L.T("Blood gem"), L.T("Caryll rune"), L.T("Gestures"), "Nocturne" }) _kind.Items.Add(text);
         _kind.SelectedIndex = 0; _kind.MinWidth = 150; _kind.Margin = new Thickness(0, 0, 12, 0);
         AutomationProperties.SetName(_kind, L.T("Add item"));
         Grid.SetColumn(_kind, 0); top.Children.Add(_kind);
@@ -201,6 +203,8 @@ internal sealed class SaveEditorAddDialog : Window
     // The category an item is added in: its own in the merged lists (All, Nocturne), else the list's.
     private int RowCategory(Row r) => Category is 9 or All ? r.Category : Category;
     private bool IsGem => Category == 2;
+    // Goods the list already holds and gestures already learned are not picked again.
+    private bool Held(Row r) => RowCategory(r) is 4 or Gestures && _held.Contains((RowCategory(r), r.Number));
     private int? CountNumber => int.TryParse(_count.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 99 ? n : null;
 
     private static DataTemplate RowTemplate() => (DataTemplate)XamlReader.Parse(
@@ -264,10 +268,11 @@ internal sealed class SaveEditorAddDialog : Window
         }
         var chosen = _list.SelectedItems.Cast<Row>().ToList();
         _ok.IsEnabled = !_loadingCatalog && chosen.Count > 0 && (!IsGoods || CountNumber != null) &&
-            chosen.All(r => RowCategory(r) != 4 || !_held.Contains((4, r.Number)));
+            chosen.All(r => !Held(r));
         _empty.Text = _catalogError ?? (_list.ItemsSource is List<Row> { Count: 0 } ? L.T("No items found") : "");
-        var held = chosen.Any(r => RowCategory(r) == 4 && _held.Contains((4, r.Number)));
-        _heldText.Text = held ? L.T("Already in your save: change its count in the inventory instead.") : "";
+        var held = chosen.Any(Held);
+        _heldText.Text = !held ? "" : chosen.Where(Held).All(r => RowCategory(r) == Gestures) ? L.T("This gesture is already learned.")
+            : L.T("Already in your save: change its count in the inventory instead.");
         _heldNote.Visibility = held ? Visibility.Visible : Visibility.Collapsed;
     }
     private void Accept()

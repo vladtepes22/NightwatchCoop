@@ -448,6 +448,9 @@ class SaveEditorCliTests(unittest.TestCase):
             self.assertEqual(shown["findings"]["gesture_items"], ["Make Contact"])
             # a gesture is not offered as an item and not added as one
             self.assertEqual([r["number"] for r in self.call("catalog", dict(category=4))[1]], [1000, 1100])
+            self.assertEqual([(r["number"], r["name"]) for r in self.call("catalog", dict(category=10, text="con"))[1]],
+                             [(820, "Make Contact")])
+            self.assertEqual(len(self.call("catalog", dict(category=10))[1]), 3)
             for bad in (dict(add=[dict(category=4, number=820, count=1)]), dict(gender=2), dict(face="AAAA"),
                         dict(gestures=[dict(id=1000, on=True)]), dict(gestures=[dict(id=800, on=1)]),
                         dict(add=[dict(category=4, number=1100, count=1, storage=1)])):

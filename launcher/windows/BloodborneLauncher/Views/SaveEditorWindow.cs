@@ -158,8 +158,6 @@ public sealed partial class SaveEditorWindow : Window
     // Gems and runes to copy (a handle may repeat); written by Apply like _added.
     private readonly List<ItemRow> _gemCopies = new();
     private Button _addItem = null!;
-    // Gestures sit in the Progress lists as rows of this kind; Apply sends them as gestures, not as flags.
-    internal const string GestureKind = "gesture";
     private readonly ComboBox _gender = new() { MinWidth = 150 }, _voice = new() { MinWidth = 150 }, _origin = new() { MinWidth = 190 };
     private readonly TextBlock _faceNote = LauncherPage.Text("", "Muted");
     private Button _faceExport = null!, _faceImport = null!, _fixGestures = null!;
@@ -426,7 +424,9 @@ public sealed partial class SaveEditorWindow : Window
             _origin.SelectedIndex = InRange(c.Origin, _origin);
             _items = data.Items.Select(i => new ItemRow(i, UpdateState, row => _ = Guard(() => EditGem(row)), QueueGemCopy)).ToList();
             _flags = (data.Flags ?? []).Select(f => new FlagRow(f, UpdateState)).ToList();
-            _flags.AddRange((data.Gestures ?? []).Select(g => new FlagRow(new(g.Id, GestureKind, L.T("Gestures"), g.Name, g.On), UpdateState)));
+            // Learned gestures are listed with the items (their own group); more are learned through Add item.
+            _items.AddRange((data.Gestures ?? []).Where(g => g.On).Select(g => new ItemRow(new SaveEditor.Item
+                { Kind = ItemRow.GestureKind, Number = g.Id, Name = g.Name, Icon = g.Icon, Count = 1 }, UpdateState)));
             _location.Select(0); _location.Panel.Visibility = data.Storage ? Visibility.Visible : Visibility.Collapsed;
             _moon.SelectedIndex = data.Moon ?? -1; _moon.IsEnabled = data.Moon != null;
             _itemList.ItemsSource = null;  // no refilter of the old list on the resets below
@@ -482,7 +482,7 @@ public sealed partial class SaveEditorWindow : Window
         {
             var detail = pick.Category == 2 ? " · " + ItemRow.ShapeName(pick.Shape) + ": " +
                 string.Join(", ", (pick.Effects ?? []).Select(e => e.Text ?? e.Id.ToString(CultureInfo.InvariantCulture))) : "";
-            lines.Add((pick.Storage ? L.T("Add to storage") : L.T("Add item")) + ": " + pick.Name + (pick.Category == 4 && pick.Count > 1 ? " × " + pick.Count : "") + detail); perTab[InventoryTab]++;
+            lines.Add((pick.Category == SaveEditorAddDialog.Gestures ? L.T("Learn gesture") : pick.Storage ? L.T("Add to storage") : L.T("Add item")) + ": " + pick.Name + (pick.Category == 4 && pick.Count > 1 ? " × " + pick.Count : "") + detail); perTab[InventoryTab]++;
         }
         foreach (var copy in _gemCopies)
         {
@@ -490,11 +490,11 @@ public sealed partial class SaveEditorWindow : Window
         }
         foreach (var row in _flags.Where(f => f.Changed))
         {
-            lines.Add(row.Label + ": " + (row.IsGesture ? row.On ? L.T("learned") : L.T("forgotten") : row.On ? L.T("set") : L.T("cleared"))); perTab[ProgressTab]++;
+            lines.Add(row.Label + ": " + (row.On ? L.T("set") : L.T("cleared"))); perTab[ProgressTab]++;
         }
         if (_repairGestures)
         {
-            lines.Add(L.T("Gestures held as items become learned gestures") + ": " + string.Join(", ", _snapshot.Findings?.GestureItems ?? [])); perTab[ProgressTab]++;
+            lines.Add(L.T("Gestures held as items become learned gestures") + ": " + string.Join(", ", _snapshot.Findings?.GestureItems ?? [])); perTab[InventoryTab]++;
         }
         if (MoonChanged)
         {
@@ -518,7 +518,7 @@ public sealed partial class SaveEditorWindow : Window
             : _newFace != null ? string.Format(L.T("{0} replaces this character's appearance on Apply."), _newFaceName)
             : L.T("Export saves this character's face and body sliders to a file; Import puts a file's onto this character.");
         var heldGestures = _snapshot?.Findings?.GestureItems?.Length ?? 0;
-        _fixGestures.Visibility = heldGestures > 0 && _flagKinds.Selected == FlagKinds.Length - 1 ? Visibility.Visible : Visibility.Collapsed;
+        _fixGestures.Visibility = heldGestures > 0 ? Visibility.Visible : Visibility.Collapsed;
         _fixGestures.Content = _repairGestures ? L.T("Keep the gesture items") : string.Format(L.T("Fix gesture items ({0})"), heldGestures);
         _apply.IsEnabled = !_busy && _dirty && valid; _revert.IsEnabled = !_busy && (_dirty || !valid);
         _status.Text = _snapshot != null && !_fields["name"].Valid ? L.T("Use a name of 1 to 16 characters.") :
@@ -544,7 +544,7 @@ public sealed partial class SaveEditorWindow : Window
         var summary = string.Join("\n", lines.Take(14).Select(l => "• " + l));
         if (lines.Count > 14) summary += "\n" + string.Format(L.T("…and {0} more"), lines.Count - 14);
         if (_items.Any(r => r.Removed && r.IsKey)) summary += "\n\n" + L.T("Removing a key item can block story progress.");
-        var items = _items.Where(r => !r.IsPending && r.Changed && (r.Removed || r.CountChanged || r.LevelChanged)).Select(r =>
+        var items = _items.Where(r => !r.IsPending && !r.IsGesture && r.Changed && (r.Removed || r.CountChanged || r.LevelChanged)).Select(r =>
         {
             var change = new Dictionary<string, object> { ["section"] = r.Item.Section, ["slot"] = r.Item.Slot };
             if (r.Removed) change["remove"] = true;
@@ -562,8 +562,9 @@ public sealed partial class SaveEditorWindow : Window
             Stats = Stats.ToDictionary(s => s, s => _fields[s].Number), Echoes = _fields["echoes"].Number,
             Insight = _fields["insight"].Number, NgCycle = _fields["ng_cycle"].Number, Items = items, Gems = gems,
             pending.Add, pending.CopyGems, pending.AddGems,
-            Flags = _flags.Where(f => f.Changed && !f.IsGesture).Select(f => new { f.Flag.Id, f.On }).ToArray(),
-            Gestures = _flags.Where(f => f.Changed && f.IsGesture).Select(f => new { f.Flag.Id, f.On }).ToArray(),
+            Flags = _flags.Where(f => f.Changed).Select(f => new { f.Flag.Id, f.On }).ToArray(),
+            Gestures = _items.Where(r => r.IsGesture && !r.IsPending && r.Removed).Select(r => new { Id = r.Item.Number, On = false })
+                .Concat(_added.Where(a => a.Category == SaveEditorAddDialog.Gestures).Select(a => new { Id = a.Number, On = true })).ToArray(),
             Gender = ChoiceChanged(_gender, _snapshot.Character.Gender) ? _gender.SelectedIndex : (int?)null,
             Voice = ChoiceChanged(_voice, _snapshot.Character.Voice) ? _voice.SelectedIndex : (int?)null,
             Origin = ChoiceChanged(_origin, _snapshot.Character.Origin) ? _origin.SelectedIndex : (int?)null,
@@ -580,7 +581,8 @@ public sealed partial class SaveEditorWindow : Window
         // The list shown is the one added to: the inventory or the storage box (each holds its own stack of a goods item).
         var storage = StorageShown;
         var held = _items.Where(r => !r.IsPending && r.Item.Section == (storage ? SaveEditor.StorageSection : 0) && r.Item.Kind == "goods").Select(r => (4, r.Item.Number))
-            .Concat(_added.Where(a => a.Category == 4 && a.Storage == storage).Select(a => (4, a.Number)));
+            .Concat(_added.Where(a => a.Category == 4 && a.Storage == storage).Select(a => (4, a.Number)))
+            .Concat(_items.Where(r => r.IsGesture).Select(r => (SaveEditorAddDialog.Gestures, r.Item.Number)));
         var gemsToInventory = false;
         var dialog = new SaveEditorAddDialog((category, text) => _source.Run("catalog", Kind, edit: new { category, text }), held, GemEffects) { Owner = this };
         if (dialog.ShowDialog() != true) return;
@@ -588,12 +590,12 @@ public sealed partial class SaveEditorWindow : Window
         {
             // New gems and runes are made in the inventory only.
             var pick = picked with { Storage = storage && picked.Category is 0 or 1 or 4 };
-            gemsToInventory |= storage && !pick.Storage;
-            if (!_added.Any(a => a.Category == pick.Category && a.Number == pick.Number && a.Category == 4 && a.Storage == pick.Storage))
+            gemsToInventory |= storage && pick.Category is 2 or 8;
+            if (!_added.Any(a => a.Category == pick.Category && a.Number == pick.Number && a.Category is 4 or SaveEditorAddDialog.Gestures && a.Storage == pick.Storage))
             {
                 _added.Add(pick);
                 var item = new SaveEditor.Item { Section = pick.Storage ? SaveEditor.StorageSection : 0,
-                    Kind = pick.Category switch { 0 => "weapon", 1 => "armor", 4 => "goods", _ => "gem" },
+                    Kind = pick.Category switch { 0 => "weapon", 1 => "armor", 4 => "goods", SaveEditorAddDialog.Gestures => ItemRow.GestureKind, _ => "gem" },
                     Number = pick.Number, Name = pick.Name, Count = pick.Count, Icon = pick.Icon,
                     // A rune's shape is its slot: 2 is the oath slot (the catalogue's RUNE_ROWS), 1 a Caryll rune.
                     Gem = pick.Category == 8 ? new(0, 2, pick.Shape, pick.Shape == 2 ? 2 : 1, false, [new(pick.Number, pick.Name)]) :

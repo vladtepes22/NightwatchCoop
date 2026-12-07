@@ -169,13 +169,18 @@ public sealed partial class SaveEditorWindow
         _location = new Segments(new[] { L.T("Inventory"), L.T("Storage") }, _ => RefreshItems(), 6, 6);
         _location.Select(0); _location.Panel.Margin = new Thickness(0, 0, 0, 10); _location.Panel.Visibility = Visibility.Collapsed;
         DockPanel.SetDock(_location.Panel, Dock.Top); dock.Children.Add(_location.Panel);
-        _itemKinds = new Segments(new[] { L.T("All items"), L.T("Goods"), L.T("Right hand"), L.T("Left hand"), L.T("Armor"), L.T("Accessories"), L.T("Gems"), L.T("Runes"), L.T("Key items") },
+        _itemKinds = new Segments(new[] { L.T("All items"), L.T("Goods"), L.T("Right hand"), L.T("Left hand"), L.T("Armor"), L.T("Accessories"), L.T("Gems"), L.T("Runes"), L.T("Key items"), L.T("Gestures") },
             _ => RefreshItems(), 4, 5, true);
         _itemKinds.Select(0); _itemKinds.Panel.Margin = new Thickness(0, 0, 0, 10);
         DockPanel.SetDock(_itemKinds.Panel, Dock.Top); dock.Children.Add(_itemKinds.Panel);
-        _addItem = new Button { Content = L.T("Add item"), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false };
+        _addItem = new Button { Content = L.T("Add item"), Margin = new Thickness(0, 8, 0, 0), IsEnabled = false };
         _addItem.Click += (_, _) => AddItems();
-        DockPanel.SetDock(_addItem, Dock.Bottom); dock.Children.Add(_addItem);
+        _fixGestures = new Button { Margin = new Thickness(8, 8, 0, 0), Visibility = Visibility.Collapsed,
+            ToolTip = L.T("An earlier editor added gestures as items. Used in game, such an item plays a broken effect. This removes those items and learns their gestures instead.") };
+        _fixGestures.Click += (_, _) => { _repairGestures = !_repairGestures; UpdateState(); };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(_addItem); actions.Children.Add(_fixGestures);
+        DockPanel.SetDock(actions, Dock.Bottom); dock.Children.Add(actions);
         _itemCount.Margin = new Thickness(2, 8, 0, 0); DockPanel.SetDock(_itemCount, Dock.Bottom); dock.Children.Add(_itemCount);
         var host = new Grid();
         ConfigureList(_itemList, SaveEditorXaml.ItemTemplate());
@@ -192,7 +197,7 @@ public sealed partial class SaveEditorWindow
         VirtualizingPanel.SetScrollUnit(list, ScrollUnit.Pixel);
         list.GroupStyle.Add(new GroupStyle { HeaderTemplate = SaveEditorXaml.GroupHeaderTemplate() });
     }
-    private static readonly string?[] ItemFilters = { null, "goods", "right", "left", "armor", "accessory", "gem", "rune", "key" };
+    private static readonly string?[] ItemFilters = { null, "goods", "right", "left", "armor", "accessory", "gem", "rune", "key", ItemRow.GestureKind };
     private void BindItems()
     {
         _itemList.ItemsSource = null;
@@ -241,7 +246,7 @@ public sealed partial class SaveEditorWindow
     }
 
     // ---- Progress --------------------------------------------------------------------------------------------
-    private static readonly string[] FlagKinds = { "boss", "lamp", "ending", GestureKind };
+    private static readonly string[] FlagKinds = { "boss", "lamp", "ending" };
     private UIElement ProgressPage()
     {
         var dock = new DockPanel();
@@ -255,17 +260,14 @@ public sealed partial class SaveEditorWindow
         DockPanel.SetDock(moonLabel, Dock.Left); DockPanel.SetDock(_moon, Dock.Left);
         moonRow.Children.Add(moonLabel); moonRow.Children.Add(_moon); moonRow.Children.Add(moonNote);
         DockPanel.SetDock(moonRow, Dock.Top); dock.Children.Add(moonRow);
-        _flagKinds = new Segments(new[] { L.T("Bosses"), L.T("Lamps"), L.T("Endings"), L.T("Gestures") }, _ => { RefreshFlags(); UpdateState(); }, 6, 8);
+        _flagKinds = new Segments(new[] { L.T("Bosses"), L.T("Lamps"), L.T("Endings") }, _ => RefreshFlags(), 6, 8);
         _flagKinds.Select(0); _flagKinds.Panel.Margin = new Thickness(0, 0, 0, 10);
         DockPanel.SetDock(_flagKinds.Panel, Dock.Top); dock.Children.Add(_flagKinds.Panel);
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var setAll = LauncherPage.SmallButton(L.T("Set all"), Wpf.Ui.Controls.SymbolRegular.CheckmarkCircle24, (_, _) => SetFlags(true));
         var clearAll = LauncherPage.SmallButton(L.T("Clear all"), Wpf.Ui.Controls.SymbolRegular.DismissCircle24, (_, _) => SetFlags(false));
-        _fixGestures = new Button { Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed,
-            ToolTip = L.T("An earlier editor added gestures as items. Used in game, such an item plays a broken effect. This removes those items and learns their gestures instead.") };
-        _fixGestures.Click += (_, _) => { _repairGestures = !_repairGestures; UpdateState(); };
-        DockPanel.SetDock(clearAll, Dock.Right); DockPanel.SetDock(setAll, Dock.Right); DockPanel.SetDock(_fixGestures, Dock.Right);
-        bar.Children.Add(_fixGestures); bar.Children.Add(clearAll); bar.Children.Add(setAll);
+        DockPanel.SetDock(clearAll, Dock.Right); DockPanel.SetDock(setAll, Dock.Right);
+        bar.Children.Add(clearAll); bar.Children.Add(setAll);
         _flagNote.TextWrapping = TextWrapping.Wrap; bar.Children.Add(_flagNote);
         DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar);
         var host = new Grid();
@@ -291,7 +293,6 @@ public sealed partial class SaveEditorWindow
         {
             0 => L.T("This only changes the boss' defeated status in the game. The boss might not fully reset when using this menu."),
             1 => L.T("A lit lamp can be used for warping straight away."),
-            3 => L.T("A learned gesture is in the gesture menu from the next load. Gestures are never items."),
             _ => L.T("Endings you have checked off as \"seen\" will unlock the associated shop and messenger items if they exist. The options below will never trigger the game credits or take away your key items.")
         };
     }
