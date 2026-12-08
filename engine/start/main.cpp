@@ -336,6 +336,21 @@ int Main(std::vector<std::wstring> arguments) {
         SetEnv("DISABLE_VK_LAYER_VALVE_steam_fossilize_1", "1");
         Log("Vulkan: Steam's shader capture layer off for the game (DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1)");
     }
+    // AMD's switchable graphics layer hides every GPU but the one its profile picks. On laptops with an AMD processor
+    // and an NVIDIA GPU a broken profile left a Vulkan program with no graphics card at all (Supermedo ec6f5b3ca,
+    // their forum #927). The renderer ranks the GPUs itself (discrete first), so the game runs without the layer.
+    // The Vulkan loader turns the layer off whenever the variable exists, whatever its value, so a 0 the user set is
+    // taken out of the game's environment: DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1=0 loads the layer as before. Any
+    // other value the user set is left as it is.
+    if (const auto layer = Env("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1"); layer && *layer == "0") {
+        UnsetEnv("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1");
+        Log("Vulkan: AMD's switchable graphics layer left on (DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1=0)");
+    } else if (layer)
+        Log("Vulkan: AMD's switchable graphics layer left as set (DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1=%s)", layer->c_str());
+    else {
+        SetEnv("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "1");
+        Log("Vulkan: AMD's switchable graphics layer off for the game (DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1=1)");
+    }
     if (!Env("BB_CONFIG")) SetEnv("BB_CONFIG", Utf8(data / "bbport.ini"));
     const fs::path config = Path(*Env("BB_CONFIG"));
     const auto settings = ReadSettings(config);
