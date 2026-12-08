@@ -1276,13 +1276,13 @@ void Scheduler::SubmitAsync(SubmitInfo& info) {
     // Goes out once the commands handed over before it are recorded (an ordered task: in order
     // with the other submissions and after the copies and signals queued before it).
     RecordOrdered([this, submitted = batch, info = std::move(info), signal_value,
-                   front_work = std::move(front_work)]() mutable {
+                   ahead = std::move(front_work)]() mutable {
         BbCopy::WaitAsync();
         std::array<vk::CommandBuffer, MaxSegments + 1> cmdbufs;
         u32 num_cmdbufs = 0;
         // BB_FRONT_UPLOADS: ahead of the segments (recorded here, after the copy threads).
-        if (!front_work.Empty()) {
-            cmdbufs[num_cmdbufs++] = RecordFront(front_work);
+        if (!ahead.Empty()) {
+            cmdbufs[num_cmdbufs++] = RecordFront(ahead);
         }
         const u32 first_segment = num_cmdbufs;
         for (u32 i = 0; i < MaxSegments; ++i) {

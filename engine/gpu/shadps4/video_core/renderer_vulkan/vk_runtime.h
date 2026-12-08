@@ -4,13 +4,12 @@
 #pragma once
 
 #include <optional>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 #include "common/types.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderer_vulkan/vk_barrier_tracker.h"
 #include "video_core/renderer_vulkan/vk_staging_buffer_pool.h"
+#include "video_core/renderer_vulkan/written_ranges.h"
 #include "video_core/texture_cache/image.h"
 #include "video_core/texture_cache/types.h"
 
@@ -177,15 +176,10 @@ private:
         u32 flushes = 0;       ///< barriers before it was seen (a binding never accessed ends it)
     };
     std::optional<AliasedAccess> aliased;
-    /// bbport BB_FRONT_UPLOADS: buffer ranges written by commands recorded in the submission of
-    /// written_tick (WrittenThisSubmission), by buffer; past WrittenMax ranges every range counts
-    /// as written until the next submission.
-    void NoteWritten(u64 resource, u64 start, u64 end);
-    static constexpr size_t WrittenMax = 8192;
+    /// bbport BB_FRONT_UPLOADS: buffer ranges written by commands recorded in the open
+    /// submission (WrittenThisSubmission; written_ranges.h).
     bool track_written = false; ///< Scheduler::FrontUploads()
-    u64 written_tick = 0;
-    size_t written_count = 0;
-    std::unordered_map<u64, std::vector<std::pair<u64, u64>>> written_ranges;
+    WrittenRanges written_ranges;
     /// BB_FRONT_VERIFY=1: images uploaded ahead in the submission of front_tick, by image uid,
     /// until their first Transit.
     void FrontVerifyTransit(VideoCore::Image& image);

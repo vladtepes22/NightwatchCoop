@@ -158,6 +158,10 @@ public:
     /// `source_kind`, when given, says where the data comes from (front_upload_rule.h).
     [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferForImage(
         VAddr device_addr, u32 size, Vulkan::FrontUpload::Source* source_kind = nullptr);
+    /// bbport BB_FRONT_UPLOADS: whether a GPU write to the guest range was noted in the open
+    /// submission (the write ticks, by guest address: in place through the arena or a guest chunk
+    /// buffer alike).
+    [[nodiscard]] bool GuestWrittenInSubmission(VAddr addr, u64 size) const;
     /// bbport: advances whenever residency changes (blocks moved between in place and VRAM,
     /// evicted, restored): a binding obtained before such a change may name the old place.
     static u64 ResidencyStamp() noexcept {

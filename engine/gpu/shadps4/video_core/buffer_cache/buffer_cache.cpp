@@ -1401,6 +1401,12 @@ bool BufferCache::IsRegionGpuWrittenTracked(VAddr addr, size_t size) {
     return memory_tracker->IsRegionGpuModified(addr, size);
 }
 
+bool BufferCache::GuestWrittenInSubmission(VAddr addr, u64 size) const {
+    // Writes are noted at the tick the open submission will signal (CurrentTick): a write noted
+    // in it compares equal.
+    return WriteTicks().Newest(addr, size) >= scheduler.CurrentTick();
+}
+
 bool BufferCache::IsRegionGpuModified(VAddr addr, size_t size) {
     if (memory_tracker->IsRegionGpuModified(addr, size)) {
         return true;

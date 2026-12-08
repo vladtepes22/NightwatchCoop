@@ -1884,6 +1884,10 @@ void TextureCache::RefreshImage(Image& image) {
                 image.info.guest_address, image.info.guest_size);
             front_in.written_this_submission =
                 runtime.WrittenThisSubmission(in_buffer, in_offset, image.info.guest_size);
+            // By guest address too: the in-place arena and the guest chunk buffer map the same
+            // memory, and the written ranges above are by buffer.
+            front_in.guest_written_this_submission = buffer_cache.GuestWrittenInSubmission(
+                image.info.guest_address, image.info.guest_size);
             if (Vulkan::Runtime::FrontVerify() && !front_in.written_this_submission &&
                 runtime.IsBufferAccessed(in_buffer, in_offset, image.info.guest_size)) {
                 std::printf("Front uploads verify: image %#llx: the barrier tracker has a write "

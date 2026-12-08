@@ -123,43 +123,9 @@ bool Runtime::FrontVerify() {
     return on;
 }
 
-void Runtime::NoteWritten(u64 resource, u64 start, u64 end) {
-    if (const u64 tick = scheduler.CurrentTick(); tick != written_tick) {
-        written_ranges.clear();
-        written_count = 0;
-        written_tick = tick;
-    }
-    if (written_count > WrittenMax) {
-        return; // everything counts as written (WrittenThisSubmission)
-    }
-    ++written_count;
-    auto& ranges = written_ranges[resource];
-    // Writes often continue the last one (ring allocations, consecutive copies).
-    if (!ranges.empty() && ranges.back().second == start) {
-        ranges.back().second = end;
-        return;
-    }
-    ranges.emplace_back(start, end);
-}
-
 bool Runtime::WrittenThisSubmission(const VideoCore::Buffer* handle, u64 offset, u64 size) {
-    if (!track_written || scheduler.CurrentTick() != written_tick) {
-        return false; // nothing written since the submission began
-    }
-    if (written_count > WrittenMax) {
-        return true;
-    }
-    const auto it = written_ranges.find(reinterpret_cast<u64>(handle));
-    if (it == written_ranges.end()) {
-        return false;
-    }
-    const u64 end = offset + size;
-    for (const auto& [start, stop] : it->second) {
-        if (start < end && offset < stop) {
-            return true;
-        }
-    }
-    return false;
+    return track_written && written_ranges.Written(reinterpret_cast<u64>(handle), offset,
+                                                   offset + size, scheduler.CurrentTick());
 }
 
 void Runtime::FrontVerifyTransit(VideoCore::Image& image) {
@@ -1042,7 +1008,8 @@ void Runtime::AccessBuffer(const VideoCore::Buffer* handle, u64 offset, u64 size
     if (src_access & WRITE_MASK) {
         insert(Access::Write);
         if (track_written) {
-            NoteWritten(range.resource, offset, offset + size); // BB_FRONT_UPLOADS
+            // BB_FRONT_UPLOADS
+            written_ranges.Note(range.resource, offset, offset + size, scheduler.CurrentTick());
         }
         if (live_watches != 0) {
             for (auto& watch : buffer_watches) {
