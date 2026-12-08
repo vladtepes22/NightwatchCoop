@@ -1,17 +1,23 @@
 // SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "bbport_platform.h"
 #include "bbport_toggles.h"
 #include <algorithm>
 #include <bit>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+#include <vk_mem_alloc.h>
 
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "common/types.h"
 #include "core/devtools/widget/gpu_memory.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
+#include "video_core/renderer_vulkan/staging_prewarm.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 
@@ -24,10 +30,10 @@ namespace {
 // bbport: staging memory is populated (allocated and cleared) by the kernel on first CPU access,
 // ~2 ms per 16 MiB block. Streaming bursts a few seconds apart re-created the blocks trimmed
 // in between and copies into them ran at 0.3 GB/s (stutter). Blocks now live 30 s idle, the
-// upload ring keeps BB_STAGING_KEEP_MB (512) and is populated at startup.
+// upload ring keeps BB_STAGING_KEEP_MB (512); how much of the rings is made and populated at
+// startup: staging_prewarm.h.
 constexpr u64 RING_IDLE_FRAMES = 3000;
 constexpr u64 LARGE_IDLE_FRAMES = 3000;
-constexpr u64 PREWARM_BLOCKS = 8;
 constexpr u64 LARGE_MIN_GRANULARITY = 64_KB;
 constexpr u64 BLOCK_SIZE = 16_MB;
 
@@ -42,8 +48,38 @@ StagingBufferPool::StagingBufferPool(const Instance& instance_, Scheduler& sched
     : instance{instance_}, scheduler{scheduler_} {
     const char* env = std::getenv("BB_STAGING_KEEP_MB");
     keep_blocks = (env ? std::strtoull(env, nullptr, 10) : 512) * 1_MB / BLOCK_SIZE;
+    // bbport (Supermedo 4c59e6304): how much of the rings is made here, by the machine and what
+    // is free now (staging_prewarm.h). BB_STAGING_PREWARM_MB=128 and BB_STAGING_PREWARM_VRAM_MB=0:
+    // as before.
+    StagingPrewarm::Machine machine{};
+    machine.vram_bytes = instance.GetDeviceLocalMemory();
+    machine.integrated = instance.IsIntegrated();
+    const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+    vmaGetMemoryProperties(instance.GetAllocator(), &memory);
+    for (u32 i = 0; memory && i < memory->memoryHeapCount; ++i) {
+        const VkMemoryHeap& heap = memory->memoryHeaps[i];
+        if (!(heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) {
+            machine.host_heap_bytes = std::max<u64>(machine.host_heap_bytes, heap.size);
+        }
+    }
+    if (BbPlatform::Memory ram{}; BbPlatform::GetMemory(ram)) {
+        machine.free_ram_bytes = ram.free_phys;
+    }
+    if (instance.CanReportMemoryUsage()) {
+        const u64 budget = instance.GetDeviceMemoryBudgetNow();
+        const u64 usage = instance.GetDeviceMemoryUsage();
+        machine.free_vram_bytes = budget > usage ? budget - usage : 0;
+    }
+    const auto size_env = [](const char* name) -> long long {
+        const char* value = std::getenv(name);
+        return value && *value ? std::strtoll(value, nullptr, 10) : -1;
+    };
+    const StagingPrewarm::Blocks ahead =
+        StagingPrewarm::Choose(machine, keep_blocks, size_env("BB_STAGING_PREWARM_MB"),
+                               size_env("BB_STAGING_PREWARM_VRAM_MB"));
+    const auto start = std::chrono::steady_clock::now();
     Ring& ring = rings[u32(MemoryType::HostUncached)];
-    for (u64 i = 0; i < PREWARM_BLOCKS; ++i) {
+    for (u64 i = 0; i < ahead.host; ++i) {
         auto& block = ring.blocks.emplace_back(Block{
             .buffer = std::make_unique<VideoCore::StreamBuffer>(
                 instance, scheduler, MemoryType::HostUncached, BLOCK_SIZE),
@@ -53,6 +89,28 @@ StagingBufferPool::StagingBufferPool(const Instance& instance_, Scheduler& sched
             std::memset(block.buffer->mapped_data.data(), 0, block.buffer->mapped_data.size());
         }
     }
+    Ring& vram_ring = rings[u32(MemoryType::DeviceLocal)];
+    for (u64 i = 0; i < ahead.vram; ++i) {
+        vram_ring.blocks.emplace_back(Block{
+            .buffer = std::make_unique<VideoCore::StreamBuffer>(
+                instance, scheduler, MemoryType::DeviceLocal, BLOCK_SIZE),
+            .last_used_frame = frame,
+        });
+    }
+    for (size_t i = 0; i < NUM_TYPES; ++i) {
+        ring_peaks[i] = rings[i].blocks.size();
+    }
+    const auto free_mib = [](u64 bytes) {
+        return bytes == StagingPrewarm::Unknown ? -1ll : static_cast<long long>(bytes >> 20);
+    };
+    std::printf("Staging: %llu MiB upload ring and %llu MiB video memory scratch made at startup in "
+                "%.0f ms (free: %lld MiB RAM, %lld MiB VRAM budget; BB_STAGING_PREWARM_MB, "
+                "BB_STAGING_PREWARM_VRAM_MB)\n",
+                static_cast<unsigned long long>(ahead.host * BLOCK_SIZE >> 20),
+                static_cast<unsigned long long>(ahead.vram * BLOCK_SIZE >> 20),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                    .count(),
+                free_mib(machine.free_ram_bytes), free_mib(machine.free_vram_bytes));
 }
 
 StagingBufferPool::~StagingBufferPool() = default;
@@ -82,6 +140,7 @@ StagingBufferRef StagingBufferPool::RequestFromRing(Ring& ring, u64 size, u64 al
     }
 
     if (!best) {
+        const auto start = std::chrono::steady_clock::now();
         best = &ring.blocks.emplace_back(Block{
             .buffer =
                 std::make_unique<VideoCore::StreamBuffer>(instance, scheduler, type, BLOCK_SIZE),
@@ -89,6 +148,20 @@ StagingBufferRef StagingBufferPool::RequestFromRing(Ring& ring, u64 size, u64 al
         });
         ring.current = ring.blocks.size() - 1;
         best_offset = *best->buffer->Reserve(size, alignment, false);
+        // bbport: a ring that grows past its largest size so far says so (only at a new peak,
+        // never per frame): how big the rings get on this PC and what the driver took for the
+        // block (a host block is populated at its first write besides; staging_prewarm.h).
+        u64& peak = ring_peaks[u32(type)];
+        if (ring.blocks.size() > peak) {
+            peak = ring.blocks.size();
+            static constexpr std::array<const char*, NUM_TYPES> names = {
+                "video memory scratch", "upload ring", "cached host ring"};
+            std::printf("Staging: %s grew to %llu MiB in play (block made in %.1f ms)\n",
+                        names[u32(type)], static_cast<unsigned long long>(peak * BLOCK_SIZE >> 20),
+                        std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - start)
+                            .count());
+        }
     }
 
     auto& buffer = *best->buffer;

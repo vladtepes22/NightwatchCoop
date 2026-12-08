@@ -872,6 +872,13 @@ target_compile_options(view-clamp-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME view-clamp-test COMMAND view-clamp-test)
 add_dependencies(seamless-tests view-clamp-test)
 
+# How much of the staging rings is made at startup (renderer_vulkan/staging_prewarm.h; Supermedo 4c59e6304).
+add_executable(staging-prewarm-test EXCLUDE_FROM_ALL ../tests/test_staging_prewarm.cpp)
+target_include_directories(staging-prewarm-test PRIVATE ..)
+target_compile_options(staging-prewarm-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME staging-prewarm-test COMMAND staging-prewarm-test)
+add_dependencies(seamless-tests staging-prewarm-test)
+
 # Which cards demote idle VRAM copies with room in VRAM (buffer_cache/vram_idle_rule.h; visy 0.8.2).
 add_executable(vram-idle-rule-test EXCLUDE_FROM_ALL ../tests/test_vram_idle_rule.cpp)
 target_include_directories(vram-idle-rule-test PRIVATE ..)

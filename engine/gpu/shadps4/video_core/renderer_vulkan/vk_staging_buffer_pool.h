@@ -83,6 +83,7 @@ private:
 
     std::array<Ring, NUM_TYPES> rings;
     u64 keep_blocks = 0; ///< bbport: ring blocks never trimmed
+    std::array<u64, NUM_TYPES> ring_peaks{}; ///< bbport: most blocks each ring has had
     std::array<std::vector<LargeBuffer>, NUM_TYPES> large_caches;
     u64 frame = 0;
 };
