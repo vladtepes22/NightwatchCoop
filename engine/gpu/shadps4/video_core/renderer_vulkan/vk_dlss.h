@@ -30,6 +30,13 @@ public:
     /// False when DLSS cannot run; Problem() says why.
     bool Record(const Fsr4Upscaler::Frame& frame);
 
+    /// bbport (BB_UPSCALER_PREPARE, after Supermedo 4c59e6304): makes the feature for a frame of
+    /// this size ahead of the first Record, into `cmdbuf` (the open one, outside a render pass).
+    /// `preset` is a BbSettings::Preset, as Frame::preset; `hdr`: a float colour input. 1: made
+    /// now, 0: already there, -1: it could not (Problem() says; Record retries).
+    int Prepare(vk::CommandBuffer cmdbuf, u32 render_width, u32 render_height, u32 out_width,
+                u32 out_height, bool hdr, int preset);
+
     [[nodiscard]] const char* Problem() const noexcept;
     [[nodiscard]] bool Fatal() const noexcept;
 

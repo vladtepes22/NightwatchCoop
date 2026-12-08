@@ -11,6 +11,7 @@
 #include "engine/loading.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -58,6 +59,13 @@ bool SwitchOn(const char* name) {
 bool OptIn(const char* name) {
     const char* v = std::getenv(name);
     return v && v[0] == '1';
+}
+/// BB_UPSCALER_PREPARE=0: the upscaler as before Supermedo 4c59e6304's two changes: the GPU wait at
+/// every creation of its images (EnsureResources), and no early creation on a menu frame
+/// (PrepareScaled). Read once.
+bool UpscalerPrepareOn() {
+    static const bool on = SwitchOn("BB_UPSCALER_PREPARE");
+    return on;
 }
 /// A load ending or a respawn (BbSettings::history_cuts) drops the upscaler's history.
 bool HistoryCutOn() {
@@ -633,8 +641,14 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
         return true;
     }
     const auto device = instance.GetDevice();
-    // FSR 4 owns no portable FSR 3 context, but its images can still be in flight.
-    scheduler.Finish();
+    // FSR 4 owns no portable FSR 3 context, but its images can still be in flight. bbport: not
+    // the first time: nothing of ours is in use then (the FSR 3 context creation does not submit
+    // on the queue), and the wait stood behind the uploads of the load that just ended, in the
+    // first frame of the world. Every later creation (a size or upscaler change) still waits.
+    // BB_UPSCALER_PREPARE=0: the wait every time, as before (after Supermedo 4c59e6304).
+    if (resources_made || !UpscalerPrepareOn()) {
+        scheduler.Finish();
+    }
     resources_ready = false;
     if (context) {
         ffxVkPortableUpscaleContextDestroy(context);
@@ -783,6 +797,7 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
     mask_ready = false;
     reset = true;
     resources_ready = true;
+    resources_made = true;
     resources_fsr4 = use_fsr4;
     resources_taa = use_taa;
     if (use_taa) {
@@ -2220,6 +2235,49 @@ void TemporalUpscaler::PrepareUiDepth(VideoCore::ImageId depth_id) {
     });
 }
 
+// bbport: the first scaled world frame made the upscaler's images and the DLSS feature (a hitch
+// of 100 ms and more with DLSS: the feature alone ~40 ms in nvngx_dlss). A menu or loading frame
+// (RunUiOnly with no world) makes them instead, once, for the size the first world frame asks
+// for (SceneSize: the game's render size once a camera reported it, BB_RENDER_RES before), with
+// the settings its Record would use (LDR input). A wrong guess costs only the re-creation
+// that frame would have made anyway (EnsureResources / the DLSS key compare). The log line:
+//   Upscaler: <w>x<h> -> <ow>x<oh> images[ and DLSS feature] made ahead on a menu frame in <ms> ms
+// BB_UPSCALER_PREPARE=0: not made ahead (after Supermedo 4c59e6304 PrepareScaled).
+void TemporalUpscaler::PrepareScaled() {
+    if (scaled_prepared || !UpscalerPrepareOn() || !Scaled() || !Active() || failed ||
+        HdrChannel::Native16() || BbSettings::Get().upscaler == BbSettings::UpscalerTaa) {
+        return;
+    }
+    scaled_prepared = true;
+    auto size = camera_motion.RenderSize();
+    u32 w = size[0], h = size[1];
+    if (w == 0 || h == 0) {
+        w = render_width;
+        h = render_height;
+    }
+    const u32 ow = target_width, oh = target_height;
+    if (w == 0 || h == 0 || w > ow || h > oh) {
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    if (!EnsureResources(w, h, ow, oh, false)) {
+        return;
+    }
+    const char* made = "";
+    if (UseFsr4() && BbSettings::Get().upscaler == BbSettings::UpscalerDlss && dlss) {
+        scheduler.EndRendering();
+        const int result = dlss->Prepare(scheduler.CommandBuffer(), w, h, ow, oh, false,
+                                         BbSettings::ModelPreset(applied_preset));
+        made = result > 0 ? " and DLSS feature"
+               : result < 0 ? " (DLSS feature failed; the first world frame retries)" : "";
+    }
+    std::printf("Upscaler: %ux%u -> %ux%u images%s made ahead on a menu frame in %.1f ms
+", w, h,
+                ow, oh, made,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                    .count());
+}
+
 void TemporalUpscaler::RunUiOnly(VideoCore::ImageId color_id, VideoCore::ImageId depth_id,
                                  bool world) {
     if (auto* profiler = GpuProfiler::Get()) {
@@ -2366,6 +2424,11 @@ void TemporalUpscaler::RunUiOnly(VideoCore::ImageId color_id, VideoCore::ImageId
     done_this_frame = ui_phase = true;
     ui_color = color_id;
     ui_depth = depth_id;
+    // bbport: a frame with no world (title, menus, loading) makes the scaled path's images and
+    // the DLSS feature ahead, once (BB_UPSCALER_PREPARE=0: not; after Supermedo 4c59e6304).
+    if (!world) {
+        PrepareScaled();
+    }
 }
 
 void TemporalUpscaler::RunScaled() {

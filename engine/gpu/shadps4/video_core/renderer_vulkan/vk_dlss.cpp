@@ -451,17 +451,9 @@ struct DlssUpscaler::Impl {
         return text;
     }
 
-    bool Record(const Fsr4Upscaler::Frame& f) {
-        if (!available) {
-            return false;
-        }
-        // bbport: a scene at the output size (a native scene) is DLAA, whatever the preset.
-        const bool native = f.render_width == f.output.width && f.render_height == f.output.height;
-        const int quality = native ? int(Dlaa) : Quality(f.preset);
-        const Key wanted{f.render_width, f.render_height, f.output.width, f.output.height,
-                         quality, IsFloatFormat(f.color.format),
-                         DlssPreset(quality, turing_or_ampere),
-                         BbSettings::Get().dlss_auto_exposure.load(std::memory_order_relaxed)};
+    /// bbport: the feature for `wanted`, made into `cmdbuf` when there is none or it differs.
+    /// `made` is set when one was created. False: creation failed (Fail() has said why).
+    bool EnsureFeature(const Key& wanted, vk::CommandBuffer cmdbuf, bool& made) {
         if (!feature || !(wanted == key)) {
             if (feature) {
                 // bbport: the earlier submissions may still use the feature's resources; the open
@@ -497,14 +489,14 @@ struct DlssUpscaler::Impl {
             const unsigned preset = wanted.preset;
             SetPreset(params, preset);
             const auto lock = QueueLock();
-            NgxResult r = create_feature(VkDevice(instance.GetDevice()), VkCommandBuffer(f.cmdbuf),
+            NgxResult r = create_feature(VkDevice(instance.GetDevice()), VkCommandBuffer(cmdbuf),
                                          kFeatureSuperSampling, params, &feature);
             if ((Failed(r) || !feature) && preset != 0) {
                 std::printf("DLSS: preset %c refused (%#x); the DLL's default\n", char('A' + preset - 1), r);
                 feature = nullptr;
                 applied_preset = 0;
                 SetPreset(params, 0);
-                r = create_feature(VkDevice(instance.GetDevice()), VkCommandBuffer(f.cmdbuf),
+                r = create_feature(VkDevice(instance.GetDevice()), VkCommandBuffer(cmdbuf),
                                    kFeatureSuperSampling, params, &feature);
             } else if (!Failed(r) && feature) {
                 applied_preset = preset;
@@ -524,6 +516,43 @@ struct DlssUpscaler::Impl {
                         applied_preset ? std::string(1, char('A' + applied_preset - 1)).c_str() : "default",
                         !auto_preset ? "" : turing_or_ampere ? " (auto, RTX 20/30: K)" : " (auto)");
             std::putchar(10);
+            made = true;
+        }
+        return true;
+    }
+
+    /// bbport: the feature made ahead (UpscalerPrepare): what Record would ask for a frame of this
+    /// size (`hdr`: a float colour input) with `preset` (BbSettings::Preset). The same key as that
+    /// frame's, so a right guess is found by it; a wrong one is replaced there as any change is.
+    int Prepare(vk::CommandBuffer cmdbuf, u32 w, u32 h, u32 ow, u32 oh, bool hdr, int preset) {
+        if (!available) {
+            return -1;
+        }
+        const bool native = w == ow && h == oh;
+        const int quality = native ? int(Dlaa) : Quality(preset);
+        const Key wanted{w, h, ow, oh, quality, hdr, DlssPreset(quality, turing_or_ampere),
+                         BbSettings::Get().dlss_auto_exposure.load(std::memory_order_relaxed)};
+        bool made = false;
+        if (!EnsureFeature(wanted, cmdbuf, made)) {
+            return -1;
+        }
+        return made ? 1 : 0;
+    }
+
+    bool Record(const Fsr4Upscaler::Frame& f) {
+        if (!available) {
+            return false;
+        }
+        // bbport: a scene at the output size (a native scene) is DLAA, whatever the preset.
+        const bool native = f.render_width == f.output.width && f.render_height == f.output.height;
+        const int quality = native ? int(Dlaa) : Quality(f.preset);
+        const Key wanted{f.render_width, f.render_height, f.output.width, f.output.height,
+                         quality, IsFloatFormat(f.color.format),
+                         DlssPreset(quality, turing_or_ampere),
+                         BbSettings::Get().dlss_auto_exposure.load(std::memory_order_relaxed)};
+        bool made = false;
+        if (!EnsureFeature(wanted, f.cmdbuf, made)) {
+            return false;
         }
         ResourceVk color = Resource(f.color, vk::ImageAspectFlagBits::eColor, false);
         ResourceVk depth = Resource(f.depth, vk::ImageAspectFlagBits::eDepth, false);
@@ -595,6 +624,11 @@ DlssUpscaler::~DlssUpscaler() = default;
 
 bool DlssUpscaler::Available() const noexcept {
     return impl->available;
+}
+
+int DlssUpscaler::Prepare(vk::CommandBuffer cmdbuf, u32 render_width, u32 render_height,
+                          u32 out_width, u32 out_height, bool hdr, int preset) {
+    return impl->Prepare(cmdbuf, render_width, render_height, out_width, out_height, hdr, preset);
 }
 
 bool DlssUpscaler::Record(const Fsr4Upscaler::Frame& frame) {

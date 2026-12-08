@@ -192,6 +192,9 @@ private:
     void RunScaled();
     /// world: this frame drew the 3D world into `color` (its whole image is copied).
     void RunUiOnly(VideoCore::ImageId color, VideoCore::ImageId depth, bool world);
+    /// bbport (BB_UPSCALER_PREPARE, after Supermedo 4c59e6304): the scaled path's images and the
+    /// DLSS feature made on a menu frame, once, so the first world frame does not make them.
+    void PrepareScaled();
     void BlackBars(vk::Image target, vk::ImageLayout layout, u32 w, u32 h);
     void EnsureUiResources(u32 width, u32 height, vk::Format color, vk::Format depth);
     void PrepareUiDepth(VideoCore::ImageId depth);
@@ -361,6 +364,8 @@ private:
     /// context is new; kept by it for the dispatches that follow.
     void ApplyFsr3Tuning();
     bool resources_ready = false; ///< images below match width/height/out size
+    bool resources_made = false;  ///< bbport: resources were ready once (EnsureResources waits)
+    bool scaled_prepared = false; ///< bbport: PrepareScaled ran (once)
     bool resources_fsr4 = false;  ///< made for FSR 4 (no FSR 3 context)
     bool resources_taa = false;
     std::unique_ptr<Fsr4Upscaler> fsr4;
