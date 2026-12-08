@@ -2249,12 +2249,7 @@ void TemporalUpscaler::PrepareScaled() {
         return;
     }
     scaled_prepared = true;
-    auto size = camera_motion.RenderSize();
-    u32 w = size[0], h = size[1];
-    if (w == 0 || h == 0) {
-        w = render_width;
-        h = render_height;
-    }
+    const auto [w, h] = SceneSize(~0u, ~0u);
     const u32 ow = target_width, oh = target_height;
     if (w == 0 || h == 0 || w > ow || h > oh) {
         return;
@@ -2271,8 +2266,7 @@ void TemporalUpscaler::PrepareScaled() {
         made = result > 0 ? " and DLSS feature"
                : result < 0 ? " (DLSS feature failed; the first world frame retries)" : "";
     }
-    std::printf("Upscaler: %ux%u -> %ux%u images%s made ahead on a menu frame in %.1f ms
-", w, h,
+    std::printf("Upscaler: %ux%u -> %ux%u images%s made ahead on a menu frame in %.1f ms\n", w, h,
                 ow, oh, made,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
                     .count());
