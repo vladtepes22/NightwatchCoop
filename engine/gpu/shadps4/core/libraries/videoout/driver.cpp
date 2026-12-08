@@ -1180,6 +1180,20 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
     Common::SetCurrentThreadName("shadPS4:PresentThread");
     Common::SetCurrentThreadRealtime(vblank_period);
+#ifdef _WIN32
+    // bbport (Supermedo 00092ba66 PresentThread): SetCurrentThreadRealtime does nothing on
+    // Windows, so the thread that times the flips ran at normal priority beside the game's busy
+    // threads and could wake milliseconds late for a frame's time (a late flip, then a short
+    // frame). Raised to highest, not time-critical as theirs: the audio device thread stays above
+    // it and the game's audio threads level with it. It only times flips (the presenting runs on
+    // bb:Present) and blocks between them; its spins are LanternPacing's, at most an eighth of a
+    // vblank and 1.5 ms, and a prompt wake-up shortens them. With BB_PRESENT_THREAD=0 it presents
+    // too, so it keeps normal priority. BB_PRESENT_PRIORITY=0: as before.
+    if (separate_swap && EmulatorSettingsImpl::Flag("BB_PRESENT_PRIORITY", true)) {
+        Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
+        std::printf("VideoOut: present thread at high priority (BB_PRESENT_PRIORITY=0: normal)\n");
+    }
+#endif
 
     Common::AccurateTimer timer{vblank_period};
 
