@@ -53,14 +53,18 @@ public:
                    const VideoCore::Buffer* out_buffer, u64 out_offset, bool extent_only = false);
 
     /// `first_level` (texture_quality): levels before it are not detiled; the linear output
-    /// starts at that level. `info` is the whole texture's description.
+    /// starts at that level. `info` is the whole texture's description. `front`
+    /// (BB_FRONT_UPLOADS): recorded into the command buffer ahead of the submission's
+    /// (Scheduler::RecordFrontStaging / RecordFrontCompute), the tiled data copied to VRAM first.
     std::pair<const Buffer*, u64> DetileImage(const VideoCore::Buffer* in_buffer, u64 in_offset,
-                                              const ImageInfo& info, u32 first_level = 0);
+                                              const ImageInfo& info, u32 first_level = 0,
+                                              bool front = false);
 
 private:
     void RecordTilingDispatch(vk::Pipeline pipeline, const vk::DescriptorBufferInfo& tiled,
                               const vk::DescriptorBufferInfo& linear,
-                              const vk::DescriptorBufferInfo& params, u32 dim_x);
+                              const vk::DescriptorBufferInfo& params, u32 dim_x,
+                              bool front = false);
 
     vk::Pipeline GetTilingPipeline(const ImageInfo& info, bool is_tiler);
 

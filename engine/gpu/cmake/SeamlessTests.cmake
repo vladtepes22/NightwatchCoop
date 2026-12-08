@@ -879,6 +879,14 @@ target_compile_options(staging-prewarm-test PRIVATE -UNDEBUG -Wall -Wextra -Werr
 add_test(NAME staging-prewarm-test COMMAND staging-prewarm-test)
 add_dependencies(seamless-tests staging-prewarm-test)
 
+# Which texture uploads go ahead of the frame's commands (renderer_vulkan/front_upload_rule.h,
+# BB_FRONT_UPLOADS; after Supermedo 4c59e6304).
+add_executable(front-upload-rule-test EXCLUDE_FROM_ALL ../tests/test_front_upload_rule.cpp)
+target_include_directories(front-upload-rule-test PRIVATE ..)
+target_compile_options(front-upload-rule-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME front-upload-rule-test COMMAND front-upload-rule-test)
+add_dependencies(seamless-tests front-upload-rule-test)
+
 # Which cards demote idle VRAM copies with room in VRAM (buffer_cache/vram_idle_rule.h; visy 0.8.2).
 add_executable(vram-idle-rule-test EXCLUDE_FROM_ALL ../tests/test_vram_idle_rule.cpp)
 target_include_directories(vram-idle-rule-test PRIVATE ..)

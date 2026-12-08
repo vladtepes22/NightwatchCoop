@@ -1299,7 +1299,13 @@ u32 BufferCache::PrefetchBinding(VAddr device_addr, u32 size) const noexcept {
     return lines + memory_tracker->Prefetch(device_addr, size);
 }
 
-std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_addr, u32 size) {
+std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(
+    VAddr device_addr, u32 size, Vulkan::FrontUpload::Source* source_kind) {
+    // bbport BB_FRONT_UPLOADS: only the guest chunk and the CPU staging below are named; any
+    // other source is one the GPU may fill.
+    if (source_kind) {
+        *source_kind = Vulkan::FrontUpload::Source::Other;
+    }
     // bbport BB_GUEST_IN_PLACE: texture data is read by the GPU from the game's memory itself:
     // through the arena where it is bound in place, else (BB_CHUNK_TEXTURES) from its guest
     // memory chunk.
@@ -1320,7 +1326,10 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
         if (ChunkTextures() && !IsRegionGpuModified(device_addr, size)) {
             if (const auto source = GuestChunkSource(device_addr, size)) {
                 TraceBinding(device_addr, size, false, 6);
-                    return *source;
+                if (source_kind) {
+                    *source_kind = Vulkan::FrontUpload::Source::GuestChunk;
+                }
+                return *source;
             }
         }
     }
@@ -1352,6 +1361,10 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
     TraceBinding(device_addr, size, false, 9);
     const auto staging = staging_pool.Request(size, VideoCore::MemoryType::HostUncached,
                                               instance.StorageMinAlignment());
+    // Filled by the CPU, on the copy threads or below; a submission waits for the copies first.
+    if (source_kind) {
+        *source_kind = Vulkan::FrontUpload::Source::CpuStaging;
+    }
     if (!BbToggle::Disabled(BbToggle::DeferredUploads)) {
         // bbport: texture data is copied on the copy threads (streaming: 100+ MB per frame);
         // the upload reads the staging only after submission, which waits for the copies.

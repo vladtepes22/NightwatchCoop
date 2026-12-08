@@ -811,6 +811,25 @@ public:
     /// BB_RECORDER_TRACE=1: prints the most frequent CommandBuffer() callers every 2000 calls.
     static void TraceDirectRecording(void* caller);
 
+    /// bbport BB_FRONT_UPLOADS (after Supermedo 4c59e6304, a safe subset): the first upload of a
+    /// new texture goes into a command buffer submitted ahead of the submission's own command
+    /// buffers (SubmitExecution, SubmitAsync): the tiled data copied to VRAM, the detile
+    /// dispatches, one barrier, the image copies, all before the draws. In line each one ended
+    /// the render pass and waited at barriers between the draws, and the detile read host memory
+    /// over the bus. Which uploads may go ahead: front_upload_rule.h. BB_FRONT_UPLOADS=0: in
+    /// line, as before; =1: on any GPU; unset: on unless the GPU is small (integrated or under
+    /// 7 GiB, StagingPrewarm::IsSmallGpu).
+    [[nodiscard]] bool FrontUploads() const noexcept {
+        return front_uploads;
+    }
+    /// Records into the front command buffer (producer thread; the closures own what they use).
+    /// Staging copies run first, then the compute dispatches, then the image copies after the
+    /// barriers given (with their image layout transitions).
+    void RecordFrontStaging(std::function<void(vk::CommandBuffer)>&& func);
+    void RecordFrontCompute(std::function<void(vk::CommandBuffer)>&& func);
+    void RecordFrontCopy(std::span<const vk::ImageMemoryBarrier2> barriers,
+                         std::function<void(vk::CommandBuffer)>&& func);
+
     /// bbport: the recording side (current chunks, segments) is used by one thread at a time.
     /// A second thread inside it at once — or HandOver() entered from inside Record*() on the
     /// same thread (a fault handler) — is reported with both threads' names and this thread's
@@ -1206,6 +1225,22 @@ private:
 
     void SubmitExecution(SubmitInfo& info);
 
+    /// bbport BB_FRONT_UPLOADS: the work recorded for the front command buffer since the last
+    /// submission.
+    struct FrontWork {
+        std::vector<std::function<void(vk::CommandBuffer)>> staging;
+        std::vector<std::function<void(vk::CommandBuffer)>> compute;
+        std::vector<vk::ImageMemoryBarrier2> barriers;
+        std::vector<std::function<void(vk::CommandBuffer)>> copies;
+        [[nodiscard]] bool Empty() const noexcept {
+            return staging.empty() && compute.empty() && copies.empty();
+        }
+    };
+    /// Takes the front work of the submission being made (producer thread, at the submission).
+    FrontWork TakeFront();
+    /// Records and ends the front command buffer for `work` (front_pool; any one thread at a time).
+    vk::CommandBuffer RecordFront(FrontWork& work);
+
     void PriorityPendingOpsThread(std::stop_token stoken);
 
     /// bbport: the label a deferred signal writes (SignalAfterHostCopies), for
@@ -1273,6 +1308,14 @@ private:
     /// with the segments before it.
     bool direct_segment = false;
     std::unique_ptr<CommandPool> direct_pool; ///< used by the producer thread only
+    /// bbport BB_FRONT_UPLOADS: see FrontUploads().
+    bool front_uploads = false;
+    std::mutex front_mutex; ///< guards front
+    FrontWork front;
+    /// The front command buffers' pool: used by the submitting thread (producer, or the recording
+    /// thread running the ordered submission task), one at a time.
+    std::mutex front_pool_mutex;
+    std::unique_ptr<CommandPool> front_pool;
     u64 host_copies_issued = 0;
     std::atomic<u64> host_copies_done{0};
     /// Host copy sources by 64 KiB granule in a direct-mapped table: a slot is pending while its

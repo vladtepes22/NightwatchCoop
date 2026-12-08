@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <boost/container/small_vector.hpp>
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include "bbport_toggles.h"
 #include "video_core/buffer_cache/buffer.h"
@@ -109,6 +111,78 @@ Runtime::Runtime(const Instance& instance_, Scheduler& scheduler_)
     memory_barrier.dstStageMask = vk::PipelineStageFlagBits2::eAllCommands;
     memory_barrier.dstAccessMask =
         vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite;
+    // bbport BB_FRONT_UPLOADS: written ranges are noted only for the front uploads' checks.
+    track_written = scheduler.FrontUploads();
+}
+
+bool Runtime::FrontVerify() {
+    static const bool on = [] {
+        const char* env = std::getenv("BB_FRONT_VERIFY");
+        return env && env[0] == '1';
+    }();
+    return on;
+}
+
+void Runtime::NoteWritten(u64 resource, u64 start, u64 end) {
+    if (const u64 tick = scheduler.CurrentTick(); tick != written_tick) {
+        written_ranges.clear();
+        written_count = 0;
+        written_tick = tick;
+    }
+    if (written_count > WrittenMax) {
+        return; // everything counts as written (WrittenThisSubmission)
+    }
+    ++written_count;
+    auto& ranges = written_ranges[resource];
+    // Writes often continue the last one (ring allocations, consecutive copies).
+    if (!ranges.empty() && ranges.back().second == start) {
+        ranges.back().second = end;
+        return;
+    }
+    ranges.emplace_back(start, end);
+}
+
+bool Runtime::WrittenThisSubmission(const VideoCore::Buffer* handle, u64 offset, u64 size) {
+    if (!track_written || scheduler.CurrentTick() != written_tick) {
+        return false; // nothing written since the submission began
+    }
+    if (written_count > WrittenMax) {
+        return true;
+    }
+    const auto it = written_ranges.find(reinterpret_cast<u64>(handle));
+    if (it == written_ranges.end()) {
+        return false;
+    }
+    const u64 end = offset + size;
+    for (const auto& [start, stop] : it->second) {
+        if (start < end && offset < stop) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Runtime::FrontVerifyTransit(VideoCore::Image& image) {
+    if (front_images.empty() || front_tick != scheduler.CurrentTick()) {
+        front_images.clear();
+        return;
+    }
+    const auto it = std::ranges::find(front_images, image.image_uid);
+    if (it == front_images.end()) {
+        return;
+    }
+    front_images.erase(it);
+    const auto& state = image.backing->state;
+    if (!image.backing->subresource_states.empty() ||
+        state.layout != vk::ImageLayout::eTransferDstOptimal ||
+        state.access_mask != vk::AccessFlagBits2::eTransferWrite ||
+        state.pl_stage != vk::PipelineStageFlagBits2::eCopy) {
+        std::printf("Front uploads verify: image %#llx (%ux%u) changed state between its upload "
+                    "ahead and its first use (layout %s)\n",
+                    static_cast<unsigned long long>(image.info.guest_address),
+                    image.info.size.width, image.info.size.height,
+                    vk::to_string(state.layout).c_str());
+    }
 }
 
 void Runtime::TickFrame() {
@@ -262,6 +336,9 @@ bool Runtime::Transit(VideoCore::Image* image, vk::ImageLayout dst_layout,
                       vk::PipelineStageFlags2 dst_stage, vk::AccessFlags2 dst_access,
                       std::optional<VideoCore::SubresourceRange> subres_range) {
     BeforeImageAccess();
+    if (FrontVerify()) {
+        FrontVerifyTransit(*image); // BB_FRONT_VERIFY=1
+    }
     if (scene_targets) scene_targets->NativeAccess(*image, dst_access);
     constexpr vk::AccessFlags2 ImageWrites =
         vk::AccessFlagBits2::eShaderWrite | vk::AccessFlagBits2::eShaderStorageWrite |
@@ -333,6 +410,43 @@ void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
                      vk::AccessFlagBits2::eTransferRead);
     }
 
+    dst->flags &= ~VideoCore::ImageFlagBits::Dirty;
+}
+
+void Runtime::UploadImageFront(VideoCore::Image* dst, const VideoCore::Buffer* src,
+                               std::span<const vk::BufferImageCopy> upload_copies) {
+    // bbport BB_FRONT_UPLOADS (after Supermedo 4c59e6304 UploadImageFront): as UploadImage's
+    // Transit, but the barriers go into the front command buffer. Unlike Supermedo's, they keep
+    // the image's own source stage (all commands, from undefined): the image's memory may be one
+    // an image freed a moment ago used, as in line.
+    BeforeImageAccess();
+    if (scene_targets) scene_targets->NativeAccess(*dst, vk::AccessFlagBits2::eTransferWrite);
+    ++dst->write_seq;
+    VideoCore::Image::Barriers barriers;
+    dst->GetBarriers(barriers, vk::ImageLayout::eTransferDstOptimal,
+                     vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eCopy);
+    scheduler.RecordFrontCopy(
+        {barriers.data(), barriers.size()},
+        [src_handle = src->Handle(), image = dst->GetImage(),
+         regions = std::vector<vk::BufferImageCopy>(upload_copies.begin(), upload_copies.end())](
+            vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyBufferToImage(src_handle, image, vk::ImageLayout::eTransferDstOptimal,
+                                     static_cast<u32>(regions.size()), regions.data());
+        });
+    // The copy reads `src` before the submission's commands: a later write to it in them waits
+    // for the read (the barrier it gets covers the front command buffer too).
+    for (const auto& copy : upload_copies) {
+        const auto copy_size = BufferImageCopySize(copy, dst->info.pixel_format);
+        AccessBuffer(src, copy.bufferOffset, copy_size, vk::PipelineStageFlagBits2::eCopy,
+                     vk::AccessFlagBits2::eTransferRead);
+    }
+    if (FrontVerify()) {
+        if (front_tick != scheduler.CurrentTick()) {
+            front_images.clear();
+            front_tick = scheduler.CurrentTick();
+        }
+        front_images.push_back(dst->image_uid);
+    }
     dst->flags &= ~VideoCore::ImageFlagBits::Dirty;
 }
 
@@ -756,6 +870,12 @@ void Runtime::SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool c
     if (!backing || backing->num_samples == num_samples) {
         return;
     }
+    if (FrontVerify() && front_tick == scheduler.CurrentTick() &&
+        std::ranges::find(front_images, image->image_uid) != front_images.end()) {
+        std::printf("Front uploads verify: image %#llx gets another backing before its first use "
+                    "after its upload ahead\n",
+                    static_cast<unsigned long long>(image->info.guest_address));
+    }
     ASSERT_MSG(!image->info.props.is_depth, "Swapping samples is only valid for color images");
     VideoCore::Image::BackingImage* new_backing;
     auto it = std::ranges::find(backing_images, num_samples,
@@ -921,6 +1041,9 @@ void Runtime::AccessBuffer(const VideoCore::Buffer* handle, u64 offset, u64 size
     }
     if (src_access & WRITE_MASK) {
         insert(Access::Write);
+        if (track_written) {
+            NoteWritten(range.resource, offset, offset + size); // BB_FRONT_UPLOADS
+        }
         if (live_watches != 0) {
             for (auto& watch : buffer_watches) {
                 if (!watch.written && watch.resource == range.resource &&

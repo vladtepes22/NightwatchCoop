@@ -42,6 +42,13 @@ struct Machine {
     std::uint64_t free_vram_bytes = Unknown; ///< the driver's budget less this process's use
 };
 
+/// An integrated GPU or a card with under 7 GiB of video memory (4 and 6 GB cards; Supermedo
+/// 4c59e6304 IsSmallGpu): changes made for bigger cards keep the earlier behaviour on these (the
+/// scratch ring below, front uploads in Scheduler::FrontUploads).
+constexpr bool IsSmallGpu(const Machine& machine) {
+    return machine.integrated || machine.vram_bytes < 7 * GiB;
+}
+
 struct Blocks {
     std::uint64_t host = 0;
     std::uint64_t vram = 0;
@@ -65,10 +72,8 @@ constexpr Blocks Choose(const Machine& machine, std::uint64_t keep_blocks, long 
     std::uint64_t vram_size = 0;
     if (vram_mb >= 0) {
         vram_size = static_cast<std::uint64_t>(vram_mb) * MiB;
-    } else if (!machine.integrated) {
-        vram_size = machine.vram_bytes >= 12 * GiB ? 512 * MiB
-                    : machine.vram_bytes >= 7 * GiB ? 256 * MiB
-                                                    : 0;
+    } else if (!IsSmallGpu(machine)) {
+        vram_size = machine.vram_bytes >= 12 * GiB ? 512 * MiB : 256 * MiB;
         if (machine.free_vram_bytes != Unknown &&
             machine.free_vram_bytes < std::min(vram_size, keep_blocks * BlockBytes) + VramReserve) {
             vram_size = 0;

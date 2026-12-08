@@ -35,8 +35,11 @@
 #include "video_core/texture_cache/depth_copy_rules.h"
 #include "video_core/texture_cache/tile_manager.h"
 #include "video_core/texture_cache/view_clamp.h"
+#include "video_core/renderer_vulkan/front_upload_rule.h"
 
 namespace VideoCore {
+
+namespace FrontUpload = Vulkan::FrontUpload; // bbport BB_FRONT_UPLOADS
 
 static constexpr u64 PageShift = 12;
 static constexpr u64 NumFramesBeforeRemoval = 32;
@@ -1828,7 +1831,38 @@ void TextureCache::RefreshImage(Image& image) {
                                         : "uploaded from the buffer cache");
 
     ImageTrace(image, is_gpu_dirty ? "refresh: uploaded from the buffer cache" : "refresh: uploaded");
-    scheduler.EndRendering();
+
+    // bbport BB_FRONT_UPLOADS (after Supermedo 4c59e6304 RefreshImage, a safe subset): the first
+    // upload of a texture never used before goes into the command buffer ahead of the
+    // submission's (Scheduler::FrontUploads), without ending the render pass. Which ones:
+    // front_upload_rule.h (Supermedo's conditions, and ours for the GPU-dirty flags, the source
+    // kind and writes recorded in this submission). Off (BB_FRONT_UPLOADS=0, small GPUs): the
+    // upload in line, as before.
+    using FrontUpload::Refusal;
+    const bool front_on = scheduler.FrontUploads();
+    FrontUpload::Inputs front_in{};
+    Refusal front_refusal = Refusal::Off;
+    if (front_on) {
+        const auto* backing = image.backing;
+        front_in.enabled = true;
+        front_in.has_backing = backing != nullptr;
+        front_in.samples_match = backing && backing->num_samples == image.info.num_samples;
+        front_in.undefined_layout = backing && backing->state.layout == vk::ImageLayout::eUndefined;
+        front_in.no_subresource_states = backing && backing->subresource_states.empty();
+        front_in.gpu_modified = is_gpu_modified;
+        front_in.gpu_dirty = is_gpu_dirty;
+        front_in.maybe_gpu_dirty = True(image.flags & ImageFlagBits::MaybeGpuDirty);
+        front_in.render_target = image.usage.render_target;
+        front_in.depth_target = image.usage.depth_target;
+        front_in.storage = image.usage.storage;
+        front_in.vo_surface = image.usage.vo_surface;
+        front_in.scene_proxy = image.scene_proxy;
+        front_refusal = FrontUpload::DecideImage(front_in);
+    }
+    const bool front_candidate = front_on && front_refusal == Refusal::None;
+    if (!front_candidate) {
+        scheduler.EndRendering();
+    }
 
     std::optional<BbStats::Timer> part_timer{std::in_place, BbStats::t_refresh_obtain};
     BbSections::Scope obtain_scope{BbSections::RefreshObtain};
@@ -1839,13 +1873,38 @@ void TextureCache::RefreshImage(Image& image) {
         auto& stream = buffer_cache.GetStreamBuffer();
         source = {&stream, stream.Copy(keycaps.data(), keycaps.size(), 256)};
     } else {
-        source = buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
+        source = buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size,
+                                                   front_candidate ? &front_in.source : nullptr);
     }
     const auto [in_buffer, in_offset] = source;
+    bool front = false;
+    if (front_candidate) {
+        if (front_in.source != FrontUpload::Source::Other) {
+            front_in.region_gpu_modified = buffer_cache.IsRegionGpuModified(
+                image.info.guest_address, image.info.guest_size);
+            front_in.written_this_submission =
+                runtime.WrittenThisSubmission(in_buffer, in_offset, image.info.guest_size);
+            if (Vulkan::Runtime::FrontVerify() && !front_in.written_this_submission &&
+                runtime.IsBufferAccessed(in_buffer, in_offset, image.info.guest_size)) {
+                std::printf("Front uploads verify: image %#llx: the barrier tracker has a write "
+                            "to its source the submission's written ranges do not\n",
+                            static_cast<unsigned long long>(image.info.guest_address));
+            }
+        }
+        front_refusal = FrontUpload::Decide(front_in);
+        front = front_refusal == Refusal::None;
+        if (!front) {
+            scheduler.EndRendering();
+        }
+    }
+    if (front_on) {
+        NoteFrontUpload(front_refusal);
+    }
     obtain_scope.End();
     part_timer.emplace(BbStats::t_refresh_detile);
     BbSections::Scope detile_scope{BbSections::RefreshDetile};
-    const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, WholeInfo(image), image.info.skip_levels);
+    const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, WholeInfo(image),
+                                                           image.info.skip_levels, front);
     detile_scope.End();
     part_timer.reset();
     for (auto& copy : image_copies) {
@@ -1853,7 +1912,41 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     BB_SECTION(RefreshUpload);
-    runtime.UploadImage(&image, buffer, image_copies);
+    if (front) {
+        runtime.UploadImageFront(&image, buffer, image_copies);
+    } else {
+        runtime.UploadImage(&image, buffer, image_copies);
+    }
+}
+
+void TextureCache::NoteFrontUpload(FrontUpload::Refusal refusal) {
+    // Off never reaches here (FrontUploads() false: nothing is counted).
+    ++front_counts[static_cast<size_t>(refusal)];
+}
+
+void TextureCache::LogFrontUploads() {
+    // bbport BB_FRONT_UPLOADS: every 600 frames when the numbers changed (with BB_FRAME_STATS:
+    // every 600 frames), totals since the start.
+    if (!scheduler.FrontUploads()) {
+        return;
+    }
+    const u32 frame = BbStats::frame_number.load(std::memory_order_relaxed);
+    if (frame - front_log_frame < 600) {
+        return;
+    }
+    front_log_frame = frame;
+    if (front_counts == front_logged && !BbStats::enabled) {
+        return;
+    }
+    front_logged = front_counts;
+    using FrontUpload::Refusal;
+    const auto count = [&](Refusal refusal) {
+        return static_cast<unsigned long long>(front_counts[static_cast<size_t>(refusal)]);
+    };
+    std::printf("Front uploads: %llu taken; refused: state %llu, flags %llu, usage %llu, "
+                "source %llu, GPU-written %llu (BB_FRONT_UPLOADS)\n",
+                count(Refusal::None), count(Refusal::State), count(Refusal::Flags),
+                count(Refusal::Usage), count(Refusal::Source), count(Refusal::GpuWritten));
 }
 
 vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sampler,
@@ -2534,6 +2627,7 @@ void TextureCache::RunGarbageCollector() {
     SCOPE_EXIT {
         ++gc_tick;
     };
+    LogFrontUploads(); // bbport BB_FRONT_UPLOADS
     // bbport (GPU hang guard): this frame's submission tick (GcRecentFrames), and the images
     // deleted long enough ago (ImageFreeDelayFrames).
     sched_tick_at_gc[gc_tick % sched_tick_at_gc.size()] = scheduler.CurrentTick();

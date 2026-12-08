@@ -197,14 +197,15 @@ vk::Pipeline TileManager::GetTilingPipeline(const ImageInfo& info, bool is_tiler
 
 void TileManager::RecordTilingDispatch(vk::Pipeline pipeline, const vk::DescriptorBufferInfo& tiled,
                                        const vk::DescriptorBufferInfo& linear,
-                                       const vk::DescriptorBufferInfo& params, u32 dim_x) {
+                                       const vk::DescriptorBufferInfo& params, u32 dim_x,
+                                       bool front) {
     // bbport: a null pipeline or an empty dispatch records nothing (yharnam-pc c993ce0,
     // xiaodoudou, GPL-2.0-or-later; from Mrsuss60 bb3f67b).
     if (!pipeline || dim_x == 0) {
         return;
     }
-    scheduler.RecordCrumb({.name = "tiling"}, [pipeline, layout = *pl_layout, tiled, linear,
-                                              params, dim_x](vk::CommandBuffer cmdbuf) {
+    auto record = [pipeline, layout = *pl_layout, tiled, linear, params,
+                   dim_x](vk::CommandBuffer cmdbuf) {
         cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
         const std::array<vk::WriteDescriptorSet, 3> set_writes = {{
             {
@@ -228,12 +229,19 @@ void TileManager::RecordTilingDispatch(vk::Pipeline pipeline, const vk::Descript
         }};
         cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, layout, 0, set_writes);
         cmdbuf.dispatch(dim_x, 1, 1);
-    });
+    };
+    // bbport BB_FRONT_UPLOADS (after Supermedo 4c59e6304): a front upload's detile goes into
+    // the command buffer ahead of the submission's.
+    if (front) {
+        scheduler.RecordFrontCompute(std::move(record));
+    } else {
+        scheduler.RecordCrumb({.name = "tiling"}, std::move(record));
+    }
 }
 
 std::pair<const Buffer*, u64> TileManager::DetileImage(const VideoCore::Buffer* in_buffer,
                                                        u64 in_offset, const ImageInfo& info,
-                                                       u32 first_level) {
+                                                       u32 first_level, bool front) {
     if (!info.props.is_tiled) {
         return {in_buffer, in_offset};
     }
@@ -267,10 +275,12 @@ std::pair<const Buffer*, u64> TileManager::DetileImage(const VideoCore::Buffer* 
 
     const auto staging = runtime.GetStagingPool().Request(bytes, MemoryType::DeviceLocal);
 
-    scheduler.EndRendering();
-    runtime.FlushBarriers();
+    if (!front) {
+        scheduler.EndRendering();
+        runtime.FlushBarriers();
+    }
 
-    const vk::DescriptorBufferInfo tiled_buffer_info{
+    vk::DescriptorBufferInfo tiled_buffer_info{
         .buffer = in_buffer->Handle(),
         .offset = in_offset,
         .range = info.guest_size,
@@ -281,6 +291,28 @@ std::pair<const Buffer*, u64> TileManager::DetileImage(const VideoCore::Buffer* 
         .range = bytes,
     };
     const auto dim_x = static_cast<u32>((bytes / (info.num_bits / 8)) / 64);
+    if (front) {
+        // bbport BB_FRONT_UPLOADS (after Supermedo 4c59e6304): the tiled data goes to VRAM in
+        // one sequential copy first, ahead of the submission's commands; the detile shader read
+        // it from host memory in a scattered pattern, ~3x slower over the bus. The source is
+        // guest memory the CPU wrote (staging or the guest chunk): nothing in the submission
+        // writes it (front_upload_rule.h), and a later write waits for this read (below).
+        const auto vram_in =
+            runtime.GetStagingPool().Request(info.guest_size, MemoryType::DeviceLocal);
+        scheduler.RecordFrontStaging([src = in_buffer->Handle(), src_offset = in_offset,
+                                      dst = vram_in.buffer->Handle(), dst_offset = vram_in.offset,
+                                      size = u64(info.guest_size)](vk::CommandBuffer cmdbuf) {
+            const vk::BufferCopy copy{.srcOffset = src_offset, .dstOffset = dst_offset, .size = size};
+            cmdbuf.copyBuffer(src, dst, 1, &copy);
+        });
+        tiled_buffer_info.buffer = vram_in.buffer->Handle();
+        tiled_buffer_info.offset = vram_in.offset;
+        RecordTilingDispatch(GetTilingPipeline(info, false), tiled_buffer_info, linear_buffer_info,
+                             params_buffer_info, dim_x, true);
+        runtime.AccessBuffer(in_buffer, in_offset, info.guest_size,
+                             vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferRead);
+        return {staging.buffer, staging.offset};
+    }
     // bbport: recorded with copies of the descriptor infos (threaded recording).
     RecordTilingDispatch(GetTilingPipeline(info, false), tiled_buffer_info, linear_buffer_info,
                          params_buffer_info, dim_x);

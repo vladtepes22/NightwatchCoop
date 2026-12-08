@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <atomic>
 #include <chrono>
@@ -22,6 +23,7 @@
 #include "common/slot_vector.h"
 #include "shader_recompiler/resource.h"
 #include "video_core/multi_level_page_table.h"
+#include "video_core/renderer_vulkan/front_upload_rule.h"
 #include "video_core/texture_cache/blit_helper.h"
 #include "video_core/texture_cache/gc_evict_rules.h"
 #include "video_core/texture_cache/gc_policy.h"
@@ -558,7 +560,17 @@ private:
     bool ReliefForImageAlloc(int round);
     void GarbageCollectSamplers();
 
+    /// bbport BB_FRONT_UPLOADS: counts an upload taken ahead or kept in line (by reason), and
+    /// logs the totals (RunGarbageCollector).
+    void NoteFrontUpload(Vulkan::FrontUpload::Refusal refusal);
+    void LogFrontUploads();
+
 private:
+    using FrontCounts =
+        std::array<u64, static_cast<size_t>(Vulkan::FrontUpload::Refusal::Count)>;
+    FrontCounts front_counts{};
+    FrontCounts front_logged{};
+    u32 front_log_frame = 0;
     const Vulkan::Instance& instance;
     Vulkan::Scheduler& scheduler;
     Vulkan::Runtime& runtime;

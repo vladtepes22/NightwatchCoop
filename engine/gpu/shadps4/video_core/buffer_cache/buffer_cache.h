@@ -21,6 +21,7 @@
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/buffer_cache/fault_manager.h"
 #include "video_core/buffer_cache/range_set.h"
+#include "video_core/renderer_vulkan/front_upload_rule.h"
 #include "video_core/renderer_vulkan/vk_semaphore.h"
 
 namespace AmdGpu {
@@ -153,8 +154,10 @@ public:
                                                              bool is_written,
                                                              bool is_texel_buffer = false);
 
-    /// Attempts to obtain a buffer without modifying the cache contents.
-    [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferForImage(VAddr device_addr, u32 size);
+    /// Attempts to obtain a buffer without modifying the cache contents. bbport BB_FRONT_UPLOADS:
+    /// `source_kind`, when given, says where the data comes from (front_upload_rule.h).
+    [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferForImage(
+        VAddr device_addr, u32 size, Vulkan::FrontUpload::Source* source_kind = nullptr);
     /// bbport: advances whenever residency changes (blocks moved between in place and VRAM,
     /// evicted, restored): a binding obtained before such a change may name the old place.
     static u64 ResidencyStamp() noexcept {

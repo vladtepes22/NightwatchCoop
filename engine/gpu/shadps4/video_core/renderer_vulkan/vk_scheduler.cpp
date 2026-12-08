@@ -27,6 +27,8 @@
 #include "common/debug.h"
 #include "common/thread.h"
 #include "imgui/renderer/texture_manager.h"
+#include "video_core/renderer_vulkan/front_upload_rule.h"
+#include "video_core/renderer_vulkan/staging_prewarm.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_optiscaler.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -188,6 +190,23 @@ Scheduler::Scheduler(const Instance& instance, bool threaded_recording)
         async_submit = async_submit && !OptiScaler::SyncSubmit();
         if (async_submit) {
             std::printf("GPU: submissions go out from the recording threads (BB_ASYNC_SUBMIT)\n");
+        }
+    }
+    // bbport BB_FRONT_UPLOADS (after Supermedo 4c59e6304): the game's scheduler only (the one
+    // that records draws); see FrontUploads().
+    if (threaded_recording) {
+        StagingPrewarm::Machine machine{};
+        machine.vram_bytes = instance.GetDeviceLocalMemory();
+        machine.integrated = instance.IsIntegrated();
+        const bool small_gpu = StagingPrewarm::IsSmallGpu(machine);
+        front_uploads = FrontUpload::Enabled(std::getenv("BB_FRONT_UPLOADS"), small_gpu);
+        if (front_uploads) {
+            front_pool = std::make_unique<CommandPool>(instance, &work_semaphore);
+            std::printf("GPU: first uploads of new textures go ahead of the frame's commands "
+                        "(BB_FRONT_UPLOADS=0: in line)\n");
+        } else if (small_gpu) {
+            std::printf("GPU: first uploads of new textures in line on this card (integrated or "
+                        "under 7 GiB; BB_FRONT_UPLOADS=1: ahead)\n");
         }
     }
     AllocateWorkerCommandBuffers();
@@ -1042,6 +1061,93 @@ void Scheduler::AllocateWorkerCommandBuffers() {
 #endif
 }
 
+void Scheduler::RecordFrontStaging(std::function<void(vk::CommandBuffer)>&& func) {
+    std::scoped_lock lk{front_mutex};
+    front.staging.push_back(std::move(func));
+}
+
+void Scheduler::RecordFrontCompute(std::function<void(vk::CommandBuffer)>&& func) {
+    std::scoped_lock lk{front_mutex};
+    front.compute.push_back(std::move(func));
+}
+
+void Scheduler::RecordFrontCopy(std::span<const vk::ImageMemoryBarrier2> barriers,
+                                std::function<void(vk::CommandBuffer)>&& func) {
+    std::scoped_lock lk{front_mutex};
+    front.barriers.insert(front.barriers.end(), barriers.begin(), barriers.end());
+    front.copies.push_back(std::move(func));
+}
+
+Scheduler::FrontWork Scheduler::TakeFront() {
+    FrontWork work;
+    std::scoped_lock lk{front_mutex};
+    std::swap(work, front);
+    return work;
+}
+
+vk::CommandBuffer Scheduler::RecordFront(FrontWork& work) {
+    // bbport BB_FRONT_UPLOADS (after Supermedo 4c59e6304): runs ahead of the submission's own
+    // command buffers, in the same vkQueueSubmit: same tick, same semaphore waits, and the copy
+    // threads' staging writes are done before it (WaitHostCopies / BbCopy::WaitAsync). The first
+    // use of each image in the submission's commands waits for its copy through the image's
+    // barrier from transfer-dst (its state after Runtime::UploadImageFront): a barrier's first
+    // scope is every command earlier in submission order, this command buffer included.
+    std::scoped_lock lk{front_pool_mutex};
+    const vk::CommandBuffer cmdbuf = BeginCommandBuffer(*front_pool);
+    // Not in Supermedo's: GPU writes of earlier submissions (still running) are done before this
+    // command buffer reads guest memory or writes staging and images. In line, the uploads came
+    // after such a barrier (the image's default stage is all commands).
+    const vk::MemoryBarrier2 earlier{
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = vk::AccessFlagBits2::eMemoryWrite,
+        .dstStageMask =
+            vk::PipelineStageFlagBits2::eCopy | vk::PipelineStageFlagBits2::eComputeShader,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead | vk::AccessFlagBits2::eTransferWrite |
+                         vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
+    };
+    cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+        .memoryBarrierCount = 1,
+        .pMemoryBarriers = &earlier,
+    });
+    if (!work.staging.empty()) {
+        // Tiled data to VRAM in one sequential copy each; the detile shaders then read VRAM,
+        // not scattered host memory over the bus.
+        for (auto& func : work.staging) {
+            func(cmdbuf);
+        }
+        const vk::MemoryBarrier2 staged{
+            .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+            .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+            .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+            .dstAccessMask = vk::AccessFlagBits2::eShaderRead,
+        };
+        cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+            .memoryBarrierCount = 1,
+            .pMemoryBarriers = &staged,
+        });
+    }
+    for (auto& func : work.compute) {
+        func(cmdbuf);
+    }
+    const vk::MemoryBarrier2 detiled{
+        .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+        .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+    };
+    cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+        .memoryBarrierCount = work.compute.empty() ? 0u : 1u,
+        .pMemoryBarriers = &detiled,
+        .imageMemoryBarrierCount = static_cast<u32>(work.barriers.size()),
+        .pImageMemoryBarriers = work.barriers.data(),
+    });
+    for (auto& func : work.copies) {
+        func(cmdbuf);
+    }
+    Check(cmdbuf.end());
+    return cmdbuf;
+}
+
 void Scheduler::SubmitExecution(SubmitInfo& info) {
     ProducerScope producer{*this, "SubmitExecution"};
     if (async_submit) {
@@ -1072,9 +1178,16 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     // Guest memory copies into staging read by this submission (copy threads).
     WaitHostCopies();
     resume_rendering = false;
-    // bbport: the segments' command buffers in stream order (the recording threads are idle).
-    std::array<vk::CommandBuffer, MaxSegments> cmdbufs;
+    // bbport: the segments' command buffers in stream order (the recording threads are idle),
+    // after the front uploads' command buffer (BB_FRONT_UPLOADS: RecordFront ends it).
+    std::array<vk::CommandBuffer, MaxSegments + 1> cmdbufs;
     u32 num_cmdbufs = 0;
+    if (front_uploads) {
+        if (FrontWork work = TakeFront(); !work.Empty()) {
+            cmdbufs[num_cmdbufs++] = RecordFront(work);
+        }
+    }
+    const u32 first_segment = num_cmdbufs;
     if (workers.empty()) {
         cmdbufs[num_cmdbufs++] = current_cmdbuf;
     } else {
@@ -1083,10 +1196,10 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
                 cmdbufs[num_cmdbufs++] = batch->segments[i];
             }
         }
-        recorded_segments.fetch_add(num_cmdbufs, std::memory_order_relaxed);
+        recorded_segments.fetch_add(num_cmdbufs - first_segment, std::memory_order_relaxed);
         recorded_submissions.fetch_add(1, std::memory_order_relaxed);
     }
-    for (u32 i = 0; i < num_cmdbufs; ++i) {
+    for (u32 i = first_segment; i < num_cmdbufs; ++i) {
         Check(cmdbufs[i].end());
     }
 
@@ -1155,18 +1268,29 @@ void Scheduler::SubmitAsync(SubmitInfo& info) {
     // Guest memory copies into staging this submission reads: on the copy threads by then.
     BbCopy::FlushBatch();
     info.AddSignal(work_semaphore.Handle(), signal_value);
+    // bbport BB_FRONT_UPLOADS: the front work recorded for this submission goes with it.
+    FrontWork front_work;
+    if (front_uploads) {
+        front_work = TakeFront();
+    }
     // Goes out once the commands handed over before it are recorded (an ordered task: in order
     // with the other submissions and after the copies and signals queued before it).
-    RecordOrdered([this, submitted = batch, info = std::move(info), signal_value]() mutable {
+    RecordOrdered([this, submitted = batch, info = std::move(info), signal_value,
+                   front_work = std::move(front_work)]() mutable {
         BbCopy::WaitAsync();
-        std::array<vk::CommandBuffer, MaxSegments> cmdbufs;
+        std::array<vk::CommandBuffer, MaxSegments + 1> cmdbufs;
         u32 num_cmdbufs = 0;
+        // BB_FRONT_UPLOADS: ahead of the segments (recorded here, after the copy threads).
+        if (!front_work.Empty()) {
+            cmdbufs[num_cmdbufs++] = RecordFront(front_work);
+        }
+        const u32 first_segment = num_cmdbufs;
         for (u32 i = 0; i < MaxSegments; ++i) {
             if (submitted->segments[i]) {
                 cmdbufs[num_cmdbufs++] = submitted->segments[i];
             }
         }
-        recorded_segments.fetch_add(num_cmdbufs, std::memory_order_relaxed);
+        recorded_segments.fetch_add(num_cmdbufs - first_segment, std::memory_order_relaxed);
         recorded_submissions.fetch_add(1, std::memory_order_relaxed);
         static constexpr std::array<vk::PipelineStageFlags, 4> wait_stage_masks = {
             vk::PipelineStageFlagBits::eAllCommands,
