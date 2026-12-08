@@ -10,8 +10,6 @@
 #include <cstdlib>
 #include <cstring>
 
-#include <vk_mem_alloc.h>
-
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "common/types.h"
@@ -20,6 +18,7 @@
 #include "video_core/renderer_vulkan/staging_prewarm.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_staging_buffer_pool.h"
+#include <vk_mem_alloc.h>
 
 namespace Vulkan {
 
