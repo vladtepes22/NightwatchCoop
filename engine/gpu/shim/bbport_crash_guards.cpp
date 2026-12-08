@@ -1089,6 +1089,43 @@ bool InstallFaceGenGuard() {
     return true;
 }
 
+// ======================================================================================
+// 7. Laurence cutscene hang (Supermedo / Jin-Gu "Laurence Cutscene Hang Fix"). A job function
+// (+0x1067f60) takes a context slot from a pool (call +0x1056920 into [r14+0x120]) and gives it
+// back (call +0x1056990) only when its two follow-up calls succeed. Each failed job leaks a
+// slot; once the pool is empty the main thread and the Havok workers spin forever (the black
+// screen at the start of the Laurence fight). The two failure jumps (+0x106800a jmp, +0x106803f
+// jne, both to the function's exit at +0x1068092) now land on the release code at +0x1068078:
+// the 29 bytes at +0x1068075 become `xor r15d,r15d` first (so the success path still returns 0
+// and the failure paths keep r15d = 1), then mov rsi,[r14+0x120]; mov rdi,r12; call +0x1056990;
+// and `and qword [r14+0x120],0` (same effect as the old mov-0, 8 bytes).
+// All three sites are written or none. BB_LAURENCE_GUARD=0: off (original bytes).
+// ======================================================================================
+constexpr u64 kLaurJmp = 0x106800a, kLaurJne = 0x106803f, kLaurTail = 0x1068075;
+bool laurence_on = false;
+
+bool InstallLaurenceGuard() {
+    static const u8 tail_new[29] = {0x45, 0x31, 0xff, 0x49, 0x8b, 0xb6, 0x20, 0x01, 0x00, 0x00,
+                                    0x4c, 0x89, 0xe7, 0xe8, 0x09, 0xe9, 0xfe, 0xff, 0x49, 0x83,
+                                    0xa6, 0x20, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x1f, 0x00};
+    const bool ok = Matches(kLaurJmp, {0xe9, 0x83, 0x00, 0x00, 0x00}) && Matches(kLaurJne, {0x75, 0x51}) &&
+                    Matches(kLaurTail, {0x49, 0x8b, 0xb6, 0x20, 0x01, 0x00, 0x00, 0x4c, 0x89, 0xe7, 0xe8, 0x0c, 0xe9, 0xfe,
+                                        0xff, 0x49, 0xc7, 0x86, 0x20, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45, 0x31,
+                                        0xff}) &&
+                    CallsTo(kLaurTail + 10, 0x1056990);
+    if (!ok) {
+        std::printf("Stability: laurence: guest +0x%llx is not the expected code; left alone\n", ull(kLaurTail));
+        return false;
+    }
+    // jmp rel32 -> +0x1068078 and jne rel8 -> +0x1068078; then the new tail.
+    image[kLaurJmp + 1] = 0x69;
+    image[kLaurJmp + 2] = image[kLaurJmp + 3] = image[kLaurJmp + 4] = 0x00;
+    image[kLaurJne + 1] = 0x37;
+    std::memcpy(image + kLaurTail, tail_new, sizeof(tail_new));
+    std::printf("Stability: laurence: a failed job gives its slot back (guard installed)\n");
+    return true;
+}
+
 } // namespace
 
 void PatchImage(unsigned char* guest_image, std::uint64_t size) {
@@ -1117,6 +1154,8 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     note(std::string("facegen-lock ") + (face_lock ? "on" : "off"));
     note(std::string("facegen-guard ") + (face_guard ? "on" : "off") +
          (face_guard && face_test_delay_ms ? " (race test " + std::to_string(face_test_delay_ms) + " ms)" : ""));
+    laurence_on = On("BB_LAURENCE_GUARD") && InstallLaurenceGuard();
+    note(std::string("laurence-guard ") + (laurence_on ? "on" : "off"));
     if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard || batch_guard) {
         std::atexit([] {
             SfReport();
