@@ -1102,7 +1102,6 @@ bool InstallFaceGenGuard() {
 // All three sites are written or none. BB_LAURENCE_GUARD=0: off (original bytes).
 // ======================================================================================
 constexpr u64 kLaurJmp = 0x106800a, kLaurJne = 0x106803f, kLaurTail = 0x1068075;
-bool laurence_on = false;
 
 bool InstallLaurenceGuard() {
     static const u8 tail_new[29] = {0x45, 0x31, 0xff, 0x49, 0x8b, 0xb6, 0x20, 0x01, 0x00, 0x00,
@@ -1114,7 +1113,7 @@ bool InstallLaurenceGuard() {
                                         0xff}) &&
                     CallsTo(kLaurTail + 10, 0x1056990);
     if (!ok) {
-        std::printf("Stability: laurence: guest +0x%llx is not the expected code; left alone\n", ull(kLaurTail));
+        std::printf("Stability: laurence: the job at guest +0x1067f60 is not the expected code; left alone\n");
         return false;
     }
     // jmp rel32 -> +0x1068078 and jne rel8 -> +0x1068078; then the new tail.
@@ -1154,7 +1153,7 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     note(std::string("facegen-lock ") + (face_lock ? "on" : "off"));
     note(std::string("facegen-guard ") + (face_guard ? "on" : "off") +
          (face_guard && face_test_delay_ms ? " (race test " + std::to_string(face_test_delay_ms) + " ms)" : ""));
-    laurence_on = On("BB_LAURENCE_GUARD") && InstallLaurenceGuard();
+    const bool laurence_on = On("BB_LAURENCE_GUARD") && InstallLaurenceGuard();
     note(std::string("laurence-guard ") + (laurence_on ? "on" : "off"));
     if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard || batch_guard) {
         std::atexit([] {
