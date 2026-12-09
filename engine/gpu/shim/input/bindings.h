@@ -16,10 +16,14 @@ enum BindAction : int {
 
     kBindLookU, kBindLookD, kBindLookL, kBindLookR, kBindMenu, kBindConfirm, kBindBack,
     // Other
-    kBindL3, kBindPing, kBindGather, kBindDebugMenu,
+    kBindL3, kBindPing, kBindGather,
+    // Nightwatch: the shoulder buttons in menus only (a tab back and on, a list's page), as Confirm / Back
+    // (host_binding_menu_only)
+    kBindMenuL1, kBindMenuR1, kBindMenuL2, kBindMenuR2,
+    kBindDebugMenu,
     kBindCount,
 };
-constexpr int kBindPages = 5, kBindPerPage = 7;
+constexpr int kBindPages = 6, kBindPerPage = 7;
 static_assert((kBindPages - 1) * kBindPerPage < kBindCount && kBindCount <= kBindPages * kBindPerPage,
               "the pages hold every action and none is empty");
 
@@ -33,6 +37,9 @@ struct BindingInfo {
     int default_mouse;
 };
 const BindingInfo& host_binding_info(int action);
+/// Nightwatch: an action of the menus only (Confirm, Back, Menu L1 / R1 / L2 / R2): it presses nothing outside a
+/// menu, and its key may be a world action's key too. In a menu the key is the menu action's alone.
+bool host_binding_menu_only(int action);
 
 void host_bindings_load_defaults();
 

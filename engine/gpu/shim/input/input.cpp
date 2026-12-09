@@ -236,6 +236,14 @@ void AddKeyboardAndMouse(PadState& pad, const bool* keys, int nkeys, const Mouse
             pad.buttons |= MenuPointer::TakePress();
             pad.buttons |= DragValue(mouse, preview);
         }
+        // Nightwatch: a menu-only action's mouse button (Menu R1 on Button 5). The left and right buttons stay the
+        // pointer's click and Back; the appearance preview already read every bound button above.
+        if (!(preview && s.mouse_menu)) {
+            bool mh[kBindCount] = {};
+            host_bindings_mouse_held((mouse.held | mouse.pressed) & ~(kLeftButton | kRightButton), mh);
+            for (int a = 0; a < kBindCount; ++a) mh[a] = mh[a] && host_binding_menu_only(a);
+            host_bindings_apply(mh, false, pad);
+        }
 
         const std::uint32_t closing = menu_confirm_button() | menu_back_button() | kOptions;
         if (pad.buttons & ~g_last_buttons & closing) {

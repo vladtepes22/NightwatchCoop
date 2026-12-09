@@ -39,6 +39,10 @@ namespace BloodborneLauncher.Core
             new("menu", L.T("Menu"), L.T("Menus"), "", "Escape", "Options"),
             new("confirm", L.T("Confirm in menus"), L.T("Menus"), "", "Return", "Menu confirm"),
             new("back", L.T("Back in menus"), L.T("Menus"), "", "Backspace", "Menu back"),
+            new("menu_l1", L.T("L1 in menus"), L.T("Menus"), L.T("Previous tab. Only in menus, so the key can also be on an action outside them"), "", null),
+            new("menu_r1", L.T("R1 in menus"), L.T("Menus"), L.T("Next tab. Only in menus, so the key can also be on an action outside them"), "", null),
+            new("menu_l2", L.T("L2 in menus"), L.T("Menus"), L.T("Only in menus"), "", null),
+            new("menu_r2", L.T("R2 in menus"), L.T("Menus"), L.T("Only in menus"), "", null),
             new("look_up", L.T("Look up"), L.T("Camera keys"), L.T("The camera without the mouse"), "I", "Right stick"),
             new("look_down", L.T("Look down"), L.T("Camera keys"), "", "K", "Right stick"),
             new("look_left", L.T("Look left"), L.T("Camera keys"), "", "J", "Right stick"),
@@ -56,6 +60,10 @@ namespace BloodborneLauncher.Core
         };
 
         public static readonly string[] MouseTokens = { "Mouse1", "Mouse2", "Mouse3", "Mouse4", "Mouse5", "WheelUp", "WheelDown" };
+
+        public static bool MenuOnly(ControlDef c) => c.Name is "confirm" or "back" or "menu_l1" or "menu_r1" or "menu_l2" or "menu_r2";
+
+        internal static bool SharedConflict(ControlDef a, ControlDef b) => MenuOnly(a) == MenuOnly(b);
 
         public static bool IsMouse(string name) => MouseTokens.Contains(Base(name), StringComparer.OrdinalIgnoreCase);
 
@@ -107,7 +115,7 @@ namespace BloodborneLauncher.Core
         };
 
         public static List<string> Split(string value) =>
-            value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(n => !n.Equals("none", StringComparison.OrdinalIgnoreCase)).ToList();
 
         public static string Join(IEnumerable<string> names) => string.Join(", ", names);
@@ -244,7 +252,7 @@ namespace BloodborneLauncher.Core
         public static void ResetAll(IniFile ini)
         {
             foreach (var c in InputMap.Controls)
-                ini.Set(IniKey(c), c.Default);
+                ini.Set(IniKey(c), InputMap.Split(c.Default) is { Count: 0 } ? "none" : c.Default);
         }
 
         public static Dictionary<string, string> Current(IniFile ini) =>

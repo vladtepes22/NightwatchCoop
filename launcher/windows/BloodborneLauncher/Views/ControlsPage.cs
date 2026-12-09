@@ -349,7 +349,8 @@ namespace BloodborneLauncher.Views
                 }
             }
 
-            var shared = usage.Where(u => u.Value.Count > 1).Select(u => $"{InputMap.Display(u.Key)} ({string.Join(", ", u.Value.Select(c => c.Label))})").ToList();
+            var shared = usage.Where(u => u.Value.Any(a => u.Value.Any(b => a != b && InputMap.SharedConflict(a, b))))
+                .Select(u => $"{InputMap.Display(u.Key)} ({string.Join(", ", u.Value.Where(a => u.Value.Any(b => a != b && InputMap.SharedConflict(a, b))).Select(c => c.Label))})").ToList();
             var reserved = usage.Keys.Where(InputMap.Reserved.ContainsKey).Select(k => InputMap.Reserved[k]).ToList();
             var lines = new List<string>();
             if (shared.Count > 0) lines.Add(L.T("Used by more than one action: ") + string.Join("; ", shared));
@@ -405,7 +406,7 @@ namespace BloodborneLauncher.Views
 
             foreach (var name in names)
             {
-                var others = usage.TryGetValue(name, out var list) ? list.Where(c => c != control).ToList() : new List<ControlDef>();
+                var others = usage.TryGetValue(name, out var list) ? list.Where(c => c != control && InputMap.SharedConflict(control, c)).ToList() : new List<ControlDef>();
                 var reserved = InputMap.Reserved.TryGetValue(name, out var why) ? why : null;
 
                 var label = new TextBlock { Text = InputMap.Display(name), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };

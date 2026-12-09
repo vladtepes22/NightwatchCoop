@@ -20,17 +20,19 @@ constexpr std::uint32_t kPageRow = 119000, kFirstActionRow = 119001;
 constexpr std::uint32_t kActionText = 119100, kPageText = 119200;
 constexpr std::uint32_t kResetArmed = 119210, kResetDone = 119211, kResetIdle = 119212;
 constexpr std::uint32_t kAwaitKey = 119213, kUnbound = 119214, kHowTo = 119215, kResetCaption = 119216;
-// Nightwatch: Ping and Gather sit between L3 and the Debug Menu and have no message of their own
-// (English label); the Debug Menu keeps Lantern's id 119129.
-static_assert(kBindCount == 32 && kBindPages == 5 && kBindPerPage == 7 && kBindDebugMenu == kBindGather + 1 &&
-                  kBindGather == kBindPing + 1 && kBindPing == 29,
+// Nightwatch: Ping, Gather and the menus' shoulder keys sit between L3 and the Debug Menu and have no message of
+// their own (English label); the Debug Menu keeps Lantern's id 119129. They fill the Other page, so Restore Defaults
+// (and the Debug Menu) is a sixth page, which has no message either (English name).
+static_assert(kBindCount == 36 && kBindPages == 6 && kBindPerPage == 7 && kBindDebugMenu == kBindMenuR2 + 1 &&
+                  kBindMenuL1 == kBindGather + 1 && kBindGather == kBindPing + 1 && kBindPing == 29,
               "pc_option_messages.tsv has a caption for each action and page; update ActionText");
 static_assert(kBindDebugMenu == kBindCount - 1);
 std::uint32_t ActionText(int action) {
-    if (action == kBindPing || action == kBindGather) return 0;
+    if (action >= kBindPing && action < kBindDebugMenu) return 0;
     return kActionText + (action == kBindDebugMenu ? 29 : action);
 }
-constexpr const char* kPageNames[kBindPages] = {"Movement", "Combat", "Items and Gestures", "Camera and Menus", "Other"};
+constexpr const char* kPageNames[kBindPages] = {"Movement",         "Combat", "Items and Gestures",
+                                                "Camera and Menus", "Other",  "Defaults"};
 constexpr int kRows = 1 + kBindPerPage;
 constexpr std::uint32_t kPadRight = 0x20, kPadLeft = 0x80;
 constexpr auto kResetWindow = std::chrono::seconds(4);

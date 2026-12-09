@@ -231,6 +231,14 @@ Check(PadMap.First(padIni, "map") == "back" && PadMap.First(padIni, "triangle") 
 PadMap.Reset(padIni, "map");
 Check(padIni.Raw("pad.map") == null && PadMap.First(padIni, "map") == "start", "Restoring the map button left it off Start");
 Check(InputMap.Controls.Single(c => c.Name == "map").Default == "M", "The map's key is not M by default");
+var menuNames = new[] { "confirm", "back", "menu_l1", "menu_r1", "menu_l2", "menu_r2" };
+Check(InputMap.Controls.Where(InputMap.MenuOnly).Select(c => c.Name).Order().SequenceEqual(menuNames.Order()), "Menu-only actions changed");
+Check(new[] { "menu_l1", "menu_r1", "menu_l2", "menu_r2" }.All(n => InputMap.Controls.Any(c => c.Name == n)), "A menu shoulder action is missing");
+var emptyDefault = InputMap.Controls.Single(c => c.Name == "menu_l1");
+var emptyIni = new IniFile();
+Check(Bindings.Get(emptyIni, emptyDefault).Count == 0 && Bindings.IsDefault(emptyIni, emptyDefault), "An empty default did not read as unbound");
+Bindings.ResetAll(emptyIni);
+Check(emptyIni.Raw(Bindings.IniKey(emptyDefault)) == "none" && Bindings.Get(emptyIni, emptyDefault).Count == 0, "Reset did not store an empty default as none");
 // The optional lighting rows write the keys the engine reads (bbport_settings.h Effects[10..19]), all off; ray tracing is the last.
 var lightingKeys = new[] { "effect_gtao", "effect_modern_ssr", "effect_pom_cavity", "effect_contact_shadows", "effect_pcss",
     "effect_gi", "effect_volumetric_light", "effect_point_fog", "effect_point_shadows", "effect_ray_tracing" };
