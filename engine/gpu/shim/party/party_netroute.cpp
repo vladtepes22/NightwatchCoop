@@ -79,6 +79,8 @@ struct State {
     Clock::time_point own6_checked = Clock::now();  // the host's own address (have6 / own6) was last asked
     std::set<std::uint64_t> relayed_seen;
     std::map<int, std::string> key_owner;  // slot -> member name that gave us a relay key
+    // Host tick thread only: slot -> its synthetic IPv6 key while its link is connected (logged when the link drops).
+    std::map<int, std::pair<std::uint32_t, std::uint16_t>> up6;
 };
 State& S() {
     static State* s = new State;
@@ -357,11 +359,42 @@ void host_tick() {
     if (!table_json.empty()) link->send_event(kBroadcast, kNet6TableEvent, table_json);
 
     // Party members' own IPv6 keys are never evicted to make room for strangers (N2).
+    // A member whose link came over IPv6 and went silent: when its last IPv6 datagram arrived, for the log (about the
+    // link's lost timeout ago: nothing arrives from that address any more; just now: datagrams arrive, the link stalled).
+    std::map<int, std::pair<std::uint32_t, std::uint16_t>>& up6 = s.up6;
     for (const RosterEntry& r : roster) {
         std::uint32_t ip = 0;
         std::uint16_t port = 0;
-        if (r.slot != kHostSlot && r.connected && link->member_endpoint(r.slot, &ip, &port) && udp::is_synthetic(ip))
+        if (r.slot == kHostSlot || !r.connected) continue;
+        if (link->member_endpoint(r.slot, &ip, &port) && udp::is_synthetic(ip)) {
             bbnet::p2p_router().mark_trusted(ip, port);
+            up6[r.slot] = {ip, port};
+        } else {
+            up6.erase(r.slot);  // connected over IPv4 (again)
+        }
+    }
+    for (auto it = up6.begin(); it != up6.end();) {
+        bool connected = false;
+        std::string name;
+        for (const RosterEntry& r : roster)
+            if (r.slot == it->first) {
+                connected = r.connected;
+                name = r.name;
+            }
+        if (connected) {
+            ++it;
+            continue;
+        }
+        udp::Ep6 e6;
+        double ago = 0;
+        if (bbnet::p2p_router().v6_of(it->second.first, it->second.second, &e6) &&
+            bbnet::p2p_router().v6_heard_ago(it->second.first, it->second.second, udp::RClock::now(), &ago)) {
+            char b[64];
+            std::snprintf(b, sizeof b, "%.1f", ago);
+            log("IPv6: " + (name.empty() ? "slot " + std::to_string(it->first) : name) + "'s link is down; the last IPv6 datagram from " +
+                ep6_text(e6) + " arrived " + b + " s ago");
+        }
+        it = up6.erase(it);
     }
     // Guests a member relays for: logged once each, and on the host's Network line.
     const std::vector<udp::Router::HostRoute> routes = bbnet::p2p_router().host_routes();
@@ -436,8 +469,11 @@ void sync_relay_peer() {
 // thread. A route that came up after the game started carries the next attempts (the chooser gets its IPv6 step, the
 // guest code its IPv6 part for the host to punch towards); one that went away is no longer tried.
 std::atomic<bool> g_recheck6{false};
+std::atomic<bool> g_recheck6_drop{false};  // the check follows a connected link's drop: its result is logged either way
 void guest_recheck_ipv6(const Env& e) {
-    if (!g_recheck6.exchange(false) || !ipv6_on()) return;
+    if (!g_recheck6.exchange(false)) return;
+    const bool after_drop = g_recheck6_drop.exchange(false);
+    if (!ipv6_on()) return;
     udp::Ip6 a;
     std::string how;
     const bool have = bbnet::local_ipv6(&a, &how) && bbnet::p2p_ipv6_open();
@@ -445,7 +481,12 @@ void guest_recheck_ipv6(const Env& e) {
     bool host6, code6;
     {
         std::lock_guard<std::mutex> lk(s.mu);
-        if (have == s.have6 && (!have || a == s.own6)) return;
+        if (have == s.have6 && (!have || a == s.own6)) {
+            if (after_drop)
+                log(have ? "IPv6: after the drop this PC is still [" + udp::ip6_text(a) + "] (" + how + ")"
+                         : "IPv6: after the drop still no usable address (" + how + ")");
+            return;
+        }
         s.have6 = have;
         s.own6 = a;
         code6 = s.code6;
@@ -743,9 +784,20 @@ void GuestLinkState(LinkState st) {
         return;
     }
     if (st != LinkState::Reconnecting) return;
+    if (s.connected) g_recheck6_drop.store(true);
     g_recheck6.store(true);  // the watcher asks for this PC's IPv6 address again before the next attempt
     if (s.connected) {
         s.connected = false;
+        // The link over IPv6 dropped: when the host's last IPv6 datagram arrived (about the link's timeout ago: nothing
+        // came from that address any more; just now: datagrams still arrive, the link itself stalled).
+        double ago = 0;
+        if (s.chooser.current().route == netpath::Route::Ipv6 &&
+            bbnet::p2p_router().v6_heard_ago(s.host_addr, s.host_port, udp::RClock::now(), &ago)) {
+            char b[160];
+            std::snprintf(b, sizeof b, "IPv6: the link to the host is down; the last IPv6 datagram from [%s]:%u arrived %.1f s ago",
+                          udp::ip6_text(s.host_ip6).c_str(), sw16(s.host_port), ago);
+            log(b);
+        }
         s.chooser.lost();
         return;
     }

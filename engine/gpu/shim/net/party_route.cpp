@@ -440,6 +440,14 @@ bool Router::v6_of(std::uint32_t ka, std::uint16_t kp, Ep6* e6, bool* route) con
     return true;
 }
 
+bool Router::v6_heard_ago(std::uint32_t ka, std::uint16_t kp, RClock::time_point now, double* seconds) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    auto it = v6_by_key_.find(k(ka, kp));
+    if (it == v6_by_key_.end()) return false;
+    *seconds = std::chrono::duration<double>(now - it->second.seen).count();
+    return true;
+}
+
 bool Router::key_of(const Ep6& e6, std::uint32_t* addr, std::uint16_t* port) {
     std::lock_guard<std::mutex> lk(mu_);
     return key_of_locked(e6, addr, port);
@@ -488,6 +496,15 @@ bool Router::key_of_locked(const Ep6& e6, std::uint32_t* addr, std::uint16_t* po
         const std::uint32_t a = addr_of_host(0xf0000000u | ((h + i) & 0x07ffffffu));
         const std::uint64_t key = k(a, e6.port);
         if (v6_by_key_.count(key)) continue;
+        // A new source in a party member's /64: that member's own address may have changed (its link then goes
+        // silent while its datagrams arrive under this key). One note per new source, for the log.
+        for (const auto& [mk, mv] : v6_by_key_)
+            if (mv.trusted && same_prefix(mv.e6.addr, e6.addr, 8)) {
+                note("route: [" + ip6_text(e6.addr) + "]:" + std::to_string(sw16(e6.port)) +
+                     " is a new IPv6 source in the network of the party member at [" + ip6_text(mv.e6.addr) + "]:" +
+                     std::to_string(sw16(mv.e6.port)) + " (did that member's address change?)");
+                break;
+            }
         V6& v = v6_by_key_[key];
         v.e6 = e6;
         v.synthetic = true;
