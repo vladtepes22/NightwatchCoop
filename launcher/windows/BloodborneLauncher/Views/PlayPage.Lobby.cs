@@ -252,7 +252,7 @@ public sealed partial class PlayPage
     /// skips it): the friend's own lobby row is fetched, the password asked (again after a wrong one while tries are left)
     /// and the code released through the host's gate, as for any guest. Null when there is no row, or it was cancelled or
     /// refused (the player is told).</summary>
-    internal async Task<(string Code, string Password)?> FriendLobbyCodeAsync(string name, string? hostKeyId)
+    internal async Task<(string Code, string Password, byte[] Host)?> FriendLobbyCodeAsync(string name, string? hostKeyId)
     {
         if (LobbyService.Transport is not { } transport || LobbyService.Identity is not { } identity)
         {
@@ -273,7 +273,7 @@ public sealed partial class PlayPage
         {
             if (AskLobbyPassword(name, reason) is not { } password) return null;
             var result = await guest.RequestAsync(row, password);
-            if (result.Release is { } release) return (release.Code, release.Password);
+            if (result.Release is { } release) return (release.Code, release.Password, row.Host);
             reason = LobbyText.Refusal(result);
             if (result.Refusal != LobbyRefusal.WrongPassword || result.TriesLeft is not > 0)
             {
@@ -317,6 +317,8 @@ public sealed partial class PlayPage
             SetPublicState(row.Key, null);
             return;
         }
+        // the launcher answering this code's mailbox must be the row's host (review S4): a squatter on the mailbox gets nothing
+        Core.Online.OnlineService.ExpectHost(release.Code, row.Host);
         SeamlessSettings.PendingJoin = (release.Code, release.Password);
         SeamlessSettings.PendingHostOptions = hostOptions;
         try { await MainWindow.Instance!.PlayOrStopAsync(); }

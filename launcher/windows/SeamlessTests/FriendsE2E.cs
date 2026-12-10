@@ -83,7 +83,7 @@ internal static class FriendsE2E
             {
                 Directory.CreateDirectory(args[i]);
                 var (primary, backup) = OnlineIdentity.Locations(args[i], true, args[i]);
-                var service = new OnlineService(new OnlineOptions(server, true, false, args[i], primary, backup));
+                var service = new OnlineService(new OnlineOptions(server, true, false, args[i], primary, backup) { TestClientAddress = OnlineE2E.TestAddress() });
                 service.Start();
                 var transport = new LiveFriendsTransport(new OnlineFriendsLink(service));
                 var friends = new FriendsService(transport);
@@ -288,15 +288,16 @@ internal static class FriendsE2E
                 Report(right.Release is { Password: "lantern" } r && r.Code == locked.Code, "lobby: the right password releases the code and password");
             }
             // A friend's passworded party (friends column Join): the friend's own row, found by its key id, and the same gate.
+            // Alder is Birch's friend, so the wrong / right password asks above are already a friend's; one more right one here
+            // (the Worker lets one address ask one host 4 times an hour: ASKS_PER_SRC_HOST_HOUR).
             var rows = LobbyRows.ParseList(await la.FetchListAsync(CancellationToken.None))?.Rows ?? new List<LobbyRow>();
             var friendRow = LobbyList.OfHost(rows, FriendCrypto.KeyIdOf(tb.OwnKeyId));
             Report(friendRow is { Password: true } && row2 != null && OnlineCrypto.Same(friendRow.RowId, row2.RowId), "friend join: Birch's row is found by Birch's friend key");
             if (friendRow != null)
             {
-                var wrong = await guest.RequestAsync(friendRow, "hunted");
-                Report(wrong.Release == null && wrong.Refusal == LobbyRefusal.WrongPassword, "friend join: a wrong password is refused, as for a stranger");
                 var right = await guest.RequestAsync(friendRow, "lantern");
-                Report(right.Release is { Password: "lantern" } r && r.Code == locked.Code, "friend join: the right password joins");
+                Report(right.Release is { Password: "lantern" } r && r.Code == locked.Code && OnlineCrypto.Same(friendRow.Host, FriendCrypto.KeyIdOf(tb.OwnKeyId)!),
+                    "friend join: through that row the password joins (a wrong one was refused above), pinned to Birch's key");
             }
             // A stranger (no friend of Birch) meets the same gate.
             var c = OnlineE2E.Launcher(server, root, "cedar");

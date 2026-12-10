@@ -7,11 +7,11 @@ public static partial class InviteRouting
     /// host-signed "come along" with the new party's code, as far as that party has seats (the rest are told there is no
     /// room), and only then <paramref name="join"/> runs (the friends join path, which closes this game first). Any other
     /// kind joins at once. Call it on the UI thread: <paramref name="join"/> continues there.</summary>
-    public static async Task OnInvite(string kind, string fromName, FriendStatus party, Func<Task> join)
+    public static async Task OnInvite(string kind, string fromName, FriendStatus party, Func<Task> join, string? fromKeyId = null)
     {
         if (kind == "invite_host" && OnlineService.Current?.Moves is { } moves)
         {
-            try { await moves.BringGuestsAsync(fromName, party); }
+            try { await moves.BringGuestsAsync(fromName, party, FriendCrypto.KeyIdOf(fromKeyId ?? "")); }
             catch (Exception e) when (e is System.IO.IOException or InvalidOperationException or ArgumentException or OperationCanceledException) { }
         }
         await join();

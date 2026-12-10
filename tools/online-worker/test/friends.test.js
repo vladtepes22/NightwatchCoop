@@ -79,9 +79,12 @@ describe("friend requests", () => {
     const target = await registered();
     for (let i = 0; i < 50; i++) {
       const s = await registered();
+      // older than 7 days (young identities hold at most 10 of the 50 places: test/abuse.test.js)
+      await hub().testHook("sql", `UPDATE ids SET day = day - 30 WHERE key_id = '${s.key}'`);
       expect((await call(s, "/v1/friends/request", { to: target.key, note: note() })).status).toBe(200);
     }
     const last = await registered();
+    await hub().testHook("sql", `UPDATE ids SET day = day - 30 WHERE key_id = '${last.key}'`);
     const r = await call(last, "/v1/friends/request", { to: target.key, note: note() });
     expect(r.status).toBe(429);
     expect(r.json.error).toBe("target_full");

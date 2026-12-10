@@ -74,7 +74,7 @@ internal sealed class MoveActions : IMoveActions
         return Ws.Game.Running;
     });
 
-    public Task JoinPartyAsync(string hostName, FriendStatus party) => Ui(async () =>
+    public Task JoinPartyAsync(string hostName, FriendStatus party, byte[]? hostKeyId) => Ui(async () =>
     {
         var verdict = JoinGate.Decide(party, PartyDiscovery.BuildPrefix(Updater.ReleaseVersion()), FriendsController.Current is { } friends ? friends.ModsDoubt : null);
         if (!verdict.CanJoin)
@@ -82,7 +82,9 @@ internal sealed class MoveActions : IMoveActions
             if (verdict.Why != null) Prompt.Tell(L.T("Join ") + hostName, verdict.Why);
             return;
         }
-        await MainWindow.Instance!.FriendsPlayPage().JoinFriendAsync(hostName, party, verdict, confirmed: true);
+        // come along: the host's word for who answers the new party's mailbox (its friend's key) is pinned (review S4)
+        await MainWindow.Instance!.FriendsPlayPage().JoinFriendAsync(hostName, party, verdict, confirmed: true,
+            hostKeyId is { Length: OnlineCrypto.KeyIdLength } ? FriendCrypto.Hex(hostKeyId) : null);
     });
 
     public void Notice(Notice notice, string text, bool final) => Dispatcher.BeginInvoke(() =>

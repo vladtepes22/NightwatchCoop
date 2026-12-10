@@ -1390,6 +1390,10 @@ struct PartyLink::Impl {
         e.map_id = m.map_id;
         e.ping_ms = m.ping_ms;
         e.invader = m.invader;
+        if (m.conn) {
+            std::memcpy(&e.peer_addr, m.conn->peer_ip.data(), 4);
+            e.peer_port = htons(m.conn->peer_port);
+        }
         return e;
     }
     std::vector<RosterEntry> host_roster() const {

@@ -62,6 +62,8 @@
     <SolidColorBrush x:Key="WarningTextBrush" Color="#FFF2B84B" />
     <SolidColorBrush x:Key="DangerTextBrush" Color="#FFFF6B6B" />
     <SolidColorBrush x:Key="GoodTextBrush" Color="#FF5FD38A" />
+    <!-- Presence dots (friends column, profile chip and card): Online, Hosting, In a party. A clear green in every theme. -->
+    <SolidColorBrush x:Key="PresenceOnlineBrush" Color="#FF5FD38A" />
     <!-- The chosen option of a segmented control and the active tab. -->
     <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#FF2D7FF0" />
     <SolidColorBrush x:Key="SegmentSelectedTextBrush" Color="#FFFFFFFF" />

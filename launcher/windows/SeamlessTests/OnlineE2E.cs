@@ -41,38 +41,76 @@ internal static class OnlineE2E
     {
         public readonly string UserDir;
         public volatile string Role = "off", State = "off", GuestCode = "", Network = "";
+        /// <summary>A host's party as its game lists it: the address each connected member's link comes from (review S1).</summary>
+        public readonly List<string> MemberAddrs = new();
+
+        private readonly GameCommandFake _commands;
+        private readonly Queue<(string Action, string Name)> _taken = new();
 
         public FakeGame(string root, string name)
         {
             UserDir = Path.Combine(root, name, "user");
             Directory.CreateDirectory(UserDir);
+            _commands = new GameCommandFake(UserDir);
         }
 
+        private readonly object _writeLock = new();
+
+        /// <summary>Writes party_status.json as the game does (temp file, then a replace). The test thread and the fake games'
+        /// loop both call it: one writer at a time (two on one temp file threw and the loop's throw stopped every fake game),
+        /// and a replace refused while the launcher reads the file is skipped like the game skips it (the next write, at
+        /// most a second later, carries the same state).</summary>
         public void Write()
         {
             var status = new JsonObject
             {
                 ["role"] = Role, ["state"] = State, ["detail"] = "", ["network"] = Network, ["event"] = "", ["alert"] = "",
-                ["guest_code"] = GuestCode, ["reach"] = "", ["members"] = new JsonArray(),
+                ["guest_code"] = GuestCode, ["reach"] = "", ["members"] = Members(),
             };
+            lock (_commands) _commands.Ack(status);
             var path = Path.Combine(UserDir, "party_status.json");
-            File.WriteAllText(path + ".tmp", status.ToJsonString());
-            File.Move(path + ".tmp", path, true);
+            lock (_writeLock)
+            {
+                try
+                {
+                    File.WriteAllText(path + ".tmp", status.ToJsonString());
+                    File.Move(path + ".tmp", path, true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
 
-        /// <summary>Reads and deletes party_command.json as the game does: (action, name) or null.</summary>
+        private JsonArray Members()
+        {
+            var list = new JsonArray();
+            lock (MemberAddrs)
+                foreach (var addr in MemberAddrs)
+                    list.Add(new JsonObject { ["name"] = "M", ["connected"] = true, ["in_world"] = true, ["local"] = false, ["ping_ms"] = 30, ["area"] = "", ["addr"] = addr });
+            return list;
+        }
+
+        /// <summary>The next command the game takes from party_command.json (claimed, numbered, acked as the game does):
+        /// (action, name) or null.</summary>
         public (string Action, string Name)? TakeCommand()
         {
-            var path = Path.Combine(UserDir, PartyCommandWriter.FileName);
-            try
+            lock (_commands)
             {
-                if (!File.Exists(path)) return null;
-                var o = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-                File.Delete(path);
-                return ((string)o["action"]!, (string)o["name"]!);
+                if (_taken.Count == 0)
+                    foreach (var o in _commands.Poll()) _taken.Enqueue(((string)o["action"]!, (string?)o["name"] ?? ""));
+                return _taken.Count > 0 ? _taken.Dequeue() : null;
             }
-            catch (IOException) { return null; }
         }
+    }
+
+    private static int _addresses;
+
+    /// <summary>Each test launcher its own client address (198.18.0.0/15, benchmarking) at a local Worker started with NW_DEV=1:
+    /// real players call from their own addresses, and one shared address put every launcher of a test under one per-address
+    /// budget (60 unsigned calls a minute), whose 429s dropped host-signed messages. Without NW_DEV=1 the Worker ignores it.</summary>
+    internal static string TestAddress()
+    {
+        var n = Interlocked.Increment(ref _addresses);
+        return $"198.18.{n / 250}.{n % 250 + 1}";
     }
 
     internal static OnlineService Launcher(Uri server, string root, string name)
@@ -80,7 +118,7 @@ internal static class OnlineE2E
         var config = Path.Combine(root, name, "config");
         Directory.CreateDirectory(config);
         var (primary, backup) = OnlineIdentity.Locations(config, true, root);
-        return new OnlineService(new OnlineOptions(server, true, false, config, primary, backup));
+        return new OnlineService(new OnlineOptions(server, true, false, config, primary, backup) { TestClientAddress = TestAddress() });
     }
 
     internal static async Task<int> Run(string url)
@@ -170,12 +208,50 @@ internal static class OnlineE2E
             await Task.Delay(1500);
             Report(hostGame.TakeCommand() == null && mailbox.Handed == handedBefore + 1, "host: nothing refused reached party_command.json");
 
+            // ---- review T4: a sealed code with a lone surrogate or a key twice is refused on its own; the mailbox stays up
+            if (hello != null)
+            {
+                var jsonBefore = Refused(BlobRefusal.Json);
+                byte[] Raw(string plain) => MailboxCrypto.Outer(box, OnlineCrypto.Seal(hello.SessPub, AeadKind.GuestCode, box.Id, new byte[16], System.Text.Encoding.UTF8.GetBytes(plain)));
+                var id = B64u.Encode(RandomNumberGenerator.GetBytes(16));
+                Report(await Put(Raw($"{{\"t\":{attacker.NowMs},\"id\":\"{id}\",\"guest_code\":\"\\ud800\",\"j\":\"{B64u.Encode(joinPub)}\"}}")) &&
+                       await Put(Raw($"{{\"t\":{attacker.NowMs},\"id\":\"{id}\",\"id\":\"{id}\",\"guest_code\":\"x\",\"j\":\"{B64u.Encode(joinPub)}\"}}")) &&
+                       await Until(() => Refused(BlobRefusal.Json) >= jsonBefore + 2, 10), "host: a lone surrogate and a key twice are refused (review T4)");
+                var after = Sealed(GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 40014), AeadKind.GuestCode);
+                Report(await Put(after) && await Until(() => mailbox.Handed == handedBefore + 2, 10) && host.HostState == HostHelloState.Live,
+                    "host: the mailbox still takes codes after them and is still live");
+                await Until(() => hostGame.TakeCommand() != null, 5);
+            }
+
             // ---- guest A is in: a member (relay candidate) and a direct join for the statistics
             gameA.State = "joined";
             gameA.Network = "Connected over UDP (the host's NAT let us in or punched towards us). Your NAT is fine.";
             gameA.Write();
             Report(await Until(() => guestA.LastOutcome == JoinOutcome.Direct, 15), "guest A: the join is counted as direct");
             Report(await Until(() => guestA.Guest?.Posts >= 2, 15), "guest A: posts its code once more as a member");
+            Report(mailbox.Members().Count == 0, "host: guest A's own word makes it no member (review S1)");
+            lock (hostGame.MemberAddrs) hostGame.MemberAddrs.Add("8.8.4.4");
+            hostGame.Write();
+            var tagA = B64u.Encode(guestA.Guest!.Tag);
+            Report(await Until(() => mailbox.Members().Count == 1, 10) && B64u.Encode(mailbox.Members()[0].Tag) == tagA, "host: guest A is a member once the host's game has it");
+
+            // ---- review S1: code holders that say "member" get nothing member-only
+            if (hello != null)
+            {
+                byte[] Fake(string code, byte[] j) => MailboxCrypto.Outer(box, OnlineCrypto.Seal(hello.SessPub, AeadKind.GuestCode, box.Id, new byte[16],
+                    OnlineEnvelope.Wrap(new JsonObject { ["guest_code"] = code, ["j"] = B64u.Encode(j), ["member"] = true }, attacker.NowMs)));
+                var (_, fakeJ) = P256.Current.NewKeyPair();
+                var (_, copyJ) = P256.Current.NewKeyPair();
+                Report(await Put(Fake(GuestCodes.EncodeGuest4(IPAddress.Parse("1.0.0.1"), 40020), fakeJ)) &&  // an address the game does not have
+                       await Put(Fake(gameA.GuestCode, copyJ)), "a code holder posts two codes marked member (one repeats guest A's code)");
+                await Task.Delay(2000);
+                var tags = mailbox.Members().Select(m => B64u.Encode(m.Tag)).ToList();
+                Report(tags.Count == 1 && tags[0] == tagA, "host: neither is a member (no come-along, move or VPN code; never a relay candidate)");
+                // the new code went to the game like any joining guest's (the copy of A's code was handed already)
+                Report(await Until(() => hostGame.TakeCommand() is { Action: "add_guest_code" } c && c.Name == GuestCodes.EncodeGuest4(IPAddress.Parse("1.0.0.1"), 40020), 10),
+                    "host: the code holder's new code went to the game as a joining guest's");
+            }
+            var answersBefore = mailbox.RelayAnswers;
 
             // ---- guest B cannot reach the host: it gets guest A as a relay candidate through the host
             var guestB = Launcher(server, root, "guestB");
@@ -194,7 +270,24 @@ internal static class OnlineE2E
                 "guest B: guest A's code arrived as a relay candidate (add_relay_code)");
             Report(await Until(() => (command = hostGame.TakeCommand()) != null, 20) && command?.Name == codeB4 + "," + codeB6,
                 "host: guest B's BBG1 and BBG6 codes handed over in one command");
-            Report(mailbox.RelayAnswers == 1, "host: one relay answer");
+            Report(mailbox.RelayAnswers == answersBefore + 1, "host: one relay answer for guest B");
+
+            // ---- review S4: a join that expects a key (a lobby row's, a friend's) refuses a hello from another identity
+            var guestC = Launcher(server, root, "guestC");
+            services.Add(guestC);
+            var gameC = new FakeGame(root, "guestC") { Role = "guest", State = "connecting", GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.3"), 40030) };
+            gameC.Write();
+            lock (games) games.Add(gameC);
+            OnlineService.ExpectHost(partyCode, RandomNumberGenerator.GetBytes(16));  // the lobby row named another host
+            guestC.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()));
+            guestC.Update(new GameView(true, gameC.UserDir));
+            guestC.Start();
+            Report(await Until(() => guestC.GuestState == GuestJoinState.WrongHost, 30), "guest C: the answering launcher is not the row's host: WrongHost");
+            OnlineService.ExpectHost(null, null);
+            await Task.Delay(2500);
+            Report(guestC.Guest?.Posts == 0, "guest C: nothing sent to it");
+            gameC.Role = "off";
+            guestC.Update(new GameView(false, gameC.UserDir));
 
             // ---- a second identity on the same party code
             var other = Launcher(server, root, "other");

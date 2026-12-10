@@ -124,6 +124,12 @@ internal static class OnlineHostTests
         // A status with both a code and a lock (not one we send): the code wins, no lock.
         var both = System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(open.ToJson()).Replace("}", ",\"lock\":true}"));
         Check(FriendStatus.Parse(both) is { Locked: false } mixed && mixed.Code == code, "a lock beside a code is ignored");
+        // The strict reader's rules (review T4) hold for "lock" too: a repeated key drops the status, a lock that is not the
+        // literal true is no lock.
+        byte[] Tweak(string from, string to) => System.Text.Encoding.UTF8.GetBytes(json.Replace(from, to));
+        Check(FriendStatus.Parse(Tweak("\"lock\":true", "\"lock\":true,\"lock\":true")) == null, "a repeated lock key: no status");
+        Check(FriendStatus.Parse(Tweak("\"lock\":true", "\"lock\":\"true\"")) is { Locked: false } &&
+              FriendStatus.Parse(Tweak("\"lock\":true", "\"lock\":1")) is { Locked: false }, "a lock that is not true: no lock");
         var invite = OwnStatus.BuildInvite(Host("hunter"));
         Check(invite is { Password: "hunter", Locked: false } && invite.Code == code && Invite.Parse(Invite.Create(invite, 1700000000000).ToJson()) is { } i &&
               i.Party.Password == "hunter" && i.Party.Code == code, "an invite carries the code and the password");

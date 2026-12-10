@@ -64,6 +64,9 @@ int AddRelayText(const std::string& text, const std::string& label);
 std::string GuestPathText(bool udp);
 // The guest's own IPv6 party endpoint as a BBG6 code (empty without IPv6).
 std::string GuestCode6();
+// Host: a member link's peer address as text ("a.b.c.d", or the IPv6 address behind a synthetic
+// 240/5 key; "" when unknown), for party_status.json (the launcher's member check).
+std::string PeerAddressText(std::uint32_t addr_nbo, std::uint16_t port_nbo);
 // The guest's Network line ("Connected over ... <advice>"); "relaying for N" is appended to it.
 void GuestNetworkLine(const std::string& line);
 // With the DHT option on (opt-in): our relay is announced while we serve, and members that relay

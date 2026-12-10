@@ -52,8 +52,11 @@ public sealed partial class PlayPage
             !Prompt.Confirm(L.T("Join anyway"), (verdict.Why ?? "") + "\n" + L.T("The game checks again when you join and may refuse it."), L.T("Join anyway")))
             return;
         string code, password;
+        var expect = FriendCrypto.KeyIdOf(hostKeyId);
         if (verdict.Code is { } given) (code, password) = (given, party.Password);
-        else if (verdict.Password && await FriendLobbyCodeAsync(name, hostKeyId) is { } released) (code, password) = released;
+        // the password through the friend's lobby row: the launcher answering the released code must be that row's host
+        // (review S4), which OfHost matched to the friend's key
+        else if (verdict.Password && await FriendLobbyCodeAsync(name, hostKeyId) is { } released) (code, password, expect) = released;
         else return;
         // Guests who come along (below) get the party as this join has it: with the released code and password.
         party = party with { Code = code, Password = password, Locked = false };
@@ -74,7 +77,7 @@ public sealed partial class PlayPage
             if (!confirmed && !Prompt.Confirm(L.T("Join ") + name, text, bring ? L.T("Join with guests") : L.T("Join"))) return;
             if (bring && moves != null)
             {
-                try { await moves.BringGuestsAsync(name, party); }
+                try { await moves.BringGuestsAsync(name, party, FriendCrypto.KeyIdOf(hostKeyId ?? "")); }
                 catch (Exception e) when (e is System.IO.IOException or InvalidOperationException or ArgumentException or OperationCanceledException) { }
             }
             await Ws.StopGameAsync();
@@ -87,7 +90,7 @@ public sealed partial class PlayPage
         }
         async void Start()
         {
-            Core.Online.OnlineService.ExpectHost(code, FriendCrypto.KeyIdOf(hostKeyId));
+            Core.Online.OnlineService.ExpectHost(code, expect);
             SeamlessSettings.PendingJoin = (code, password);
             Core.Online.Move.MoveEnv.PendingHostName = name;  // the title's VPN question names the host (friends.md F)
             var hostOptions = new Dictionary<string, string>();

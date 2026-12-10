@@ -177,13 +177,18 @@ describe("code release and password gate", () => {
     const { s: hs, row } = await host({ pw: true, salt: b64uEncode(randomBytes(16)) });
     const g = await registered();
     const gs = await presence(g);
+    // 4 an hour per source and party: the guest's other sockets on other networks carry the rest
+    g.ip = freshIp();
+    const gs2 = await presence(g);
+    g.ip = freshIp();
+    const gs3 = await presence(g);
     const ask = b64uEncode(randomBytes(16));
     gs.send({ type: "ask", ask, row: row.row_id, blob: blob() });
     await hs.next("ask");
     let passed = 0;
     for (let i = 0; i < 11; i++) {
       await tick(1000); // stay under the frame rate
-      gs.send({ type: "ask_msg", ask, blob: blob(32) });
+      [gs, gs2, gs3][Math.floor(i / 4)].send({ type: "ask_msg", ask, blob: blob(32) });
       try {
         await hs.next("ask_msg", 500);
         passed++;
@@ -193,11 +198,12 @@ describe("code release and password gate", () => {
     }
     expect(passed).toBe(10);
     hs.close();
-    gs.close();
+    for (const s of [gs, gs2, gs3]) s.close();
   }, 30_000);
 
   it("asks: 10 per guest an hour; unknown rows and own rows are refused", async () => {
     const { h, s: hs, row } = await host();
+    const others = [await host(), await host()]; // 4 an hour per source and host: the guest asks three hosts
     hs.send({ type: "ask", ask: b64uEncode(randomBytes(16)), row: row.row_id, blob: blob() });
     expect((await hs.next("ask_end")).code).toBe("own_row");
     const g = await registered();
@@ -205,11 +211,13 @@ describe("code release and password gate", () => {
     gs.send({ type: "ask", ask: b64uEncode(randomBytes(16)), row: b64uEncode(randomBytes(16)), blob: blob() });
     expect((await gs.next("ask_end")).code).toBe("no_row");
     let ok = 0;
+    const hosts = [{ s: hs, row }, ...others];
     for (let i = 0; i < 11; i++) {
       await tick(1000);
-      gs.send({ type: "ask", ask: b64uEncode(randomBytes(16)), row: row.row_id, blob: blob() });
+      const t = hosts[i % 3];
+      gs.send({ type: "ask", ask: b64uEncode(randomBytes(16)), row: t.row.row_id, blob: blob() });
       try {
-        await hs.next("ask", 400);
+        await t.s.next("ask", 400);
         ok++;
       } catch {
         expect((await gs.next("ask_end")).code).toBe("ask_limit");
@@ -217,7 +225,7 @@ describe("code release and password gate", () => {
       }
     }
     expect(ok).toBe(10);
-    hs.close();
+    for (const t of hosts) t.s.close();
     gs.close();
     expect(h).toBeTruthy();
   }, 30_000);

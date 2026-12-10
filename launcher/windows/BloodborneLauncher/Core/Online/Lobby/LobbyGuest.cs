@@ -190,6 +190,11 @@ public sealed class LobbyBrowser
         {
             Failed = true;
         }
+        catch (Exception e)
+        {
+            OnlineFaults.Note("lobby list", e);
+            Failed = true;
+        }
         finally { _busy = false; }
         Changed?.Invoke();
     }

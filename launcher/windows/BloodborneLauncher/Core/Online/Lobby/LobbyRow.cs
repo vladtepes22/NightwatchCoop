@@ -76,14 +76,19 @@ public static class LobbyRows
             var hosts = new HashSet<string>(StringComparer.Ordinal);
             foreach (var element in list.EnumerateArray())
             {
-                var row = element.ValueKind == JsonValueKind.Object && StrictJson.Parse(element.GetRawText(), MaxRowBytes) is { } json
-                    ? ParsePublic(json) : null;
+                LobbyRow? row;
+                try
+                {
+                    row = element.ValueKind == JsonValueKind.Object && StrictJson.Parse(element.GetRawText(), MaxRowBytes) is { } json
+                        ? ParsePublic(json) : null;
+                }
+                catch (Exception) { row = null; }  // one bad row is dropped, never the list (review T4)
                 if (row == null || result.Count >= MaxRows || !ids.Add(row.Key) || !hosts.Add(B64u.Encode(row.Host))) { dropped++; continue; }
                 result.Add(row);
             }
             return (result, dropped);
         }
-        catch (JsonException) { return null; }
+        catch (Exception) { return null; }  // any input: null, never a throw
     }
 
     /// <summary>One public row, or null for anything outside the protocol.</summary>

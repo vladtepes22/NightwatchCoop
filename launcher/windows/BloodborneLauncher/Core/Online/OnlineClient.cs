@@ -50,6 +50,20 @@ public sealed class OnlineClient : IDisposable
 
     public void Dispose() => _http.Dispose();
 
+    /// <summary>Tests: the address a local dev Worker (NW_DEV=1) counts this client's calls and sockets under ("nw-dev-ip");
+    /// only sent to an http loopback server (a production Worker ignores it anyway).</summary>
+    public string? DevAddress
+    {
+        get => _devAddress;
+        init
+        {
+            if (value == null || Server.Scheme != Uri.UriSchemeHttp || !Server.IsLoopback) return;
+            _devAddress = value;
+            _http.DefaultRequestHeaders.TryAddWithoutValidation("nw-dev-ip", value);
+        }
+    }
+    private readonly string? _devAddress;
+
     /// <summary>Unix ms on the server's clock as far as the client knows it.</summary>
     public long NowMs => OnlineEnvelope.NowMs() + Interlocked.Read(ref _offsetMs);
 
@@ -243,6 +257,7 @@ public sealed class OnlineSocket : IAsyncDisposable
     private ClientWebSocket? _ws;
     private Task? _loop;
     private volatile bool _ready;
+    private int _attempt;
 
     /// <summary>The name for diagnostics ("presence", "mailbox"); never an id.</summary>
     public string Name { get; }
@@ -276,10 +291,11 @@ public sealed class OnlineSocket : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _stop.Cancel();
-        try { _ws?.Abort(); } catch (ObjectDisposedException) { }
+        try { _ws?.Abort(); } catch (Exception) { }
         if (_loop != null)
         {
             try { await _loop.ConfigureAwait(false); }
+            catch (Exception e) when (e is not OperationCanceledException) { OnlineFaults.Note("socket " + Name + " end", e); }
             catch (OperationCanceledException) { }
         }
         _stop.Dispose();
@@ -317,52 +333,72 @@ public sealed class OnlineSocket : IAsyncDisposable
 
     private async Task RunAsync()
     {
-        var attempt = 0;
         var random = new Random();
         while (!_stop.IsCancellationRequested)
         {
-            Attempts++;
-            int? close = null;
-            var stable = false;
-            using (var ws = new ClientWebSocket())
+            // one connection per pass; nothing a pass throws ends the socket for good (review T4)
+            try
             {
-                ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
-                foreach (var (name, value) in _headers) ws.Options.SetRequestHeader(name, value);
-                _ws = ws;
-                try { stable = await SessionAsync(ws).ConfigureAwait(false); }
-                catch (Exception e) when (e is WebSocketException or OperationCanceledException or IOException or
-                                              ObjectDisposedException or InvalidOperationException or HttpRequestException) { }
-                _ready = false;
-                close = ws.CloseStatus is { } status ? (int)status : null;
-                if (ws.State == WebSocketState.Open)
-                {
-                    try
-                    {
-                        using var bye = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                        await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", bye.Token).ConfigureAwait(false);
-                    }
-                    catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
-                }
-                _ws = null;
+                if (!await OneConnectionAsync(random).ConfigureAwait(false)) break;
             }
-            LastClose = close;
-            if (_stop.IsCancellationRequested) break;
-            Disconnected?.Invoke(close);
-            if (stable) attempt = 0;
-            if (close == Backoff.NotRegistered)
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { break; }
+            catch (Exception e)
             {
-                _client.Registered = false;
-                using var registerDeadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                try { await _client.RegisterAsync(registerDeadline.Token).ConfigureAwait(false); }
+                OnlineFaults.Note("socket " + Name, e);
+                _ready = false;
+                try { await Task.Delay(OnlineFaults.Backoff(++_attempt), _stop.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
             }
-            var wait = Backoff.AfterClose(close, attempt++, random.NextDouble());
-            if (wait == null) break;
-            try { await Task.Delay(wait.Value, _stop.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { break; }
         }
         _ready = false;
-        Stopped?.Invoke(LastClose);
+        OnlineFaults.Raise("socket " + Name + " stopped", Stopped, LastClose);
+    }
+
+    /// <summary>One connect, session and wait; false when the socket stops for good.</summary>
+    private async Task<bool> OneConnectionAsync(Random random)
+    {
+        Attempts++;
+        int? close = null;
+        var stable = false;
+        using (var ws = new ClientWebSocket())
+        {
+            ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+            foreach (var (name, value) in _headers) ws.Options.SetRequestHeader(name, value);
+            if (_client.DevAddress is { } dev) ws.Options.SetRequestHeader("nw-dev-ip", dev);
+            _ws = ws;
+            try { stable = await SessionAsync(ws).ConfigureAwait(false); }
+            catch (Exception e) when (e is WebSocketException or OperationCanceledException or IOException or
+                                          ObjectDisposedException or InvalidOperationException or HttpRequestException) { }
+            catch (Exception e) { OnlineFaults.Note("socket " + Name + " session", e); }  // anything else: reconnect
+            _ready = false;
+            close = ws.CloseStatus is { } status ? (int)status : null;
+            if (ws.State == WebSocketState.Open)
+            {
+                try
+                {
+                    using var bye = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", bye.Token).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
+            }
+            _ws = null;
+        }
+        LastClose = close;
+        if (_stop.IsCancellationRequested) return false;
+        OnlineFaults.Raise("socket " + Name + " disconnected", Disconnected, close);
+        if (stable) _attempt = 0;
+        if (close == Backoff.NotRegistered)
+        {
+            _client.Registered = false;
+            using var registerDeadline = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            try { await _client.RegisterAsync(registerDeadline.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return false; }
+        }
+        var wait = Backoff.AfterClose(close, _attempt++, random.NextDouble());
+        if (wait == null) return false;
+        try { await Task.Delay(wait.Value, _stop.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return false; }
+        return true;
     }
 
     /// <summary>One connection; true when it stayed ready long enough to reset the backoff.</summary>
@@ -392,7 +428,7 @@ public sealed class OnlineSocket : IAsyncDisposable
         if (ready is not { Type: "ready" }) return false;
         _ready = true;
         var readyAt = DateTime.UtcNow;
-        Ready?.Invoke(ready);
+        OnlineFaults.Raise("socket " + Name + " ready", Ready, ready);
         var lastFrame = DateTime.UtcNow;
         var pinged = false;
         while (!_stop.IsCancellationRequested)
@@ -411,7 +447,7 @@ public sealed class OnlineSocket : IAsyncDisposable
             lastFrame = DateTime.UtcNow;
             pinged = false;
             if (frame.Type == "pong") continue;
-            Frame?.Invoke(frame);
+            OnlineFaults.Raise("socket " + Name + " frame", Frame, frame);  // a handler that throws costs its frame only
         }
         return DateTime.UtcNow - readyAt >= StableAfter;
     }

@@ -12,6 +12,10 @@ namespace BloodborneLauncher.Core.Online;
 /// co-op rows on one PC); never outside test mode.</param>
 public sealed record OnlineOptions(Uri Server, bool TestMode, bool AllowLoopback, string ConfigDir, string IdentityPrimary, string IdentityBackup)
 {
+    /// <summary>Tests against a local Worker (wrangler dev with NW_DEV=1): the client address this launcher's calls count
+    /// under, so several launchers in one test process do not share one per-address budget. Ignored for any other server.</summary>
+    public string? TestClientAddress { get; init; }
+
     public const string DefaultServer = "https://api.nightwatchlauncher.com";
 
     /// <summary>An https base address with no path, query, fragment or user info; http only for a loopback host when
@@ -200,7 +204,7 @@ public sealed class OnlineService : IAsyncDisposable
         {
             Identity = await Task.Run(() => OnlineIdentity.LoadOrCreate(Options.IdentityPrimary, Options.IdentityBackup)).ConfigureAwait(false);
             IdentityLoaded?.Invoke(Identity.How);
-            Client = new OnlineClient(Options.Server, Identity);
+            Client = new OnlineClient(Options.Server, Identity) { DevAddress = Options.TestClientAddress };
             _pins = new HostPins(Path.Combine(Options.ConfigDir, "online-pins.json"));
             if (await Client.SupportsAsync(_stop.Token).ConfigureAwait(false) == false)
             {
@@ -209,13 +213,26 @@ public sealed class OnlineService : IAsyncDisposable
             }
             await EnsureRegisteredAsync().ConfigureAwait(false);
             if (MoveActions != null) Moves = new Move.PartyMoves(this, MoveActions);
+            var faults = 0;
             while (!_stop.IsCancellationRequested)
             {
-                await TickAsync().ConfigureAwait(false);
+                try
+                {
+                    await TickAsync().ConfigureAwait(false);
+                    faults = 0;
+                }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { break; }
+                catch (Exception e)
+                {
+                    // a tick that throws is logged and the next one runs (review T4: the service never ends on its own)
+                    OnlineFaults.Note("online service", e);
+                    await Task.Delay(OnlineFaults.Backoff(++faults), _stop.Token).ConfigureAwait(false);
+                }
                 await Task.Delay(500, _stop.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
+        catch (Exception e) { OnlineFaults.Note("online service start", e); }  // start-up failed: online features stay off
     }
 
     // ---------------------------------------------------------------- registration
@@ -307,7 +324,11 @@ public sealed class OnlineService : IAsyncDisposable
             return;
         }
         var tag = MailboxKeys.InputsTag(code, run.Password);
-        if (_host != null && _hostTag == tag) return;
+        if (_host != null && _hostTag == tag)
+        {
+            _host.UpdateGame(status);  // who the game has in its party decides the members (review S1)
+            return;
+        }
         await StopHostAsync().ConfigureAwait(false);
         var keys = await KeysAsync(tag, code, run.Password).ConfigureAwait(false);
         var host = new MailboxHost(Client!, keys, run.MaxPlayers, view.UserDir, CodePolicy.Internet(Options.AllowLoopback));
@@ -315,6 +336,7 @@ public sealed class OnlineService : IAsyncDisposable
         host.CodesHanded += n => GuestCodesHanded?.Invoke(n);
         _host = host;
         _hostTag = tag;
+        host.UpdateGame(status);
         host.Start();
     }
 
@@ -407,18 +429,22 @@ public sealed class OnlineService : IAsyncDisposable
 
     public Task<bool> SendPresenceAsync(JsonObject frame) => _presence?.SendAsync(frame) ?? Task.FromResult(false);
 
+    /// <summary>Stops everything. Each step runs whatever the ones before it threw (review T4: Online features off must
+    /// close every socket), and nothing is passed on.</summary>
     public async ValueTask DisposeAsync()
     {
         _stop.Cancel();
-        if (_loop != null)
+        async Task Step(string what, Func<Task> step)
         {
-            try { await _loop.ConfigureAwait(false); }
+            try { await step().ConfigureAwait(false); }
             catch (OperationCanceledException) { }
+            catch (Exception e) { OnlineFaults.Note("online service end: " + what, e); }
         }
-        await EndRunAsync().ConfigureAwait(false);
-        if (Moves != null) await Moves.DisposeAsync().ConfigureAwait(false);
-        if (_presence != null) await _presence.DisposeAsync().ConfigureAwait(false);
-        Client?.Dispose();
+        await Step("loop", async () => { if (_loop != null) await _loop.ConfigureAwait(false); }).ConfigureAwait(false);
+        await Step("run", EndRunAsync).ConfigureAwait(false);
+        await Step("moves", async () => { if (Moves != null) await Moves.DisposeAsync().ConfigureAwait(false); }).ConfigureAwait(false);
+        await Step("presence", async () => { if (_presence != null) await _presence.DisposeAsync().ConfigureAwait(false); }).ConfigureAwait(false);
+        await Step("client", () => { Client?.Dispose(); return Task.CompletedTask; }).ConfigureAwait(false);
         if (Current == this) Current = null;
     }
 }

@@ -228,7 +228,7 @@ public sealed class FriendsController : IFriendsColumnHost
     // ---------------------------------------------------------------- invites
 
     private InviteRoute RouteNow() =>
-        InviteRouting.Route(Ws.Game.Running, !_window.IsVisible ? LauncherView.Hidden : _window.WindowState == WindowState.Minimized ? LauncherView.Minimized : LauncherView.Visible);
+        InviteRouting.Route(Ws.Game.Running, Ws.Game.Running ? SeamlessSession.Read(S)?.role : null, !_window.IsVisible ? LauncherView.Hidden : _window.WindowState == WindowState.Minimized ? LauncherView.Minimized : LauncherView.Visible);
 
     private JoinVerdict Verdict(FriendStatus party) => JoinGate.Decide(party, OwnPrefix, ModsDoubt);
 
@@ -280,7 +280,7 @@ public sealed class FriendsController : IFriendsColumnHost
                 Service.Take(asked);
                 // invite_host: the guests are asked to come along first (InviteRouting.OnInvite), then the join
                 _ = InviteRouting.OnInvite(request.Kind, asked.FromName, asked.Invite.Party,
-                    () => JoinAsync(asked.From, asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true));
+                    () => JoinAsync(asked.From, asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true), asked.From);
                 break;
             case "no": Service.Ignore(asked); break;
             default: Service.Dismiss(asked); break;

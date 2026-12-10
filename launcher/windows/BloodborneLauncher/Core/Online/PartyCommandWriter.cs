@@ -6,9 +6,9 @@ namespace BloodborneLauncher.Core.Online;
 /// <summary>The commands the game takes from party_command.json (engine/gpu/shim/seamless_launcher.cpp Poll).</summary>
 public enum PartyAction { Leave, Rejoin, Quit, Kick, AddGuestCode, AddRelayCode, NewCode }
 
-/// <summary>Writes party_command.json, the launcher -> game command file: {"action": fixed name, "name": value}, serialised by
-/// System.Text.Json (never built from strings), written to a temp file and renamed over the old one so the game never reads
-/// half a file. The game reads it at most every 500 ms, ignores a file of 4096 bytes or more and deletes it after reading.
+/// <summary>The launcher -> game commands: {"action": fixed name, "name": value}, serialised by System.Text.Json (never built
+/// from strings) and posted through the game's one command queue (<see cref="GameCommandQueue"/>: numbered, acknowledged by
+/// the game, sent again until then), never written to party_command.json directly. One command is below 4096 bytes.
 ///
 /// Values that came from the network go through the typed methods only (<see cref="AddGuestCode"/>, <see cref="AddRelayCode"/>):
 /// they take an endpoint that already passed <see cref="EndpointRules"/> and write its canonical code, never the text it
@@ -42,15 +42,9 @@ public static class PartyCommandWriter
         return bytes;
     }
 
-    /// <summary>Writes the command into the game's user folder.</summary>
-    public static void Write(string userDir, PartyAction action, string name = "")
-    {
-        var bytes = Serialize(action, name);
-        var path = Path.Combine(userDir, FileName);
-        var temp = path + ".tmp";
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, true);
-    }
+    /// <summary>Posts the command to the game of this user folder (its queue).</summary>
+    public static void Write(string userDir, PartyAction action, string name = "") =>
+        GameCommandQueue.For(userDir).Enqueue(Serialize(action, name));
 
     /// <summary>Host: a guest code that came from the network, already checked (<see cref="EndpointRules.AcceptGuestCode"/>).</summary>
     public static void AddGuestCode(string userDir, GuestEndpoint guest)
@@ -60,8 +54,7 @@ public static class PartyCommandWriter
     }
 
     /// <summary>Host: several checked guest codes in one command (the game splits the value at commas,
-    /// party_runtime.cpp add_guest_code_text), so codes that arrive together are not lost to the one-file slot: the game
-    /// reads the file at most every 500 ms and a second write before that replaces the first. Duplicates are dropped; at
+    /// party_runtime.cpp add_guest_code_text): codes that arrive together go as one command. Duplicates are dropped; at
     /// most <see cref="MaxCodesPerCommand"/> codes.</summary>
     public static void AddGuestCodes(string userDir, IEnumerable<GuestEndpoint> guests)
     {
@@ -120,15 +113,10 @@ public static class PartyCommandWriter
         return JsonSerializer.SerializeToUtf8Bytes(new CancelCommand("cancel_ask", id));
     }
 
-    /// <summary>Writes prepared command bytes (an ask or a cancel) the same atomic way.</summary>
-    public static void WriteBytes(string userDir, byte[] bytes)
-    {
-        if (bytes.Length > MaxBytes) throw new ArgumentException("the command is too long for the game to read");
-        var path = Path.Combine(userDir, FileName);
-        var temp = path + ".tmp";
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, true);
-    }
+    /// <summary>Posts prepared command bytes (an ask or a cancel) the same way; <paramref name="owner"/> can take them back
+    /// (<see cref="GameCommandQueue.Clear"/>) while the game has not acknowledged them.</summary>
+    public static void WriteBytes(string userDir, byte[] bytes, object? owner = null) =>
+        GameCommandQueue.For(userDir).Enqueue(bytes, owner);
 
     /// <summary>Guest: several checked relay codes in one command (the game splits the value at commas,
     /// party_netroute.cpp AddRelayText). Duplicates dropped; BBG1 only; at most <see cref="MaxCodesPerCommand"/>.</summary>

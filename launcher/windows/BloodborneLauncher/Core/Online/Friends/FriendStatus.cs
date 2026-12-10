@@ -123,10 +123,8 @@ public sealed record FriendStatus
     public static FriendStatus? Parse(ReadOnlySpan<byte> json)
     {
         if (json.Length == 0 || json.Length > 4096) return null;
-        JsonNode? node;
-        try { node = JsonNode.Parse(json.ToArray(), documentOptions: new JsonDocumentOptions { MaxDepth = 4 }); }
-        catch (JsonException) { return null; }
-        if (node is not JsonObject o) return null;
+        // strict: no key twice, no unreadable string (review T4); never throws
+        if (StrictJson.ParseNode(json, 4096, 4) is not { } o) return null;
         if (Int(o, "v") is { } v && v != Version) return null;
         if (Int(o, "t") is not { } t || t <= 0) return null;
         if (Int(o, "seq") is not { } seq || seq < 0) return null;
@@ -165,8 +163,7 @@ public sealed record FriendStatus
         };
     }
 
-    private static string? Str(JsonObject o, string key) =>
-        o[key] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+    private static string? Str(JsonObject o, string key) => StrictJson.NodeStr(o[key]);
 
     private static long? Int(JsonObject o, string key)
     {

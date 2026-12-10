@@ -51,6 +51,7 @@ public sealed class OnlineLobbyTransport : ILobbyTransport, IDisposable
                 if (await _link.ReadyAsync(token).ConfigureAwait(false) != null && !token.IsCancellationRequested) _link.OpenPresence();
             }
             catch (OperationCanceledException) { }
+            catch (Exception e) { OnlineFaults.Note("lobby start", e); }
         });
     }
 
@@ -111,7 +112,7 @@ public sealed class OnlineLobbyTransport : ILobbyTransport, IDisposable
     {
         JsonObject? o;
         try { o = JsonNode.Parse(frame) as JsonObject; }
-        catch (JsonException) { return false; }
+        catch (Exception) { return false; }
         if (o == null) return false;
         try { return await _link.SendAsync(o).ConfigureAwait(false); }
         catch (ArgumentException) { return false; }

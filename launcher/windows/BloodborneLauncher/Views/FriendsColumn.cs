@@ -28,10 +28,11 @@ namespace BloodborneLauncher.Views
 
     /// <summary>
     /// The friends column (friends.md D, "a narrow friends column"): it slides out from the launcher's right edge over any
-    /// page. The header is the player's own name with a status choice (Online / Appear offline) under it; then Add friend,
+    /// page. The top is the player's own card (<see cref="ProfileCard"/>: name with a pencil, the #tag friends see, Online /
+    /// Appear offline, Copy my friend code; user, 10 Dec 2026, work/renders/profile/); then Add friend,
     /// Requests (accept, decline, block; my pending requests; the blocked list), a search box, collapsible groups with counts
     /// (Hosting, In a party, Online, Offline n/m), each row a name with its friend-code tail, one status line and the game
-    /// mode / VPN markers; Join (or Invite while hosting) on hover, focus or click; "My friend code" at the bottom. Every
+    /// mode / VPN markers; Join (or Invite while hosting) on hover, focus or click. Every
     /// name is a TextBlock's plain Text with an explicit left-to-right FlowDirection, never markup. Built in code in our
     /// theme brushes (Classic, Eldritch and the tints follow).
     /// </summary>
@@ -41,9 +42,7 @@ namespace BloodborneLauncher.Views
 
         private readonly FriendsService _service;
         private readonly IFriendsColumnHost _host;
-        private readonly TextBlock _ownName = Plain(15, "TextFillColorPrimaryBrush", FontWeights.SemiBold);
-        private readonly System.Windows.Shapes.Ellipse _ownDot = new() { Width = 8, Height = 8, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        private readonly System.Windows.Controls.ComboBox _statusChoice = new() { Width = 150, FontSize = 12, Margin = new Thickness(16, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        private readonly ProfileCard _card;
         private readonly TextBox _search = new() { PlaceholderText = L.T("Search friends"), Margin = new Thickness(12, 8, 12, 6), FontSize = 12.5 };
         private readonly StackPanel _list = new() { Margin = new Thickness(6, 0, 14, 8) };  // room for the overlay scroll bar
         private readonly ScrollViewer _scroll;
@@ -55,10 +54,11 @@ namespace BloodborneLauncher.Views
         private readonly TextBlock _requestsBadge = Plain(10.5, "SegmentSelectedTextBrush", FontWeights.SemiBold);
         private readonly Border _requestsBadgeBox;
         private readonly TextBlock _note = Plain(11, "TextFillColorTertiaryBrush");
-        private readonly TextBlock _codeText = Plain(12, "TextFillColorSecondaryBrush");
         private readonly HashSet<string> _collapsed = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Border> _rows = new(StringComparer.Ordinal);
-        private bool _building;
+
+        /// <summary>The player's own card at the top (its name editor).</summary>
+        public ProfileCard Card => _card;
 
         public FriendsColumn(FriendsService service, IFriendsColumnHost host)
         {
@@ -73,29 +73,10 @@ namespace BloodborneLauncher.Views
             frame.SetResourceReference(Border.BorderBrushProperty, "DialogStrokeBrush");
             Content = frame;
 
-            // ---- header: my name, my status choice, close
-            var header = new Grid { Margin = new Thickness(14, 12, 8, 6) };
-            header.ColumnDefinitions.Add(new ColumnDefinition());
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var nameLine = new StackPanel { Orientation = Orientation.Horizontal };
-            nameLine.Children.Add(_ownDot);
-            nameLine.Children.Add(_ownName);
-            var who = new StackPanel();
-            who.Children.Add(nameLine);
-            _statusChoice.Items.Add(L.T("Online"));
-            _statusChoice.Items.Add(L.T("Appear offline"));
-            _statusChoice.SelectedIndex = 0;
-            _statusChoice.ToolTip = L.T("Appear offline: friends see you offline and can't invite you.");
-            _statusChoice.SelectionChanged += async (_, _) => { if (!_building) await _service.SetHiddenAsync(_statusChoice.SelectedIndex == 1); };
-            who.Children.Add(_statusChoice);
-            header.Children.Add(who);
-            var close = new Button { Icon = new SymbolIcon { Symbol = SymbolRegular.Dismiss24 }, Appearance = ControlAppearance.Transparent,
-                                     Padding = new Thickness(6), VerticalAlignment = VerticalAlignment.Top, ToolTip = L.T("Close (Esc)") };
-            close.Click += (_, _) => _host.Close();
-            Grid.SetColumn(close, 1);
-            header.Children.Add(close);
-            DockPanel.SetDock(header, Dock.Top);
-            root.Children.Add(header);
+            // ---- the player's own card: name (edits in place), #tag, status, Copy my friend code, close
+            _card = new ProfileCard(_service, _host.Copy, _host.Close);
+            DockPanel.SetDock(_card, Dock.Top);
+            root.Children.Add(_card);
 
             // ---- Add friend / Requests
             var tools = new Grid { Margin = new Thickness(12, 4, 12, 0) };
@@ -127,25 +108,11 @@ namespace BloodborneLauncher.Views
             DockPanel.SetDock(_search, Dock.Top);
             root.Children.Add(_search);
 
-            // ---- footer: connection note, my friend code
+            // ---- footer: connection note
             var footer = new StackPanel { Margin = new Thickness(12, 6, 12, 12) };
             _note.TextWrapping = TextWrapping.Wrap;
             _note.Margin = new Thickness(2, 0, 2, 6);
             footer.Children.Add(_note);
-            var codeButton = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                                          Padding = new Thickness(10, 6, 10, 6), ToolTip = L.T("Copy your friend code: a friend pastes it in Add friend.") };
-            codeButton.SetResourceReference(Control.BackgroundProperty, "ActionButtonBrush");
-            var codeStack = new StackPanel();
-            var codeTitle = new StackPanel { Orientation = Orientation.Horizontal };
-            codeTitle.Children.Add(new SymbolIcon { Symbol = SymbolRegular.Copy24, FontSize = 14, Margin = new Thickness(0, 0, 6, 0) });
-            codeTitle.Children.Add(Plain(12.5, "TextFillColorPrimaryBrush", text: L.T("My friend code")));
-            codeStack.Children.Add(codeTitle);
-            _codeText.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
-            _codeText.Margin = new Thickness(20, 2, 0, 0);
-            codeStack.Children.Add(_codeText);
-            codeButton.Content = codeStack;
-            codeButton.Click += (_, _) => _host.Copy(_service.OwnCode);
-            footer.Children.Add(codeButton);
             DockPanel.SetDock(footer, Dock.Bottom);
             root.Children.Add(footer);
 
@@ -154,7 +121,7 @@ namespace BloodborneLauncher.Views
 
             PreviewKeyDown += (_, e) =>
             {
-                if (e.Key == Key.Escape) { _host.Close(); e.Handled = true; }
+                if (e.Key == Key.Escape && !_card.Editing) { _host.Close(); e.Handled = true; }
             };
             Refresh();
         }
@@ -249,29 +216,18 @@ namespace BloodborneLauncher.Views
         /// <summary>Redraws from the service: header, requests, groups. Cheap enough to call on every change.</summary>
         public void Refresh()
         {
-            _building = true;
-            try
-            {
-                _ownName.Text = NameRulesShown(_host.OwnName);
-                _statusChoice.SelectedIndex = _service.Hidden ? 1 : 0;
-                _ownDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
-                    !_service.Connected ? "WarningTextBrush" : _service.Hidden ? "TextFillColorTertiaryBrush" : "GoodTextBrush");
-                _codeText.Text = _service.OwnCode;
-                var notes = new List<string>();
-                if (!_service.Connected) notes.Add(L.T("Connecting to the friends server…"));
-                if (_service.OtherWindows > 0) notes.Add(L.T("Also open in another launcher window."));
-                _note.Text = string.Join("\n", notes);
-                _note.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-                var requests = _service.Incoming.Count;
-                _requestsBadge.Text = requests.ToString();
-                _requestsBadgeBox.Visibility = requests > 0 ? Visibility.Visible : Visibility.Collapsed;
-                if (_requestsPanel.Visibility == Visibility.Visible) BuildRequests();
-                BuildList();
-            }
-            finally { _building = false; }
+            if (!_card.Editing) _card.Refresh();
+            var notes = new List<string>();
+            if (!_service.Connected) notes.Add(L.T("Connecting to the friends server…"));
+            if (_service.OtherWindows > 0) notes.Add(L.T("Also open in another launcher window."));
+            _note.Text = string.Join("\n", notes);
+            _note.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var requests = _service.Incoming.Count;
+            _requestsBadge.Text = requests.ToString();
+            _requestsBadgeBox.Visibility = requests > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_requestsPanel.Visibility == Visibility.Visible) BuildRequests();
+            BuildList();
         }
-
-        private static string NameRulesShown(string name) => Core.Online.NameRules.Clean(name);
 
         private void BuildList()
         {
@@ -354,13 +310,14 @@ namespace BloodborneLauncher.Views
             var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(2, 6, 10, 0), VerticalAlignment = VerticalAlignment.Top };
             switch (row.State)
             {
-                case FriendState.Hosting: dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentTextFillColorPrimaryBrush"); break;
-                case FriendState.InParty: dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentTextFillColorPrimaryBrush"); dot.Opacity = 0.6; break;
+                // One green for every online state (user, 10 Dec: Eldritch's red read as offline); Hosting is told apart by its line.
+                case FriendState.Hosting: dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "PresenceOnlineBrush"); break;
+                case FriendState.InParty: dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "PresenceOnlineBrush"); dot.Opacity = 0.6; break;
                 case FriendState.Offline:
                     dot.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "TextFillColorTertiaryBrush");
                     dot.StrokeThickness = 1.2;
                     break;
-                default: dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "GoodTextBrush"); break;
+                default: dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "PresenceOnlineBrush"); break;
             }
             grid.Children.Add(dot);
 

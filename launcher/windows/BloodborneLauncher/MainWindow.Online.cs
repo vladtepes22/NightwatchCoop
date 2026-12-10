@@ -36,9 +36,18 @@ namespace BloodborneLauncher
             }
         }
 
+        private static bool _faultsLogged;
+
         private OnlineService MakeService()
         {
             var ws = Workspace.Current;
+            if (!_faultsLogged)
+            {
+                _faultsLogged = true;
+                // review T4: a caught fault in the online pieces is logged (where and the exception type, no data) and they go on
+                OnlineFaults.Faulted += (where, type) => Ui(() => Workspace.Current?.Log(
+                    L.F($"Online features: an error was caught in {where} ({type}); they keep running."), LogLevel.Warn));
+            }
             var service = new OnlineService(OnlineOptions.ForLauncher(ws.Settings.Str(OnlineService.ServerSettingKey))) { MoveActions = new MoveActions() };
             service.IdentityLoaded += how => Ui(() => { OnIdentityLoaded(how); SyncLobby(OnlineService.Current); });
             service.Unsupported += () => Ui(() => ws.Log(L.T("Online features need a launcher update: the server no longer answers this version."), LogLevel.Warn));
@@ -110,7 +119,10 @@ namespace BloodborneLauncher
             switch (state)
             {
                 case GuestJoinState.Sent:
-                    ws.Log(L.T("Online: your connection code was sent to the host's launcher."), LogLevel.Info);
+                    // a pasted code trusts the first launcher that answers: its friend code's tail says who that was (review S4)
+                    if (service.Guest is { HostExpected: false, HostFriendCode: { } code })
+                        ws.Log(L.F($"Online: your connection code was sent to the host's launcher (friend code ending {Core.Online.Friends.FriendRows.Tail(code)}). If that is not your host's, ask them for a new party code."), LogLevel.Info);
+                    else ws.Log(L.T("Online: your connection code was sent to the host's launcher."), LogLevel.Info);
                     break;
                 case GuestJoinState.WrongHost:
                     ws.Log(L.T("Online: the launcher answering for this party is not the one expected; your connection code was not sent."), LogLevel.Warn);

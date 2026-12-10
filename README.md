@@ -179,13 +179,19 @@ With **Online features** on (Play > Advanced networking; on by default):
   is asked first; nothing switches on its own.
 
 What the server sees: Cloudflare sees your PC's IP address while online features are on (as any website
-does). The server stores only public keys, friend codes and who is friends with whom (no names). Codes,
-passwords, friends' names and statuses travel end-to-end encrypted, held in memory only, never logged. It
-counts players per day and per week without keeping who: each launcher is counted as a salted hash, the salt is
-new for every day and week and is deleted with the hashes when that day or week ends, so only the numbers stay.
-These statistics (players, peak online, how joins connected) are private, not published. A
-party in the public lobby shows its party name to everyone. Turn **Online
-features** off for no contact at all; codes by hand, LAN and VPN work as before.
+does); the server uses it in memory for its limits and never stores or logs it. The server stores your
+launcher's public keys and friend code, the day it first registered and the month it was last online (unused
+for a year: deleted), who is friends with whom, pending friend requests (with the time sent; they expire after
+30 days) and blocks. No names: the name you send with a request is encrypted for that player. While you host it
+also keeps, until about 10 minutes after you stop, a hash of your party's mailbox and your key, so nobody else
+can take your party code's place meanwhile. Codes, passwords, statuses and invites travel end-to-end encrypted,
+held in memory only, never logged. Deleted data stays in Cloudflare's backups for up to 30 days. It counts
+players per day and per week without a list of who: launchers go into a sketch keyed with a server secret that
+has no entry per player and is deleted when that day or week ends (anyone holding both the secret and the
+stored data could only guess whether a given player was among them). These statistics (players, peak online,
+how joins connected) are private, not published. A party in the public lobby shows its party name to everyone,
+and one listed without a password gives your IP address to anyone who presses **Join** (as PS4 parties did).
+Turn **Online features** off for no contact at all; codes by hand, LAN and VPN work as before.
 
 ## If friends can't connect
 

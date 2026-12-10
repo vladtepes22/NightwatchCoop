@@ -752,6 +752,17 @@ std::string GuestCode6() {
     return rudp::encode_guest_code6(a.b.data(), sw16(bbnet::settings().party_port));
 }
 
+std::string PeerAddressText(std::uint32_t addr_nbo, std::uint16_t port_nbo) {
+    if (addr_nbo == 0) return {};
+    if (udp::is_synthetic(addr_nbo)) {
+        udp::Ep6 e6;
+        if (!bbnet::p2p_router().v6_of(addr_nbo, port_nbo, &e6)) return {};
+        return udp::ip6_text(e6.addr);
+    }
+    const auto* b = reinterpret_cast<const std::uint8_t*>(&addr_nbo);
+    return std::to_string(b[0]) + "." + std::to_string(b[1]) + "." + std::to_string(b[2]) + "." + std::to_string(b[3]);
+}
+
 void GuestRendezvous(std::uint32_t addr_nbo, std::uint16_t port_nbo) {
     State& s = S();
     bool lb;

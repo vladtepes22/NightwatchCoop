@@ -118,10 +118,13 @@ public sealed class FriendsService : IDisposable
     /// <summary>A friend was removed or blocked: the party secret must be renewed (friends-security.md 4 D).</summary>
     public event Action? SecretRenewalNeeded;
 
+    /// <summary>Runs a transport event on the UI context; a handler that throws is noted, never the launcher's error dialog
+    /// (review T4).</summary>
     private void Post(Action action)
     {
-        if (_context != null && SynchronizationContext.Current != _context) _context.Post(_ => action(), null);
-        else action();
+        void Run() => OnlineFaults.Guard("friends", action);
+        if (_context != null && SynchronizationContext.Current != _context) _context.Post(_ => Run(), null);
+        else Run();
     }
 
     public void Start() => _transport.Start();
@@ -140,6 +143,11 @@ public sealed class FriendsService : IDisposable
         FriendListSnapshot list;
         try { list = await _transport.ListAsync(); }
         catch (FriendsException) { return; }
+        catch (Exception e)
+        {
+            OnlineFaults.Note("friends list", e);  // the next refresh tries again (review T4: never broken for good)
+            return;
+        }
         Apply(list);
         await PublishAsync(force: true);  // a new friend has no wrap until we send one (PROTOCOL 3.2)
     }

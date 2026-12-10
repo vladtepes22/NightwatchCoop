@@ -1,6 +1,7 @@
 // Hub: one Durable Object for identities, friend edges, blocks, requests, join counters and player statistics
 // (SQLite: the only things stored), and for presence sockets, status fan-out, invites, lobby rows and lobby asks
-// (memory only).
+// (memory only). Client addresses arrive as keys (src/ip.js): `ip` = an IPv4 address or IPv6 /64 (per-address caps),
+// `src` = an IPv4 address or IPv6 /56 (registrations, per-source shares); memory only, never stored.
 
 import { DurableObject } from "cloudflare:workers";
 import { b64uEncode, b64uExact } from "./bytes.js";
@@ -16,12 +17,13 @@ const DAY = 86_400_000;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS ids (key_id TEXT PRIMARY KEY, sign_pub TEXT NOT NULL, dh_pub TEXT NOT NULL,
-  dh_sig TEXT NOT NULL, code TEXT NOT NULL UNIQUE, day INTEGER NOT NULL);
+  dh_sig TEXT NOT NULL, code TEXT NOT NULL UNIQUE, day INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS edges (owner TEXT NOT NULL, friend TEXT NOT NULL, since INTEGER NOT NULL, note TEXT,
   PRIMARY KEY (owner, friend));
 CREATE TABLE IF NOT EXISTS reqs (src TEXT NOT NULL, dst TEXT NOT NULL, t INTEGER NOT NULL, note TEXT NOT NULL,
   PRIMARY KEY (src, dst));
 CREATE INDEX IF NOT EXISTS reqs_dst ON reqs (dst);
+CREATE INDEX IF NOT EXISTS reqs_t ON reqs (t);
 CREATE TABLE IF NOT EXISTS blocks (owner TEXT NOT NULL, blocked TEXT NOT NULL, PRIMARY KEY (owner, blocked));
 CREATE TABLE IF NOT EXISTS joinstats (day TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (day, outcome));
@@ -66,6 +68,11 @@ const FRAMES = {
 const ok = (body = {}) => ({ status: 200, body });
 const err = (status, code) => ({ status, body: { error: code } });
 const day = (ms) => Math.floor(ms / DAY);
+// Calendar month number (UTC): the precision of an identity's "last seen" (one write a month at most).
+const month = (ms) => {
+  const d = new Date(ms);
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
+};
 
 export class Hub extends DurableObject {
   constructor(ctx, env) {
@@ -73,14 +80,25 @@ export class Hub extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
     this.sql.exec(STATS_SCHEMA);
+    // ids.seen (month last seen) came after the first deploy: older rows count as seen now.
+    if (!this.sql.exec("PRAGMA table_info(ids)").toArray().some((c) => c.name === "seen")) {
+      this.sql.exec("ALTER TABLE ids ADD COLUMN seen INTEGER NOT NULL DEFAULT 0");
+    }
+    this.sql.exec("CREATE INDEX IF NOT EXISTS ids_day ON ids (day); CREATE INDEX IF NOT EXISTS ids_seen ON ids (seen);");
+    this.sql.exec("UPDATE ids SET seen = ? WHERE seen = 0", month(Date.now()));
     this.clock = 0;
     this.nonces = new Map();
-    this.regByIp = new Map();
+    this.regBySrc = new Map(); // src -> { day, n }
+    this.regDay = null; // { day, n }: new identities today, all sources
+    this.maintDay = null; // UTC day the daily clean-up last ran (memory)
+    this.reqSweep = 0; // last expiry sweep of pending requests (memory)
+    this.joins = new Map(); // "day|outcome" -> { n, last }: join statistics not yet written
     this.statsByIp = new Map();
     this.windows = new Window(); // request, invite, ask and gate counters
     this.bans = new Map();
     this.ipSockets = new Map();
     this.wsIp = new Map(); // sid -> ip (memory only, never in the attachment)
+    this.wsSrc = new Map(); // sid -> src (memory only, never in the attachment)
     this.bySid = new Map(); // sid -> ws
     this.byKey = new Map(); // key -> Set(sid)
     this.status = new Map(); // key -> { hidden, body, wraps: Map(friend -> wrap) }
@@ -91,8 +109,8 @@ export class Hub extends DurableObject {
     this.asks = new Map();
     this.closed = new Set();
     this.pending = new Map(); // sid -> opened ms, sockets not yet authenticated
-    this.dev = { ws_in: 0, ws_out: 0, rpc: 0, resync: 0 };
-    this.players = new PlayerStats(ctx, this.sql, () => this.now(), () => this.byKey);
+    this.dev = { ws_in: 0, ws_out: 0, rpc: 0, resync: 0, join_writes: 0 };
+    this.players = new PlayerStats(ctx, this.sql, () => this.now(), () => this.byKey, env.STATS_SALT_KEY);
     let existing = 0;
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
@@ -156,23 +174,57 @@ export class Hub extends DurableObject {
   pub(key) {
     let p = this.pubs.get(key);
     if (!p) {
-      const row = this.sql.exec("SELECT sign_pub, code FROM ids WHERE key_id = ?", key).toArray()[0];
+      const row = this.sql.exec("SELECT sign_pub, code, day, seen FROM ids WHERE key_id = ?", key).toArray()[0];
       if (!row) return null;
-      p = { sign_pub: row.sign_pub, code: row.code };
+      p = { sign_pub: row.sign_pub, code: row.code, day: row.day, seen: row.seen };
       if (this.pubs.size > 20_000) this.pubs.clear();
       this.pubs.set(key, p);
     }
     return p;
   }
 
+  // The identity was used this month (a signed call or a socket login): one write a month at most.
+  touch(key, p) {
+    const m = month(this.now());
+    if (p.seen === m) return;
+    p.seen = m;
+    this.sql.exec("UPDATE ids SET seen = ? WHERE key_id = ?", m, key);
+  }
+
+  // Clean-ups without timers: pending requests older than 30 days (swept at most once a minute), and once a UTC day
+  // the identities unseen for 12 full months with their edges, requests and blocks.
+  maintain() {
+    const now = this.now();
+    if (now - this.reqSweep >= 60_000 || now < this.reqSweep) {
+      this.reqSweep = now;
+      this.sql.exec("DELETE FROM reqs WHERE t <= ?", now - L.REQ_TTL_MS);
+    }
+    const d = day(now);
+    if (d === this.maintDay) return;
+    this.maintDay = d;
+    const cut = month(now) - L.IDS_UNSEEN_MONTHS;
+    if (!this.sql.exec("SELECT 1 FROM ids WHERE seen < ? LIMIT 1", cut).toArray().length) return;
+    const old = "SELECT key_id FROM ids WHERE seen < ?";
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(`DELETE FROM edges WHERE owner IN (${old}) OR friend IN (${old})`, cut, cut);
+      this.sql.exec(`DELETE FROM reqs WHERE src IN (${old}) OR dst IN (${old})`, cut, cut);
+      this.sql.exec(`DELETE FROM blocks WHERE owner IN (${old}) OR blocked IN (${old})`, cut, cut);
+      this.sql.exec("DELETE FROM ids WHERE seen < ?", cut);
+    });
+    this.pubs.clear();
+    this.friendCache.clear();
+  }
+
   // Common entry: replay check and, unless registering, a registered identity with this key.
   begin(who, registering = false) {
     this.dev.rpc++;
     this.wake();
+    this.maintain();
     if (!this.checkNonce(who)) return err(409, "replay");
     if (registering) return null;
     const p = this.pub(who.keyB64);
     if (!p || p.sign_pub !== b64uEncode(who.signPub)) return err(403, "not_registered");
+    this.touch(who.keyB64, p);
     return null;
   }
 
@@ -191,14 +243,19 @@ export class Hub extends DurableObject {
     if (this.sql.exec("SELECT 1 FROM ids WHERE code = ?", symbols).toArray().length) return err(409, "code_taken");
     const now = this.now();
     const d = day(now);
-    const reg = this.regByIp.get(who.ip);
+    // The global ceiling: past it no new identity until 00:00 UTC (known keys above still answer).
+    if (this.regDay?.day !== d) this.regDay = { day: d, n: this.sql.exec("SELECT COUNT(*) AS n FROM ids WHERE day = ?", d).one().n };
+    if (this.regDay.n >= L.REG_PER_DAY_ALL) return err(429, "register_limit");
+    const src = who.src ?? who.ip;
+    const reg = this.regBySrc.get(src);
     const n = reg && reg.day === d ? reg.n : 0;
     if (n >= L.REG_PER_IP_DAY) return err(429, "register_limit");
-    if (this.regByIp.size > 50_000) this.regByIp.clear();
-    this.regByIp.set(who.ip, { day: d, n: n + 1 });
+    if (this.regBySrc.size > 50_000) this.regBySrc.clear();
+    this.regBySrc.set(src, { day: d, n: n + 1 });
+    this.regDay.n++;
     this.sql.exec(
-      "INSERT INTO ids (key_id, sign_pub, dh_pub, dh_sig, code, day) VALUES (?, ?, ?, ?, ?, ?)",
-      key, signPub, dhPub, b64uEncode(who.body.dh_sig), symbols, d,
+      "INSERT INTO ids (key_id, sign_pub, dh_pub, dh_sig, code, day, seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      key, signPub, dhPub, b64uEncode(who.body.dh_sig), symbols, d, month(now),
     );
     return { status: 201, body: { key_id: key, code: formatFriendCode(symbols), existing: false } };
   }
@@ -274,6 +331,18 @@ export class Hub extends DurableObject {
     if (this.sql.exec("SELECT COUNT(*) AS n FROM reqs WHERE dst = ?", to).one().n >= L.PENDING_IN_MAX) {
       return err(429, "target_full");
     }
+    // Cheap lockouts: identities younger than 7 days hold at most 10 of the 50 places, and one source sends at most
+    // 3 new requests to one target a day, so a few fresh identities cannot keep a target's list full.
+    const youngFrom = day(now) - L.YOUNG_DAYS;
+    if (this.pub(me).day > youngFrom) {
+      const young = this.sql
+        .exec("SELECT COUNT(*) AS n FROM reqs r JOIN ids i ON i.key_id = r.src WHERE r.dst = ? AND i.day > ?", to, youngFrom)
+        .one().n;
+      if (young >= L.PENDING_IN_YOUNG) return err(429, "target_full");
+    }
+    const perSrc = `rs:${to}:${who.src ?? who.ip}`;
+    if (this.windows.count(perSrc, now, DAY) >= L.REQ_PER_SRC_TARGET_DAY) return err(429, "request_limit");
+    this.windows.add(perSrc, now);
     this.windows.add(`rq:${me}`, now);
     this.sql.exec("INSERT INTO reqs (src, dst, t, note) VALUES (?, ?, ?, ?)", me, to, now, note);
     this.sendKey(to, { type: "friends_changed" });
@@ -363,6 +432,9 @@ export class Hub extends DurableObject {
 
   // ---------------- join statistics ----------------
 
+  // Counted in memory: a (day, outcome) count is written at once when its last write is a minute old, else it waits
+  // for the next call after that minute, a statistics read or a new day. At most one row write a minute per outcome,
+  // however many calls arrive; a restart loses at most the last minute's counts.
   async statJoin({ ip, body }) {
     this.dev.rpc++;
     this.wake();
@@ -374,11 +446,30 @@ export class Hub extends DurableObject {
     if (n >= L.STATS_PER_IP_DAY) return err(429, "stats_limit");
     if (this.statsByIp.size > 50_000) this.statsByIp.clear();
     this.statsByIp.set(ip, { day: d, n: n + 1 });
-    this.sql.exec(
-      "INSERT INTO joinstats (day, outcome, n) VALUES (?, ?, 1) ON CONFLICT (day, outcome) DO UPDATE SET n = n + 1",
-      isoDay(now), body.outcome,
-    );
+    const k = `${isoDay(now)}|${body.outcome}`;
+    let j = this.joins.get(k);
+    if (!j) this.joins.set(k, (j = { n: 0, last: -Infinity }));
+    j.n++;
+    this.flushJoins(now, false);
     return ok();
+  }
+
+  flushJoins(now, all) {
+    const today = isoDay(now);
+    for (const [k, j] of this.joins) {
+      const [d, outcome] = k.split("|");
+      if (!all && d === today && now - j.last < L.JOIN_FLUSH_MS) continue;
+      if (j.n > 0) {
+        this.sql.exec(
+          "INSERT INTO joinstats (day, outcome, n) VALUES (?, ?, ?) ON CONFLICT (day, outcome) DO UPDATE SET n = n + excluded.n",
+          d, outcome, j.n,
+        );
+        this.dev.join_writes++;
+        j.n = 0;
+        j.last = now;
+      }
+      if (d !== today) this.joins.delete(k);
+    }
   }
 
   // GET /v1/stats (the Worker checks the token first): players now, per day and week, all-time highs, join outcomes.
@@ -386,6 +477,7 @@ export class Hub extends DurableObject {
     this.dev.rpc++;
     this.wake();
     await this.players.tick();
+    this.flushJoins(this.now(), true);
     return this.players.report();
   }
 
@@ -409,7 +501,6 @@ export class Hub extends DurableObject {
     await this.players.tick();
     const ip = request.headers.get("nw-ip") || "?";
     const now = this.now();
-    if ((this.bans.get(`i:${ip}`) ?? 0) > now) return new Response('{"error":"banned"}', { status: 429 });
     if ((this.ipSockets.get(ip) ?? 0) >= L.SOCKETS_PER_IP) return new Response('{"error":"too_many_sockets"}', { status: 429 });
     const pair = new WebSocketPair();
     const server = pair[1];
@@ -418,6 +509,7 @@ export class Hub extends DurableObject {
     server.serializeAttachment(a);
     this.bySid.set(a.s, server);
     this.wsIp.set(a.s, ip);
+    this.wsSrc.set(a.s, request.headers.get("nw-src") || ip);
     this.ipSockets.set(ip, (this.ipSockets.get(ip) ?? 0) + 1);
     this.pending.set(a.s, now);
     send(server, { type: "challenge", nonce: a.n });
@@ -437,9 +529,11 @@ export class Hub extends DurableObject {
     this.purgeAsks();
   }
 
+  // Only an identity is banned. Before login the sender is unknown (a web page in a visitor's browser, a CGNAT
+  // neighbour): only that socket closes, its address is never banned.
   ban(a, now) {
-    if (a.k) this.bans.set(`k:${a.k}`, now + L.BAN_MS);
-    else this.bans.set(`i:${this.wsIp.get(a.s) ?? "?"}`, now + L.BAN_MS);
+    if (!a.k) return;
+    this.bans.set(`k:${a.k}`, now + L.BAN_MS);
     if (this.bans.size > 10_000) for (const [k, t] of this.bans) if (t < now) this.bans.delete(k);
   }
 
@@ -495,6 +589,7 @@ export class Hub extends DurableObject {
       return this.drop(ws, a, CLOSE.AUTH_FAILED, "auth_failed");
     }
     if ((this.bans.get(`k:${key}`) ?? 0) > now) return this.drop(ws, a, CLOSE.POLICY, "banned");
+    this.touch(key, p);
     const mine = [...(this.byKey.get(key) ?? [])]
       .map((sid) => ({ sid, ws: this.bySid.get(sid) }))
       .filter((x) => x.ws)
@@ -534,6 +629,7 @@ export class Hub extends DurableObject {
     this.pending.delete(a.s);
     if (this.closed.size > 10_000) this.closed.clear();
     this.bySid.delete(a.s);
+    this.wsSrc.delete(a.s);
     const ip = this.wsIp.get(a.s);
     if (ip !== undefined) {
       this.wsIp.delete(a.s);
@@ -735,13 +831,19 @@ export class Hub extends DurableObject {
     if (row.host === a.k) return end("own_row");
     if (this.asks.has(id)) return end("ask_taken");
     const ip = this.wsIp.get(a.s) ?? `?${a.s}`;
+    const src = this.wsSrc.get(a.s) ?? ip;
     const g = this.windows.count(`ag:${a.k}`, now, HOUR);
     const i = this.windows.count(`ai:${ip}`, now, HOUR);
     const h = this.windows.count(`ah:${row.host}`, now, HOUR);
-    if (g >= L.ASKS_PER_GUEST_HOUR || i >= L.ASKS_PER_IP_HOUR || h >= L.ASKS_PER_HOST_HOUR) return end("ask_limit");
+    // one source's share of this host's asks, whatever identities it uses
+    const hs = this.windows.count(`as:${row.host}:${src}`, now, HOUR);
+    if (g >= L.ASKS_PER_GUEST_HOUR || i >= L.ASKS_PER_IP_HOUR || h >= L.ASKS_PER_HOST_HOUR || hs >= L.ASKS_PER_SRC_HOST_HOUR) {
+      return end("ask_limit");
+    }
     this.windows.add(`ag:${a.k}`, now);
     this.windows.add(`ai:${ip}`, now);
     this.windows.add(`ah:${row.host}`, now);
+    this.windows.add(`as:${row.host}:${src}`, now);
     this.asks.set(id, { guest: a.k, guestSid: a.s, host: row.host, hostSid: row.sid, row: row.pub.row_id, exp: now + L.ASK_TTL_MS });
     const p = this.pub(a.k);
     this.sendSid(row.sid, { type: "ask", ask: id, row: row.pub.row_id, from: a.k, sign_pub: p?.sign_pub ?? null, blob: b64uEncode(f.blob) });
@@ -751,12 +853,21 @@ export class Hub extends DurableObject {
     const id = b64uEncode(f.ask);
     const q = this.asks.get(id);
     if (!q || q.guest !== a.k || q.exp <= now) return send(ws, { type: "ask_end", ask: id, code: "no_ask" });
-    // Gate attempts: every guest message after the opening one, per guest and party, per hour.
-    if (!this.windows.hit(`gm:${a.k}:${q.host}`, now, HOUR, L.GATE_MSGS_PER_GUEST_PARTY_HOUR)) {
+    // Gate attempts: every guest message after the opening one, per guest and party, and per source and party (so a
+    // few identities on one address cannot make the host's launcher close its gate for everyone), per hour.
+    const src = this.wsSrc.get(a.s) ?? this.wsIp.get(a.s) ?? `?${a.s}`;
+    const gk = `gm:${a.k}:${q.host}`;
+    const sk = `gs:${src}:${q.host}`;
+    if (
+      this.windows.count(gk, now, HOUR) >= L.GATE_MSGS_PER_GUEST_PARTY_HOUR ||
+      this.windows.count(sk, now, HOUR) >= L.GATE_MSGS_PER_SRC_PARTY_HOUR
+    ) {
       this.asks.delete(id);
       this.sendSid(q.hostSid, { type: "ask_end", ask: id, code: "gate_limit" });
       return send(ws, { type: "ask_end", ask: id, code: "gate_limit" });
     }
+    this.windows.add(gk, now);
+    this.windows.add(sk, now);
     this.sendSid(q.hostSid, { type: "ask_msg", ask: id, blob: b64uEncode(f.blob) });
   }
 
@@ -779,7 +890,7 @@ export class Hub extends DurableObject {
   // ---------------- dev and test hooks ----------------
 
   devCounters() {
-    return { ...this.dev, stat_inserts: this.players.inserts, stat_rows: this.players.rows, sockets: this.ctx.getWebSockets().length, identities_online: this.byKey.size, rows: this.rows.size };
+    return { ...this.dev, stat_writes: this.players.writes, stat_rows: this.players.rows, sockets: this.ctx.getWebSockets().length, identities_online: this.byKey.size, rows: this.rows.size };
   }
 
   testHook(op, arg) {
@@ -789,6 +900,7 @@ export class Hub extends DurableObject {
     else if (op === "state")
       return { sockets: this.ctx.getWebSockets().length, keys: this.byKey.size, rows: this.rows.size, asks: this.asks.size, statuses: this.status.size };
     else if (op === "sql") return this.sql.exec(arg).toArray();
+    else if (op === "regCount") this.regDay = arg === null ? null : { day: day(this.now()), n: arg };
     return null;
   }
 }

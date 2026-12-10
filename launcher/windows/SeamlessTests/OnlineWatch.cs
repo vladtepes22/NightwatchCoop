@@ -47,12 +47,19 @@ internal static class OnlineWatch
         service.Start();
         string? lastState = null;
         var hostCodeSeen = false;
+        var lastMembers = 0;
         while (DateTime.UtcNow < until)
         {
             service.Update(new GameView(true, user));
             var status = SeamlessSession.Read(user);
             var state = status == null ? "none" : status.role + "/" + status.state;
             if (state != lastState) { Say("game " + state); lastState = state; }
+            // review S1: the members come from the host's game (party_status.json members[].addr), matched to the senders
+            if (service.Host?.Members().Count is { } members && members != lastMembers)
+            {
+                Say($"members {members} (the game's party)");
+                lastMembers = members;
+            }
             if (role == "host" && !hostCodeSeen && GuestCodes.DecodeParty(PartyCodes.ReadFile(user).Internet) is { } own)
             {
                 hostCodeSeen = true;

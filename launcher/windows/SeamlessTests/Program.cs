@@ -15,6 +15,12 @@ if (args.Length == 1 && args[0] == "--lobby")
     LobbyTests.Run();
     return;
 }
+// --commands: the launcher -> game command channel's tests alone (CommandQueueTests).
+if (args.Length == 1 && args[0] == "--commands")
+{
+    CommandQueueTests.Run();
+    return;
+}
 // --online-vectors <file>: writes the launcher's shared crypto vectors (tools/online-worker/test/vectors/cs.json).
 if (args.Length == 2 && args[0] == "--online-vectors")
 {
@@ -318,8 +324,8 @@ System.IO.Directory.CreateDirectory(commands);
 try
 {
     SeamlessSession.PostCommand(commands, "quit");
-    using var command = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(commands, "party_command.json")));
-    Check(command.RootElement.GetProperty("action").GetString() == "quit", "Graceful stop command missing");
+    var stop = new GameCommandFake(commands).Poll();
+    Check(stop.Count == 1 && (string?)stop[0]["action"] == "quit", "Graceful stop command missing");
     Check(!System.IO.File.Exists(System.IO.Path.Combine(commands, "party_command.json.tmp")), "Stop command was not committed");
 }
 finally { System.IO.Directory.Delete(commands, true); }
@@ -950,11 +956,14 @@ OnlineTests.Run();
 FriendsTests.Run();
 FriendsLiveTests.Run();
 OnlineClientTests.Run();
+OnlineFuzzTests.Run();
 HostCheckTests.Run();
 HostTypeTests.Run();
 OnlineHostTests.Run();
+ProfileNameTests.Run();
 LobbyTests.Run();
 MoveTests.Run();
+CommandQueueTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).
     var tmp = Path.Combine(Path.GetTempPath(), "nw-import-" + Guid.NewGuid().ToString("N"));

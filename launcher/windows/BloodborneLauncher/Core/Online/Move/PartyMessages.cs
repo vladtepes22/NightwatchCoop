@@ -22,7 +22,10 @@ public sealed record ToHostMessage(ToHostType Type, byte[] Ref, string Name, byt
 /// (the host joins another party: its status with the code), "no_room" (that party has no seat for this member).</summary>
 public enum PartyMessageType { Move, Code, Stay, ComeAlong, NoRoom }
 
-public sealed record PartyMessage(PartyMessageType Type, byte[] Ref, string Host = "", string Code = "", string Target = "", FriendStatus? Party = null)
+/// <param name="TargetKey">come_along: the key id (16 bytes) of the party's host as this host knows it (its friend): the member's
+/// join expects that launcher to answer the party's mailbox (review S4), the way a join from the friends list does.</param>
+public sealed record PartyMessage(PartyMessageType Type, byte[] Ref, string Host = "", string Code = "", string Target = "", FriendStatus? Party = null,
+    byte[]? TargetKey = null)
 {
     public string RefKey => B64u.Encode(Ref);
 }
@@ -39,7 +42,7 @@ public enum PartyRefusal { Outer, NotSealedToUs, Json, Signature, Replay, Conten
 /// host can answer its tag. Anyone holding the party code can send one: the host rate-limits them.</item>
 /// <item>from the host (kind 4): Seal(J, 4, mbox, tag, {"t","id","msg","sig"}) where "msg" is b64u of a JSON message
 /// ({"type":"move","ref","host"}, {"type":"code","ref","code"}, {"type":"stay","ref"},
-/// {"type":"come_along","ref","host","target","party":{status}}, {"type":"no_room","ref","host","target"}) and
+/// {"type":"come_along","ref","host","target","party":{status}[,"target_key"]}, {"type":"no_room","ref","host","target"}) and
 /// sig = ECDSA(host sign_priv, "nw-pmsg-v1" || mbox || tag || u64be(t) || id || msg). The receiver checks the signature
 /// against the host key it pinned at the join (the hello it trusted), whatever the seal says (friends-security.md 4 F),
 /// and drops anything else unseen.</item>
@@ -124,6 +127,8 @@ public static class PartyMessages
                 o["host"] = NameRules.Clean(m.Host);
                 o["target"] = NameRules.Clean(m.Target);
                 o["party"] = JsonNode.Parse((m.Party ?? throw new ArgumentException("come along carries the party")).ToJson());
+                if (m.TargetKey != null)
+                    o["target_key"] = m.TargetKey.Length == OnlineCrypto.KeyIdLength ? B64u.Encode(m.TargetKey) : throw new ArgumentException("a key id is 16 bytes");
                 break;
             case PartyMessageType.NoRoom:
                 o["host"] = NameRules.Clean(m.Host);
@@ -189,11 +194,14 @@ public static class PartyMessages
                     ? new PartyMessage(PartyMessageType.Code, reference, Code: code) : null;
             case "stay" when json.HasExactly("type", "ref"):
                 return new PartyMessage(PartyMessageType.Stay, reference);
-            case "come_along" when json.HasExactly("type", "ref", "host", "target", "party") && json.Str("host") is { } host &&
-                                   json.Str("target") is { } target && json.Raw("party") is { ValueKind: JsonValueKind.Object } raw:
+            case "come_along" when (json.HasExactly("type", "ref", "host", "target", "party") || json.HasExactly("type", "ref", "host", "target", "party", "target_key")) &&
+                                   json.Str("host") is { } host && json.Str("target") is { } target && json.Raw("party") is { ValueKind: JsonValueKind.Object } raw:
                 var party = FriendStatus.Parse(Encoding.UTF8.GetBytes(raw.GetRawText()));
                 if (party is not { State: FriendState.Hosting } || FriendStatus.AcceptJoinCode(party.Code, party.Route) == null) return null;
-                return new PartyMessage(PartyMessageType.ComeAlong, reference, NameRules.Clean(host), Target: NameRules.Clean(target), Party: party);
+                byte[]? targetKey = null;
+                if (json.Has("target_key") && (targetKey = json.Bytes("target_key", OnlineCrypto.KeyIdLength)) == null) return null;
+                return new PartyMessage(PartyMessageType.ComeAlong, reference, NameRules.Clean(host), Target: NameRules.Clean(target), Party: party,
+                    TargetKey: targetKey);
             case "no_room" when json.HasExactly("type", "ref", "host", "target") && json.Str("host") is { } host && json.Str("target") is { } target:
                 return new PartyMessage(PartyMessageType.NoRoom, reference, NameRules.Clean(host), Target: NameRules.Clean(target));
             default:
