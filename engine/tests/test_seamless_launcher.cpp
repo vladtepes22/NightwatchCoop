@@ -19,7 +19,7 @@ int main() {
     _putenv_s("BB_GPU_USER_DIR",root.string().c_str());
     SetRole(Role::Host);
     SetState(State::Hosting,"Waiting for guests");
-    SetMembers({{"Host",true,true,0,0,"Dream",true},{"Guest",true,false,30,1,"Cathedral",false}});
+    SetMembers({{"Host",true,true,0,0,"Dream",true},{"Guest",true,false,30,1,"Cathedral",false,"8.8.4.4"}});
     // the ack a previous process of this game left (a party-loop restart): its commands are not applied again
     std::ofstream(root/"party_status.json") << "{\"role\":\"host\",\"cmd_q\":\"00000000aaaaaaaa\",\"cmd_seq\":5}";
     SeamlessLauncher::Poll();
@@ -32,6 +32,7 @@ int main() {
     const auto& members=json::arr(value,"members");
     assert(members.size()==2 && json::str(members[1],"name")=="Guest");
     assert(json::num(members[1],"ping_ms")==30 && !json::flag(members[1],"in_world"));
+    assert(json::str(members[1],"addr")=="8.8.4.4" && json::str(members[0],"addr").empty());
     std::ofstream(root/"party_command.json") << "{\"action\":\"kick\",\"name\":\"Guest\"}";
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     SeamlessLauncher::Poll();

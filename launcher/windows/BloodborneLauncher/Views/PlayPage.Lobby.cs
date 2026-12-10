@@ -282,6 +282,8 @@ public sealed partial class PlayPage
             SetPublicState(row.Key, null);
             return;
         }
+        // the launcher answering this code's mailbox must be the row's host (review S4): a squatter on the mailbox gets nothing
+        Core.Online.OnlineService.ExpectHost(release.Code, row.Host);
         SeamlessSettings.PendingJoin = (release.Code, release.Password);
         SeamlessSettings.PendingHostOptions = hostOptions;
         try { await MainWindow.Instance!.PlayOrStopAsync(); }

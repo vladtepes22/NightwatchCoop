@@ -956,6 +956,7 @@ OnlineTests.Run();
 FriendsTests.Run();
 FriendsLiveTests.Run();
 OnlineClientTests.Run();
+OnlineFuzzTests.Run();
 HostCheckTests.Run();
 HostTypeTests.Run();
 ProfileNameTests.Run();

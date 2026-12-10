@@ -13,14 +13,19 @@ public enum HostHelloState { Starting, Live, Polling, SlotTaken, Stopped }
 /// "resync"); guest codes sealed to the session key are pushed to it, opened, checked (strict decoder, endpoint rules,
 /// replay guard), deduplicated and capped (<see cref="GuestCodeIntake"/>) and handed to the game, one command per
 /// batch through its command queue (<see cref="GameCommandQueue"/>). A guest that is not a member yet is
-/// answered with relay candidates (<see cref="RelayPlanner"/>). Without a socket for 20 s (16 places taken, network) the
-/// hello goes by HTTP and the blobs are taken every 5 s until the socket is back. "slot_taken" stops everything and
-/// raises <see cref="HostHelloState.SlotTaken"/>.</summary>
+/// answered with relay candidates (<see cref="RelayPlanner"/>); who is a member is the host's game's word
+/// (<see cref="UpdateGame"/>, review S1). When the socket breaks the hello goes by HTTP at once, so it never lapses while
+/// the socket reconnects (review S3); without a socket for 20 s (16 places taken, network) the hello goes by HTTP every
+/// 60 s and the blobs are taken every 5 s until the socket is back. "slot_taken" stops everything and raises
+/// <see cref="HostHelloState.SlotTaken"/>. A pass, a message or an event handler that throws is noted
+/// (<see cref="OnlineFaults"/>) and the loop goes on (review T4).</summary>
 public sealed class MailboxHost : IAsyncDisposable
 {
     public static TimeSpan HelloEvery { get; set; } = TimeSpan.FromSeconds(60);
     public static TimeSpan TakeEvery { get; set; } = TimeSpan.FromSeconds(5);
     public static TimeSpan SocketGrace { get; set; } = TimeSpan.FromSeconds(20);
+    /// <summary>A failed HTTP hello is tried again after this long (not on every pass).</summary>
+    public static TimeSpan HelloRetry { get; set; } = TimeSpan.FromSeconds(5);
 
     private readonly OnlineClient _client;
     private readonly MailboxKeys _box;
@@ -31,7 +36,6 @@ public sealed class MailboxHost : IAsyncDisposable
     private readonly RelayPlanner _planner = new();
     private readonly ReplayGuard _guard = new();
     private readonly Dictionary<string, byte[]> _relaySlots = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, byte[]> _joinKeys = new(StringComparer.Ordinal);  // tag -> J, for host-signed messages (kind 4)
     private readonly object _membersLock = new();
     private readonly ConcurrentQueue<byte[]> _incoming = new();
     private readonly ConcurrentDictionary<BlobRefusal, int> _refused = new();
@@ -39,6 +43,7 @@ public sealed class MailboxHost : IAsyncDisposable
     private OnlineSocket? _socket;
     private Task? _loop;
     private volatile bool _helloNow = true;
+    private volatile bool _dropped;  // the socket just broke: the hello goes by HTTP at once (review S3)
     private volatile HostHelloState _state = HostHelloState.Starting;
     private int _handed;
 
@@ -56,12 +61,21 @@ public sealed class MailboxHost : IAsyncDisposable
     internal byte[] MailboxId => _box.Id;
     internal MailboxKeys Box => _box;
 
-    /// <summary>The party's members now (tag and per-join key J, from their guest codes), for host-signed messages.</summary>
+    /// <summary>The party's members now (tag and per-join key J, from their guest codes), for host-signed messages: only
+    /// senders the host's game has in its party (<see cref="MemberRules"/>, review S1).</summary>
     internal List<(byte[] Tag, byte[] JoinPub)> Members()
     {
-        lock (_membersLock)
-            return _planner.MemberTags(_client.NowMs).Where(_joinKeys.ContainsKey)
-                .Select(t => (B64u.Decode(t, 16)!, _joinKeys[t])).ToList();
+        lock (_membersLock) return _planner.MemberKeys(_client.NowMs);
+    }
+
+    /// <summary>The host's game status (OnlineService, every ~0.5 s while it hosts): the members it has connected decide which
+    /// senders are members. Without a fresh hosting status (the game closed for a party move, a restart) the last party is
+    /// kept, so a move still reaches the members it had.</summary>
+    public void UpdateGame(SeamlessSession.Status? status)
+    {
+        if (!PartyStates.Hosting(status?.role, status?.state)) return;
+        var keys = MemberRules.GameKeys(status);
+        lock (_membersLock) _planner.SetGame(keys);
     }
 
     /// <summary>Puts a blob for one tag (a host-signed party message) in the mailbox, replacing <paramref name="slot"/>'s last one.</summary>
@@ -87,6 +101,9 @@ public sealed class MailboxHost : IAsyncDisposable
         _socket = new OnlineSocket(_client, "mailbox", "/v1/ws/mbox",
             () => new JsonObject { ["sign_pub"] = B64u.Encode(_client.Identity.SignPub) }, ("NW-Mbox", B64u.Encode(_box.Id)));
         _socket.Ready += _ => _helloNow = true;
+        // review S3: the hello must not lapse while the socket reconnects (another identity's hello would take the slot):
+        // when it breaks, the hello goes by HTTP at once (120 s more), and again on "ready" over the new socket
+        _socket.Disconnected += _ => _dropped = true;
         _socket.Frame += OnFrame;
         _socket.Start();
         _loop = Task.Run(LoopAsync);
@@ -95,14 +112,25 @@ public sealed class MailboxHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _stop.Cancel();
-        if (_socket != null) await _socket.DisposeAsync().ConfigureAwait(false);
-        if (_loop != null)
+        try
         {
-            try { await _loop.ConfigureAwait(false); }
-            catch (OperationCanceledException) { }
+            if (_loop != null) await _loop.ConfigureAwait(false);
         }
-        System.Security.Cryptography.CryptographicOperations.ZeroMemory(_sessPriv);
-        SetState(HostHelloState.Stopped);
+        catch (OperationCanceledException) { }
+        catch (Exception e) { OnlineFaults.Note("mailbox host end", e); }
+        finally
+        {
+            // the socket closes whatever the loop did (review T4: teardown always finishes)
+            var socket = _socket;
+            _socket = null;
+            if (socket != null)
+            {
+                try { await socket.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception e) { OnlineFaults.Note("mailbox host socket end", e); }
+            }
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(_sessPriv);
+            SetState(HostHelloState.Stopped);
+        }
     }
 
     private void SetState(HostHelloState state)
@@ -110,7 +138,7 @@ public sealed class MailboxHost : IAsyncDisposable
         if (_state == state || _state == HostHelloState.Stopped) return;
         if (_state == HostHelloState.SlotTaken && state != HostHelloState.Stopped) return;
         _state = state;
-        StateChanged?.Invoke(state);
+        OnlineFaults.Raise("mailbox host state", StateChanged, state);
     }
 
     private void OnFrame(ServerFrame frame)
@@ -136,18 +164,19 @@ public sealed class MailboxHost : IAsyncDisposable
     {
         var started = DateTime.UtcNow;
         DateTime lastSocket = started, helloAt = DateTime.MinValue, takeAt = DateTime.MinValue;
+        var faults = 0;
         while (!_stop.IsCancellationRequested)
         {
             try { await Task.Delay(250, _stop.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
-            if (_state == HostHelloState.SlotTaken)
-            {
-                if (_socket != null) { await _socket.DisposeAsync().ConfigureAwait(false); _socket = null; }
-                continue;
-            }
             var now = DateTime.UtcNow;
             try
             {
+                if (_state == HostHelloState.SlotTaken)
+                {
+                    if (_socket is { } taken) { _socket = null; await taken.DisposeAsync().ConfigureAwait(false); }
+                    continue;
+                }
                 if (_socket is { IsReady: true } socket)
                 {
                     lastSocket = now;
@@ -160,19 +189,21 @@ public sealed class MailboxHost : IAsyncDisposable
                             _helloNow = true;
                     }
                 }
-                else if (now - lastSocket >= SocketGrace)
+                else if (_dropped || now - lastSocket >= SocketGrace)
                 {
-                    // no socket: the hello over HTTP, the blobs by take
-                    if (_helloNow || now - helloAt >= HelloEvery)
+                    // no socket: the hello over HTTP (at once after a drop), the blobs by take once the grace is over
+                    var grace = now - lastSocket >= SocketGrace;
+                    if (_dropped || (_helloNow && now - helloAt >= HelloRetry) || now - helloAt >= HelloEvery)
                     {
+                        _dropped = false;
                         helloAt = now;
                         var blob = MailboxCrypto.HelloBlob(_box, _client.Identity, _sessPub, _client.NowMs);
                         var answer = await _client.OwnerAsync("/v1/mbox/hello", _box.Id, blob, _stop.Token).ConfigureAwait(false);
                         _helloNow = !answer.Ok;
                         if (answer.Status == 409 && answer.Error == "slot_taken") { SetState(HostHelloState.SlotTaken); continue; }
-                        if (answer.Ok) SetState(HostHelloState.Polling);
+                        if (answer.Ok && grace) SetState(HostHelloState.Polling);
                     }
-                    if (now - takeAt >= TakeEvery && !_helloNow)
+                    if (grace && now - takeAt >= TakeEvery && !_helloNow)
                     {
                         takeAt = now;
                         var answer = await _client.OwnerAsync("/v1/mbox/take", _box.Id, null, _stop.Token).ConfigureAwait(false);
@@ -180,10 +211,24 @@ public sealed class MailboxHost : IAsyncDisposable
                             foreach (var b in blobs) _incoming.Enqueue(b.Blob);
                     }
                 }
-                while (_incoming.TryDequeue(out var blob)) await HandleAsync(blob).ConfigureAwait(false);
+                while (_incoming.TryDequeue(out var blob))
+                {
+                    // one message that throws is dropped on its own; the rest of the queue still runs (review T4)
+                    try { await HandleAsync(blob).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (_stop.IsCancellationRequested) { throw; }
+                    catch (Exception e) { OnlineFaults.Note("mailbox host message", e); }
+                }
                 HandOver();
+                faults = 0;
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { break; }
+            catch (Exception e)
+            {
+                // a pass that throws is logged and retried after a pause; the mailbox stays up while the UI says Live
+                OnlineFaults.Note("mailbox host", e);
+                try { await Task.Delay(OnlineFaults.Backoff(++faults), _stop.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
         }
     }
 
@@ -195,22 +240,22 @@ public sealed class MailboxHost : IAsyncDisposable
         {
             if (why == BlobRefusal.NotSealedToUs && Move.PartyMessages.OpenToHost(_box, _sessPriv, blob, _guard, nowMs) is { } request)
             {
-                PartyRequest?.Invoke(request);
+                OnlineFaults.Raise("mailbox host request", PartyRequest, request);
                 return;
             }
             _refused.AddOrUpdate(why, 1, (_, n) => n + 1);
             return;
         }
+        List<GuestEndpoint>? codes;
         lock (_membersLock)
         {
-            _planner.Note(message.Tag, message.Code, message.Member, nowMs);
-            var tagKey = B64u.Encode(message.Tag);
-            if (_joinKeys.Count >= 64 && !_joinKeys.ContainsKey(tagKey)) _joinKeys.Remove(_joinKeys.Keys.First());
-            _joinKeys[tagKey] = message.JoinPub;
+            _planner.Note(message.Tag, message.Code, message.Code6, message.JoinPub, nowMs);
+            // a member (by the game's word, not the message's "member" flag) is only a relay candidate
+            if (_planner.IsMember(message.Tag, nowMs)) return;
+            codes = _planner.AnswerFor(message.Tag, nowMs);
         }
-        if (message.Member) return;  // already in: only a relay candidate
         foreach (var code in message.All) _intake.Offer(code, nowMs);
-        if (_planner.AnswerFor(message.Tag, nowMs) is not { } codes) return;
+        if (codes == null) return;
         var key = B64u.Encode(message.Tag);
         if (!_relaySlots.TryGetValue(key, out var slot))
         {
@@ -226,7 +271,7 @@ public sealed class MailboxHost : IAsyncDisposable
         }, _stop.Token).ConfigureAwait(false);
         if (answer.Ok)
         {
-            _planner.Answered(message.Tag, codes, nowMs);
+            lock (_membersLock) _planner.Answered(message.Tag, codes, nowMs);
             RelayAnswers++;
         }
     }
@@ -243,7 +288,7 @@ public sealed class MailboxHost : IAsyncDisposable
             return;
         }
         Interlocked.Add(ref _handed, batch.Count);
-        CodesHanded?.Invoke(batch.Count);
+        OnlineFaults.Raise("mailbox host handed", CodesHanded, batch.Count);
     }
 }
 
@@ -294,6 +339,10 @@ public sealed class MailboxGuest : IAsyncDisposable
     public event Action<GuestJoinState>? StateChanged;
     /// <summary>The key id of the host identity that answered (for the friends / lobby steps).</summary>
     public byte[]? HostKeyId => _hello?.KeyId;
+    /// <summary>The friend code of the host identity that answered (its tail is shown for a pasted code, review S4).</summary>
+    public string? HostFriendCode => _hello is { } h ? OnlineCrypto.FriendCode(h.SignPub) : null;
+    /// <summary>This join expects a known host key (a friend, a lobby row, come along); false: a pasted code (first hello).</summary>
+    public bool HostExpected => _expectedHost != null;
     public int Posts { get; private set; }
     public int RelayCodesHanded => _relayHanded.Count;
     public byte[] Tag => _tag;
@@ -331,27 +380,38 @@ public sealed class MailboxGuest : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _stop.Cancel();
-        if (_memberSocket != null) await _memberSocket.DisposeAsync().ConfigureAwait(false);
-        if (_loop != null)
+        try
         {
-            try { await _loop.ConfigureAwait(false); }
-            catch (OperationCanceledException) { }
+            if (_loop != null) await _loop.ConfigureAwait(false);
         }
-        System.Security.Cryptography.CryptographicOperations.ZeroMemory(_joinPriv);
-        SetState(GuestJoinState.Stopped);
+        catch (OperationCanceledException) { }
+        catch (Exception e) { OnlineFaults.Note("mailbox guest end", e); }
+        finally
+        {
+            var socket = _memberSocket;
+            _memberSocket = null;
+            if (socket != null)
+            {
+                try { await socket.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception e) { OnlineFaults.Note("mailbox guest socket end", e); }
+            }
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(_joinPriv);
+            SetState(GuestJoinState.Stopped);
+        }
     }
 
     private void SetState(GuestJoinState state)
     {
         if (_state == state || _state == GuestJoinState.Stopped) return;
         _state = state;
-        StateChanged?.Invoke(state);
+        OnlineFaults.Raise("mailbox guest state", StateChanged, state);
     }
 
     private async Task LoopAsync()
     {
         var fetchAt = DateTime.MinValue;
         DateTime? joiningSince = null;
+        var faults = 0;
         while (!_stop.IsCancellationRequested)
         {
             try { await Task.Delay(250, _stop.Token).ConfigureAwait(false); }
@@ -384,14 +444,25 @@ public sealed class MailboxGuest : IAsyncDisposable
                 if (member && _memberSocket == null) OpenMemberSocket();
                 while (_pushed.TryDequeue(out var item))
                 {
-                    if (item.Type == "hello") ReadHello(item.Owner!, item.Blob);
-                    else ReadRelay(item.Blob);
+                    try
+                    {
+                        if (item.Type == "hello") ReadHello(item.Owner!, item.Blob);
+                        else ReadRelay(item.Blob);
+                    }
+                    catch (Exception e) { OnlineFaults.Note("mailbox guest message", e); }  // that message only
                 }
                 if (member && _state is GuestJoinState.Sent or GuestJoinState.WaitingForHost) SetState(GuestJoinState.InParty);
                 await PostAsync(status, member).ConfigureAwait(false);
                 HandRelays();
+                faults = 0;
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { break; }
+            catch (Exception e)
+            {
+                OnlineFaults.Note("mailbox guest", e);
+                try { await Task.Delay(OnlineFaults.Backoff(++faults), _stop.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
         }
     }
 
@@ -402,8 +473,8 @@ public sealed class MailboxGuest : IAsyncDisposable
         if (!answer.Ok) return;
         var hello = ServerFrames.FetchHello(answer.Body!, out var blobs, out var ok);
         if (!ok) return;
-        if (hello is { } h) ReadHello(h.OwnerPub, h.Blob);
-        foreach (var b in blobs!) ReadRelay(b.Blob);
+        if (hello is { } h) OnlineFaults.Guard("mailbox guest hello", () => ReadHello(h.OwnerPub, h.Blob));
+        foreach (var b in blobs!) OnlineFaults.Guard("mailbox guest message", () => ReadRelay(b.Blob));
     }
 
     private void ReadHello(byte[] ownerPub, byte[] blob)
@@ -462,7 +533,7 @@ public sealed class MailboxGuest : IAsyncDisposable
         var codes = MailboxCrypto.OpenRelay(_box, _joinPriv, blob, _blobGuard, _client.NowMs, _accept);
         if (codes == null)
         {
-            PartyBlob?.Invoke(blob);
+            OnlineFaults.Raise("mailbox guest party message", PartyBlob, blob);
             return;
         }
         foreach (var code in codes)

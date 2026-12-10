@@ -60,12 +60,9 @@ public static class FriendCrypto
     {
         var json = OnlineCrypto.AeadOpen(from.ChannelKey, AeadKind.FriendNote, from.KeyId, self.KeyId, note);
         if (json == null) return null;
-        try
-        {
-            return JsonNode.Parse(json) is JsonObject o && o["name"] is JsonValue v && v.GetValueKind() == JsonValueKind.String
-                ? NameRules.Clean(v.GetValue<string>()) : null;
-        }
-        catch (JsonException) { return null; }
+        // strict: a note with a key twice or an unreadable string opens as no name (review T4: it broke the friends list)
+        return StrictJson.ParseNode(json, OnlineEnvelope.MaxPlaintext) is { } o && StrictJson.NodeStr(o["name"]) is { } name
+            ? NameRules.Clean(name) : null;
     }
 
     // ---------------------------------------------------------------- status (kinds 5 / 6)

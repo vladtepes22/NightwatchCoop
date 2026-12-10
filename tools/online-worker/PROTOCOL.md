@@ -635,8 +635,11 @@ the keys named (plus `t` and `id`, 1.4); a receiver refuses any other key, a mis
 
 Only the host learns J (it travels inside the kind-2 seal), so a kind-3 blob that opens under J came from the host. The
 host hands each distinct guest code to its game once per hosting session (`add_guest_code`, comma-joined batch, written
-only after the game has read the previous command), at most max players + 4 distinct codes per 60 s; a member's repost
-(`member: true`) only updates its relay candidate. The guest polls `mbox/fetch` every 2 s while its link is not up and
+only after the game has read the previous command), at most max players + 4 distinct codes per 60 s. Who is a member is
+the host's game's word, never the sender's (review S1): the host's party_status.json lists each connected member's link
+address (`members[].addr`), and a sender is a member when one of its codes is at such an address (IPv4 exactly, IPv6 by
+its /64), each game member once, the sender heard first winning an address. Only members are relay candidates and get
+host-signed party messages; `member: true` is a repost marker only (a member's repost updates its relay candidate). The guest polls `mbox/fetch` every 2 s while its link is not up and
 holds a mailbox socket with its tag once in the party. A member that relays does not need the guest's code from its own
 launcher: the host's game forwards every code it was given to the members over the party link (`kRelayPunchEvent`,
 `party_netroute.cpp` HostPunched), and they punch towards it.
@@ -644,8 +647,10 @@ launcher: the host's game forwards every code it was given to the members over t
 Piece F (friends.md F; `Core/Online/Move/`). The signed message `msg` has exactly its type's keys: `{"type":"move","ref",
 "host"}` (the party moves to the Nightwatch VPN; to a waiting guest it means the host said yes), `{"type":"code","ref",
 "code"}` (the host's VPN party code: a BBP3 code or `ip:port` that must point into the tunnel /22), `{"type":"stay","ref"}`
-(Keep playing, or the host's move failed), `{"type":"come_along","ref","host","target","party"}` (`party`: the new host's
-status object, schema of 1.7, hosting with a code) and `{"type":"no_room","ref","host","target"}`. A receiver opens it
+(Keep playing, or the host's move failed), `{"type":"come_along","ref","host","target","party"[,"target_key"]}` (`party`:
+the new host's status object, schema of 1.7, hosting with a code; `target_key`: that host's key id, 16 B, which the member's
+join then expects to answer the new party's mailbox, as a join from the friends list does) and
+`{"type":"no_room","ref","host","target"}`. A receiver opens it
 with its J, then checks `sig` against the host key it pinned at the join (the hello it trusted) and drops anything that
 does not verify, unseen; the 1.4 age and id rules apply to the outer `t` / `id`. The host takes at most 5 join requests a
 minute per party and asks its player at most once per 30 s (requests in between join that question); it posts the code

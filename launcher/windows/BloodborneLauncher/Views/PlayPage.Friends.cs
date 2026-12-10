@@ -66,7 +66,7 @@ public sealed partial class PlayPage
             if (!confirmed && !Prompt.Confirm(L.T("Join ") + name, text, bring ? L.T("Join with guests") : L.T("Join"))) return;
             if (bring && moves != null)
             {
-                try { await moves.BringGuestsAsync(name, party); }
+                try { await moves.BringGuestsAsync(name, party, FriendCrypto.KeyIdOf(hostKeyId ?? "")); }
                 catch (Exception e) when (e is System.IO.IOException or InvalidOperationException or ArgumentException or OperationCanceledException) { }
             }
             await Ws.StopGameAsync();

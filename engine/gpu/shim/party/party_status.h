@@ -45,6 +45,7 @@ struct Member {
     int slot = -1;           // 0 = host
     std::string area;        // map / area text ("m24_01 Cathedral Ward"), may be empty
     bool local = false;      // this player
+    std::string addr = "";   // host: a connected member's address (IPv4 / IPv6 text; "" local, lost or unknown)
 };
 
 struct Board {

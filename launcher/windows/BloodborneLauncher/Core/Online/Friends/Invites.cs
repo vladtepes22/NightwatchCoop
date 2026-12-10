@@ -23,13 +23,8 @@ public sealed record Invite(string Id, long T, FriendStatus Party)
     public static Invite? Parse(ReadOnlySpan<byte> json)
     {
         if (FriendStatus.Parse(json) is not { State: FriendState.Hosting, Code.Length: > 0 } party) return null;
-        try
-        {
-            if (JsonNode.Parse(json.ToArray()) is not JsonObject o || o["id"] is not JsonValue v || v.GetValueKind() != JsonValueKind.String) return null;
-            var id = v.GetValue<string>();
-            return B64u.Decode(id, OnlineCrypto.IdLength) == null ? null : new Invite(id, party.T, party);
-        }
-        catch (JsonException) { return null; }
+        if (StrictJson.ParseNode(json, 4096, 4) is not { } o || StrictJson.NodeStr(o["id"]) is not { } id) return null;
+        return B64u.Decode(id, OnlineCrypto.IdLength) == null ? null : new Invite(id, party.T, party);
     }
 }
 

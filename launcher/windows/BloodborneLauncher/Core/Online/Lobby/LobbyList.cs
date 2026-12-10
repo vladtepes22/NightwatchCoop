@@ -131,11 +131,12 @@ public static class LobbyText
 public static class LobbyHostRules
 {
     public static LobbyRoute? RouteFor(bool hosting, bool gameRunning, bool onlineOn, bool showInLobby, bool nightwatchType, bool tunnelUp,
-        bool ownVpnOrLan, NatKind? lastCheck, bool failedHere)
+        bool ownVpnOrLan, NatKind? lastCheck, bool failedHere, bool mailboxSlotTaken = false)
     {
         if (!hosting || !gameRunning || !onlineOn || !showInLobby) return null;
         if (nightwatchType) return tunnelUp ? LobbyRoute.Vpn : null;
-        if (ownVpnOrLan || lastCheck == NatKind.Blocked || failedHere) return null;
+        // an Internet row while another identity holds the party code's mailbox (slot_taken): not listed (review S4)
+        if (ownVpnOrLan || lastCheck == NatKind.Blocked || failedHere || mailboxSlotTaken) return null;
         return LobbyRoute.Internet;
     }
 
