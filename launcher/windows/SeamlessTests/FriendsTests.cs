@@ -27,6 +27,7 @@ internal static class FriendsTests
         Routing();
         Caps();
         Service().GetAwaiter().GetResult();
+        Names().GetAwaiter().GetResult();
         Crypto();
         GameFiles();
         Commands();
@@ -238,6 +239,15 @@ internal static class FriendsTests
         Check(InviteRouting.Route(true, null, LauncherView.Hidden) == InviteRoute.Notification, "solo game, hidden: notification");
         Check(InviteRouting.Route(true, "off", LauncherView.Minimized) == InviteRoute.Notification, "party off, minimized: notification");
         Check(InviteRouting.Route(false, "host", LauncherView.Visible) == InviteRoute.Popup, "a status left by a closed game: pop-up");
+        // How a pop-up comes up (dialogs and invites): never behind other windows, never taking a game's input.
+        Check(PopupFront.Plan(launcherActive: true, gameRunning: false, launcherHidden: false) == PopupPlan.InPlace, "in the launcher: in place");
+        Check(PopupFront.Plan(true, true, false) == PopupPlan.InPlace, "in the launcher beside a game (a second screen): in place");
+        Check(PopupFront.Plan(false, false, false) == PopupPlan.LauncherToFront, "launcher minimized or behind, no game: the launcher comes to the front");
+        Check(PopupFront.Plan(false, true, false) == PopupPlan.AloneOnTop && PopupFront.Plan(false, true, true) == PopupPlan.AloneOnTop, "a game runs: alone above it");
+        Check(PopupFront.Plan(false, false, true) == PopupPlan.AloneOnTop, "launcher hidden (--play): alone, the hidden window stays hidden");
+        Check(!PopupFront.TakesFocus(PopupPlan.AloneOnTop, gameRunning: true), "above a game: the game keeps the focus");
+        Check(PopupFront.TakesFocus(PopupPlan.AloneOnTop, false) && PopupFront.TakesFocus(PopupPlan.LauncherToFront, false) && PopupFront.TakesFocus(PopupPlan.InPlace, true),
+            "otherwise it asks for the focus");
     }
 
     private static void Caps()
@@ -285,6 +295,16 @@ internal static class FriendsTests
         public Task<FriendListSnapshot> ListAsync(CancellationToken ct = default) => Task.FromResult(List);
         public Task<bool> RequestAsync(FriendIdentity to, string myName, CancellationToken ct = default) { Calls.Add("request"); return Task.FromResult(false); }
         public Task AcceptAsync(FriendIdentity from, string myName, CancellationToken ct = default) { Calls.Add("accept"); return Task.CompletedTask; }
+        public readonly List<(string Name, string[] To)> Notes = new();
+        public string? NotesError;
+        public int NotesCut = int.MaxValue;
+        public Task<IReadOnlyList<string>> SendNotesAsync(IReadOnlyList<string> keyIds, string myName, CancellationToken ct = default)
+        {
+            if (NotesError != null) throw new FriendsException(NotesError);
+            var sent = keyIds.Take(NotesCut).ToArray();
+            Notes.Add((myName, sent));
+            return Task.FromResult<IReadOnlyList<string>>(sent);
+        }
         public Task DeclineAsync(string keyId, CancellationToken ct = default) => Task.CompletedTask;
         public Task RemoveAsync(string keyId, CancellationToken ct = default) { Calls.Add("remove"); return Task.CompletedTask; }
         public Task BlockAsync(string keyId, CancellationToken ct = default) { Calls.Add("block"); return Task.CompletedTask; }
@@ -400,6 +420,136 @@ internal static class FriendsTests
         Check(s.OtherWindows == 1, "also open elsewhere");
     }
 
+    // ---------------------------------------------------------------- names
+
+    /// <summary>A friend's row keeps the last name the friend set: offline, after a launcher restart, and after a rename made
+    /// while this player was away; my own renames reach my friends' lists as new notes.</summary>
+    private static async Task Names()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "nw-friend-names-" + Guid.NewGuid().ToString("N")[..8]);
+        var file = Path.Combine(dir, "online-friend-names.json");
+        try
+        {
+            var clock = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+            var odric = DemoFriendsTransport.Fake("Odric");
+            var mireth = DemoFriendsTransport.Fake("Mireth");
+            // Both were added under the names their launchers picked for them.
+            var list = new FriendListSnapshot(new[] { new FriendIdentity(odric.KeyId, odric.Code, "Hunter-b4e3", 1000), new FriendIdentity(mireth.KeyId, mireth.Code, "Hunter-77aa", 1000) },
+                Array.Empty<FriendIdentity>(), Array.Empty<FriendIdentity>(), Array.Empty<string>());
+            FriendStatus Online(string name, long t) => new() { State = FriendState.Launcher, Name = name, T = t, Seq = t };
+            string Row(FriendsService service, string keyId) =>
+                service.Groups(Prefix, false).SelectMany(g => g.Rows).Single(r => r.KeyId == keyId) is var row ? row.Name + "|" + row.Line : "";
+
+            var t = new Recording { List = list };
+            var s = new FriendsService(t, () => clock) { Names = new FriendNames(file) };
+            await s.RefreshAsync();
+            Check(Row(s, odric.KeyId) == "Hunter-b4e3|Offline", "never seen online: the note's name");
+            t.Status(odric.KeyId, Online("Hunter-b4e3", 2000));
+            t.Status(odric.KeyId, Online("Odric", 3000));
+            Check(Row(s, odric.KeyId) == "Odric|In the launcher", "a rename shows at once");
+            t.Offline(odric.KeyId);
+            Check(Row(s, odric.KeyId) == "Odric|Offline", "offline: the last name he set, not the one he was added under");
+            t.Status(odric.KeyId, Online("Odric", 3500));
+            t.Offline(odric.KeyId);
+            Check(Row(s, odric.KeyId) == "Odric|Offline", "appear offline after a rename: the same");
+            t.Connected = false;
+            t.Touch();  // the list again
+            Check(Row(s, odric.KeyId) == "Odric|Offline" && Row(s, mireth.KeyId) == "Hunter-77aa|Offline", "a list refresh keeps it");
+            Check(GameBridge.Rows(s.Friends, false).Any(r => r.Name == "Odric"), "the game's Friends page gets the same name");
+            s.Dispose();
+
+            // A launcher restart: the friend is offline, the list still holds the note of the day he was added.
+            var t2 = new Recording { List = list };
+            var s2 = new FriendsService(t2, () => clock) { Names = new FriendNames(file) };
+            await s2.RefreshAsync();
+            Check(Row(s2, odric.KeyId) == "Odric|Offline", "after a restart: the last name he set");
+            // He renamed while this launcher was closed and is online now: his status says it.
+            t2.Status(odric.KeyId, Online("Odric-II", 9000));
+            t2.Offline(odric.KeyId);
+            Check(Row(s2, odric.KeyId) == "Odric-II|Offline", "renamed while I was away, seen online since: the new name stays");
+            // He renamed while this launcher was closed and is offline now: his launcher sent a new note, newer than what was seen.
+            t2.List = list with { Friends = new[] { new FriendIdentity(odric.KeyId, odric.Code, "Odric-III", 12_000), list.Friends[1] } };
+            await s2.RefreshAsync();
+            Check(Row(s2, odric.KeyId) == "Odric-III|Offline", "renamed while I was away and offline now: the newer note's name");
+            // An older note never wins over a newer status name (a server that kept the first note).
+            t2.Status(mireth.KeyId, Online("Mireth", 5000));
+            t2.Offline(mireth.KeyId);
+            await s2.RefreshAsync();
+            Check(Row(s2, mireth.KeyId) == "Mireth|Offline", "the first note is older than the name seen: the name seen");
+            // Back to a name seen before the note: the status is newer than the note, and that is remembered.
+            t2.Status(odric.KeyId, Online("Odric-II", 15_000));
+            t2.Offline(odric.KeyId);
+            Check(Row(s2, odric.KeyId) == "Odric-II|Offline", "a status newer than the note wins again");
+            s2.Dispose();
+            var s3 = new FriendsService(new Recording { List = t2.List }, () => clock) { Names = new FriendNames(file) };
+            await s3.RefreshAsync();
+            Check(Row(s3, odric.KeyId) == "Odric-II|Offline" && Row(s3, mireth.KeyId) == "Mireth|Offline", "and after the next restart");
+            // A removed friend leaves the file.
+            await s3.RemoveAsync(odric.KeyId);
+            Check(!File.ReadAllText(file).Contains(odric.KeyId) && File.ReadAllText(file).Contains(mireth.KeyId), "a removed friend's name is forgotten");
+            s3.Dispose();
+            File.WriteAllText(file, "{\"" + mireth.KeyId + "\":[\"x\",");
+            Check(new FriendNames(file).Seen(mireth.KeyId) == null, "a damaged file reads as nothing remembered");
+            File.WriteAllText(file, "{\"" + mireth.KeyId + "\":[\"Mi\u202Ereth\",7,\"\"],\"nokey\":[\"a\",1,\"\"]}");
+            Check(new FriendNames(file).Seen(mireth.KeyId) is ("Mireth", 7) && new FriendNames(file).Seen("nokey") == null, "names read from the file are cleaned, other keys skipped");
+
+            // My own renames: each friend gets a new note once, and again after the next rename.
+            File.Delete(file);
+            var t4 = new Recording { List = list };
+            var s4 = new FriendsService(t4, () => clock) { Names = new FriendNames(file) };
+            await s4.RefreshAsync();
+            Check(t4.Notes.Count == 0, "no name yet: no notes");
+            await s4.UpdateOwnAsync(Own());
+            Check(t4.Notes.Count == 1 && t4.Notes[0].Name == "Me" && t4.Notes[0].To.Length == 2, "the notes of friends made before carry my name now");
+            await s4.UpdateOwnAsync(Own());
+            await s4.RefreshAsync();
+            Check(t4.Notes.Count == 1, "current notes are not sent again");
+            await s4.UpdateOwnAsync(Own() with { Name = "Me-too" });
+            Check(t4.Notes.Count == 2 && t4.Notes[1] is { Name: "Me-too", To.Length: 2 }, "a rename: a new note for every friend");
+            await s4.SetHiddenAsync(true);
+            await s4.UpdateOwnAsync(Own() with { Name = "Unseen" });
+            Check(t4.Notes.Count == 3 && t4.Notes[2].Name == "Unseen", "a rename while appearing offline reaches the friends' lists too");
+            await s4.SetHiddenAsync(false);
+            // A failure waits five minutes; what went out is not sent twice.
+            t4.NotesError = "offline";
+            await s4.UpdateOwnAsync(Own() with { Name = "Later" });
+            t4.NotesError = null;
+            await s4.UpdateOwnAsync(Own() with { Name = "Later" });
+            Check(t4.Notes.Count == 3, "after a failure the next try waits");
+            clock += FriendsService.NotesRetry;
+            t4.NotesCut = 1;
+            await s4.UpdateOwnAsync(Own() with { Name = "Later" });
+            t4.NotesCut = int.MaxValue;
+            clock += FriendsService.NotesRetry;
+            await s4.UpdateOwnAsync(Own() with { Name = "Later" });
+            Check(t4.Notes.Count == 5 && t4.Notes[3].To.Length == 1 && t4.Notes[4].To.Length == 1 && t4.Notes[3].To[0] != t4.Notes[4].To[0],
+                "a part that went out is kept: only the rest is sent again");
+            s4.Dispose();
+            // A restart knows which notes are current; an accepted request's note carries the name it was accepted under.
+            var quillan = DemoFriendsTransport.Fake("Quillan");
+            var t5 = new Recording { List = list with { Incoming = new[] { new FriendIdentity(quillan.KeyId, quillan.Code, "Quillan") } } };
+            var s5 = new FriendsService(t5, () => clock) { Names = new FriendNames(file) };
+            await s5.RefreshAsync();
+            await s5.UpdateOwnAsync(Own() with { Name = "Later" });
+            Check(t5.Notes.Count == 0, "after a restart nothing is sent while the notes are current");
+            t5.List = t5.List with { Friends = list.Friends.Append(t5.List.Incoming[0]).ToList(), Incoming = Array.Empty<FriendIdentity>() };
+            Check(await s5.AcceptAsync(new FriendIdentity(quillan.KeyId, quillan.Code, "Quillan"), "Later") == null && s5.Friends.Count == 3 && t5.Notes.Count == 0,
+                "an accept's own note is current");
+            // A server without the route: asked once.
+            t5.NotesError = "not_found";
+            await s5.UpdateOwnAsync(Own() with { Name = "Old-server" });
+            t5.NotesError = null;
+            clock += FriendsService.NotesRetry + FriendsService.NotesRetry;
+            await s5.UpdateOwnAsync(Own() with { Name = "Old-server" });
+            Check(t5.Notes.Count == 0, "a server without notes is not asked again");
+            s5.Dispose();
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
     // ---------------------------------------------------------------- crypto
 
     private static void Crypto()
@@ -417,6 +567,7 @@ internal static class FriendsTests
         var note = FriendCrypto.SealNote(a, bAtA, "Ash‮wyn", 1);
         Check(FriendCrypto.OpenNote(b, aAtB, note) == "Ashwyn", "a note opens and its name is cleaned");
         Check(FriendCrypto.OpenNote(a, bAtA, note) == null, "a note does not open the other way round");
+        Check(FriendCrypto.OpenNoteDated(b, aAtB, FriendCrypto.SealNote(a, bAtA, "Ashwyn", 1_800_000_000_123)) is ("Ashwyn", 1_800_000_000_123), "a note carries its time");
         // Status with wraps.
         var status = Hosting() with { Name = "A", T = 5, Seq = 5 };
         var frame = FriendCrypto.SealStatus(a, status, new[] { bAtA });

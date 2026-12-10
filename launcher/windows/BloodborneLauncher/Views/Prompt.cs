@@ -14,7 +14,10 @@ using TextBox = Wpf.Ui.Controls.TextBox;
 
 namespace BloodborneLauncher.Views
 {
-    /// <summary>A small modal dialog in the launcher's style: a title, text, optional fields, and two buttons.</summary>
+    /// <summary>A small modal dialog in the launcher's style: a title, text, optional fields, and two buttons. It always
+    /// opens where the player sees it (<see cref="Core.PopupFront"/>): over the launcher when the player is in it; with the
+    /// launcher brought back to the front when it was minimized or behind other windows; alone above everything, and
+    /// without taking the focus, while a game runs.</summary>
     public sealed class Prompt : Window
     {
         public sealed record Field(string Label, string Value = "", string Placeholder = "", bool Multiline = false, bool Secret = false);
@@ -26,8 +29,16 @@ namespace BloodborneLauncher.Views
 
         private Prompt(string title, string? message, IReadOnlyList<Field> fields, string ok, bool showCancel, string[]? choices = null, string? linkText = null, string? linkUrl = null)
         {
-            var owner = Application.Current.MainWindow is { IsLoaded: true } main && main.WindowState != WindowState.Minimized ? main : null;
+            var launcher = Application.Current.MainWindow;
+            var plan = SnapshotPath != null ? Core.PopupPlan.InPlace : WindowFront.Plan(launcher);
+            if (plan == Core.PopupPlan.LauncherToFront) WindowFront.ToFront(launcher!);
+            var owner = plan != Core.PopupPlan.AloneOnTop && launcher is { IsLoaded: true } main && main.WindowState != WindowState.Minimized ? main : null;
             Owner = owner;
+            if (plan == Core.PopupPlan.AloneOnTop)
+            {
+                Topmost = true;
+                ShowActivated = Core.PopupFront.TakesFocus(plan, Core.Workspace.Current.Game.Running);
+            }
             // Crisp text, as the main window's (a window does not inherit them).
             System.Windows.Media.TextOptions.SetTextFormattingMode(this, System.Windows.Media.TextFormattingMode.Display);
             System.Windows.Media.TextOptions.SetTextHintingMode(this, System.Windows.Media.TextHintingMode.Fixed);

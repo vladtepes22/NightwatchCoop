@@ -36,6 +36,8 @@ export const REQ_PER_HOUR = 10;
 export const REQ_PER_DAY = 50;
 export const REQ_PER_SRC_TARGET_DAY = 3; // requests to one target from one source per day
 export const INVITES_PER_10MIN = 30;
+export const NOTES_PER_CALL = 32; // friends/notes: new notes in one call
+export const NOTE_CALLS_PER_HOUR = 30;
 
 // sockets
 export const FRAME_CAP = 16384;

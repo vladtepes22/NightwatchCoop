@@ -185,6 +185,7 @@ and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry 
 | `POST /v1/friends/list` | signed | `{}` | `{"friends","incoming","outgoing","blocked"}` |
 | `POST /v1/friends/request` | signed | `{"to","note"}` | `{"state":"pending"\|"friends"}` |
 | `POST /v1/friends/accept` | signed | `{"from","note"}` | `{"state":"friends"}` |
+| `POST /v1/friends/notes` | signed | `{"notes":[{"to","note"}]}` | `{"updated"}` |
 | `POST /v1/friends/decline` | signed | `{"from"}` | `{}` |
 | `POST /v1/friends/remove` | signed | `{"key_id"}` | `{}` |
 | `POST /v1/friends/block` | signed | `{"key_id"}` | `{}` |
@@ -235,6 +236,13 @@ minute of that). These keep a handful of fresh identities from holding a target'
 200. **decline** always answers `{}`. **remove** drops both edges and any request between the two. **block** does
 the same and stores the block (400 `self`, 404 `unknown_identity`); **unblock** deletes it. Online parties get
 `friends_changed` (both sides) and `offline` (removed / blocked pairs) on their presence sockets.
+
+**friends/notes.** The caller's new notes for friends, sent by its launcher after a rename (and for a friendship whose
+note still carries an older name): at most 32 entries a call, each `{"to": key id, "note"}` with a note as above. The
+note replaces the one `to`'s `friends/list` returns for the caller, so `to` reads the caller's current name while the
+caller is offline or appears offline (online, the status carries it). Entries whose `to` is not a friend are skipped;
+`updated` counts the rest. No frame is sent to anyone. 429 `note_limit` past 30 calls an hour. A launcher shows the
+newer of a friend's note and the name of the last status it saw (the note's `t` against the status's `t`).
 
 **mbox/put.** `to` is `"host"` or a tag (1.4). `blob` is the outer layer (kind 1, 1.8). `slot` (optional, 16 random
 bytes the sender keeps per purpose, e.g. one per join attempt) replaces that slot's live blob instead of adding one,
@@ -534,6 +542,7 @@ the mailbox reservation do not.
 | `bad_code`, `unknown_code` | 400, 404 | lookup | tell the player |
 | `self`, `unknown_identity`, `you_blocked`, `no_request` | 400, 404, 409, 404 | friend calls | tell the player |
 | `friend_cap`, `request_limit`, `target_full` | 409, 429, 429 | friend caps | tell the player |
+| `note_limit` | 429 | 30 `friends/notes` calls in an hour | try again in a few minutes (the launcher does) |
 | `slot_taken` | 409 | another key owns the hello slot | "someone else is using your party code" + New party code |
 | `not_owner` | 403 | take by a non-owner | post the hello first |
 | `mbox_rate`, `mbox_full`, `mbox_sockets` | 429 | mailbox caps (close 4004 for `mbox_sockets` after `auth`) | back off 10-30 s; host: use `take` |

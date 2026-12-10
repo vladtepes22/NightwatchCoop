@@ -138,10 +138,10 @@ namespace BloodborneLauncher.Views
     }
 
     /// <summary>
-    /// The Windows notification of an invite while the launcher is minimized or hidden (--play): a small window in the lower
-    /// right corner of the work area that never takes the focus, plus a flash of the taskbar button. A click opens the
-    /// launcher with the pop-up; it closes by itself when the invite goes. Built without any package (no toast API): it is
-    /// our own card in the theme's colours.
+    /// The notice of an invite while a game runs that can't ask in game (a solo game), or while the launcher is hidden
+    /// (--play): a small window in the lower right corner of the work area, above the game, that never takes the focus, plus
+    /// a flash of the taskbar button. A click opens the launcher with the pop-up; it closes by itself when the invite goes
+    /// or the launcher is opened another way. Built without any package (no toast API): our own card in the theme's colours.
     /// </summary>
     public sealed class InviteNotice : Window
     {

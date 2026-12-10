@@ -56,13 +56,20 @@ public static class FriendCrypto
 
     /// <summary>The cleaned name in a note from <paramref name="from"/> to me, or null when it does not open. Notes are kept by
     /// the Worker, so the age rule does not apply (the name is all they say).</summary>
-    public static string? OpenNote(OnlineIdentity self, FriendKeys from, ReadOnlySpan<byte> note)
+    public static string? OpenNote(OnlineIdentity self, FriendKeys from, ReadOnlySpan<byte> note) => OpenNoteDated(self, from, note)?.Name;
+
+    /// <summary>The same with the note's time (the sender's clock, Unix ms; 0 when it carries none): a note sent after a
+    /// rename is newer than the name of an older status.</summary>
+    public static (string Name, long T)? OpenNoteDated(OnlineIdentity self, FriendKeys from, ReadOnlySpan<byte> note)
     {
         var json = OnlineCrypto.AeadOpen(from.ChannelKey, AeadKind.FriendNote, from.KeyId, self.KeyId, note);
         if (json == null) return null;
         // strict: a note with a key twice or an unreadable string opens as no name (review T4: it broke the friends list)
-        return StrictJson.ParseNode(json, OnlineEnvelope.MaxPlaintext) is { } o && StrictJson.NodeStr(o["name"]) is { } name
-            ? NameRules.Clean(name) : null;
+        if (StrictJson.ParseNode(json, OnlineEnvelope.MaxPlaintext) is not { } o || StrictJson.NodeStr(o["name"]) is not { } name) return null;
+        long t = 0;
+        try { if (o["t"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<long>(out var ms) && ms > 0) t = ms; }
+        catch (Exception e) when (e is InvalidOperationException or FormatException) { }
+        return (NameRules.Clean(name), t);
     }
 
     // ---------------------------------------------------------------- status (kinds 5 / 6)

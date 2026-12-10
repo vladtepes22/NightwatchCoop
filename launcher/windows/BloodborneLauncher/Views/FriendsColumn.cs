@@ -21,7 +21,8 @@ namespace BloodborneLauncher.Views
         string? ModsDoubt(FriendStatus status);
         void Join(Friend friend, JoinVerdict verdict);
         void Invite(Friend friend);
-        void Copy(string text);
+        /// <summary>Copies a text (a friend code); true when it is on the clipboard.</summary>
+        bool Copy(string text);
         /// <summary>Closes the column (its X, Esc).</summary>
         void Close();
     }
@@ -30,7 +31,7 @@ namespace BloodborneLauncher.Views
     /// The friends column (friends.md D, "a narrow friends column"): it slides out from the launcher's right edge over any
     /// page. The top is the player's own card (<see cref="ProfileCard"/>: name with a pencil, the #tag friends see, Online /
     /// Appear offline, Copy my friend code; user, 10 Dec 2026, work/renders/profile/); then Add friend,
-    /// Requests (accept, decline, block; my pending requests; the blocked list), a search box, collapsible groups with counts
+    /// Requests (accept and decline as icon buttons, block; my pending requests; the blocked list), a search box, collapsible groups with counts
     /// (Hosting, In a party, Online, Offline n/m), each row a name with its friend-code tail, one status line and the game
     /// mode / VPN markers; Join (or Invite while hosting) on hover, focus or click. Every
     /// name is a TextBlock's plain Text with an explicit left-to-right FlowDirection, never markup. Built in code in our
@@ -56,6 +57,8 @@ namespace BloodborneLauncher.Views
         private readonly TextBlock _note = Plain(11, "TextFillColorTertiaryBrush");
         private readonly HashSet<string> _collapsed = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Border> _rows = new(StringComparer.Ordinal);
+        private ContextMenu? _menu;
+        private string? _menuFor;
 
         /// <summary>The player's own card at the top (its name editor).</summary>
         public ProfileCard Card => _card;
@@ -254,6 +257,13 @@ namespace BloodborneLauncher.Views
                     if (_service.Find(row.KeyId) is { } friend) _list.Children.Add(_rows[row.KeyId] = Row(friend, row));
             }
             if (focusedKey != null && _rows.TryGetValue(focusedKey, out var again)) again.Focus();
+            // An open Manage menu hangs on the column, not on a row, so this rebuild (its friend renamed, went online...) leaves
+            // it where it is; its row stays marked. Only when that friend left the list the menu closes.
+            if (_menu != null && _menuFor != null)
+            {
+                if (_service.Find(_menuFor) == null) _menu.IsOpen = false;
+                else SetActions(_menuFor, true);
+            }
         }
 
         private UIElement GroupHeader(FriendGroup group)
@@ -365,6 +375,7 @@ namespace BloodborneLauncher.Views
             var more = new Button { Icon = new SymbolIcon { Symbol = SymbolRegular.MoreHorizontal24 }, Appearance = ControlAppearance.Transparent,
                                     Padding = new Thickness(4, 3, 4, 3), Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Manage") };
             more.Click += (_, _) => ManageMenu(friend, more);
+            more.Cursor = Cursors.Hand;
             actions.Children.Add(more);
             right.Children.Add(actions);
             Grid.SetColumn(right, 2);
@@ -376,7 +387,8 @@ namespace BloodborneLauncher.Views
             AutomationName(border, row.Name + ", " + row.Line);
             void Show(bool on)
             {
-                if (on) { foreach (var other in _rows.Keys.Where(k => k != row.KeyId).ToList()) SetActions(other, false); }
+                if (!on && _menuFor == row.KeyId) return;  // its Manage menu is open: the row stays marked until the menu closes
+                if (on) { foreach (var other in _rows.Keys.Where(k => k != row.KeyId && k != _menuFor).ToList()) SetActions(other, false); }
                 SetActions(row.KeyId, on);
             }
             border.MouseEnter += (_, _) => Show(true);
@@ -434,7 +446,27 @@ namespace BloodborneLauncher.Views
 
         private void ManageMenu(Friend friend, FrameworkElement anchor)
         {
-            var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            var menu = BuildManageMenu(friend, anchor);
+            _menu = menu;
+            _menuFor = friend.KeyId;
+            menu.Closed += (_, _) =>
+            {
+                if (_menu != menu) return;
+                _menu = null;
+                _menuFor = null;
+                if (_rows.TryGetValue(friend.KeyId, out var row) && !row.IsMouseOver && !row.IsKeyboardFocusWithin) SetActions(friend.KeyId, false);
+            };
+            menu.IsOpen = true;
+        }
+
+        /// <summary>The Manage menu of a friend's row, under its three-dot button. It is placed against the column (which stays)
+        /// at the button's spot, not against the button: a row is rebuilt whenever its friend's status changes (a rename), and a
+        /// menu hung on a button that left the window jumps to a screen corner.</summary>
+        internal ContextMenu BuildManageMenu(Friend friend, FrameworkElement anchor)
+        {
+            var at = anchor.IsDescendantOf(this) ? anchor.TranslatePoint(new Point(0, anchor.ActualHeight), this) : new Point(0, 0);
+            var menu = new ContextMenu { PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative,
+                                         HorizontalOffset = at.X, VerticalOffset = at.Y };
             System.Windows.Controls.MenuItem Item(string header, SymbolRegular icon, Action act)
             {
                 var item = new System.Windows.Controls.MenuItem { Header = header, Icon = new SymbolIcon { Symbol = icon } };
@@ -450,7 +482,7 @@ namespace BloodborneLauncher.Views
                 if (await _service.RemoveAsync(friend.KeyId) is { } error) Prompt.Tell(L.T("Friends"), error);
             }));
             menu.Items.Add(Item(L.T("Block"), SymbolRegular.Prohibited24, async () => await Block(friend.KeyId, friend.Name, friend.Tail)));
-            menu.IsOpen = true;
+            return menu;
         }
 
         private async Task Block(string keyId, string name, string tail)
@@ -476,14 +508,13 @@ namespace BloodborneLauncher.Views
             foreach (var request in _service.Incoming)
             {
                 var r = request;
-                var accept = LauncherPage.SmallButton(L.T("Accept"), SymbolRegular.Checkmark24, async (_, _) =>
+                var accept = RequestIcon(SymbolRegular.Checkmark24, L.T("Accept"), RequestAnswer.Accept, async (_, _) =>
                 {
                     if (await _service.AcceptAsync(r, _host.OwnName) is { } error) Prompt.Tell(L.T("Friends"), error);
-                }, ControlAppearance.Primary);
-                var decline = LauncherPage.SmallButton(L.T("Decline"), SymbolRegular.Dismiss24, async (_, _) => await _service.DeclineAsync(r.KeyId));
-                var block = new Button { Icon = new SymbolIcon { Symbol = SymbolRegular.Prohibited24 }, Appearance = ControlAppearance.Transparent,
-                                         Padding = new Thickness(4), Margin = new Thickness(4, 0, 0, 0), ToolTip = L.T("Block") };
-                block.Click += async (_, _) => await Block(r.KeyId, Core.Online.NameRules.Clean(r.Name), FriendRows.Tail(r.Code));
+                });
+                var decline = RequestIcon(SymbolRegular.Dismiss24, L.T("Decline"), RequestAnswer.Decline, async (_, _) => await _service.DeclineAsync(r.KeyId));
+                var block = RequestIcon(SymbolRegular.Prohibited24, L.T("Block"), RequestAnswer.Block,
+                    async (_, _) => await Block(r.KeyId, Core.Online.NameRules.Clean(r.Name), FriendRows.Tail(r.Code)));
                 _requestsList.Children.Add(RequestRow(Core.Online.NameRules.Clean(r.Name), FriendRows.Tail(r.Code), null, accept, decline, block));
             }
             Section(L.T("Your requests") + " - " + _service.Outgoing.Count);
@@ -507,7 +538,62 @@ namespace BloodborneLauncher.Views
             }
         }
 
-        private static UIElement RequestRow(string name, string tail, string? tailLabel, params UIElement[] buttons)
+        /// <summary>How Accept and Decline of a friend request look. The three were shown as pictures
+        /// (work/renders/package-2/friend-requests); to take another, change <see cref="RequestButtons"/>.</summary>
+        internal enum RequestLook
+        {
+            /// <summary>A: the launcher's small buttons without their words: the check filled in the accent colour, the cross in
+            /// the action grey, Block as an outlined icon.</summary>
+            FilledSquares,
+            /// <summary>B: three rings: a green check, a plain cross, a faint Block.</summary>
+            Rings,
+            /// <summary>C: three outlined icons of one kind, the check in the accent colour.</summary>
+            Outlined,
+        }
+
+        internal static RequestLook RequestButtons = RequestLook.FilledSquares;
+
+        internal enum RequestAnswer { Accept, Decline, Block }
+
+        /// <summary>Accept, Decline or Block of a request as an icon button; its word is the hover text and the screen-reader name.</summary>
+        internal static Button RequestIcon(SymbolRegular symbol, string word, RequestAnswer answer, RoutedEventHandler click)
+        {
+            var icon = new SymbolIcon { Symbol = symbol, FontSize = 15 };
+            var main = answer == RequestAnswer.Accept;
+            Button button;
+            switch (answer == RequestAnswer.Block && RequestButtons == RequestLook.FilledSquares ? RequestLook.Outlined : RequestButtons)
+            {
+                case RequestLook.Rings:
+                    button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 28, Padding = new Thickness(0),
+                                          CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1.2) };
+                    button.SetResourceReference(Control.BorderBrushProperty, main ? "PresenceOnlineBrush" : answer == RequestAnswer.Decline ? "TextFillColorTertiaryBrush" : "CardStrokeColorDefaultBrush");
+                    icon.SetResourceReference(Control.ForegroundProperty, main ? "PresenceOnlineBrush" : answer == RequestAnswer.Decline ? "TextFillColorSecondaryBrush" : "TextFillColorTertiaryBrush");
+                    break;
+                case RequestLook.Outlined:
+                    button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 26, Padding = new Thickness(0) };
+                    if (main) icon.SetResourceReference(Control.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+                    break;
+                default:
+                    button = new Button { Icon = icon, Appearance = main ? ControlAppearance.Primary : ControlAppearance.Secondary, Width = 32, Height = 26,
+                                          Padding = new Thickness(0) };
+                    if (!main)
+                    {
+                        button.SetResourceReference(Control.BackgroundProperty, "ActionButtonBrush");
+                        button.SetResourceReference(Button.MouseOverBackgroundProperty, "ActionButtonHoverBrush");
+                        button.SetResourceReference(Button.PressedBackgroundProperty, "ActionButtonPressedBrush");
+                    }
+                    break;
+            }
+            button.Margin = new Thickness(answer == RequestAnswer.Block ? 10 : 6, 0, 0, 0);  // Block stands a little apart: no slip of the pointer
+            button.VerticalAlignment = VerticalAlignment.Center;
+            button.Cursor = Cursors.Hand;
+            button.ToolTip = word;
+            AutomationName(button, word);
+            button.Click += click;
+            return button;
+        }
+
+        internal static UIElement RequestRow(string name, string tail, string? tailLabel, params UIElement[] buttons)
         {
             var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
             row.ColumnDefinitions.Add(new ColumnDefinition());
@@ -521,7 +607,7 @@ namespace BloodborneLauncher.Views
             var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             foreach (var b in buttons)
             {
-                if (b is Button button) { button.Padding = new Thickness(7, 3, 7, 3); button.FontSize = 11.5; }
+                if (b is Button { Content: string } button) { button.Padding = new Thickness(7, 3, 7, 3); button.FontSize = 11.5; }
                 actions.Children.Add(b);
             }
             Grid.SetColumn(actions, 1);

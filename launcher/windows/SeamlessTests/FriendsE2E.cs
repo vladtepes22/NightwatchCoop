@@ -192,6 +192,19 @@ internal static class FriendsE2E
             await fb.SetHiddenAsync(false);
             Report(await Until(() => fa.Find(tb.OwnKeyId) is { Online: true, State: FriendState.Hosting }, 15), "back online: hosting again");
 
+            // ---- a rename while offline: the friend's list holds the new name (a note from Birch), not the one from the accept
+            await fb.SetHiddenAsync(true);
+            Report(await Until(() => fa.Find(tb.OwnKeyId) is { Online: false }, 15), "Birch appears offline again");
+            await fb.UpdateOwnAsync(Launcher("Birch-II"));
+            var renamedAt = DateTime.UtcNow.AddSeconds(25);
+            while (DateTime.UtcNow < renamedAt && fa.Find(tb.OwnKeyId)?.Name != "Birch-II") { await fa.RefreshAsync(); await Task.Delay(1500); }  // the list may be cached up to 10 s
+            Report(fa.Find(tb.OwnKeyId) is { Online: false, Name: "Birch-II" },
+                "Birch renamed while offline: Alder's offline row shows the new name (a new note, no status)");
+            await fb.UpdateOwnAsync(Launcher("Birch"));
+            await fb.SetHiddenAsync(false);
+            Report(await Until(() => fa.Find(tb.OwnKeyId) is { Online: true, Name: "Birch" }, 15), "back online: the status's name");
+            await fb.UpdateOwnAsync(hosting);
+
             // ---- an invite
             PendingInvite? invite = null;
             fa.InviteArrived += p => invite = p;

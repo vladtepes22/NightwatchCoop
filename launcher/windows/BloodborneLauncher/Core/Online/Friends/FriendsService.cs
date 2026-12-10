@@ -80,6 +80,8 @@ public sealed class FriendsService : IDisposable
     private FriendStatus? _lastPublished;
     private FriendStatus? _wanted;
     private bool _hiddenSent;
+    private bool _notesBusy, _notesOff;
+    private DateTimeOffset _notesRetry = DateTimeOffset.MinValue;
 
     public FriendsService(IFriendsTransport transport, Func<DateTimeOffset>? clock = null)
     {
@@ -106,6 +108,9 @@ public sealed class FriendsService : IDisposable
     public InviteBook Invites { get; } = new();
     /// <summary>"Appear offline": friends see me offline and no invite reaches me.</summary>
     public bool Hidden { get; private set; }
+    /// <summary>The names kept between launcher starts (each friend's last name, which notes carry my name); memory only
+    /// unless the launcher gives it a file.</summary>
+    public FriendNames Names { get; init; } = new(null);
     /// <summary>Where a new invite goes now (the UI sets it: game running, launcher visible / minimized / hidden).</summary>
     public Func<InviteRoute> RouteNow { get; set; } = () => InviteRoute.Popup;
 
@@ -150,6 +155,7 @@ public sealed class FriendsService : IDisposable
         }
         Apply(list);
         await PublishAsync(force: true);  // a new friend has no wrap until we send one (PROTOCOL 3.2)
+        await SendNotesAsync();
     }
 
     public void Apply(FriendListSnapshot list)
@@ -164,9 +170,15 @@ public sealed class FriendsService : IDisposable
         foreach (var f in list.Friends.Take(FriendLimits.MaxFriends))
         {
             if (FriendCrypto.KeyIdOf(f.KeyId) == null) continue;
-            if (_friends.TryGetValue(f.KeyId, out var known)) { if (f.Name.Length > 0) known.NoteName = NameRules.Clean(f.Name); }
-            else _friends[f.KeyId] = new Friend { KeyId = f.KeyId, Code = f.Code, NoteName = NameRules.Clean(f.Name) };
+            if (!_friends.TryGetValue(f.KeyId, out var known))
+            {
+                known = _friends[f.KeyId] = new Friend { KeyId = f.KeyId, Code = f.Code, NoteName = NameRules.Clean(f.Name) };
+                if (Names.Seen(f.KeyId) is { } seen) (known.SeenName, known.SeenT) = seen;
+            }
+            else if (f.Name.Length > 0) known.NoteName = NameRules.Clean(f.Name);
+            if (f.Name.Length > 0) known.NoteT = f.NameT;
         }
+        Names.Keep(_friends.Keys);
         Incoming = list.Incoming.Select(r => r with { Name = NameRules.Clean(r.Name) }).ToList();
         Outgoing = list.Outgoing.ToList();
         Blocked = list.Blocked.ToList();
@@ -180,6 +192,16 @@ public sealed class FriendsService : IDisposable
         if (!_freshness.Accept(from, status.Seq, status.T)) return;
         var wasHosting = friend.State == FriendState.Hosting;
         friend.Status = status;
+        if (status.Name.Length > 0)
+        {
+            // The name stays with the friend when it goes offline and over a launcher restart; written when it changed, or
+            // when the remembered time lies before the note's (the offline row takes the newer of the two).
+            var name = NameRules.Clean(status.Name);
+            var write = name != friend.SeenName || friend.SeenT < friend.NoteT;
+            friend.SeenName = name;
+            friend.SeenT = Math.Max(friend.SeenT, status.T);
+            if (write) Names.SetSeen(from, name, friend.SeenT);
+        }
         if (wasHosting && status.State != FriendState.Hosting) DropInviteFrom(from);
         Changed?.Invoke();
     }
@@ -231,6 +253,7 @@ public sealed class FriendsService : IDisposable
             var who = await _transport.LookupAsync(code);
             if (Outgoing.Any(o => o.KeyId == who.KeyId)) return (FriendErrors.Text("pending"), false);
             var made = await _transport.RequestAsync(who, myName);
+            if (made) Names.SetSent(new[] { who.KeyId }, NameRules.Clean(myName));
             _sentRequests.Add(now);
             await RefreshAsync();
             return (null, made);
@@ -243,6 +266,7 @@ public sealed class FriendsService : IDisposable
         if (!FriendLimits.CanAdd(_friends.Count)) return FriendErrors.Text("friend_cap");
         try { await _transport.AcceptAsync(from, myName); }
         catch (FriendsException e) { return FriendErrors.Text(e.Code); }
+        Names.SetSent(new[] { from.KeyId }, NameRules.Clean(myName));  // the accept's note carries this name
         await RefreshAsync();
         return null;
     }
@@ -292,6 +316,7 @@ public sealed class FriendsService : IDisposable
     {
         _friends.Remove(keyId);
         _freshness.Forget(keyId);
+        Names.Forget(keyId);
         DropInviteFrom(keyId);
         Changed?.Invoke();
     }
@@ -299,10 +324,39 @@ public sealed class FriendsService : IDisposable
     // ---------------------------------------------------------------- my status
 
     /// <summary>My state changed (or the timer looked again): a new status goes out only when its content changed.</summary>
-    public Task UpdateOwnAsync(OwnState state)
+    public async Task UpdateOwnAsync(OwnState state)
     {
         _wanted = OwnStatus.Build(state);
-        return PublishAsync(force: false);
+        await PublishAsync(force: false);
+        await SendNotesAsync();
+    }
+
+    /// <summary>How long a failed note update waits before the next try.</summary>
+    public static readonly TimeSpan NotesRetry = TimeSpan.FromMinutes(5);
+
+    /// <summary>My name in my friends' lists: a friend whose note from me carries another name (I renamed, or the request
+    /// went out under an older name) gets a new note, so its list names me as I am called now while I am offline or appear
+    /// offline too. Nothing is sent while every note is current.</summary>
+    private async Task SendNotesAsync()
+    {
+        if (_notesBusy || _notesOff || !_transport.Connected || _wanted is not { Name.Length: > 0 } own) return;
+        var name = own.Name;
+        var stale = _friends.Keys.Where(k => Names.Sent(k) != name).ToList();
+        var now = _clock();
+        if (stale.Count == 0 || now < _notesRetry) return;
+        _notesBusy = true;
+        try
+        {
+            var sent = await _transport.SendNotesAsync(stale, name);
+            Names.SetSent(sent, name);
+            if (sent.Count < stale.Count) _notesRetry = now + NotesRetry;
+        }
+        catch (FriendsException e)
+        {
+            if (e.Code == "not_found") _notesOff = true;  // a server without the route: the names still travel in statuses
+            else _notesRetry = now + NotesRetry;
+        }
+        finally { _notesBusy = false; }
     }
 
     public FriendStatus? LastPublished => _lastPublished;

@@ -78,12 +78,7 @@ namespace BloodborneLauncher
         internal void FriendsChanged() => SyncProfile();
 
         /// <summary>The launcher back in front (a click on an invite's Windows notification).</summary>
-        internal void BringToFront()
-        {
-            if (!IsVisible) Show();
-            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-            Activate();
-        }
+        internal void BringToFront() => WindowFront.ToFront(this);
 
         /// <summary>The Play page for a friend's join, shown (made the first time).</summary>
         internal PlayPage FriendsPlayPage()
