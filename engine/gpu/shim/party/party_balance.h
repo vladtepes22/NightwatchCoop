@@ -94,6 +94,11 @@ std::vector<EnemyKillCandidate> LoadedEnemies();
 /// 0.8.2 (NW-c18f60b): this chr (with its census key) died from a lethal hit by a chr that is no player
 /// (an NPC, another enemy); the kill record does not spread such deaths. BB_PARTY_KILL_RECORD_NPC=0: never.
 bool KilledByNonPlayer(std::uint64_t chr, std::uint32_t key);
+/// 0.8.3 (killrec083): this chr died from a lethal hit a player dealt (the kill log hook saw it). A death with
+/// no such record (fall, burn, script, despawn) is not spread by the kill record (BB_PARTY_KILL_RECORD_PLAYER_ONLY=0: any).
+bool KilledByPlayer(std::uint64_t chr, std::uint32_t key);
+/// Test aid (director host_kill / guest_kill without :npc): mark this chr's death as a player's hit.
+void TestNotePlayerKill(std::uint64_t chr);
 /// Test aid (director guest_kill=...:npc): mark this chr's death as a non-player's hit.
 void TestNoteNpcKill(std::uint64_t chr);
 /// A chr's HP (+0xF8 of its data module; -1 unreadable) and physics position.

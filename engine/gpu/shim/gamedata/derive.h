@@ -7,6 +7,7 @@
 #include "param.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -86,6 +87,18 @@ Sections DeriveProgressIds(const FlagCategories& cats, const std::vector<FileEve
 Sections DeriveFlagRows(const FlagCategories& cats);
 /// warperRight, warperLeft, warperArmor.
 Sections DeriveWarper(const ParamSet& params);
+
+/// absolve {hostile state flag, state range first, last, character entity, trigger flag or 0, side range first, last
+/// (0 0: none), kind hp / talk}: the NPC quest states that mean "hostile because the player hit it"
+/// (derive_absolve.cpp). `attacked(map script stem, flag)`: the map's talk script sets `flag` when the player
+/// attacks the speaker (TalkFileSetsOnAttack); without it no talk row is made.
+using TalkAttackFn = std::function<bool(const std::string& stem, std::int64_t flag)>;
+Sections DeriveAbsolve(const std::vector<FileEvents>& events, const TalkAttackFn& attacked);
+/// One talk script (ESD): a state whose entry commands carry `flag` is entered on the talk test "attacked by the
+/// player". False for any layout that is not Bloodborne's.
+bool TalkSetsOnAttack(bbdata::Span esd, std::int64_t flag);
+/// The same over every script of `<talk_dir>/<stem>.talkesdbnd.dcx`; false when the file is absent or unreadable.
+bool TalkFileSetsOnAttack(const std::string& talk_dir, const std::string& stem, std::int64_t flag);
 
 /// Text of a float with `digits` decimals, correctly rounded (what Python's "%.Nf" prints).
 std::string FixedText(double v, int digits);

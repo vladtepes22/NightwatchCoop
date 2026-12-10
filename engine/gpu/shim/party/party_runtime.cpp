@@ -27,6 +27,7 @@
 #include "party_gather.h"
 #include "party_vote.h"
 #include "party_stayhome.h"
+#include "party_fightfx.h"
 #include "party_invade.h"
 #include "party_desync.h"
 #include "party_travel.h"
@@ -1531,6 +1532,10 @@ LinkCallbacks make_callbacks(bool host) {
                 coop::stayhome::OnEvent(slot, body);
                 return;
             }
+            if (name == coop::fightfx::kEventName) {  // a guest's player got a boss fight effect (wetnurse083)
+                coop::fightfx::OnEvent(slot, body);
+                return;
+            }
             if (name == coop::worldact::kEventName) {  // a guest's lever / door / NPC talk (D3, D8)
                 std::string err;
                 if (!coop::worldact::OnHostEvent(slot, body, &err)) plog("world_action from slot %d refused: %s", slot, err.c_str());
@@ -1691,6 +1696,10 @@ LinkCallbacks make_callbacks(bool host) {
             }
             if (name == party::chat::kEventName) {  // a member's chat line (party_chat.h)
                 coop::chat::OnEvent(slot, body);
+                return;
+            }
+            if (name == coop::fightfx::kEventName) {  // a member's player got a boss fight effect (wetnurse083)
+                coop::fightfx::OnEvent(slot, body);
                 return;
             }
             if (name == coop::gather::kEventName) {  // the host gathers the party (I5, party_gather.h)
@@ -2019,6 +2028,7 @@ void start_host(LinkConfig cfg) {
     // F2 (0.7.1): wrong passwords from IPv6 peers count per /64 (the route table's throttle key).
     cfg.throttle_key = [](std::uint32_t ip, std::uint16_t port) { return bbnet::p2p_router().throttle_key(ip, port); };
     if (cfg.password.empty()) cfg.open_peer_allowed = open_peer_allowed;
+    cfg.cheat_watch = BbSettings::Get().party_cheat_watch.load();  // report only, off by default
     auto* link = new PartyLink(cfg, make_callbacks(true));
     attach_udp_path(link);
     if (const char* gc = env("BB_PARTY_GUEST_CODES")) add_guest_code_text(gc);
@@ -2068,7 +2078,7 @@ void start_host(LinkConfig cfg) {
             a.talk = ho.talk == 1;
             a.droproll = ho.droproll == 1;
         }
-        {  // Nightwatch: the start-up rules a guest must match, so its launcher sets them before the game starts
+        {  // the start-up rules a guest must match, so its launcher sets them before the game starts
             const coop::balance::StartupRules st = coop::balance::StartupSessionRules();
             a.startup = true;
             a.st_lamps = st.guest_lamps;
@@ -2147,6 +2157,18 @@ void start_host(LinkConfig cfg) {
     if (!env_on("BB_PARTY_RELAY_OPEN")) {
         bbnet::p2p_set_relay_admit([](std::uint32_t addr) {
             if ((addr & 0xff) == 127) return true;
+            PartyLink* l = runtime_link();
+            if (!l) return false;
+            for (const RosterEntry& e : l->roster())
+                if (e.slot != kHostSlot && l->member_game_ip(e.slot) == addr) return true;  // a kept (lost) member too
+            return false;
+        });
+    }
+    // The game's sockets take datagrams only from the party (net/party_game_admit.h): loopback and every roster
+    // member's address (invader slots too: they are members while their link is up). By IP, not port (NAT).
+    // Not under BB_PARTY_RELAY_OPEN=1 (a guest whose UDP leaves from another address than its link).
+    if (!env_on("BB_PARTY_RELAY_OPEN")) {
+        bbnet::p2p_set_game_admit([](std::uint32_t addr) {
             PartyLink* l = runtime_link();
             if (!l) return false;
             for (const RosterEntry& e : l->roster())
@@ -2352,12 +2374,31 @@ void start_host(LinkConfig cfg) {
         if (!lb) {
             connwarn::HostCheckFirewall(port);  // connection warnings: the firewall
         }
+        // 0.8.3 (NW-04fab46): two VPNs up: the overlay shows both addresses so the conflict is visible.
+        std::string net_text = adv;
+        if (!lb) {
+            if (const std::string sec = bbnet::vpn_secondary_in_use(); !sec.empty()) {
+                const std::string prim = bbnet::vpn_in_use();
+                auto fmt = [&](const std::string& pair) {
+                    const auto bar = pair.find('|');
+                    return bar == std::string::npos ? pair : pair.substr(0, bar) + " " + pair.substr(bar + 1) + ":" + std::to_string(port);
+                };
+                std::string others;
+                for (std::size_t b = 0; b <= sec.size();) {
+                    const std::size_t e = std::min(sec.find(';', b), sec.size());
+                    if (e > b) others += (others.empty() ? "" : ", ") + fmt(sec.substr(b, e - b));
+                    b = e + 1;
+                }
+                net_text = "two VPNs up: hosting over " + fmt(prim) + "; friends on the other join at " + others + ". " + adv;
+                plog("two VPNs up: hosting over %s; friends on the other VPN join at %s", fmt(prim).c_str(), others.c_str());
+            }
+        }
         {
             std::lock_guard<std::mutex> lk(r.mu);
-            r.st.network = adv;
+            r.st.network = net_text;
         }
-        netroute::HostNetworkLine(adv);
-        bridge::OnNetwork(adv);
+        netroute::HostNetworkLine(net_text);
+        bridge::OnNetwork(net_text);
         g_nat_announced.store(1);
         if (rdv_on) {
             {
@@ -3085,6 +3126,10 @@ void start_guest(LinkConfig cfg) {
          (code.flags & kCodeFlagLan) ? " (LAN code)" : "");
     bbnet::party::remote_guest();  // the RemoteGuest transport exists before the game asks
     netroute::GuestStart(link, cfg, code, nbo, port, loopback_mode());  // F2 (0.7.1): IPv6, member relays
+    // The game's sockets take datagrams only from the host and from the peers the game registers
+    // (p2p_add_peer: the other members; net/party_game_admit.h).
+    if (!env_on("BB_PARTY_RELAY_OPEN"))
+        bbnet::p2p_set_game_admit([nbo](std::uint32_t addr) { return addr == nbo && runtime_link() != nullptr; });
     if (!link->start_guest(format_ipv4(ip), port, &err)) {
         set_error("cannot join: " + err);
         plog("cannot join: %s", err.c_str());

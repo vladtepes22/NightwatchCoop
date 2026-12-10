@@ -21,6 +21,7 @@ void runtime_file_io_stats(uint64_t* opens, uint64_t* reads, uint64_t* bytes, ui
     if (bytes) *bytes = 0;
     if (read_ns) *read_ns = 0;
 }
+size_t runtime_file_recent_opens(char (*)[120], uint64_t*, size_t) { return 0; }  // visy 0.8.3: bbport_load_trace watchdog
 int (*runtime_file_redirect)(const char*, char*, size_t) = nullptr;
 __thread RuntimeRecoverBuf* runtime_fault_recover = nullptr;
 int runtime_setjmp(RuntimeRecoverBuf*) { return 0; }

@@ -91,6 +91,10 @@ bool LeaveGameSession();
 bool GuestBellEffectOn();
 bool DropGuestBellEffect();
 bool ApplyGuestBellEffect();
+/// Main thread: the local player has SpEffect `id` / gets it through its own ApplySpEffect (party_fightfx).
+bool LocalHasSpEffect(int id);
+bool ApplyLocalSpEffect(int id);
+bool RemoveLocalSpEffect(int id);
 /// Main thread: drops Mergo's Wet Nurse's darkness (SpEffects 5630 / 5631) from the local player; how many were on.
 int DropFightDarkness();
 /// Main thread: takes the poison state(s) (SpEffects of state info 2) off the local player; how many. Party revives.

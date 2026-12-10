@@ -421,7 +421,15 @@ bool GuestStory::Offer(const StoryIntent& s, bool in_host_world, double now) {
     // 0.8.1: a mode 0 intent is an OFFER (nothing plays on the host: a later Snatcher grab's waking scene); a guest that saw the
     // scene needs no live mirror of it. With the parallel follow (A) the guest's own load lands in the scene's map while the
     // offer's mirror still waits, and it played the waking scene a second time (smoke kg, guest 2).
-    const bool offer_seen = s.mode == 0 && s.kind == StoryKind::Cutscene && Seen(s.id);
+    // 0.8.3 (NW-255f09d): ONLY that offer. Every other mode 0 scene the host really plays (Orphan's end 36000010, Mergo's
+    // 26000000, Maria, Gehrman: mode 0 whenever the scene is not a multiplayer boss intro) is a live scene: a guest that saw it
+    // in an earlier cycle (NG+, a lost fight) still gets the live mirror, else it got none and its own copy was skipped as
+    // "mirrored". BB_PARTY_STORY_OFFER_ALL=1 brings the 0.8.1 rule back (every mode 0 intent is an offer).
+    static const bool offer_all = [] {
+        const char* v = std::getenv("BB_PARTY_STORY_OFFER_ALL");
+        return v && v[0] == '1' && !v[1];
+    }();
+    const bool offer_seen = IsStoryOffer(s, offer_all) && Seen(s.id);
     if (s.kind == StoryKind::Cutscene && in_host_world && mirror_enabled && EndingTypeOfRemo(s.id) == 0 && !offer_seen) {
         mirror_ = s;
         mirror_since_ = now;
@@ -1079,7 +1087,7 @@ using i64 = std::int64_t;
 using ull = unsigned long long;
 using Clock = std::chrono::steady_clock;
 
-constexpr u64 kRemoHandler = 0x17c53b0;  // bank-2002 EMEVD handler (this, SprjEmkEventIns*)
+constexpr u64 kRemoHandler = sites::kStoryRemo.off;  // bank-2002 EMEVD handler (this, SprjEmkEventIns*)
 constexpr u64 kPlayRemo = 0x131a9f0;     // (unused, remo id, mode, a4, a5, player) -> al
 // 2002[6]'s call (0x17C5853): (unused, remo id, mode, &packed map, point, 0, [0, player, tod]) -> al
 constexpr u64 kPlayRemoWarpTod = 0x131bc10;
@@ -1151,6 +1159,8 @@ struct Tick {
     bool world_was_up = false;
     // test
     bool test_on = false, test_done = false, test_mirror = false;
+    double test_again = 0;      // host:<remo>,again=S: the same scene a second time S s after the first (NW-255f09d)
+    double test_again_at = 0;
     bool test_host = false;     // host:<remo>: the host plays it and sends it like a captured 2002 play
     bool test_serve = false;    // serve:<remo>: as host:, the delay after the host sent a title joiner its room (A11 race)
     bool test_leave = false;    // leave_after_mirror: a guest leaves the party once a live mirror ended
@@ -1675,6 +1685,9 @@ void ParseTest() {
     } else if (s.rfind("host:", 0) == 0) {
         g_tick.test_on = g_tick.test_host = true;
         g_tick.test_remo = static_cast<u32>(std::strtoul(s.c_str() + 5, nullptr, 0));
+        if (const auto p = s.find(",again="); p != std::string::npos) {
+            g_tick.test_again = std::atof(s.c_str() + p + 7);
+        }
         if (const char* d = std::getenv("BB_PARTY_STORY_TEST_DELAY"); d && d[0]) {
             g_tick.test_delay = std::atof(d);
         }
@@ -1775,9 +1788,7 @@ void InstallStoryHooks() {
     }
     // push rbp; mov rbp, rsp; push r15, r14, r13, r12, rbx; sub rsp, 0x68 (17 bytes; next is the
     // rip-relative stack-guard load).
-    HookPrologue(kRemoHandler,
-                 {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x68},
-                 &RemoHandlerEntry, "story capture (EMEVD bank 2002 handler)");
+    HookPrologue(sites::kStoryRemo, &RemoHandlerEntry);
     ParseTest();
     LoadSidecar();
     g_story_on = true;
@@ -1912,7 +1923,7 @@ void NoteHostGaolScene() {
     s.id = 28000010;
     s.mode = 0;
     s.instr = 1;
-    s.event_id = 9422;
+    s.event_id = kStoryOfferEvent;
     s.flags = StoryFlagsForRemo(s.id);
     s.seq = NextSeq();
     PushHost(s);
@@ -2263,6 +2274,28 @@ void StoryTick() {
     }
     // Host test: as if an EMEVD 2002 play of our own world had been captured (the hook's intent),
     // once a cooperator has been in the world for the delay; the host plays it too.
+    if (g_tick.test_host && g_tick.test_done && g_tick.test_again > 0 && role == PartyRole::Host && g.world_up && !g.loading &&
+        OwnWorld() && !st.remo_playing) {
+        // The scene again (the guest has seen it by now): a real mode 0 play of the host, as a later cycle / a lost fight's.
+        if (g_tick.test_again_at > 0 && now >= g_tick.test_again_at) {
+            g_tick.test_again = 0;
+            StoryIntent s;
+            s.kind = StoryKind::Cutscene;
+            s.id = g_tick.test_remo;
+            s.instr = 1;
+            s.event_id = 13601803;  // a real event id: not the offer's marker
+            s.flags = StoryFlagsForRemo(s.id);
+            s.seq = NextSeq();
+            StoryAction a;
+            a.kind = StoryAction::PlayRemo;
+            a.id = RemoForSex(s.id, SexVariant());
+            a.mode = 0;
+            a.why = "test host play again";
+            Run(a);
+            PushHost(s);
+            Log("test: host plays remo %u again", g_tick.test_remo);
+        }
+    }
     if (g_tick.test_host && !g_tick.test_done && role == PartyRole::Host && g.world_up && !g.loading && OwnWorld() &&
         !st.remo_playing) {
         if (g_tick.test_serve) {
@@ -2296,6 +2329,7 @@ void StoryTick() {
             a.why = "test host play";
             Run(a);
             PushHost(s);
+            g_tick.test_again_at = g_tick.test_again > 0 ? now + g_tick.test_again : 0;
         }
     }
     // NG cycle (GameDataMan +0x68) once per world-up and on every change: the evidence for

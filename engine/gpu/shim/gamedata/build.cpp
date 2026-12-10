@@ -30,7 +30,7 @@ namespace fs = std::filesystem;
 namespace {
 
 // Bump when the derivation changes what the tables hold (a cache of another version is rebuilt).
-constexpr const char* kDerivationVersion = "cpp-4";
+constexpr const char* kDerivationVersion = "cpp-5";
 constexpr const char* kCacheMagic = "BBPARTYTABLES 1";
 
 std::string Lower(std::string s) {
@@ -198,6 +198,7 @@ struct Scan {
     std::vector<FileInfo> msbs;     // map/mapstudio files whose name holds ".msb"
     std::vector<std::pair<std::string, bool>> map_entries;  // map/ entries (name, is a folder), sorted by name
     std::vector<std::string> remo_names;                    // remo/ entry names, sorted
+    std::vector<FileInfo> talk;     // script/talk files whose name holds ".talkesdbnd" (absolve: the attacked test)
 };
 
 Scan ScanGame(const std::string& game_root) {
@@ -220,6 +221,7 @@ Scan ScanGame(const std::string& game_root) {
     }
     sc.events = ListFiles(sc.root / "event", [](const std::string&) { return true; });
     sc.msbs = ListFiles(sc.root / "map/mapstudio", [](const std::string& n) { return Contains(n, ".msb"); });
+    sc.talk = ListFiles(sc.root / "script/talk", [](const std::string& n) { return Contains(n, ".talkesdbnd"); });
     if (fs::is_directory(sc.root / "map", ec)) {
         for (const auto& e : fs::directory_iterator(sc.root / "map", ec)) {
             sc.map_entries.emplace_back(e.path().filename().string(), e.is_directory(ec));
@@ -243,6 +245,7 @@ std::string KeyOf(const Scan& sc) {
     for (const FileInfo& f : sc.fixed) file(f);
     for (const FileInfo& f : sc.events) file(f);
     for (const FileInfo& f : sc.msbs) file(f);
+    for (const FileInfo& f : sc.talk) file(f);
     h.Add("map:");
     for (const auto& e : sc.map_entries) h.Add(e.first);
     h.Add("remo:");
@@ -482,6 +485,12 @@ Sections DeriveFrom(const Scan& sc, unsigned threads, Progress* progress, Timing
                     for (const auto& [name, rows] : worldact) out[4][name] = rows;
                     for (auto& [name, rows] : DeriveSpots(allrec, worldact, (root / "map/mapstudio").string(), threads)) out[4][name] = std::move(rows);
                     for (auto& [name, rows] : DeriveBossEntities(allrec, chalice_rec)) out[4][name] = std::move(rows);
+                    const std::string talk_dir = (root / "script/talk").string();
+                    for (auto& [name, rows] : DeriveAbsolve(allrec, [&](const std::string& stem, std::int64_t flag) {
+                             return TalkFileSetsOnAttack(talk_dir, stem, flag);
+                         })) {
+                        out[4][name] = std::move(rows);
+                    }
                     break;
                 }
                 case 4: break;

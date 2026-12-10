@@ -255,8 +255,9 @@ static void Reported() {
     ps::SetState(ps::State::Hosting);
     P::Load();
     names = Names(access);
-    assert(names.size() == 4 && names[0] == "Open party (no password)" && names[1] == "Any level can join" &&
-           names[2] == "Allow invaders" && names[3] == "Max invaders");  // lobby: the launcher's Show; Max invaders: visy 0.7.9 (CL-7e748c), host only; Any level: visy fc532488
+    assert(names.size() == 5 && names[0] == "Open party (no password)" && names[1] == "Any level can join" &&
+           names[2] == "Allow invaders" && names[3] == "Log odd vitals (host)" &&
+           names[4] == "Max invaders");  // lobby: the launcher's Show; Max invaders: visy 0.7.9 (CL-7e748c), host only; Any level: visy fc532488; cheat watch: visy 0.8.3
     context = {};
     context.party_process = context.party_save = context.in_world = true;
     ps::ResetForTest(true);

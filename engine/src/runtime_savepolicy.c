@@ -300,7 +300,8 @@ int runtime_savepolicy_newest_good(const char *user,const char *dir,char *out,si
     return 0;
 }
 /* Newest `keep` of each kind, and of good ones also the last of each of the newest BB_SAVE_BACKUP_DAYS
- * days that have one (default 14, 0 off): damage found a day later still has a copy from before it. */
+ * days that have one (default 14, 0 off): damage found a day later still has a copy from before it.
+ * Idea from Nightwatch (Lantern Engine by Awaken, GPL-3 section 7 notice in CREDITS). */
 static void rotate(const char *base,int keep) {
     static Name names[512];
     int days=env_int("BB_SAVE_BACKUP_DAYS",14,0,365);

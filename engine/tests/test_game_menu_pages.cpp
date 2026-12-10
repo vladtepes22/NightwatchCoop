@@ -531,7 +531,7 @@ static void RulesPages() {
                       u"Guests can gather", u"Cutscenes live with host"};
     const V look = {u"No companion glow", u"Ping in the party list", u"Join/leave notices", u"Share NPC dialogue",
                     u"NPC dialogue range", u"Party discovery"};
-    const V save = {u"Share story progress", u"Share NPC quests", u"Share cutscenes, endings", u"Room for rejoin guest"};
+    const V save = {u"Share story progress", u"Share NPC quests", u"Share cutscenes, endings", u"Room for rejoin guest", u"Absolution"};
     const V shared = {u"Enemies stay dead", u"Host can gather", u"NPCs as in host's world", u"Covenants per player",
                       u"Party votes on travel", u"NPC hunters fight all"};
     const V rewards = {u"Full rewards for guests", u"Boss drops for guests", u"Insight for bosses"};
@@ -566,6 +566,7 @@ static void RulesPages() {
         BbSettings::Get().party_glyph_list = false;
         BbSettings::Get().party_guest_altar = false;
         BbSettings::Get().chalice_glyphdb = false;
+        BbSettings::Get().absolution = false;
         P::Load();
         Advance(300);
         assert(names(u"Party rules: World") == shared);
@@ -579,7 +580,7 @@ static void RulesPages() {
         assert(names(u"My party: Giving") == giving);
         assert(names(u"Party rules: Rewards") == rewards);
         assert(names(u"My party: Display") == display);
-        assert(names(u"My party: Chat & markers") == (V{u"Party chat", u"Show others' chat", u"Bloodstain marker", u"Shared map markers"}));
+        assert(names(u"My party: Chat & markers") == (V{u"Party chat", u"Show others' chat", u"Bloodstain marker", u"Shared map markers", u"Log odd vitals (host)"}));
         assert(names(u"My party: Look & notices") == look);
         assert(names(u"My party: Splitscreen") == (V{u"Splitscreen mode", u"Party messages"}));
         assert(kinds(u"My party: Splitscreen").back() == P::Kind::List);
@@ -695,10 +696,11 @@ static void RulesPages() {
           std::tuple{u"Party rules: Travel", u"Guests can gather", "party_guest_gather", &BbSettings::Values::party_guest_gather},
           std::tuple{u"Party rules: PvP & lamps", u"Chalice layer travel", "party_layer_travel", &BbSettings::Values::party_layer_travel},
           std::tuple{u"My party: Chalice", u"Chalice glyph list", "party_glyph_list", &BbSettings::Values::party_glyph_list},
-          std::tuple{u"My party: Chalice", u"Community Chalice glyphs (Noxde's list)", "chalice_glyphdb", &BbSettings::Values::chalice_glyphdb},
+          std::tuple{u"My party: Chalice", u"Community glyphs (Noxde)", "chalice_glyphdb", &BbSettings::Values::chalice_glyphdb},
           std::tuple{u"My party: Chalice", u"Ritual Altar as a guest", "party_guest_altar", &BbSettings::Values::party_guest_altar},
           std::tuple{u"My party: Your save", u"Room for rejoin guest", "party_title_room_hold",
                      &BbSettings::Values::party_title_room_hold},
+          std::tuple{u"My party: Your save", u"Absolution", "absolution", &BbSettings::Values::absolution},
           std::tuple{u"Party rules: World", u"NPCs as in host's world", "party_npc_mirror", &BbSettings::Values::party_npc_mirror},
           std::tuple{u"Party rules: World", u"Party votes on travel", "party_travel_vote", &BbSettings::Values::party_travel_vote},
           std::tuple{u"Party rules: World", u"NPC hunters fight all", "party_npc_fights", &BbSettings::Values::party_npc_fights},

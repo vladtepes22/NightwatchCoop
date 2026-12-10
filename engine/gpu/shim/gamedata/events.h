@@ -45,8 +45,10 @@ struct EventCall {
 /// A condition instruction the party derivations read arguments of, in instruction order: 3[0] (flag state: v[3] = the
 /// flag), 3[2] (player in a region: v[3] = the region's entity), 3[3] (player near an entity: the entity and the metres
 /// as float bits), 3[4] (player holds an item: v[1] = item type, v[2] = its id, v[3] = 1 for holds), 3[24] (action
-/// button: v[2] = the object's entity), 4[0] (character dead: v[1] = the entity) and 2004[8] (SpEffect on a
-/// character: v[0] = the entity, v[1] = the effect id).
+/// button: v[2] = the object's entity), 4[0] (character dead: v[1] = the entity), 2004[8] (SpEffect on a
+/// character: v[0] = the entity, v[1] = the effect id), 4[2] (a character's HP ratio: v[0] = the condition group,
+/// v[1] = the entity, v[2] = the comparison, v[3] = the ratio as float bits), 3[23] (a character damaged by an
+/// attacker: v[1] = the entity, v[2] = the attacker) and 2004[2] (team switch: v[0] = the entity, v[1] = the team).
 struct Cond {
     std::uint32_t bank = 0, id = 0;
     std::vector<std::int64_t> v;

@@ -1057,7 +1057,7 @@ static void test_discovery() {
             if (parse_mods(j.data(), j.size(), &q)) CHECK(bbnet::lobby::valid_mods_label(q.label));
         }
     }
-    // Nightwatch start-up rules: a datagram of its own, only when filled; old parsers drop it, its parser is strict
+    // Start-up rules: a datagram of its own, only when filled; old parsers drop it, its parser is strict
     {
         Announce x;
         x.id = 0x01020304u;
@@ -1265,7 +1265,48 @@ static void test_vpn_nightwatch(Make adapter) {
     CHECK(bbnet::select_vpn_adapter({lan, commercial}, "auto") == -1);
     CHECK(bbnet::select_vpn_adapter({lan, tap_other}, "auto") == -1);
     CHECK(bbnet::select_vpn_adapter({home_10_8}, "auto") == -1);
-    CHECK(bbnet::select_vpn_adapter({lan, radmin, tap}, "auto") == 2);  // the party's own VPN first
+    // 0.8.3 (NW-04fab46): Radmin and the tunnel both up: Radmin is the primary address (its friends and the
+    // Internet code work as before), the tunnel is announced beside it; BB_PARTY_VPN_PICK=0 is the 0.8.2 pick.
+    CHECK(bbnet::vpn_pick_enabled());
+    CHECK(bbnet::select_vpn_adapter({lan, radmin, tap}, "auto") == 1);
+    CHECK(bbnet::select_vpn_adapter({lan, tap, radmin}, "auto") == 2);
+    {
+        const std::vector<LanAdapter> both{lan, radmin, tap};
+        const std::vector<int> sec = bbnet::vpn_secondaries(both, "auto", 1);
+        CHECK(sec.size() == 1 && sec[0] == 2);
+        const std::string line = bbnet::vpn_conflict_line(both, 1, sec);
+        CHECK(line.find("several VPNs are up: Radmin VPN 26.41.7.9, Nightwatch VPN 10.8.0.17") == 0);
+        CHECK(line.find("hosting over Radmin VPN") != std::string::npos && line.find("friends on Nightwatch VPN join at 10.8.0.17:") != std::string::npos);
+        CHECK(line.find("BB_PARTY_VPN_PICK=0") != std::string::npos);
+        // only one up: no secondary, no line
+        CHECK(bbnet::vpn_secondaries({lan, radmin}, "auto", 1).empty() && bbnet::vpn_secondaries({lan, tap}, "auto", 1).empty());
+        CHECK(bbnet::vpn_conflict_line({lan, tap}, 1, {}).empty());
+        // the tunnel up but not connected (the evidence says so): never chosen, never a secondary
+        LanAdapter tap_off = tap;
+        tap_off.vpn_offline = true;
+        CHECK(bbnet::select_vpn_adapter({lan, radmin, tap_off}, "auto") == 1);
+        CHECK(bbnet::vpn_secondaries({lan, radmin, tap_off}, "auto", 1).empty());
+        // Radmin the app is off: the tunnel is the primary on its own
+        LanAdapter radmin_off = radmin;
+        radmin_off.vpn_offline = true;
+        CHECK(bbnet::select_vpn_adapter({lan, radmin_off, tap}, "auto") == 2);
+        CHECK(bbnet::vpn_secondaries({lan, radmin_off, tap}, "auto", 2).empty());
+        // two overlays besides the tunnel: the best is the primary, both others are named
+        const LanAdapter hamachi = adapter("Hamachi / Hamachi Network Interface", "25.3.4.5", false, false, true);
+        const std::vector<int> sec3 = bbnet::vpn_secondaries({lan, hamachi, radmin, tap}, "auto", 2);
+        CHECK(bbnet::select_vpn_adapter({lan, hamachi, radmin, tap}, "auto") == 2 && sec3.size() == 2);
+        // an explicit choice is unchanged: a name picks that adapter and announces nothing else; off picks none
+        CHECK(bbnet::select_vpn_adapter(both, "TAP-Windows") == 2);
+        CHECK(bbnet::select_vpn_adapter(both, "Radmin") == 1);
+        CHECK(bbnet::vpn_secondaries(both, "Radmin", 1).empty() && bbnet::vpn_secondaries(both, "TAP-Windows", 2).empty());
+        CHECK(bbnet::select_vpn_adapter(both, "off") == -1 && bbnet::vpn_secondaries(both, "off", 1).empty());
+        // the kill switch: the 0.8.2 pick (the tunnel first, nothing beside it)
+        set_env("BB_PARTY_VPN_PICK", "0");
+        CHECK(!bbnet::vpn_pick_enabled());
+        CHECK(bbnet::select_vpn_adapter(both, "auto") == 2 && bbnet::vpn_secondaries(both, "auto", 2).empty());
+        set_env("BB_PARTY_VPN_PICK", "1");
+        CHECK(bbnet::vpn_pick_enabled());
+    }
     CHECK(bbnet::select_vpn_adapter({lan, tap}, "off") == -1);
     CHECK(bbnet::select_vpn_adapter({lan, dco}, "OpenVPN") == 1);  // the 0.7.7 workaround still works
     // BB_PARTY_NW_AUTO=0: the 0.7.7 behaviour (the LAN wins; a name still picks the adapter)

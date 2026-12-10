@@ -863,6 +863,12 @@ void DefineAll() {
            AddText("Listed games only: other players may invade your world as hostile phantoms (one at a time). Off: never",
                    "Только в списке игр: другие игроки могут вторгаться в ваш мир (по одному). Выкл.: никогда"),
            toggle, Kind::Toggle, [] { return party::status::Snapshot().role != party::status::Role::Guest; });
+    // visy 0.8.3 (CLS_AMG #7, cheat watch; party/party_cheat_watch.h): host only, report only, off by default, read when
+    // hosting starts. His row is on "My party: Chat & markers" (a page ours does not have: ours is full).
+    AddRow(Flag(&Values::party_cheat_watch), AddText("Log odd vitals (host)", "Журнал аномалий (хост)"),
+           AddText("Off by default. Host logs a member with level, HP or stamina no unmodified game has. Report only, no kick",
+                   "Выкл. по умолч. Хост пишет в журнал участника с невозможным уровнем, HP или выносливостью. Только отчёт"),
+           toggle, Kind::Toggle, [] { return party::status::Snapshot().role != party::status::Role::Guest; });
     AddRow(Info(), AddText("Host's access", "Доступ хоста"),
            AddText("The host decides who joins without a party code (Open party, the launcher's lobby browser)",
                    "Хост решает, кто входит без кода группы (открытая группа, список лобби в лаунчере)"),
@@ -1332,6 +1338,10 @@ void DefineAll() {
     own(&Values::party_title_room_hold, "Room for rejoin guest", "Комната вернувш. гостю",
         "Host: your empty room stays open for a guest restarting its game and rejoining from its title. On",
         "Хост: пустая комната остаётся открытой для гостя, что перезапустил игру и входит с заставки. Вкл.");
+    // 0.8.3 (absol083): Absolution (party/absolution.h); solo and party, read live, off by default.
+    own(&Values::absolution, "Absolution", "Отпущение",
+        "Waking in the Hunter's Dream calms NPCs you turned hostile by hitting them. Solo too. Off by default",
+        "Пробуждение в Сне охотника успокаивает NPC, которых вы разозлили ударами. И в одиночку. По умолч. выкл.");
 
     AddPage("My party: Your items", "Моя группа: предметы",
             "Yours: what the party brings into your own save: the host's item rewards, bells, key items (bbport)",
@@ -1530,12 +1540,9 @@ void DefineAll() {
 
     // 0.8.1 (CL-4a20f7): the opt-in direct path between Nightwatch VPN members (party/party_nwdirect.h); on this page
     // with the other connection-timing choices.
-    own(&Values::party_nw_direct, "Allow direct connection (lower ping, party members see your IP)",
-        "Разрешить прямое соединение (меньше пинг, участники видят ваш IP)",
-        "Off by default. Over the Nightwatch VPN: a member who allows it too is tried directly for 3 s and used "
-        "only if clearly faster than the tunnel; members then see your public IP. Takes effect at the next party link",
-        "Выкл. по умолчанию. Через Nightwatch VPN: участник с той же настройкой проверяется напрямую 3 с и "
-        "используется, только если заметно быстрее туннеля; участники видят ваш публичный IP");
+    own(&Values::party_nw_direct, "Direct link (shows IP)", "Прямая связь (виден IP)",
+        "Off by default. NW VPN: a member who allows it too is linked directly when faster. They see your public IP",
+        "Выкл. по умолч. NW VPN: с участником с той же настройкой связь напрямую, если быстрее. Он видит ваш IP");
 
     // Nightwatch: the System item that opens the party pages' list (SystemEntries). Defined last so the
     // pages' text ids stay as they were.

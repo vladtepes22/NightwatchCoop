@@ -345,7 +345,18 @@ static void test_guest_replays_gaol_scene() {
         StoryIntent o = s;
         o.seq = 9;
         o.mode = 0;
+        o.event_id = kStoryOfferEvent;  // NoteHostGaolScene's marker: only that mode 0 intent is an offer
         CHECK(m.Offer(o, true, t) && !m.MirrorPending());
+        // NW-255f09d: any other mode 0 scene (Orphan's end, Mergo, ...) is a real play on the host: a guest that saw it
+        // before (NG+) still gets the live mirror.
+        GuestStory k;
+        k.NoteSeen(36000010);
+        StoryIntent r = s;
+        r.seq = 10;
+        r.id = 36000010;
+        r.mode = 0;
+        r.event_id = 13601803;
+        CHECK(k.Offer(r, true, t) && k.MirrorPending());
         GuestStory n;  // one that never saw it still mirrors the offer (as before)
         CHECK(n.Offer(o, true, t) && n.MirrorPending());
     }

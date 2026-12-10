@@ -24,7 +24,7 @@ namespace {
 
 using u64 = std::uint64_t;
 
-constexpr u64 kSetManipulator = 0x18e6540;
+constexpr u64 kSetManipulator = sites::kEnemySetManipulator.off;
 
 void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void Log(const char* fmt, ...) {
@@ -74,8 +74,7 @@ void Init() {
         return;
     }
     void* orig = nullptr;
-    if (ReplacePrologue(kSetManipulator, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, reinterpret_cast<const void*>(&SetManipHook),
-                        &orig, "enemy AI: NpcIns::SetManipulator (lone guest)")) {
+    if (ReplacePrologue(sites::kEnemySetManipulator, reinterpret_cast<const void*>(&SetManipHook), &orig)) {
         g_orig = reinterpret_cast<SetManipFn>(orig);
     }
 }

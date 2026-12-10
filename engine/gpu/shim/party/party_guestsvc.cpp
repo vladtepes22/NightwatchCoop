@@ -369,14 +369,14 @@ bool GuestLampsAtStart() {
 }
 namespace {
 
-constexpr u64 kIsClientLoad = 0x203BA78;   // movzx eax, byte [r15+0x25]
+constexpr u64 kIsClientLoad = coop::sites::kTalkIsClientPlayerGuestServices.off;   // movzx eax, byte [r15+0x25]
 constexpr u64 kIsClientJmp = 0x203BA7D;    // jmp 0x203EECF
 constexpr u64 kTestResultInt = 0x203EECF;  // [r12+8] = 2; [r12] = eax
 // Case 52 IsMultiplayerInProgress: ... setg cl; or cl, al; movzx eax, cl; jmp 0x203EECF.
-constexpr u64 kMultiOr = 0x203C564;        // 08 c1 0f b6 c1
+constexpr u64 kMultiOr = coop::sites::kTalkIsMultiplayerInProgressPartyHeadstones.off;        // 08 c1 0f b6 c1
 constexpr u64 kMultiJmp = 0x203C569;       // e9 61 29 00 00 -> 0x203EECF
 // Lamp object update 0x12F5C40: +0x49 = peer count > 0 || presentation count > 1.
-constexpr u64 kLampMultiGate = 0x12F831C;  // test ecx,ecx; setg cl; or cl,al (then mov [r13+0x49], cl)
+constexpr u64 kLampMultiGate = coop::sites::kLampMultiplayerGate0x49PartyLamps.off;  // test ecx,ecx; setg cl; or cl,al (then mov [r13+0x49], cl)
 
 std::atomic<bool> g_lamps{false};
 std::atomic<bool> g_world_talk{false};      // D8: guests talk to the host world's NPCs (BB_PARTY_GUEST_TALK)
@@ -1547,7 +1547,7 @@ BB_COOP_SYSV void ButtonEntry(u64, u64 type, u64 id, u64, u64, u64);  // test pr
 // buf {+0 u16 kind (0: event state), +2 u16, +4 u32 size (< 0xF1), +8 i32 event id, +0xC i16 slot,
 // +0x10 state} goes to every event instance with that id and slot (vfunc +0x28). The lower bath's
 // messengers' animation event is dropped here (PerPlayerMessengerEvent).
-constexpr u64 kEventSyncRead = 0x12f1744, kPacketRead = 0x1789200;
+constexpr u64 kEventSyncRead = coop::sites::kBathMessengersPerPlayerAnimationEventEMEVDSyncPa.off, kPacketRead = 0x1789200;
 std::atomic<std::uint32_t> g_messenger_drops{0};
 /// BB_PARTY_LAMP_EVENT_SYNC=1 (testing): a peer's lamp / headstone warp event state is applied again.
 bool LampSyncFilterOn() {
@@ -1704,8 +1704,7 @@ void InstallMessengerSyncFilter() {
             "behaviour: they rise and sink every 2 s while another player uses their shop)");
         return;
     }
-    const bool ok = HookCallSite(kEventSyncRead, kPacketRead, reinterpret_cast<const void*>(&EventSyncRead),
-                                 "Bath Messengers: per-player animation event (EMEVD sync packet 0x31)");
+    const bool ok = HookCallSite(coop::sites::kBathMessengersPerPlayerAnimationEventEMEVDSyncPa, reinterpret_cast<const void*>(&EventSyncRead));
     Log("Bath Messengers: the lower bath's animation event 12105040 per player %s", ok ? "on" : "NOT installed");
 }
 
@@ -1756,15 +1755,12 @@ void GuestServicesInit() {
     bool multi_ok = false;
     if (headstones) {
         multi_ok = Matches(kMultiJmp, {0xe9, 0x61, 0x29, 0x00, 0x00}) &&
-                   HookValueFilter(kMultiOr, {0x08, 0xc1, 0x0f, 0xb6, 0xc1}, {0x4c, 0x89, 0xff, 0x89, 0xc6}, &MultiFilter,
-                                   kTestResultInt, "talk IsMultiplayerInProgress (party headstones)");
+                   HookValueFilter(coop::sites::kTalkIsMultiplayerInProgressPartyHeadstones, &MultiFilter);
         g_headstones = multi_ok;
         // World lamps too (host first): the lamp object's multiplayer byte +0x49 and the lamp talk
         // scripts' IsMultiplayerInProgress (MultiFilter, LampTalk) - the host's lamp use is then
         // an ordinary lamp warp the travel capture turns into a party move.
-        const bool gate_ok = PatchBytes(kLampMultiGate, {0x85, 0xc9, 0x0f, 0x9f, 0xc1, 0x08, 0xc1},
-                                        {0x31, 0xc9, 0x90, 0x90, 0x90, 0x90, 0x90},
-                                        "lamp multiplayer gate +0x49 (party lamps)");
+        const bool gate_ok = PatchBytes(coop::sites::kLampMultiplayerGate0x49PartyLamps);
         Log("headstones and lamps %s: the host travels from a headstone or a lamp with guests present (the party "
             "follows)%s", multi_ok ? "on" : "NOT installed", gate_ok ? "" : "; lamp gate +0x49 NOT patched");
     } else {
@@ -1785,43 +1781,33 @@ void GuestServicesInit() {
     }
     SetEmevdRewriter2(&DollRewriter);
     if (g.test.find("buttonprobe") != std::string::npos || g.test.find("needprompt") != std::string::npos) {
-        HookPrologue(0x1CD91F0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83,
-                                 0xec, 0x58},
-                     &ButtonEntry, "action-button registration (test probe)");
+        HookPrologue(coop::sites::kActionButtonRegistrationTestProbe, &ButtonEntry);
     }
     if (g.test.find("talkprobe") != std::string::npos) {
-        HookPrologue(0x13ADCC0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83,
-                                 0xec, 0x68},
-                     &TalkManEntry, "talk action-button update (test probe)");
+        HookPrologue(coop::sites::kTalkActionButtonUpdateTestProbe, &TalkManEntry);
     }
     if (g.test.find("lampprobe") != std::string::npos) {
         // push rbp; mov rbp, rsp; push r15..r12, rbx; sub rsp, 0x2848 (20 bytes; then mov [rbp-0x2820], rdx).
-        HookPrologue(0x12F5C40, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81,
-                                 0xec, 0x48, 0x28, 0x00, 0x00},
-                     &LampObjEntry, "lamp object update (test probe)");
+        HookPrologue(coop::sites::kLampObjectUpdateTestProbe, &LampObjEntry);
     }
     if (!g.test.empty()) {
         // Trace hooks for the live tests only (BB_PARTY_GUESTSVC_TEST): the LevelUp menu factory,
         // the talk command ids, the menu requests.
         // push rbp; mov rbp, rsp; push r15, r14, rbx; sub rsp, 0x48 (13 bytes, then mov rbx, rdi).
-        HookPrologue(0x1BB7F60, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x48},
-                     &LevelUpMenuFactoryEntry, "level-up menu factory (log)");
+        HookPrologue(coop::sites::kLevelUpMenuFactoryLog, &LevelUpMenuFactoryEntry);
         // push rbp; mov rbp, rsp; push r15..r12, rbx; sub rsp, 0x3c8 (20 bytes; then mov rbx, rsi).
         // The talk command switch 0x203FFD0 is hooked by shared NPC dialogue (party_npctalk), which
         // calls this trace first.
         npctalk::SetCommandTrace([](u64 env, u64 call) { TalkCommandEntry(env, call, 0, 0, 0, 0); });
         // push rbp; mov rbp, rsp; push r15, r14, r13, r12, rbx; sub rsp, 0x48 (17 bytes; then mov rbx, rdx).
-        HookPrologue(0x1C4A520, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83,
-                                 0xec, 0x48},
-                     &MenuRequestEntry, "menu request (log)");
+        HookPrologue(coop::sites::kMenuRequestLog, &MenuRequestEntry);
     }
     // (0x176BFE0, the request's first test, is not hooked: replacing it stopped the guest from
     // joining in a live run.)
     EnsureEmevdFilter();
     InstallMessengerSyncFilter();
     // rdi = r15 (the talk environment), rsi = eax (the game's answer).
-    g.installed = HookValueFilter(kIsClientLoad, {0x41, 0x0f, 0xb6, 0x47, 0x25}, {0x4c, 0x89, 0xff, 0x89, 0xc6},
-                                  &IsClientFilter, kTestResultInt, "talk IsClientPlayer (guest services)");
+    g.installed = HookValueFilter(coop::sites::kTalkIsClientPlayerGuestServices, &IsClientFilter);
     Log("%s: a guest in the host's Hunter's Dream can use the Doll, the messengers' shops and the workshop",
         g.installed ? "on" : "not installed");
 }

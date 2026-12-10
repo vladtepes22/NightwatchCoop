@@ -25,6 +25,13 @@ int main() {
     assert(FadeExtra(0.05f, 0.04f, 2.0f, 0.25f) <= 0.04f * 0.9f + 1e-6f && FadeExtra(0.05f, 0.04f, 2.0f, 0.25f) > 0.0f);
     assert(FadeExtra(0.5f, 0.4f, 1.0f, 0.25f) == 0.0f);      // factor 1 = off
     assert(FadeExtra(0.5f, 0.4f, 3.0f, 0.25f) > 0.19f);      // other factors work the same way
+    // visy 0.8.3 (his test_fast_loading.cpp): the loading screen watchdog's schedule: 40 s, then +120 s, then +240 s
+    // more; nothing after the third.
+    namespace lp = bbport::loadpolicy;
+    assert(lp::WatchDumpAt(40.0, 1) == 40.0 && lp::WatchDumpAt(40.0, 2) == 160.0 && lp::WatchDumpAt(40.0, 3) == 400.0);
+    assert(lp::WatchDumpAt(40.0, 0) == 0.0 && lp::WatchDumpAt(40.0, 4) == 0.0);
+    assert(lp::ParseWatchLimit(nullptr) == 40.0 && lp::ParseWatchLimit("") == 40.0 && lp::ParseWatchLimit("12") == 12.0);
+    assert(lp::ParseWatchLimit("0") == 40.0 && lp::ParseWatchLimit("x") == 40.0 && lp::ParseWatchLimit("99999") == 40.0);
     std::puts("load-policy-test: ok");
     return 0;
 }

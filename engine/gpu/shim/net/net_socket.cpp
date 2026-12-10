@@ -24,6 +24,7 @@
 #include "party_nw_direct_rules.h"
 #include "party_route.h"
 #include "party_udp.h"
+#include "party_game_admit.h"
 #include "party_vpnlobby.h"
 
 #if defined(_WIN32)
@@ -572,6 +573,36 @@ udp::PeerPaths& paths() {
     return *p;
 }
 udp::RelayServer g_relay_server;
+// Which sources reach the game's sockets (party_game_admit.h). Armed by the party runtime.
+udp::GameAdmit& game_admit() {
+    static udp::GameAdmit* a = [] {
+        auto* g = new udp::GameAdmit;
+        const char* v = std::getenv("BB_PARTY_GAME_ADMIT_JUDGE_LOOPBACK");  // test aid
+        if (v && v[0] == '1') {
+            g->set_judge_loopback(true);
+            log("p2p port: game-datagram gate judges loopback too (BB_PARTY_GAME_ADMIT_JUDGE_LOOPBACK, test aid)");
+        }
+        return g;
+    }();
+    return *a;
+}
+bool game_admit_on() {
+    static const bool on = [] {
+        const char* v = std::getenv("BB_PARTY_GAME_ADMIT");
+        return !(v && v[0] == '0');
+    }();
+    return on;
+}
+// The strangers refused since the last line, one line a minute (the counter is the sum since the process began).
+void game_admit_report(const P2pPort& port) {
+    for (const udp::GameAdmit::Refusal& r : game_admit().take_report(Clock::now())) {
+        char ip[32];
+        write_ipv4(ip, sizeof(ip), r.addr);
+        log("p2p port %u: game datagrams refused from %s (not in the party): %llu since the last line, %llu in all",
+            port.port, ip, static_cast<unsigned long long>(r.count),
+            static_cast<unsigned long long>(game_admit().refused()));
+    }
+}
 inline std::uint64_t source_key(std::uint32_t addr, std::uint16_t port_nbo) {
     return addr | (static_cast<std::uint64_t>(port_nbo) << 32);
 }
@@ -1044,6 +1075,17 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
                     port->stun_cv.notify_all();
                     continue;
                 }
+            }
+        }
+        // A game datagram (everything above was the link's, LAN discovery, a relay or a probe): only from a player let
+        // into the party. Judged by the peer it belongs to (after the relay unwrap and the alias), before it is
+        // "heard" or queued. BB_PARTY_GAME_ADMIT=0 turns it off (diagnosis only).
+        if (game_admit_on()) {
+            sockaddr_in judged = sa;
+            alias_in(judged);
+            if (!game_admit().allow(judged.sin_addr.s_addr, Clock::now())) {
+                game_admit_report(*port);
+                continue;
             }
         }
         {
@@ -2105,6 +2147,8 @@ BBNET_ABI int net_resolver_aton(int id, const void* addr, char* hostname, int le
 namespace {
 std::mutex g_vpn_mu;
 std::string g_vpn_in_use;       // "label|ip"
+std::string g_vpn_secondary;    // "label|ip;label|ip": other VPNs up beside the chosen one (0.8.3)
+std::uint32_t g_nw_secondary_ip = 0;  // the Nightwatch tunnel address when it is a secondary (network order)
 void set_vpn_in_use(const std::string& v) {
     std::lock_guard<std::mutex> lk(g_vpn_mu);
     g_vpn_in_use = v;
@@ -2129,8 +2173,10 @@ LocalNet query_local_net(std::string* how) {
     std::string candidates;
     LanAdapter chosen{};
     char text[32];
+    std::vector<LanAdapter> seen;  // every up adapter with an address (the secondaries are picked from it)
     auto note = [&](const LanAdapter& info, int score) {
         if (want) return;
+        seen.push_back(info);
         write_ipv4(text, sizeof(text), info.ip);
         candidates += std::string(candidates.empty() ? "" : "; ") + text + " " + info.name +
                       (info.vpn_offline ? " (offline VPN, skipped)"
@@ -2279,6 +2325,24 @@ LocalNet query_local_net(std::string* how) {
         if (!tags.empty()) line += " [" + tags + "]";
         line += "; candidates: " + candidates + "; BB_PARTY_LOCAL_IP overrides";
         set_vpn_in_use(vpn_adapter_score(chosen, pref) >= 0 ? vpn_label(chosen) + "|" + text : std::string());
+        // 0.8.3: more than one VPN up: the others are named in the log line and the launcher.
+        int primary = -1;
+        for (std::size_t i = 0; i < seen.size(); ++i)
+            if (seen[i].ip == chosen.ip && seen[i].name == chosen.name) primary = static_cast<int>(i);
+        const std::vector<int> sec = vpn_secondaries(seen, pref, primary);
+        std::string sec_text;
+        std::uint32_t nw_ip = 0;
+        for (int i : sec) {
+            write_ipv4(text, sizeof(text), seen[i].ip);
+            sec_text += (sec_text.empty() ? "" : ";") + vpn_label(seen[i]) + "|" + text;
+            if (vpn_kind(seen[i]) == VpnKind::Nightwatch && !nw_ip) nw_ip = seen[i].ip;
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_vpn_mu);
+            g_vpn_secondary = sec_text;
+            g_nw_secondary_ip = nw_ip;
+        }
+        if (const std::string cl = vpn_conflict_line(seen, primary, sec); !cl.empty()) line += "; " + cl;
     } else {
         line = "none (no usable IPv4 adapter" + (candidates.empty() ? std::string() : ": " + candidates) + ")";
     }
@@ -2479,8 +2543,10 @@ int vpn_adapter_score(const LanAdapter& a, const std::string& pref_in) {
     const VpnKind k = vpn_kind(a);
     if (pref == "auto") {
         switch (k) {
-            // The party's own VPN first: its tunnel is the only path its players share (0.7.8).
-            case VpnKind::Nightwatch: return nightwatch_auto_enabled() ? 1005 : -1;
+            // 0.7.8: the party's own VPN first. 0.8.3: only when it is the only VPN up; with another overlay VPN
+            // up too (Radmin ...) that one is the primary address and the tunnel is announced beside it
+            // (vpn_secondaries), so friends on either VPN can land. BB_PARTY_VPN_PICK=0: the 0.8.2 order.
+            case VpnKind::Nightwatch: return !nightwatch_auto_enabled() ? -1 : vpn_pick_enabled() ? 1000 : 1005;
             case VpnKind::Radmin: return 1004;
             case VpnKind::Hamachi: return 1003;
             case VpnKind::Tailscale: return 1002;
@@ -2496,6 +2562,53 @@ bool nightwatch_auto_enabled() {
     return !(v && v[0] == '0');
 }
 
+bool vpn_pick_enabled() {
+    const char* v = std::getenv("BB_PARTY_VPN_PICK");
+    return !(v && v[0] == '0');
+}
+
+std::vector<int> vpn_secondaries(const std::vector<LanAdapter>& adapters, const std::string& pref, int primary) {
+    std::vector<int> out;
+    if (primary < 0 || primary >= static_cast<int>(adapters.size()) || !vpn_pick_enabled()) return out;
+    if (vpn_pref_normalize(pref) != "auto" || vpn_adapter_score(adapters[primary], pref) < 0) return out;
+    for (std::size_t i = 0; i < adapters.size(); ++i) {
+        if (static_cast<int>(i) == primary || adapters[i].ip == adapters[primary].ip) continue;
+        if (vpn_adapter_score(adapters[i], pref) < 0) continue;
+        out.push_back(static_cast<int>(i));
+    }
+    return out;
+}
+
+std::string vpn_conflict_line(const std::vector<LanAdapter>& adapters, int primary, const std::vector<int>& secondaries) {
+    if (primary < 0 || secondaries.empty()) return {};
+    char t[32];
+    auto one = [&](const LanAdapter& a) {
+        write_ipv4(t, sizeof(t), a.ip);
+        return vpn_label(a) + " " + t;
+    };
+    std::string line = "several VPNs are up: " + one(adapters[primary]);
+    for (int i : secondaries) line += ", " + one(adapters[i]);
+    line += "; hosting over " + vpn_label(adapters[primary]) + " (LAN code, Internet code as usual)";
+    for (int i : secondaries) {
+        write_ipv4(t, sizeof(t), adapters[i].ip);
+        line += "; friends on " + vpn_label(adapters[i]) + " join at " + t + ":" + std::to_string(settings().party_port);
+    }
+    line += " (BB_PARTY_VPN_PICK=0 restores the old pick, party_vpn=<name> forces one)";
+    return line;
+}
+
+std::uint32_t nightwatch_secondary_ip() {
+    local_net();  // chosen once; the cache holds the secondaries
+    std::lock_guard<std::mutex> lk(g_vpn_mu);
+    return g_nw_secondary_ip;
+}
+
+std::string vpn_secondary_in_use() {
+    local_net();
+    std::lock_guard<std::mutex> lk(g_vpn_mu);
+    return g_vpn_secondary;
+}
+
 bool nightwatch_vpn_mode() {
     // local_ipv4() is chosen once per process, so this is too.
     static const bool on = [] {
@@ -2507,7 +2620,10 @@ bool nightwatch_vpn_mode() {
 }
 
 bool nightwatch_tunnel_peer(std::uint32_t addr) {
-    return lobby::is_tunnel_player_address(bswap32(addr)) && nightwatch_vpn_mode();
+    if (!lobby::is_tunnel_player_address(bswap32(addr))) return false;
+    // 0.8.3: also a host whose primary address is another VPN's while the tunnel is up beside it.
+    static const bool secondary = nightwatch_secondary_ip() != 0;  // chosen once, like the address
+    return nightwatch_vpn_mode() || secondary;
 }
 
 // ---- Is the VPN really online? (0.7.6) --------------------------------------------------------
@@ -2952,6 +3068,11 @@ bool p2p_relay_vport_for(std::uint32_t addr, std::uint16_t port_host, std::uint1
 }
 
 void p2p_set_relay_admit(std::function<bool(std::uint32_t addr)> admit) { g_relay_server.set_admit(std::move(admit)); }
+void p2p_set_game_admit(std::function<bool(std::uint32_t addr)> admit) {
+    if (admit) game_admit().arm(std::move(admit));
+    else game_admit().disarm();
+}
+std::uint64_t p2p_game_refused() { return game_admit().refused(); }
 
 void p2p_set_link_handler(std::function<void(std::uint32_t, std::uint16_t, const std::uint8_t*, std::size_t)> fn) {
     std::lock_guard<std::mutex> lk(g_link_handler_mu);
@@ -2982,6 +3103,7 @@ std::map<std::uint64_t, udp::Ep6> g_peer6;
 
 void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
     if (settings().host || !addr || !port_host) return;
+    game_admit().add_known(addr);  // a peer the game registered is a player of its session
     if (g_relay.is_server(addr, bswap16(port_host))) return;  // the host: its port is the relay
     std::uint16_t own = 0;
     g_relay.get(nullptr, &own);

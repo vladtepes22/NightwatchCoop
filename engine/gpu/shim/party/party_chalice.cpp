@@ -454,7 +454,7 @@ BB_COOP_SYSV void SummonMessageProbe(u64, u64, u64 wrapper, u64, u64, u64) {
 
 namespace {
 constexpr std::uint32_t kRecordBits = 1376; // +992 name 0x30 bytes ends here
-constexpr std::uint64_t kMapLoadSlotCall = 0x192876a; // e8 11 76 aa ff -> 0x13cfd80 (9020, 7)
+constexpr std::uint64_t kMapLoadSlotCall = coop::sites::kChaliceTheMapLoadReadsTheQuickJoinedSlot.off; // e8 11 76 aa ff -> 0x13cfd80 (9020, 7)
 std::atomic<double> g_quick_join_at{0};
 std::atomic<int> g_quick_join_slot{-1};      // the helper slot the quick join wrote (slot 0)
 std::atomic<std::uint64_t> g_carried{0};     // the host's dungeon carried into load mode 1
@@ -833,8 +833,8 @@ BB_COOP_SYSV std::uint32_t MapLoadSlotBits(u64 man, std::uint32_t flag, std::uin
 // event flags themselves are never changed, and a load mode 0 load (home) ends it, so +0xa88 is
 // the member's own dungeon again on the next frame there. Logged once per change.
 namespace {
-constexpr std::uint64_t kNetChannelSlotCall = 0x1941b05;  // 0x193ac10: -> FrpgNetMan +0xa88
-constexpr std::uint64_t kNetChannelObjCall = 0x1937e7b;   // 0x1937570: -> FrpgNetMan +0xb14 bit 1
+constexpr std::uint64_t kNetChannelSlotCall = coop::sites::kChaliceTheInGameChannelIdFrpgNetMan0xa88ReadsThe.off;  // 0x193ac10: -> FrpgNetMan +0xa88
+constexpr std::uint64_t kNetChannelObjCall = coop::sites::kChaliceTheMapLoadSChannelObjectFrpgNetMan0xb14Re.off;   // 0x1937570: -> FrpgNetMan +0xb14 bit 1
 std::atomic<int> g_in_dungeon_logged{-2};
 } // namespace
 
@@ -912,22 +912,16 @@ void InstallProbes() {
     BbGameMenu::SetImeChoices(&GlyphChoices);
     BbGameMenu::SetImeClosed(&GlyphClosed);
     InstallEsdCount();
-    HookPrologue(0x14ba340, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, &SummonMessageProbe, "chalice: summon message probe");
-    HookPrologue(0x1aa5280, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, &QuickJoinRequestProbe, "chalice: quick join request probe");
-    HookPrologue(0x1aa81d0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, &QuickJoinStepProbe, "chalice: quick join step probe");
-    HookPrologue(0x1aa8410, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, &CancelStepProbe, "chalice: cancel step probe");
-    ReplacePrologue(0x13bb590, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, reinterpret_cast<const void*>(&SetLoadModeHook),
-                    &g_set_load_mode, "chalice: carry the slot record into load mode 1");
-    HookCallSite(kMapLoadSlotCall, 0x13cfd80, reinterpret_cast<const void*>(&MapLoadSlotBits),
-                 "chalice: the map load reads the quick-joined slot");
-    HookCallSite(kNetChannelSlotCall, 0x13cfd80, reinterpret_cast<const void*>(&InDungeonSlotHook),
-                 "chalice: the in-game ChannelId (FrpgNetMan +0xa88) reads the quick-joined slot");
-    HookCallSite(kNetChannelObjCall, 0x13cfd80, reinterpret_cast<const void*>(&InDungeonSlotHook),
-                 "chalice: the map load's channel object (FrpgNetMan +0xb14) reads the quick-joined slot");
-    ReplacePrologue(0x13cfc00, {0x53, 0x49, 0x89, 0xd0, 0x8b, 0x4f, 0x1c}, reinterpret_cast<const void*>(&IsFlagHook),
-                    &g_orig_is_flag, "chalice: the dungeon's feature flags (IsEventFlag) read the quick-joined slot");
-    ReplacePrologue(0x13cfd80, {0x55, 0x41, 0x57, 0x41, 0x56, 0x53}, reinterpret_cast<const void*>(&GetValueHook),
-                    &g_orig_get_value, "chalice: the dungeon's feature flags (GetEventFlagValue) read the quick-joined slot");
+    HookPrologue(coop::sites::kChaliceSummonMessageProbe, &SummonMessageProbe);
+    HookPrologue(coop::sites::kChaliceQuickJoinRequestProbe, &QuickJoinRequestProbe);
+    HookPrologue(coop::sites::kChaliceQuickJoinStepProbe, &QuickJoinStepProbe);
+    HookPrologue(coop::sites::kChaliceCancelStepProbe, &CancelStepProbe);
+    ReplacePrologue(coop::sites::kChaliceCarryTheSlotRecordIntoLoadMode1, reinterpret_cast<const void*>(&SetLoadModeHook), &g_set_load_mode);
+    HookCallSite(coop::sites::kChaliceTheMapLoadReadsTheQuickJoinedSlot, reinterpret_cast<const void*>(&MapLoadSlotBits));
+    HookCallSite(coop::sites::kChaliceTheInGameChannelIdFrpgNetMan0xa88ReadsThe, reinterpret_cast<const void*>(&InDungeonSlotHook));
+    HookCallSite(coop::sites::kChaliceTheMapLoadSChannelObjectFrpgNetMan0xb14Re, reinterpret_cast<const void*>(&InDungeonSlotHook));
+    ReplacePrologue(coop::sites::kChaliceTheDungeonSFeatureFlagsIsEventFlagReadThe, reinterpret_cast<const void*>(&IsFlagHook), &g_orig_is_flag);
+    ReplacePrologue(coop::sites::kChaliceTheDungeonSFeatureFlagsGetEventFlagValueR, reinterpret_cast<const void*>(&GetValueHook), &g_orig_get_value);
 }
 
 namespace {
@@ -1208,7 +1202,7 @@ void GuestSlotForms(const State& s, double now) {
 // Noxde's tool avoids the refusal by writing a ready slot into the save; with the community list on and loaded this
 // answers 1 for the Pthumeru Chalice (6109) to that one call when the inventory holds none, so the altar offers its menu
 // and the glyph search. No item is ever added; every other count is the game's.
-constexpr std::uint64_t kEsdCountCall = 0x203eaea;
+constexpr std::uint64_t kEsdCountCall = coop::sites::kChaliceTheRitualAltarSInventoryTestCommunityGlyp.off;
 constexpr std::uint64_t kInventoryCount = 0x14d9310;
 constexpr std::uint64_t kItemTypeTable = 0x49250e0;  // ESD item type (1..) -> the inventory's type; [3] = goods
 
@@ -1231,8 +1225,7 @@ void InstallEsdCount() {
     static bool done = false;
     if (done) return;
     done = true;
-    HookCallSite(kEsdCountCall, kInventoryCount, reinterpret_cast<const void*>(&EsdItemCountHook),
-                 "chalice: the Ritual Altar's inventory test (community glyph list)");
+    HookCallSite(coop::sites::kChaliceTheRitualAltarSInventoryTestCommunityGlyp, reinterpret_cast<const void*>(&EsdItemCountHook));
 }
 
 // No party (solo): the community glyph list only. The same menu hooks as the party's, and a tick of its own

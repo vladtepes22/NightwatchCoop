@@ -423,7 +423,8 @@ target_compile_definitions(party-security-test PRIVATE PARTY_FUZZ_QUICK
     BB_PARTY_TRAVEL_NO_GAME BB_PARTY_STORY_NO_GAME BB_PARTY_ITEMS_NO_GAME
     BB_PARTY_PHANTOM_NO_GAME BB_PARTY_PROGRESS_NO_GAME BB_PARTY_GUESTSVC_NO_GAME
     BB_PARTY_WORLDACT_NO_GAME BB_PARTY_NPCTALK_NO_GAME BB_PARTY_PING_NO_GAME
-    BB_PARTY_CHALICE_NO_GAME BB_PARTY_DROPROLL_NO_GAME BB_PARTY_GESTURES_NO_GAME)
+    BB_PARTY_CHALICE_NO_GAME BB_PARTY_DROPROLL_NO_GAME BB_PARTY_GESTURES_NO_GAME
+    PARTY_FUZZ_REGRESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fuzz/regressions")
 target_include_directories(party-security-test PRIVATE shim shim/net ..)
 target_link_libraries(party-security-test PRIVATE ws2_32 iphlpapi ole32 oleaut32)
 target_compile_options(party-security-test PRIVATE -UNDEBUG -Wall -Wextra)
@@ -623,6 +624,41 @@ add_executable(party-gamedata-test EXCLUDE_FROM_ALL ../tests/test_party_gamedata
 target_compile_options(party-gamedata-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(party-gamedata-test PRIVATE shim)
 set_target_properties(party-gamedata-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3: cheat watch (report only), CLS_AMG #7. His target party-cheat-watch-test.
+add_executable(party-cheat-watch-test EXCLUDE_FROM_ALL ../tests/test_party_cheat_watch.cpp)
+target_compile_options(party-cheat-watch-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(party-cheat-watch-test PRIVATE shim)
+set_target_properties(party-cheat-watch-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3: B2's peer event ops and which role may receive them (shim/party/party_b2_ops.h). His party-b2-ops-test.
+add_executable(party-b2-ops-test EXCLUDE_FROM_ALL ../tests/test_party_b2_ops.cpp)
+target_include_directories(party-b2-ops-test PRIVATE shim)
+target_compile_options(party-b2-ops-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-b2-ops-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The party port's game-datagram gate (shim/net/party_game_admit.h; CLS_AMG's packet admission #1). His target
+# game-admit-test; the name here is the `online` branch's.
+add_executable(party-game-admit-test EXCLUDE_FROM_ALL ../tests/test_game_admit.cpp)
+target_include_directories(party-game-admit-test PRIVATE shim)
+target_compile_options(party-game-admit-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-game-admit-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3 (wetnurse083): boss fight effects the whole party carries (party_fightfx_rules.h). His party-fightfx-test.
+add_executable(party-fightfx-test EXCLUDE_FROM_ALL ../tests/test_party_fightfx.cpp)
+target_compile_options(party-fightfx-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(party-fightfx-test PRIVATE shim)
+set_target_properties(party-fightfx-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3: the co-op hook site table (shim/party/coop_sites.h, patches/coop-sites.json) and, with BB_TEST_EBOOT,
+# the game. ninja -C out/gpu coop-sites-test
+add_executable(coop-sites-test EXCLUDE_FROM_ALL ../tests/test_coop_sites.cpp)
+target_include_directories(coop-sites-test PRIVATE shim)
+target_compile_definitions(coop-sites-test PRIVATE COOP_SITES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../patches/coop-sites.json")
+target_compile_options(coop-sites-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(coop-sites-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME coop-sites-test COMMAND coop-sites-test)
+# visy 0.8.3 (absol083): Absolution rules (shim/party/absolution_rules.h, header only). ninja -C out/gpu absolution-test
+add_executable(absolution-test EXCLUDE_FROM_ALL ../tests/test_absolution.cpp)
+target_compile_options(absolution-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(absolution-test PRIVATE shim)
+set_target_properties(absolution-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME absolution-test COMMAND absolution-test)
 
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)
@@ -653,7 +689,7 @@ target_compile_options(savecommit-test PRIVATE -UNDEBUG -Wall -Wextra)
 target_include_directories(savecommit-test PRIVATE ../src)
 target_link_libraries(savecommit-test PRIVATE ws2_32 bcrypt winpthread)
 set_target_properties(savecommit-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
-add_dependencies(seamless-tests savecommit-test nav-walk-test logdrain-test load-policy-test)
+add_dependencies(seamless-tests savecommit-test nav-walk-test logdrain-test load-policy-test coop-sites-test absolution-test)
 add_test(NAME nav-walk-test COMMAND nav-walk-test)
 
 add_executable(save-policy-test EXCLUDE_FROM_ALL ../tests/test_save_policy.c ../src/runtime_savepolicy.c)
@@ -843,6 +879,17 @@ foreach(effect_test
     target_link_libraries(${effect_test_name} PRIVATE Vulkan::Vulkan)
     add_dependencies(${effect_test_name} host_shaders)
 endforeach()
+# visy 0.8.3 (his test of the barrier fix ours has had since 4fc6937c): SharedMemoryBarrierPass, a branch on a
+# size-1 workgroup dimension is not divergent. No GPU. ninja -C out/gpu lds-barrier-test
+add_executable(lds-barrier-test EXCLUDE_FROM_ALL ../tests/test_lds_barrier.cpp ../tests/test_gpu_runtime_stubs.cpp)
+target_include_directories(lds-barrier-test PRIVATE shim shadps4 third_party/gcn/include)
+target_link_libraries(lds-barrier-test PRIVATE bbgpu)
+if (WIN32)
+    target_link_libraries(lds-barrier-test PRIVATE winmm ws2_32 psapi onecore)
+endif()
+add_test(NAME lds-barrier-test COMMAND lds-barrier-test)
+add_dependencies(seamless-tests lds-barrier-test)
+
 set(bb_gpu_tests scene-resolution-test taa-shader-test camera-motion-test indirect-clamp-test
     hdr-native-shader-test motion-shader-test motion-blur-shader-test effect-pipelines-test
     directional-shadow-test point-volumetric-test volumetric-tint-test rt-shadow-test)

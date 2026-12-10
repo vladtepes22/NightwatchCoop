@@ -191,9 +191,9 @@ namespace {
 using u32 = std::uint32_t;
 using i32 = std::int32_t;
 
-constexpr u64 kDropRoll = 0x17DD0B0;     // (MapItemMan*, u32 chr handle, NpcParam row ref*)
-constexpr u64 kLotRoll = 0x1A8B080;      // (request*): +0 lot, +4 float item discovery; rolls 0x17CEAF0
-constexpr u64 kDropInsert = 0x17D5320;   // (MapItemMan*, drop record*): one dropped item bundle
+constexpr u64 kDropRoll = sites::kDropRollEnemy.off;  // (MapItemMan*, u32 chr handle, NpcParam row ref*)
+constexpr u64 kLotRoll = sites::kDropRollLot.off;  // (request*): +0 lot, +4 float item discovery; rolls 0x17CEAF0
+constexpr u64 kDropInsert = sites::kDropRollInsert.off;  // (MapItemMan*, drop record*): one dropped item bundle
 constexpr u64 kDiscovery = 0x1581830;    // float (float stat, SpEffect list): item discovery
 constexpr u64 kGsm = 0x5556678;          // GameStateMan slot; +0xA78 the game RNG (MT19937)
 constexpr u64 kRngOff = 0xA78;
@@ -535,21 +535,20 @@ void Init(bool log_rolls) {
     if (const char* t = std::getenv("BB_PARTY_DROP_LOT_TEST")) {
         g_test_lot = std::atoi(t);
     }
-    const std::initializer_list<u8> pro = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53};
     if (!g_shared && !log_rolls) {
         Log("shared enemy drop roll off (BB_PARTY_SHARED_DROP_ROLL=0): every player rolls its own");
         return;
     }
     void* orig = nullptr;
-    if (!ReplacePrologue(kDropRoll, pro, reinterpret_cast<const void*>(&DropRollReplace), &orig, "enemy drop roll")) {
+    if (!ReplacePrologue(sites::kDropRollEnemy, reinterpret_cast<const void*>(&DropRollReplace), &orig)) {
         Log("enemy drop roll hook NOT installed: every player rolls its own");
         return;
     }
     g_roll_original = reinterpret_cast<RollFn>(orig);
     if (g_shared) {
-        HookPrologue(kLotRoll, pro, &LotRollEntry, "lot roll request (shared drop discovery)");
+        HookPrologue(sites::kDropRollLot, &LotRollEntry);
         if (!std::getenv("BB_PARTY_WORLDACT_TEST")) {  // the fixture hooks the insert itself
-            HookPrologue(kDropInsert, pro, &DropInsertEntry, "drop insert (shared drop log)");
+            HookPrologue(sites::kDropRollInsert, &DropInsertEntry);
         }
     }
     g_on = true;

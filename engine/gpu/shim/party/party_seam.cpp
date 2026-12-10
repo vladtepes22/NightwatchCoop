@@ -35,14 +35,14 @@ using u8 = std::uint8_t;
 using u32 = std::uint32_t;
 
 // Our offsets (bbhost - 0x400000).
-constexpr u64 kInGameStartClearCall = 0x193a755;  // InGameStart 0x193A3E0: call NowLoading clear (result unused)
+constexpr u64 kInGameStartClearCall = coop::sites::kSeamProbeInGameStartScreenClear.off;  // InGameStart 0x193A3E0: call NowLoading clear (result unused)
 constexpr u64 kNowLoadingClear = 0x176d3c0;       // request byte 0x556286B = 0, fade out (+0x804 = 3)
 constexpr u64 kNowLoadingByte = 0x556286b;
 constexpr u64 kWorldChrMan = 0x553e878;           // +0x60 the local PlayerIns (null while a map loads)
-constexpr u64 kInGameStartStep = 0x193a3e0;       // MoveMapStep step 12 (the screen gate); rdi = the MoveMapStep
+constexpr u64 kInGameStartStep = coop::sites::kSeamProbeMoveMapStepScreenGateStep12.off;       // MoveMapStep step 12 (the screen gate); rdi = the MoveMapStep
 constexpr u64 kStepResolveCalls[2] = {0x19396eb, 0x193993f};  // step 7: call 0x19423A0 (spawn position -> +0xF0 / +0x100)
 constexpr u64 kStepResolve = 0x19423a0;
-constexpr u64 kStepApplyCall = 0x1939c02;         // step 9: call 0x1939C80 (spawn position -> the chr), again
+constexpr u64 kStepApplyCall = coop::sites::kSeamProbeMoveMapStepSpawnPositionStep9.off;         // step 9: call 0x1939C80 (spawn position -> the chr), again
 constexpr u64 kStepApply = 0x1939c80;
 constexpr u64 kStepHoldTimer = 0x278, kStepMap = 0x58, kStepPos = 0xf0, kStepRot = 0x100;  // MoveMapStep fields
 constexpr double kHoldCapS = 60.0;                // a hold never outlives this (the B2 phases end sooner)
@@ -415,8 +415,7 @@ void Install() {
     }
     // "probe" in the names keeps both out of the party's hook-set check: the hooks are pass-through unless
     // this game's own (local) toggles use them, so two games may differ there.
-    g_hook = HookCallSite(kInGameStartClearCall, kNowLoadingClear, reinterpret_cast<const void*>(&InGameStartClearHook),
-                          "seam probe: InGameStart screen clear");
+    g_hook = HookCallSite(coop::sites::kSeamProbeInGameStartScreenClear, reinterpret_cast<const void*>(&InGameStartClearHook));
     const char* nh = std::getenv("BB_PARTY_NATIVE_HOLD");
     if (!(nh && nh[0] == '1')) {
         // Measured (seam2): +0.7 s per guest screen and more long frames after the drop than the InGameStart clear hook, and
@@ -424,20 +423,15 @@ void Install() {
         Log("native hold off (BB_PARTY_NATIVE_HOLD=1 enables): the InGameStart clear hook alone holds");
     } else {
         // 55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 58: push rbp; mov rbp,rsp; push r15..r12, rbx; sub rsp,0x58
-        g_native_hook = HookPrologue(kInGameStartStep, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
-                                                        0x53, 0x48, 0x83, 0xec, 0x58},
-                                     &MoveMapGateHook, "seam probe: MoveMapStep screen gate (step 12)");
+        g_native_hook = HookPrologue(coop::sites::kSeamProbeMoveMapStepScreenGateStep12, &MoveMapGateHook);
         if (!g_native_hook.load()) Log("native hold: step 12's prologue differs (the code differs); the InGameStart hook holds");
     }
     if (EnvOff("BB_PARTY_LOAD_PLACE")) {
         Log("load placement off (BB_PARTY_LOAD_PLACE=0)");
     } else {
-        const bool a = HookCallSite(kStepResolveCalls[0], kStepResolve, reinterpret_cast<const void*>(&ResolveHook),
-                                    "seam probe: MoveMapStep spawn position (step 7 a)");
-        const bool b = HookCallSite(kStepResolveCalls[1], kStepResolve, reinterpret_cast<const void*>(&ResolveHook),
-                                    "seam probe: MoveMapStep spawn position (step 7 b)");
-        const bool c = HookCallSite(kStepApplyCall, kStepApply, reinterpret_cast<const void*>(&ApplyHook),
-                                    "seam probe: MoveMapStep spawn position (step 9)");
+        const bool a = HookCallSite(coop::sites::kSeamProbeMoveMapStepSpawnPositionStep7A, reinterpret_cast<const void*>(&ResolveHook));
+        const bool b = HookCallSite(coop::sites::kSeamProbeMoveMapStepSpawnPositionStep7B, reinterpret_cast<const void*>(&ResolveHook));
+        const bool c = HookCallSite(coop::sites::kSeamProbeMoveMapStepSpawnPositionStep9, reinterpret_cast<const void*>(&ApplyHook));
         g_place_hook = a && b && c;
         if (!g_place_hook.load()) Log("load placement: a call site differs (%d %d %d); no in-load placement", a, b, c);
     }

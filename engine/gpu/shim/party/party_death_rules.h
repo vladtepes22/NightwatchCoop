@@ -345,6 +345,33 @@ inline bool KilledAfterHp0(bool hp0_in_fight, bool boss_killed, double hp0_at, d
     return hp0_in_fight && boss_killed && hp0_at > 0 && gone_at >= hp0_at && taken_at - hp0_at < kLateKillWindow;
 }
 
+// ---- A phase change is no kill (NW-6755437, ludwig083) ----
+// Ludwig's second-phase scene (event 13404825) hides his first health bar (EMEVD 2003[11] off) and shows the
+// second bar (his second chr) seconds later. In that gap no living bar is up and the first chr reads as gone,
+// which looked like the boss's death: a dead host in the limbo got up in the arena in the middle of the
+// transition (and a guest's held death ended the same way). A bar the game HID (not cleared by its defeat event
+// 2003[12], not reset by a load) holds the limbo for kPhaseGapWindow s; a new bar ends the hold at once (the boss
+// fights on), the window's end is "the bar went without a kill" (the respawn load, as before).
+// BB_PARTY_BOSS_PHASE_HOLD=0 switches it off.
+constexpr double kPhaseGapWindow = 30.0;
+inline bool PhaseGapHolds(bool on, double hidden_age_s) {
+    return on && hidden_age_s >= 0 && hidden_age_s < kPhaseGapWindow;
+}
+
+// ---- The host's death is taken just after the boss was killed (NW-caceb74, moon083) ----
+// A host that dies within seconds of the guests' kill (the boss's last blow, a trade) has no living
+// bar left when its death is taken, so it got the lamp revive (up at the lamp, no load). The
+// Moon Presence's arena fog wall (m21 object 2101800, SFX 2103800) is only taken down by the map's
+// init event 12100800 on a LOAD once her defeat flag 12101850 is set, so the host stood outside a
+// fog wall that kept it from the tree (the ending needs the host on the arena's hit parts
+// 2103601-5): no ending, the wall up for everyone. A death taken within kRecentKillWindow s of a
+// boss kill of this fight is treated as one in that fight (the limbo, then the arena revive where
+// it died). BB_PARTY_HOST_DEATH_AFTER_KILL=0 switches it off.
+constexpr double kRecentKillWindow = 30.0;
+inline bool KilledJustBeforeDeath(bool boss_killed, double killed_at, double taken_at) {
+    return boss_killed && killed_at > 0 && taken_at >= killed_at && taken_at - killed_at < kRecentKillWindow;
+}
+
 // ---- A guest's boss-fight limbo ends (its held death; user request 2026-10-21) ----
 // The boss is gone while a guest lay dead in the fight. Killed (not a bar that just went), the
 // switch on (BB_PARTY_HOST_LIMBO_REVIVE, the host's arena revive's) and a living member here:

@@ -34,6 +34,7 @@ int main() {
         "[bossArenas] 2\r\n2300810\t134.63\t-120.12\t-85.41\r\n2200800\t-329.75\t1.60\t699.30\r\n"
         "[firstFightSpots] 2\r\n12301702\t113.50\t-120.31\t-63.68\t0\t0\r\n12401802\t57.70\t35.21\t322.60\t1\t1\r\n"
         "[stateIds] 2\r\n12400151\r\n12400150\r\n[runtimeIds] 1\r\n12100500\r\n"
+        "[absolve] 2\r\n1101\t1100\t1119\t5001\t71000001\t0\t0\thp\r\n1209\t1200\t1219\t6001\t72000001\t1300\t1305\ttalk\r\n"
         "[itemUnshared] 2\r\n8\r\n2\r\n[itemKillAward] 1\r\n1\t2\t3\t4\t5\r\n[futureSection] 1\r\nwhatever\r\n";
     Tables t;
     std::string err;
@@ -54,6 +55,16 @@ int main() {
     CHECK(t.first_fights.size() == 2 && !t.first_fights[0].scene && t.first_fights[1].chained && t.first_fights[1].scene);
     CHECK(t.state_ids.size() == 2 && t.state_ids[0] == 12400150 && t.runtime_ids.size() == 1);
     CHECK(t.gate_rules.size() == 2 && t.gate_rules[1].gate == 21 && t.gate_rules[1].also == 12);
+    CHECK(t.absolve.size() == 2 && t.absolve[0].hostile == 1101 && t.absolve[0].last == 1119 && !t.absolve[0].talk &&
+          t.absolve[1].talk && t.absolve[1].side_last == 1305 && t.absolve[1].trigger == 72000001);
+    {
+        // a hostile flag outside its range, a range wider than 32 flags, an unknown kind: the file is refused
+        Tables bad;
+        std::string e2;
+        CHECK(!Parse("BBPARTYTABLES 1\nkey x\n[absolve] 1\n1150\t1100\t1119\t1\t0\t0\t0\thp\n", &bad, &e2));
+        CHECK(!Parse("BBPARTYTABLES 1\nkey x\n[absolve] 1\n1101\t1100\t1140\t1\t0\t0\t0\thp\n", &bad, &e2));
+        CHECK(!Parse("BBPARTYTABLES 1\nkey x\n[absolve] 1\n1101\t1100\t1119\t1\t0\t0\t0\tstory\n", &bad, &e2));
+    }
 
     // The consumers' view of an installed table.
     Install(t);

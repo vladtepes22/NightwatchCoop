@@ -427,7 +427,7 @@ RULES_PAGES = [
     ("Party rules: Phantoms", ["Level sync", "Phantom health cut", "Skip the prologue"],
      ("Level sync", "", "left", "Off", "right", "party_level_sync=0", "party_level_sync=1", '"level_sync":false')),
     ("My party: Your save", ["Share story progress", "Share NPC quests", "Share cutscenes, endings",
-                             "Room for rejoin guest"],
+                             "Room for rejoin guest", "Absolution"],
      ("Share story progress", "", "left", "Off", "right", "party_progress=0", "party_progress=1", None)),
     ("My party: Your items", ["Host's item rewards", "Give the bells", "Own key items as guest", "Key items at once",
                                 "Shared item notices"],
@@ -440,7 +440,7 @@ RULES_PAGES = [
      ("Pings", "down/down/", "left", "Off", "right", "party_pings=0", "party_pings=1", None)),
     # 0.7.8: the chat rows and the bloodstain marker moved off the full Display page
     ("My party: Chat & markers", ["Party chat", "Show others' chat", "Bloodstain marker",
-                                  "Shared map markers"],
+                                  "Shared map markers", "Log odd vitals (host)"],
      ("Party chat", "", "right", "On", "left", "party_chat=1", "party_chat=0", None)),
     ("My party: Look & notices", ["No companion glow", "Ping in the party list", "Join/leave notices",
                                   "Share NPC dialogue", "NPC dialogue range", "Party discovery"],
@@ -644,6 +644,77 @@ def phase_sk(only):
         crash=[],
         until=[SK_UNTIL],
     )
+
+
+# Phase nk (0.8.2, NW-c18f60b, ~4 min, 3 players): Old Yharnam. A death on a guest's game that a non-player's hit
+# caused (an NPC's gatling, another enemy; the director's guest_kill=ID:npc marks the lethal hit so) must not spread
+# through the kill record (before the fix the host put every such enemy, Djura included, to death); a death by a
+# player's hit (guest_kill=ID) still does.
+NK_UNTIL = S3_UNTIL
+
+
+def phase_nk(only, name="nk", player_only=True):
+    host = ",".join(["god", "host_warp=2302950@8^2", "host_press=0@70%m23_00!"])
+    g1 = ",".join(["god", "guest_kill=2300400:npc@12%m23_00", "guest_press=0@4%m23_00!", "guest_kill=2300200@2%m23_00",
+                   "guest_kill=0:unk@3%m23_00",  # killrec083: HP 0 with no player's hit logged (a fall / script): not spread either
+                   "guest_press=0@20%m23_00!"])
+    return dict(
+        name=name, seconds=420,
+        env=[] if player_only else ["BB_PARTY_KILL_RECORD_PLAYER_ONLY=0"],  # nko: the switch off (the old rule): A and C spread again
+        ienv=["0:BB_PARTY_DIRECTOR_TEST=" + host, "1:BB_PARTY_DIRECTOR_TEST=" + g1, "2:BB_PARTY_DIRECTOR_TEST=god"],
+        crash=[],
+        until=[NK_UNTIL],
+    )
+
+
+def check_nk(v, L, name="nk"):
+    if name == "nko":
+        return check_nko(v, L)
+    need(v, L, "nk join: 3 players", 0, r"cooperators [01] -> 2")
+    ka = need(v, L, "nk guest 1: a kill on its game", 1, r"test: guest_kill: entity \d+ HP \d+ -> 0")
+    if ka is None:
+        check_common(v, L, "nk")
+        return
+    ids = [re.search(r"entity (\d+)", h[1]).group(1) for h in L.all(1, r"test: guest_kill: entity \d+ \(census key")]
+    v.step("nk guest 1: three kills picked", len(ids) >= 3, "%s" % ids)
+    if len(ids) >= 3:
+        ea, eb, ec = ids[0], ids[1], ids[2]
+        need(v, L, "nk guest 1: C (%s), no player's hit logged, not spread" % ec, 1,
+             r"kill record: \d+ death\(s\) here with no player's hit logged not spread \(.*\b%s\b" % ec, ka)
+        none_of(v, L, "nk host and guest 2: C (%s) never a party kill" % ec,
+                r"kill record: \d+ kill\(s\) seen on slot \d+'s game \(.*\b%s\b|entity %s alive here, killed by the party" % (ec, ec),
+                ka, 1e9, insts=(0, 2))
+        need(v, L, "nk guest 1: A (%s) not spread (non-player's hit)" % ea, 1,
+             r"kill record: \d+ death\(s\) here by a non-player's hit not spread \(.*\b%s\b" % ea, ka)
+        need(v, L, "nk guest 1: B (%s) by a player's hit is sent to the host" % eb, 1,
+             r"kill record: \d+ death\(s\) here \(.*\b%s\b.*\) sent to the host" % eb, ka)
+        need(v, L, "nk host: B (%s) recorded" % eb, 0,
+             r"kill record: \d+ kill\(s\) seen on slot \d+'s game \(.*\b%s\b" % eb, ka)
+        none_of(v, L, "nk host and guest 2: A (%s) never a party kill" % ea,
+                r"kill record: \d+ kill\(s\) seen on slot \d+'s game \(.*\b%s\b|entity %s alive here, killed by the party" % (ea, ea),
+                ka, 1e9, insts=(0, 2))
+    check_common(v, L, "nk")
+
+
+# Phase nko: nk with BB_PARTY_KILL_RECORD_PLAYER_ONLY=0 (the old rule, passed to every game by --env): the proof that
+# nk's checks bite. C (no player's hit logged) is spread again; A (a non-player's hit) still is not, B is.
+def check_nko(v, L):
+    need(v, L, "nko join: 3 players", 0, r"cooperators [01] -> 2")
+    ka = need(v, L, "nko guest 1: a kill on its game", 1, r"test: guest_kill: entity \d+ HP \d+ -> 0")
+    if ka is None:
+        check_common(v, L, "nko")
+        return
+    ids = [re.search(r"entity (\d+)", h[1]).group(1) for h in L.all(1, r"test: guest_kill: entity \d+ \(census key")]
+    v.step("nko guest 1: three kills picked", len(ids) >= 3, "%s" % ids)
+    if len(ids) >= 3:
+        ea, eb, ec = ids[:3]
+        # the switch only widens the rule to a death with no player's hit logged (C); a non-player's hit (A) is never spread
+        need(v, L, "nko guest 1: A (%s) still not spread (non-player's hit)" % ea, 1,
+             r"kill record: \d+ death\(s\) here by a non-player's hit not spread \(.*\b%s\b" % ea, ka)
+        need(v, L, "nko host: B (%s) recorded" % eb, 0, r"kill record: \d+ kill\(s\) seen on slot \d+'s game \(.*\b%s\b" % eb, ka)
+        need(v, L, "nko host: C (%s) recorded (switch off: spread)" % ec, 0,
+             r"kill record: \d+ kill\(s\) seen on slot \d+'s game \(.*\b%s\b" % ec, ka)
+    check_common(v, L, "nko")
 
 
 # Phase kg (gaolagain078, CL-00a95e / CL-11e308, ~6 min, 3 players): EVERY Snatcher grab of a guest takes the
@@ -2190,6 +2261,99 @@ def check_rs(v, L):
     jump_steps(v, "rs", L, [[dict(t=t, t_end=t + 14) for t, _d in starts]], (-345.0, -792.5), ["down", "up"])
     none_of(v, L, "rs nobody died", r"local death: HP 0", 0, 1e9, (0,))
     check_common(v, L, "rs")
+
+
+# Phase gxe (gxregion081 proof, 0.8.1 tools081, ~4 min, the host ALONE, group `gx_ebrietas`): Ebrietas' second phase. The GX range
+# allocator is 288 MiB (BB_GX_REGION; the game's 160 ran out during her trail effect and the GPU stopped) and no phase reached
+# her second phase to prove it. Played as a player does: the default test save, a warp to the Altar of Despair lamp 2422951 (the
+# lamp beside her room), then the host WALKS up to her (host_face=ENTITY:R, a stick walk, never a warp into the room) and hits her
+# (R1): her fight starts on the host's own hit (event 12421802). A test aid (host_kill=ENTITY:hpNN, as amp does for Amelia) sets
+# her HP to 70 / 55 / 45 / 30 % after a few hits, under any phase threshold; the host's HP is put back after every hit
+# (hp_floor=100) so it lives, and `goal=` ends the run 65 s after she is under 40 %. Checks: she took the hits (bar up), she is
+# under 40 % for 65 s (alive, animating: attacks 3000-3999), frames keep coming for the whole window, no crash / assert /
+# device lost / out of memory, and the allocator line says what was asked.
+# GXE_ENV="BB_GX_REGION=0" (";"-separated) runs the same walk with the allocator patch off (expected: the game's 160 MiB runs out).
+# Saves: a fresh copy of the default fixture (E:\games\bbport\test_saves\savedata); nothing from the user's own saves.
+GXE_LAMP, GXE_BOSS = "2422951", "2420800"
+GXE_NEAR = "131.0:4.1:449.8:0.99"   # ~12 m short of where she stands at the start (137.5, 4.0, 459.9): the hall has no door
+GXE_DEVICE_RX = (r"(?i)device.?lost|VK_ERROR_DEVICE_LOST|VK_ERROR_OUT_OF_(?:HOST|DEVICE)_MEMORY|out of (?:gpu |video |device )?memory|"
+                 r"gx.{0,40}(?:exhaust|out of|no space|full)")
+
+
+def phase_gxe(only):
+    m = "%m24_02"
+    attack = ["host_press=0x800@1.3%s" % m] * 3 + ["host_face=%s:2.5@0.5%s" % (GXE_BOSS, m), "host_press=0x4:lock@0.5%s" % m]
+    host = ["log_pos=2", "hp_floor=100", "goal=%s:40:65" % GXE_BOSS,
+            "host_move=%s:pin=3:ground@4%s" % (GXE_NEAR, m),                   # across the open hall to ~12 m from her (the stick
+                                                                                # walk from the lamp (40 m) never got going: 0 m/s)
+            "host_face=%s:2.5@1%s" % (GXE_BOSS, m), "host_press=0x4@1%s" % m, "host_press=0x4:lock@1%s" % m]   # up to her, lock on
+    host += attack * 6                                              # her fight starts on a hit (her bar came ~40 s after the move in the trial runs)
+    for pct in (70, 55, 45, 35, 30):                                # then: sweep under every plausible phase threshold (a set HP sticks once her fight is on)
+        host += ["host_kill=%s:hp%d@3%s" % (GXE_BOSS, pct, m)] + attack * 2
+    host += attack * 60
+    env = ["BB_PARTY_TEST_START_LAMP=" + GXE_LAMP, "BB_PARTY_DIRECTOR_TEST_SOLO=1", "BB_PARTY_TARGET_ANIM=1", "BB_BOSS_LOG=1",
+           "BB_PARTY_TEST_COND_TIMEOUT=60", "BB_FRAME_STATS=1", "BB_FRAME_RATE_LOG=5"]
+    if os.environ.get("GXE_ENV"):
+        env += [e for e in os.environ["GXE_ENV"].split(";") if e]
+    return dict(
+        name="gxe", seconds=600, count=1, headless=0, fps=60,
+        env=env, ienv=["0:BB_PARTY_DIRECTOR_TEST=" + ",".join(host)],
+        crash=[], until=[r"test: goal reached|boss health bar: off \(a boss defeat"],
+    )
+
+
+def _gxe_anims(L, a, b):
+    ids = []
+    for t, line in L.all(0, r"test: target anim: entity %s animation -?\d+" % GXE_BOSS, a, b):
+        x = int(re.search(r"animation (-?\d+)", line).group(1))
+        if not ids or ids[-1][1] != x:
+            ids.append((t, x))
+    return ids
+
+
+def check_gxe(v, L):
+    off = "BB_GX_REGION=0" in os.environ.get("GXE_ENV", "")
+    gx = L.find(0, r"Stability: GX range allocator|gx-region")
+    v.step("gxe allocator line (%s)" % ("patch off by GXE_ENV" if off else "288 MiB asked"), bool(gx) or off,
+           gx[1][:140] if gx else "no GX line (patch off or old build)")
+    bar = L.find(0, r"boss health bar shown")
+    v.step("gxe her fight started (bar up)", bool(bar), bar[1][:120] if bar else "no bar")
+    under = L.find(0, r"test: goal: entity %s.*under" % GXE_BOSS)
+    v.step("gxe she went under 40 %% HP (phase 2 window)", bool(under), under[1][:140] if under else "never")
+    if under:
+        t0 = under[0]
+        done = L.find(0, r"test: goal reached", t0)
+        v.step("gxe 65 s in phase 2 (goal reached)", bool(done) or off, done[1][:100] if done else "the run ended before it")
+        t1 = done[0] if done else t0 + 65
+        fr = L.all(0, r"Frame stats: [\d.]+ FPS", t0, t1 + 1)
+        v.step("gxe frames keep coming through phase 2 (>= 8 Frame stats windows)", len(fr) >= 8 or off, "%d windows" % len(fr))
+        ids = _gxe_anims(L, bar[0], t1)   # the whole fight: she sometimes stands idle in the 65 s window (trial runs: 18 attacks, then 0)
+        atk = [x for _t, x in ids if 3000 <= x < 4000]
+        v.step("gxe she fought (>= 12 animation changes, >= 3 attacks 3000-3999, bar to goal)", len(ids) >= 12 and len(atk) >= 3 or off,
+               "%d changes, %d attacks: %s" % (len(ids), len(atk), [x for _t, x in ids[:14]]))
+        w = _gxe_anims(L, t0, t1)
+        v.step("gxe info: her animation changes inside the 65 s window", True, "%d changes, %d attacks" % (len(w), len([x for _t, x in w if 3000 <= x < 4000])))
+    # bossfx083 (#39): above 30 FPS the Live clock steps the effects in whole 1/60 s (BB_SFX_QUANT=0 off), at the game's own pace:
+    # the effects' time per real second is the game's time per real second (a 30 FPS run has no Live clock: no line, no check)
+    live = L.find(0, r"Live clock: hook installed")
+    if live:
+        sfx_off = "BB_SFX_QUANT=0" in os.environ.get("GXE_ENV", "")
+        q = L.find(0, r"Live clock: effects step in whole 1/60 s")
+        v.step("gxe Live clock: effects step in whole 1/60 s%s" % (" (info: BB_SFX_QUANT=0)" if sfx_off else ""), bool(q) != sfx_off,
+               q[1][:120] if q else "no quantised effects line")
+        ratios = []
+        for _t, line in L.all(0, r"Frame rate: .* game time [\d.]+ s per real s.*effects time [\d.]+ s per real s"):
+            m = re.search(r"game time ([\d.]+) s per real s.*effects time ([\d.]+) s per real s", line)
+            if m and float(m.group(1)) > 0.5 and float(m.group(2)) > 0:
+                ratios.append(float(m.group(2)) / float(m.group(1)))
+        ratios.sort()
+        med = ratios[len(ratios) // 2] if ratios else 0.0
+        v.step("gxe effects run at the game's pace (median effects time / game time 0.95..1.05)", 0.95 <= med <= 1.05 or sfx_off,
+               "%d windows, median %.3f" % (len(ratios), med))
+    bad = L.all(0, GXE_DEVICE_RX)
+    v.step("gxe no device lost / out of memory / GX assert%s" % (" (info: patch off, one is expected)" if off else ""),
+           (not bad) or off, "none" if not bad else "+%.1f s: %s (%d in all)" % (bad[0][0], bad[0][1][:140], len(bad)))
+    check_common(v, L, "gxe")
 
 
 # Phase fl (fallsafe, ~3 min, 2 players, group `fall`): a guest's fall out of the world. At the Great
@@ -4008,7 +4172,8 @@ def check_hlq(v, L, d: Path):
     lit = need(v, L, "hlq the guest lights the Nightmare Church lamp", 1,
                r"lamp: the guest lit a lamp of the host's world \(overlay:.*%s" % HLQ_LAMP[1][2])
     got = need(v, L, "hlq the host lights it in its world: all of the lamp's flags", 0,
-               r"lamp: slot \d+ lit a lamp in the host's world: set .*%s" % HLQ_LAMP[1][0], lit or 0)
+               r"lamp: slot \d+ lit a lamp in the host's world: set .*%s" % HLQ_LAMP[1][0],
+               max((lit or 0) - 2.0, 0))  # host and guest logs may disagree by a few ms
     none_of(v, L, "hlq no flag of the lamp was not written", r"lamp: slot \d+ lit a lamp in the host's world: .*NOT written",
             insts=(0,))
     need(v, L, "hlq the host saves it", 0, r"save requested \(.*a lamp a guest lit in the host's world", lit or 0)
@@ -4586,6 +4751,168 @@ def check_mw(v, L):
     v.step("mw the darkness is gone on the host after the kill and the revive (last 5 samples)",
            len(last) >= 3 and all("off" in ln for ln in last), "%d samples, last: %s" % (len(rows), [("ON" if "ON" in ln else "off") for ln in last]))
     check_common(v, L, "mw")
+
+
+# Phase wn (wetnurse083, 0.8.3, ~8 min, 2 players, group `boss_wetnurse`; NW-00a8167: Mergo's Wet Nurse's darkness
+# came late or never in a party, and showed for one player only). The fight as players start it, from the default
+# save (she was never killed in it): both stand OUTSIDE her fog (a warp outside the arena only), the host walks in
+# (first fight: no fog for the host, her intro plays), the guest goes through the fog once the host's bar is up.
+# Then BB_WN_MODE picks who hits her body (2600800): `guest` (default: the report's case, the host passive),
+# `host`, `both`. Every game logs her three chrs (body 2600800, clone 2600801, HP pool 2600802: log_chrs) and the
+# local player's SpEffects (log_fx=-1): the body's and the pool's HP on both games, her darkness cast (animation
+# 3011), the darkness effect on each player and her own darkness state. hp_floor keeps the players alive without
+# invincibility (a hit that cannot land could not carry an effect). BB_WN_ENV="A=1;B=2" (both games), BB_WN_HITS.
+WN_OUT_HOST = "117.5:1125.2:-37.8"
+WN_OUT_GUEST = "119.3:1125.2:-36.4"
+WN_FOG = "122.1:-37.8"                   # her fog (object 2601800), X:Z
+WN_IN = "145.0:-37.9:1.0:80"             # the host's walk in (first fight: the entry region beside her, her intro)
+WN_UNTIL = [r"1:travel step (?P<n>\d+)/(?P=n): guest_press 0x0"]
+WN_CHRS = "2600800/2600801/2600802"
+
+
+def phase_wn(only, name="wn", mode=None):
+    m = "%m26_00"
+    # guestfx (the smoke): the darkness on the guest only, then her own cast. watch: her own casts only. hostfx / deadfx /
+    # hostdead / guestmiss / hostmiss / probe: research (research/wetnurse083.md)
+    mode = mode or os.environ.get("BB_WN_MODE", "guestfx")
+    watch = int(os.environ.get("BB_WN_WATCH", "95"))   # passive seconds in the fight (50 s of darkness, her own cast after it)
+    # immortal: every hit lands (her darkness comes with a hit) but the HP stops at 1; `god` = that player misses her cast
+    logs = ["log_pos=2", "hp_floor=100", "log_fx=-1", "log_chrs=" + WN_CHRS]
+    hcommon = logs + (["god"] if mode == "hostmiss" else [] if mode in ("hostdead", "deadfx") else ["immortal"])
+    gcommon = logs + ["god" if mode == "guestmiss" else "immortal"]
+    enter_h = ["host_move=%s:pin=3:ground@10%s" % (WN_OUT_HOST, m),
+               "host_stick=%s@6%s?near=%s:3" % (WN_IN, m, WN_OUT_GUEST),      # in, once the guest stands outside
+               "host_face=2600800@3%s~" % m]                                   # after her intro
+    enter_g = ["watch_text=fog/Fog",
+               "guest_move=%s:pin=3:ground@10%s" % (WN_OUT_GUEST, m),
+               "guest_fog=%s@%d%s?host=bar" % (WN_FOG, 3, m),                      # through the fog once the host's fight is on
+               "guest_face=2600800@3%s" % m]
+    if mode == "probe":
+        # who lowers what: 6 guest hits, then 6 host hits; then the pool alone to 65 % (the body untouched) and 70 s
+        # passive; then the body to 40 % and 120 s passive
+        fin = lambda role: ["%s_face=2600800:2.5@3%s" % (role, m), "%s_press=0x4@1%s" % (role, m), "%s_press=0x4:lock@1%s" % (role, m)]
+        rnd = lambda role: ["%s_press=0x800@1.3%s" % (role, m)] * 3 + ["%s_face=2600800:2.5@0.5%s" % (role, m), "%s_press=0x4:lock@0.5%s" % (role, m)]
+        host = hcommon + enter_h + ["host_press=0x0@30%s?member=bar" % m] + fin("host") + rnd("host") * 2 + [
+            "host_kill=2600802:hp65@5%s" % m, "host_press=0x0@70%s" % m,
+            "host_kill=2600800:hp40@1%s" % m, "host_press=0x0@120%s" % m]
+        g1 = gcommon + enter_g[:-1] + fin("guest") + rnd("guest") * 2 + ["guest_press=0x0@240%s" % m, "guest_press=0x0@2%s" % m]
+    else:
+        # guestfx / hostfx / deadfx: her cast "hits one player only" (a quickstep through it, a hunter dead in the
+        # limbo): the effect is put on one player as her hit puts it (the game's own ApplySpEffect), early in the
+        # fight, before her own first cast (30 s in at the earliest). deadfx: the host dies first (the boss limbo).
+        dead = mode in ("hostdead", "deadfx")
+        host = hcommon + enter_h + (["host_die@6%s?member=bar" % m] if dead else []) + \
+            (["host_mark=5630@8%s?member=bar" % m] if mode in ("hostfx", "latefx") else []) + \
+            (["host_kill=2600802:hp90@20%s?member=bar" % m] if mode == "guestfx" else []) + ["host_press=0x0@%d%s" % (watch, m)]
+        g1 = gcommon + enter_g + (["guest_mark=5630@%d%s" % (16 if dead else 5, m)] if mode in ("guestfx", "deadfx") else []) + \
+            (["guest_mark=-5630@22%s?member=bar" % m] if mode == "latefx" else []) + \
+            ["guest_press=0x0@%d%s" % (watch, m), "guest_press=0x0@2%s" % m]
+    # the trace of her darkness event 12604810: the host's game gives her the AI commands (2004[17]: 100 in, 110 out)
+    env = ["BB_PARTY_TEST_START_LAMP=2602953", "BB_PARTY_TARGET_ANIM=1", "BB_BOSS_LOG=1",
+           "BB_PARTY_EMEVD_TRACE=1", "BB_PARTY_EMEVD_TRACE_ALL=12604810"]
+    if os.environ.get("BB_WN_ENV"):
+        env += os.environ["BB_WN_ENV"].split(";")
+    return dict(
+        name=name, seconds=int(os.environ.get("BB_WN_SECONDS", "480")), count=2, headless=0, pads=(0, 1), until_hold=3,
+        env=env,
+        ienv=["0:BB_PARTY_DIRECTOR_TEST=" + ",".join(host), "1:BB_PARTY_DIRECTOR_TEST=" + ",".join(g1)],
+        watch=["--watch", r"travel step \d+/\d+: host_stick=hostin@3,9",
+               "--watch", r"boss health bar shown=bar@1,4",
+               "--watch", r"test: fog: (through|NOT)=fogdone@0.5,5",
+               "--watch", r"test: SpEffects on the local player:.* 5630\b=dark@1,3,8,20,40",
+               "--watch", r"test: chr 2600800: .*anim 3011\b=cast@0.5,2,4"],
+        crash=[], until=WN_UNTIL,
+    )
+
+
+def check_wnl(v, L):
+    """Phase wnl (wetnurse083b, a late member): the darkness is on both players (the host's cast, shared); the guest's
+    player then loses it (as one that got up or came in while it is on would lack it). The host repeats the state, the
+    guest's game puts it back on its own player, and her script's AI command loop stops: a darkness pair or two per
+    game, not hundreds."""
+    need(v, L, "wnl join: 2 players", 0, r"cooperators 0 -> 1")
+    fx = r"test: SpEffects on the local player:.* 5630\b"
+    hon = need(v, L, "wnl the darkness is on the host's player", 0, fx)
+    if hon is None:
+        return check_common(v, L, "wnl")
+    first = need(v, L, "wnl the guest's game takes it from the cast notice", 1, r"Party fight effect: slot 0 got SpEffect 5630 from the boss: .*applied", hon - 1.0)
+    gone = need(v, L, "wnl the guest's player loses it (the late-member case)", 1, r"test: Hunter's Mark: SpEffect 5630 removed", first or hon)
+    if gone is None:
+        return check_common(v, L, "wnl")
+    back = need(v, L, "wnl the guest's game takes the standing state back", 1,
+                r"Party fight effect: slot 0 got SpEffect 5630 from the boss \(standing state.*applied", gone)
+    v.step("wnl the guest converged within 8 s of losing it (%s s)" % (("%.1f" % (back - gone)) if back else "never"),
+           back is not None and back - gone < 8.0, "")
+    if back is not None:
+        # a standing state that is already here is not logged: the host's game never applies a copy of its own cast
+        v.step("wnl the host's game applied nothing (its player is the origin)", not L.all(0, r"Party fight effect: slot 1 got SpEffect 5630.*standing state", 0.0, 1e9), "")
+        # the end: the host's effect runs out, the copy on the guest is taken off with it (not 50 s later)
+        offs = []
+        for who in (0, 1):
+            rows = [t for t, ln in L.all(who, r"test: SpEffects on the local player:", back + 2.0, 1e9) if not re.search(r" 5630\b", ln)]
+            offs.append(rows[0] if rows else None)
+        v.step("wnl the darkness ends on both players together (host %s, guest %s)" % tuple("%.1f" % t if t else "never" for t in offs),
+               None not in offs and abs(offs[0] - offs[1]) < 3.0, "")
+        # the loop: from the convergence to the end the script gives a command or two (the 110 at the end), not hundreds
+        cmd = r"EMEVD event 12604810 \[\d+\] 2004\[17\]"
+        if None not in offs:
+            for who in (0, 1):
+                n = len(L.all(who, cmd, back + 1.0, max(offs) + 3.0))
+                v.step("wnl game %d: AI commands from the convergence to the end: %d (one, not a loop)" % (who, n), n <= 2, "")
+        # the gap on the guest: its script was looping while it lacked the effect
+        gap = len(L.all(1, cmd, gone, back + 1.0))
+        v.step("wnl the guest's script ran %d command(s) in the %.1f s gap (a loop is about 8 a second)" % (gap, back - gone), gap <= 25 * (back - gone) + 5, "")
+    check_common(v, L, "wnl")
+
+
+def check_wn(v, L):
+    """Phase wn: her darkness reaches one player only (the guest); the party shares it, so the host's game, whose
+    script gives her the darkness AI command, starts the phase at once; her own next cast lands on both."""
+    need(v, L, "wn join: 2 players", 0, r"cooperators 0 -> 1")
+    on = need(v, L, "wn the fight is on (bar, host)", 0, r"boss health bar shown")
+    if on is None:
+        return check_common(v, L, "wn")
+    need(v, L, "wn the guest's game shows the boss bar too", 1, r"boss health bar shown")
+    for who in (0, 1):
+        need(v, L, "wn game %d learned the effect her script waits for from the running script" % who, who,
+             r"Party fight effect: event \d+ reads the boss's state from SpEffect 5630")
+    fx = r"test: SpEffects on the local player:.* 5630\b"
+    told = need(v, L, "wn the darkness lands on the guest only: its game tells the party", 1, r"Party fight effect: SpEffect 5630 came on", on)
+    if told is None:
+        return check_common(v, L, "wn")
+    got = need(v, L, "wn the host's game puts it on its own player", 0, r"Party fight effect: slot 1 got SpEffect 5630 .*applied", told - 1.0)
+    hon = need(v, L, "wn the host's player has the effect", 0, fx, told - 1.0)
+    cmd = need(v, L, "wn the host's script gives her the darkness AI command (2004[17] 100)", 0,
+               r"EMEVD event 12604810 \[\d+\] 2004\[17\] .* 60 af 27 00 64 00", told - 1.0)
+    v.step("wn the host's game starts the darkness within 2 s of the guest's (%.2f s)" % ((cmd or 1e9) - told),
+           cmd is not None and cmd - told < 2.0 and hon is not None and hon - told < 2.0, "guest %.2f host effect %s command %s" % (told, hon, cmd))
+    for who in (0, 1):
+        need(v, L, "wn game %d: her body carries the darkness state (SpEffect 5631)" % who, who, r"test: chr 2600800: .* fx .*\b5631\b", told - 1.0)
+    # the end: the effect runs out on both games together; her script takes the darkness back (AI command 110)
+    end = need(v, L, "wn the host's script ends the darkness (2004[17] 110)", 0, r"EMEVD event 12604810 \[\d+\] 2004\[17\] .* 60 af 27 00 6e 00", (cmd or told) + 30.0)
+    if end is not None:
+        offs = []
+        for who in (0, 1):
+            rows = [t for t, ln in L.all(who, r"test: SpEffects on the local player:", told + 30.0, end + 10.0) if not re.search(r" 5630\b", ln)]
+            offs.append(rows[0] if rows else None)
+        v.step("wn the darkness ends on both players together (host %s, guest %s)" % tuple("%.1f" % t if t else "never" for t in offs),
+               None not in offs and abs(offs[0] - offs[1]) < 3.0, "script end %.1f" % end)
+        # her own cast (anim 3011, a 0.1 s hit 40 m wide) after it: on both players at once, one AI command
+        cast = need(v, L, "wn her own darkness cast (anim 3011)", 0, r"test: chr 2600800: .*anim 3011\b", end)
+        if cast is not None:
+            ons = [(L.find(who, fx, cast) or (None,))[0] for who in (0, 1)]
+            v.step("wn her own cast darkens both players within 2 s of each other (host %s, guest %s)" % tuple("%.1f" % t if t else "never" for t in ons),
+                   None not in ons and abs(ons[0] - ons[1]) < 2.0, "cast %.1f" % cast)
+            need(v, L, "wn the host's script gives the darkness command again", 0, r"EMEVD event 12604810 \[\d+\] 2004\[17\] .* 60 af 27 00 64 00", cast)
+    # the body and the pool (the bar): the host's write of the pool reaches the guest's game, the same HP on both
+    hp = []
+    for who in (0, 1):
+        rows = L.all(who, r"test: chr 2600802: HP \d+/\d+", on, 1e9)
+        m = re.search(r"HP (\d+)/(\d+)", rows[-1][1]) if rows else None
+        hp.append((int(m.group(1)), int(m.group(2))) if m else None)
+    v.step("wn her HP pool (the bar) is the same on both games, below full after the host's hit (host %s, guest %s)" % (hp[0], hp[1]),
+           None not in hp and hp[0] == hp[1] and hp[0][0] < hp[0][1], "log_chrs")
+    check_common(v, L, "wn")
 
 
 # Phase px (poison077, 0.7.7, ~4 min, 2 players, group `death_poison`, player report: a member who died
@@ -5258,6 +5585,73 @@ def check_lwf(v, L):
            full[-1][1][:150] if full else "no probe line with HP = max")
     need(v, L, "lwf the fight ends with his death", 0, r"boss health bar: off \(a boss defeat", bar2)
     check_common(v, L, "lwf")
+
+
+# Phase lwp (ludwig083, 0.8.3, group `ludwig_phase2`, ~6 min, 2 players, NW-6755437): the host dies in Ludwig's first
+# phase and lies in the boss-fight limbo (spectating); the guest carries the fight past half health. The second-phase
+# scene (34000030, event 13404825) hides his first bar for a few seconds before the second bar (entity 3400801) shows,
+# and that gap was taken for the boss's death: the dead host got up in the arena in the middle of the transition (the
+# report: "my friend respawned after the cutscene"). The limbo must hold through the transition and end only with his
+# real defeat (2003[12], then the arena revive). Played as players do (as `lwf`): both start outside the fog, the host
+# walks in (his first fight, scene 34000020), the guest goes through the fog once the host's bar is up, the host dies
+# once the guest is in the fight, the boss is taken under half (a hit sized test aid: host_kill hp45), then killed
+# after the second bar shows. BB_LWP_NET=<BB_NET_SIM preset>, BB_LWP_ENV="A=1;B=2".
+LWP_UNTIL = [r"host death: up again in the arena"]
+
+
+def phase_lwp(only):
+    m = "%m34_00"
+    host = ",".join([
+        "log_pos=2", "host_warp=3402950@8^1", "host_lastlamp=3402950@1" + m,
+        "host_move=%s@6%s" % (LWF_OUT_HOST, m),
+        "host_stick=%s@4%s" % (LWF_IN, m),                                   # in through his entry (scene 34000020)
+        "host_kill=3400800:hp%s@14%s" % (os.environ.get("BB_LWP_FIRST_HP", "70"), m),
+        "host_die@8%s?member=bar" % m,                                       # a guest is in the fight: the host's limbo
+        "host_kill=3400800:hp45@10" + m,                                     # the guest's hits: under half, scene 34000030
+        "host_kill=3400801@%s%s" % (os.environ.get("BB_LWP_KILL_AT", "45"), m),   # after the second bar: his death
+    ])
+    guest = ",".join(["log_pos=2", "guest_move=%s@6%s" % (LWF_OUT_GUEST, m),
+                      "guest_fog=%s@4%s?host=bar" % (LWF_FOG, m)])
+    env = ["BB_PARTY_PROGRESS_TEST_CLEAR=" + BR_LUDWIG_CLEAR, "BB_PARTY_TEST_INVINCIBLE=1", "BB_PARTY_EVENT_SYNC_LOG=1",
+           "BB_PARTY_BOSS_HP_LOG=1", "BB_BOSS_LOG=1"]
+    if os.environ.get("BB_LWP_NET"):
+        env.append("BB_NET_SIM=" + os.environ["BB_LWP_NET"])
+    if os.environ.get("BB_LWP_ENV"):
+        env += os.environ["BB_LWP_ENV"].split(";")
+    return dict(
+        name="lwp", seconds=600, count=2, headless=0, pads=(0, 1), until_hold=6,
+        env=env, ienv=["0:BB_PARTY_DIRECTOR_TEST=" + host, "1:BB_PARTY_DIRECTOR_TEST=" + guest],
+        watch=["--watch", r"boss health bar shown=bar@1,4,10,20", "--watch", r"host death in a boss fight=limbo@2",
+               "--watch", r"cutscene 34000030=scene2@1,5,15", "--watch", r"up again in the arena=up@1,5"],
+        crash=[], until=LWP_UNTIL,
+    )
+
+
+def check_lwp(v, L):
+    """Phase lwp: a host in the limbo stays down through Ludwig's second-phase scene and gets up only after his death."""
+    BAR = r"boss health bar shown"
+    need(v, L, "lwp join: the guest is in", 0, r"cooperators \d -> \d")
+    bar1 = need(v, L, "lwp his fight starts on the host (bar)", 0, BAR)
+    if bar1 is None:
+        return check_common(v, L, "lwp")
+    need(v, L, "lwp the guest goes through his fog, bar on inst1", 1, BAR, bar1 - 2)
+    hd = need(v, L, "lwp the host dies in the fight (limbo)", 0, r"host death in a boss fight", bar1)
+    if hd is None:
+        return check_common(v, L, "lwp")
+    sc = need(v, L, "lwp the second-phase scene plays (34000030 / event 13404825) on the host", 0,
+              r"cutscene 34000030|event 13404825", hd)
+    if sc is None:
+        return check_common(v, L, "lwp")
+    bar2 = need(v, L, "lwp the second bar shows (entity 3400801)", 0, r"boss health bar shown: .*entity 3400801", sc)
+    kill = need(v, L, "lwp his death ends the fight (defeat 2003[12])", 0, r"boss health bar: off \(a boss defeat", bar2 or sc)
+    end_t = kill if kill is not None else 1e9
+    # the bug: the bar of the first phase went, the chr read as dead: "the boss fight is over", the host got up
+    none_of(v, L, "lwp the limbo holds through the scene: no 'boss fight is over' before his death",
+            r"host death: the boss fight is over", hd, end_t - 0.01, (0,))
+    none_of(v, L, "lwp the dead host is not revived before his death (no arena revive, no revive in place on the guest)",
+            r"host death: up again in the arena|guest: the host was revived in place|spectating ended", hd, end_t - 0.01, (0, 1))
+    need(v, L, "lwp after his death the host gets up in the arena (no load)", 0, r"host death: up again in the arena", end_t if kill else hd)
+    check_common(v, L, "lwp")
 
 
 # Phase amp (amelia2078, 0.7.8, ~10 min, 2 players, group `amelia_phase`; CL-2c1eef, 4-player playtest on 0.7.7):
@@ -6206,6 +6600,43 @@ def phase_sm(only):
     )
 
 
+# Phase ms (scene083, NW-255f09d, ~4 min, 2 players, group `scene_mode0`): a host scene of play mode 0 (Orphan's end 36000010,
+# Mergo's 26000000, Maria, Gehrman: whatever is not a multiplayer boss intro) reaches a guest that has SEEN it before (NG+, a lost
+# fight). The party stands in the Cathedral Ward (m24_00); the host plays scene 24000020 (test aid host:<id>,again=S: mode 0,
+# skipped after 5 s) and plays it again 30 s later. 0.8.1 treated every mode 0 intent as an offer a guest that saw the scene
+# ignored (taken, never played, its own event copy skipped): the second play must be a live mirror on the guest too.
+# BB_PARTY_STORY_OFFER_ALL=1 (the old rule) must fail it.
+MS_UNTIL = r"0:test: host plays remo \d+ again"
+MS_REMO = "24000020"
+
+
+def phase_ms(only):
+    # BB_SMOKE_MS_ENV="BB_PARTY_STORY_OFFER_ALL=1" runs the old rule (the fail-before proof).
+    host = ",".join(["god", "host_warp=2402950@18"])           # the Cathedral Ward (m24_00)
+    return dict(
+        name="ms", seconds=420, count=2, headless=0,
+        env=["BB_PARTY_TRAVEL_CHOICE=party", "BB_PARTY_STORY_TEST_DELAY=35", "BB_PARTY_TEST_INVINCIBLE=1"],
+        watch=["--watch", r"remo playing=msremo@0.5,2,4"],
+        ienv=["0:BB_PARTY_DIRECTOR_TEST=" + host, "0:BB_PARTY_STORY_TEST=host:%s,again=30" % MS_REMO,
+              "0:BB_TEST_REMO_SKIP_AFTER=5", "1:BB_PARTY_DIRECTOR_TEST=god"] + os.environ.get("BB_SMOKE_MS_ENV", "").split(),
+        crash=[], until=[MS_UNTIL], until_hold=40,
+    )
+
+
+def check_ms(v, L):
+    need(v, L, "ms join: 2 players", 0, r"cooperators 0 -> 1")
+    v.step("ms host: the scene played twice (mode 0)", len(L.all(0, r"host #\d+ cutscene %s \(mode 0" % MS_REMO)) >= 2,
+           "%d host intents" % len(L.all(0, r"host #\d+ cutscene %s \(mode 0" % MS_REMO)))
+    taken = L.all(1, r"cutscene %s \(mode 0.*taken \(phantom: live mirror\)" % MS_REMO)
+    v.step("ms guest: both host plays taken", len(taken) >= 2, "%d" % len(taken))
+    q = L.all(1, r"live mirror: remo %s mode 2 .*queued" % MS_REMO)
+    v.step("ms guest: the first play mirrored live", len(q) >= 1, "%d" % len(q))
+    v.step("ms guest: the second play (the scene seen before) mirrored live too", len(q) >= 2, "%d live mirror(s)" % len(q))
+    rp = L.all(1, r"remo playing \(map m24_00")
+    v.step("ms guest: a remo played for each", len(rp) >= 2, "%d remo start(s) in m24_00" % len(rp))
+    check_common(v, L, "ms")
+
+
 # Phase ef (endingflow, ~5 min, 2 players, group `ending_flow`; 0.7.6, parity D10/D6/B3; the
 # ng_plus_coop player session: the host played Childhood's Beginning, a guest without the three
 # cords was shown Honoring Wishes). The guest is summoned into the host's Dream; its game gets the
@@ -6347,6 +6778,56 @@ def phase_mbs(only):
               watch=["--watch", r"remo playing=mbremo@2,6,12", "--watch", r"EMEVD event 12104853 \[(?:13|21)\]=mbmusic@1,4"],
               until=[MBS_UNTIL0, MBS_UNTIL], until_hold=20)
     return ph
+
+
+# Phase mbd (moonend083, NW-caceb74, ~5 min, 2 players, group `moon_end_dead`): the host dies in the Moon Presence's
+# fight (limbo), the guest's side kills her (the host's defeat path via the test aid), the host gets up in the arena
+# with no load, then stands on the arena's hit parts (2103601-5): its ending event 12100002 must run (the host's
+# ending reaches the guest: "ending 3: question open", the guest answers YES, the cutscene plays).
+MBD_UNTIL = r"1:ending: staff roll / ending step t=10 s|1:test: FAILED"
+MBD_FLAGS = "log_flag=12101800/12101852/12104850/12101850/12104859/9180/23"
+
+
+def phase_mbd(only, name="mbd", late=False):
+    # late: the host's own death comes just after the boss's (the guest's kill landed first): no boss fight is on when
+    # the death is taken, so the host gets up at its lamp (no load) and walks back to the arena like a player.
+    if late:
+        steps = ["host_kill=2100810@25%m21_00", "host_die@0.5%m21_00", "host_route=40:-12:-14@12%m21_00"]
+    else:
+        steps = ["host_die@25%m21_00", "host_kill=2100810@12%m21_00", "host_move=40:-12:-14@40%m21_00"]
+    host = ",".join(["god", "host_flag=9900@6", "host_flag=12101802@7", "host_flag=12101800@8",
+                     "host_move=28.4:-9.2:5.6@10%m21_00", "host_move=40:-12:-14@40%m21_00"] + steps + [MBD_FLAGS, "log_pos=2"])
+    guest = ",".join(["god", "guest_move=28.4:-9.2:5.6@12%m21_00", "guest_move=40:-12:-14@40%m21_00", MBD_FLAGS, "log_pos=2"])
+    return dict(
+        name=name, seconds=420, count=2, headless=0, until_hold=20,
+        env=MB_ENV + ["BB_PARTY_EMEVD_TRACE_ALL=12104853,12104855,12104881,12101852,12101850,12100002,12100800"],
+        ienv=["0:BB_PARTY_TEST_START_LAMP=2102950", "0:BB_PARTY_DIRECTOR_TEST=" + host, "0:BB_PARTY_TEST_INVINCIBLE=0",
+              "1:BB_PARTY_DIRECTOR_TEST=" + guest, "1:BB_PARTY_ENDING_TEST=yes", "1:BB_TEST_REMO_SKIP_AFTER=20"],
+        watch=["--watch", r"host death in a boss fight=mbdlimbo@2,8,14",
+               "--watch", r"host revive #1: after=mbdlamp@2,8,14",
+               "--watch", r"EMEVD event 12100002 \[=mbdend@0,3",
+               "--watch", r"ending 3: question open=mbdask@1,3"],
+        crash=[], until=[MBD_UNTIL],
+    )
+
+
+def check_mbd(v, L, tag="mbd"):
+    """Phase mbd / mbl: a host that died with the Moon Presence (before or just after her kill) still plays the ending."""
+    need(v, L, tag + " join: 2 players", 0, r"cooperators 0 -> 1")
+    if tag == "mbd":
+        lim = need(v, L, "mbd host death in the fight: the limbo", 0, r"host death in a boss fight")
+        kill = need(v, L, "mbd the boss was killed in the limbo", 0, r"host death: the limbo's boss was killed", lim or 0)
+        up = need(v, L, "mbd the host gets up in the arena", 0, r"host revive #1: after", kill or 0)
+    else:
+        kill = need(v, L, "mbl host: the kill flag 12101850 is on", 0, r"flags .*12101850=1")
+        lim = need(v, L, "mbl the host died just after the kill: the fight's death (not the lamp revive)", 0,
+                   r"host death in a boss fight \(boss killed [\d.]+ s before the host's death was taken\)", kill or 0)
+        up = need(v, L, "mbl the host gets up in the arena where it died (no load)", 0, r"host death: up again in the arena where it died", lim or kill or 0)
+    run = need(v, L, tag + " host: the ending event 12100002 runs (its hit-part wait passed)", 0,
+               r"EMEVD event 12100002 \[(?:1[0-9]|2\d|3\d)\]", up or kill or 0)
+    q = need(v, L, tag + " the guest is asked about the host's ending 3", 1, r"ending 3: question open", run or 0)
+    need(v, L, tag + " the guest answers YES", 1, r"ending 3: answer YES", q or 0)
+    check_common(v, L, tag)
 
 
 # Phase da (dreamstone, ~3 min, 2 players, group `dream_apart`; a player's report: when the host
@@ -7483,6 +7964,129 @@ def check_h5(v, L):
     need(v, L, "h5 the host rebuilds the guest's chr", 0, r"slot 1 changed its appearance")
     check_common(v, L, "h5")
 
+
+
+# Phase sqt (savequit083, NW-79470ce / NW-3f9e317, group `save_quit`, 2 players, ~4 min): a guest summoned into the host's
+# world must never leave the host's quest state in its OWN save. Fixture (synthetic NPC state machine ids, the test aid
+# writes the pool before the join): the host's NPC is at step 1143, the guest's own save is at step 1141 of the same NPC
+# (flags 1140-1159 are one machine). The guest joins, a game save is requested while it is in the host's world (any
+# autosave does it), then it quits to desktop (the window's close button: bbgpu_request_quit, the same call as the pause
+# menu's Quit to Desktop and Alt+F4). The guest's own save file is read afterwards: before the fix it held the HOST's
+# step (1143 set, 1141 cleared, the NPC "moved" in the guest's world), after it keeps 1141 and has no 1143.
+SQT_UNTIL = r"1:Party: \[[\d:.]+\] shutting down \(BYE\)"
+SQT_CLEAR = ",".join(str(f) for f in range(1140, 1160))
+
+
+def phase_sqt(only):
+    return dict(
+        name="sqt", seconds=300, count=2, headless=0,
+        env=["BB_PARTY_PROGRESS_TEST_READ=1141,1143"],
+        ienv=["0:BB_PARTY_TEST_START_LAMP=2412953", "0:BB_PARTY_DIRECTOR_TEST=god",
+              "0:BB_PARTY_PROGRESS_TEST_CLEAR=" + SQT_CLEAR, "0:BB_PARTY_PROGRESS_TEST_SET=1143",
+              "1:BB_PARTY_DIRECTOR_TEST=god,guest_flag=save@30^1,guest_flag=quit@45^1",
+              "1:BB_PARTY_PROGRESS_TEST_CLEAR=" + SQT_CLEAR, "1:BB_PARTY_PROGRESS_TEST_SET=1141"],
+        crash=[], until=[SQT_UNTIL], until_hold=6,
+    )
+
+
+def check_sqt(v, L, d: Path):
+    j = need(v, L, "sqt join: the guest is in the host's world", 0, r"cooperators 0 -> 1")
+    need(v, L, "sqt fixture: the guest's own NPC step 1141 set", 1, r"test: set in the own save .*1141:\d->1")
+    need(v, L, "sqt fixture: the host's NPC step 1143 set", 0, r"test: set in the own save .*1143:\d->1")
+    sv = need(v, L, "sqt a save is requested while summoned", 1, r"test: guest_flag=save", j or 0)
+    q = need(v, L, "sqt the guest quits to desktop", 1, r"test: guest_flag=quit", sv or 0)
+    need(v, L, "sqt the guest's game ends (the party says BYE)", 1, r"shutting down \(BYE\)", q or 0)
+    g = lp_save_flags(d, 1, ["1141", "1143"])
+    fmt = lambda m: " ".join("%s=%d" % (k, m[k]) for k in m) if m else "no save"
+    v.step("sqt guest's own save: its own NPC step kept (1141)", g is not None and g["1141"], fmt(g))
+    v.step("sqt guest's own save: the host's NPC step not in it (1143)", g is not None and not g["1143"], fmt(g))
+    check_common(v, L, "sqt")
+
+
+# Phase ab (absol083, NW-9b7dc63, group `absolution`, 2 players, ~6 min): Absolution (setting `absolution`, off by
+# default; gpu/shim/party/absolution.h). No game id is named here: `{ab.NAME}` in the director test string is filled in
+# by the game from the `absolve` table it derives from its own scripts (BB_ABSOLUTION_TEST_ROW picks the row: the
+# second "hp" row is the NPC the default save has standing friendly in its map). The host goes to the NPC and hits it
+# (R1) until the script turns it hostile (the recorder notes the step it was at). (off) The party wakes in the Hunter's
+# Dream with the setting off and comes back: nothing is forgiven, the hostile state stays. (on) The setting on, the
+# Dream again: the hostile state goes, the recorded step is back; the party returns, the NPC stays friendly and talks
+# (Cross: its lines play). The guest's game shows the same state through the whole run (the host's world).
+# phase_ab(only, name, "talk:N") runs the same script on a row of the talk kind; no such phase is registered: the default
+# test save has no NPC of that kind standing in its map (tried 2026-12-10: the character is not placed).
+AB_ROW = "hp:1"
+AB_UNTIL = [r"0:travel step (\d+)/\1: "]
+
+
+def phase_ab(only, name="ab", row=AB_ROW):
+    there = "%{ab.map}"
+    host = ",".join(
+        ["god", "log_flag={ab.hostile}",
+         "host_warp={ab.lamp}@8^1",                               # the party at the lamp of the NPC's map
+         "host_chr={ab.entity}:1.6@10" + there + "^1"]            # in front of the NPC
+        + ["host_press=0x800@2" + there + "!"] * 6                # R1: hits until it turns hostile
+        + ["host_warp={ab.dream}@6" + there + "?{ab.hostile}=1",  # (off) the Dream with the setting off
+           "host_warp={ab.lamp}@12%m21",                          # back: still hostile
+           "host_chr={ab.entity}:6@10" + there,
+           "own_rule=absolution:1@6" + there,                     # (on) the setting on (in the world: nothing yet)
+           "host_warp={ab.dream}@6" + there,                      # the Dream: forgiven at the waking
+           "host_warp={ab.lamp}@12%m21?{ab.hostile}=0",           # back to the NPC
+           "host_chr={ab.entity}:1.6@10" + there]
+        + ["host_press=0x4000@3" + there + "!"] * 5               # Cross: it talks
+        + ["host_press=0@8" + there + "!"])
+    return dict(
+        name=name, seconds=600, count=2, headless=0,
+        env=["BB_ABSOLUTION_TEST_ROW=" + row, "BB_PARTY_TEST_COND_TIMEOUT=100"],
+        ienv=["0:BB_PARTY_DIRECTOR_TEST=" + host, "1:BB_PARTY_DIRECTOR_TEST=god,log_flag={ab.hostile}"],
+        watch=["--watch", r"absolution: recorded step=abhostile@1,4",
+               "--watch", r"absolution: forgiven=abforgiven@1",
+               "--watch", r"npc_talk: local line=abtalk@0.5,2"],
+        crash=[], until=AB_UNTIL, until_hold=8,
+    )
+
+
+def check_ab(v, L, t="ab"):
+    """The guest's rows hold for both sync kinds: a range the party shares (the guest's game shows the host's state)
+    and a covenant leader's range kept per player (the guest's game keeps its own state, never hostile here)."""
+    need(v, L, t + " join: the guest is in the host's world", 0, r"cooperators 0 -> 1")
+    need(v, L, t + " the game's own scripts give hit-hostile NPC states", 0,
+         r"absolution: [1-9]\d* NPC range\(s\), [1-9]\d* hit-hostile state\(s\) in this game's scripts; setting off")
+    at = need(v, L, t + " the host stands in front of the NPC", 0, r"test: host_chr \d+")
+    need(v, L, t + " before: the NPC is not hostile", 0, r"test: flags \d+=0")
+    rec = need(v, L, t + " the hits turn it hostile: the step it was at is recorded", 0,
+               r"absolution: recorded step \d+ of range \d+-\d+ before hostile state \d+", at or 0)
+    need(v, L, t + " the hostile state is on (host)", 0, r"test: flags \d+=1", at or 0)
+    need(v, L, t + " the host's hostile state is sent to the party", 0, r"Party progress: host flag \d+ = 1 \((npc_quest|covenant_outcome)\)", at or 0)
+    need(v, L, t + " the guest gets it (shown, or kept per player)", 1,
+         r"test: flags \d+=1|covenant outcome change\(s\) of the host kept out of the own save \(per player\): .*=1", at or 0)
+    d1 = need(v, L, t + " (off) the party wakes in the Hunter's Dream", 0, r"map .*-> m21_00", rec or 0)
+    on = need(v, L, t + " the setting is turned on in the world", 0, r"test: own_rule: absolution 0 -> 1", d1 or 0)
+    if on:
+        none_of(v, L, t + " (off) nothing is forgiven while the setting is off", r"absolution: (forgiven|woke)", 0, on, (0, 1))
+        none_of(v, L, t + " (off) the hostile state stays through the Dream and back", r"test: flags \d+=0", rec or at or 0, on, (0,))
+    f = need(v, L, t + " (on) waking in the Dream forgives the NPC", 0,
+             r"absolution: forgiven: hostile state \d+ off, step \d+ back on", on or 1e9)
+    recs = L.all(0, r"absolution: recorded step (\d+) of range \d+-\d+ before hostile state (\d+)")
+    fors = L.all(0, r"absolution: forgiven: hostile state (\d+) off, step (\d+) back on")
+    if recs and fors:
+        a = re.search(r"recorded step (\d+) .* hostile state (\d+)", recs[0][1])
+        b = re.search(r"hostile state (\d+) off, step (\d+) back on", fors[0][1])
+        v.step(t + " the step put back is the step it was at", bool(a and b and a.group(1) == b.group(2) and a.group(2) == b.group(1)),
+               "%s / %s" % (recs[0][1][-70:], fors[0][1][-60:]))
+    v.step(t + " forgiven once, recorded once (it does not turn hostile again)", len(recs) == 1 and len(fors) == 1,
+           "%d record(s), %d forgiving(s)" % (len(recs), len(fors)))
+    need(v, L, t + " the hostile state is off (host)", 0, r"test: flags \d+=0", f or 1e9)
+    need(v, L, t + " the host's forgiving is sent to the party (state off, step back on)", 0,
+         r"Party progress: host flag \d+ = 0 \((npc_quest|covenant_outcome)\)", f or 1e9)
+    need(v, L, t + " the guest gets it (shown, or kept per player)", 1,
+         r"test: flags \d+=0|covenant outcome change\(s\) of the host kept out of the own save \(per player\): .*=0", f or 1e9)
+    gl = L.all(1, r"test: flags \d+=\d")
+    v.step(t + " the guest's game ends with the NPC not hostile", bool(gl) and gl[-1][1].rstrip().endswith("=0"), gl[-1][1][-40:] if gl else "no line")
+    back = need(v, L, t + " the host stands in front of the NPC again", 0, r"test: host_chr \d+", f or 1e9)
+    talk = L.all(0, r"npc_talk: local line: talk \d+ ", back or 1e9)
+    v.step(t + " the NPC talks again (its lines play)", len(talk) >= 1, "%d line(s)" % len(talk))
+    if f:
+        none_of(v, L, t + " the hostile state never comes back", r"test: flags \d+=1", f, 1e9, (0, 1))
+    check_common(v, L, t)
 
 
 # Phase rr (rot080, Iosefka CL-0123fb, ~6 min, 2 players, group `rot_recovery`): ERSC parity C4, the sixth rot kind
@@ -9041,6 +9645,47 @@ def check_sgb4(v, L, name="sgb4", give=True):
     check_common(v, L, name)
 
 
+# Phase sgb5 (shop083, NW-2ed6d82, group `badge_own`, 2 players, ~4 min): the player report "a guest cannot buy from the
+# Messenger shops although it owns the badges". The guest's own save holds the Saw (4110) and Sword (4114) Hunter Badges
+# with their rows 12101000 / 12101004 open; the HOST has neither the badges nor the rows (taken away after the world is
+# up, the shop repair / badge guard then close its rows). In the host's Dream the guest's overlay must show ITS rows
+# (1) and the host's world and save must stay without them; the guest walks to the Bath Messenger, opens Purchase
+# (screenshots sgb5shop) and the stock of both badges has to be there.
+SGB5_UNTIL = r"1:test: levelup: keys done"
+
+
+def phase_sgb5(only):
+    keys = os.environ.get("BB_SG_KEYS", "right,right,right," + ",".join(["down"] * 8))
+    watch = "log_flag=12101000/12101004"
+    return dict(
+        name="sgb5", seconds=300, count=2, headless=0, prep=prep_sgb4,
+        env=["BB_PARTY_START=immediate"],
+        ienv=["0:BB_PARTY_DIRECTOR_TEST=god,goods=4110:0,goods=4114:0," + watch,
+              "0:BB_PARTY_PROGRESS_TEST_CLEAR=12101000,12101004",
+              "1:BB_PARTY_DIRECTOR_TEST=god," + watch,
+              "1:BB_PARTY_GUESTSVC_TEST=guesttalk=210691;open=15000140;keys=" + keys + ";hsdelay=25"],
+        watch=["--watch", r"1:.*levelup: key down=sgb5shop@0.3,2", "--watch", r"levelup: keys done=sgb5shopend@0.3"],
+        crash=[], until=[SGB5_UNTIL], until_hold=6,
+    )
+
+
+def check_sgb5(v, L):
+    j = need(v, L, "sgb5 join: the guest is in", 0, r"cooperators 0 -> 1")
+    need(v, L, "sgb5 the guest is summoned in the host's world", 1, r"load mode 1", j or 0)
+    need(v, L, "sgb5 fixture: the host's Saw Hunter Badge taken away", 0, r"test: goods 4110 x1 -> x0")
+    need(v, L, "sgb5 fixture: the host's Sword Hunter Badge taken away", 0, r"test: goods 4114 x1 -> x0")
+    for f in (12101000, 12101004):
+        # the guest's overlay reads ITS row (own badge + own flag) while summoned in the host's world
+        g = L.find(1, r"test: flags.*%d=1" % f, j or 0)
+        bad = L.find(1, r"test: flags.*%d=0" % f, g[0] if g else 1e9)
+        v.step("sgb5 guest: row %d open in the host's world and stays open" % f, g and not bad,
+               bad[1][:160] if bad else ("open" if g else "never read 1"))
+        bad = L.find(0, r"test: flags.*%d=1" % f, (L.find(0, r"test: goods 4114 x1 -> x0") or (0.0,))[0])
+        v.step("sgb5 host: row %d is not opened by the guest's badge" % f, not bad, bad[1][:160] if bad else "")
+    need(v, L, "sgb5 the guest opened the Bath Messenger's Purchase list", 1, r"levelup: keys done")
+    check_common(v, L, "sgb5")
+
+
 # Phase csh (0.7.6 chaliceshop, group `chalice_shop`, 2 players, ~5 min): the Bath Messenger of a host's Chalice
 # Dungeon (t290300) sells the Sinister Root Chalices (ShopLineupParam rows 5N0011..5N0015) gated by the dungeon's
 # own feature flags 92905385..89 (case flag 92905300 + DungeonFeatureParam.eventflagId; the Isz Chalice 6539 sets
@@ -10280,26 +10925,26 @@ def check_ivf(v, L):
 
 
 PHASES = {**{n: (lambda only, n=n: phase_jn(only, n)) for n in JN_PHASES}, "ivc": phase_ivc, "ivc3": phase_ivc3, "ivc3n": lambda only: phase_ivc3(only, "ivc3n", "dsl"), "ivc3m": lambda only: phase_ivc3(only, "ivc3m", "mobile"), "ivf": phase_ivf, "ojla": phase_ojla, "iv2": phase_iv2, "ivr": phase_ivr, "ivm": lambda only: phase_iv2(only, "ivm", 1), "ivp": phase_ivp, "iv": phase_iv, "ivn": lambda only: phase_iv(only, "ivn", "dsl"), "ivx": phase_ivx, "ivl": phase_ivl, "ojl": phase_ojl, "ah": phase_ah, "pc": phase_pc, "vm": phase_vm, "yj": phase_yj, "yjc": phase_yjc, "llp": phase_llp, "s1": phase_s1, "sh": phase_sh, "gg": phase_gg, "s2": phase_s2, "rules": phase_rules, "ss": phase_ss, "sc": phase_sc, "summonfail": phase_summonfail,
-          "s3": phase_s3, "sk": phase_sk, "lg": phase_lg, "lv": phase_lv, "ga": phase_ga, "gl": phase_gl, "lf": phase_lf, "lfx": phase_lfx, "lfa": phase_lfa, "lfw": phase_lfw, "lfwc": phase_lfwc, "lfws": phase_lfws, "lfwcs": phase_lfwcs, "lfwf": phase_lfwf, "lfwcf": phase_lfwcf, "lfwbs": phase_lfwbs, "lfwcbs": phase_lfwcbs, "lu": phase_lu, "mk": phase_mk, "kd": phase_kd, "amy": phase_amy, "pr": phase_pr, "kg": phase_kg, "fdr": phase_fdr, "kw": phase_kw, "fl": phase_fl, "fd": phase_fd, "fdj": phase_fdj, "cd": phase_cd, "iw": phase_iw, "iwn": phase_iwn, "an": phase_an, "anl": phase_anl, "ld": phase_ld, "cl": phase_cl, "cy": phase_cy, "cyn": lambda only: phase_cy(only, "cyn", True), "clg": phase_clg, "clw": phase_clw, "cla": phase_cla, "caa": phase_caa, "cam": phase_cam, "camo": lambda only: phase_cam(only, "offline"), "camh": phase_camh, "cas": phase_cas, "cpr": phase_cpr, "chc": phase_chc, "chn": lambda only: phase_chc(only, "chn", True), "chw": phase_chw, "cpa": phase_cpa, "cae": phase_cae, "cao": phase_cao, "cag": phase_cag, "cage": lambda only: phase_cag(only, True), "cgt": phase_cgt, "cgp": phase_cgp, "cgu": phase_cgu, "cab": phase_cab, "caq": phase_caq, "caw": phase_caw, "el": phase_el, "lt": phase_lt, "bf": phase_bf, "bv": phase_bv, "bw": phase_bw, "ch": phase_ch, "md": phase_md, "mds": phase_mds, "svl": phase_svl, "lfd": phase_lfd, "rh": phase_rh, "rs": phase_rs, "fw": phase_fw, "fwg": phase_fwg, "fwb": phase_fwb, "fwe": phase_fwe, "fh": phase_fh, "lp": phase_lp, "gd": phase_gd, "gh": phase_gh, "gm": phase_gm, "gr": phase_gr, "gr2": phase_gr2, "gr3": phase_gr3, "gr4": phase_gr4, "mp": phase_mp, "mpg": phase_mpg, "mph": phase_mph, "mm": phase_mm, "mmn": lambda only: phase_mm(only, "mmn", "dsl"), "gro": lambda only: phase_gr(only, "gro", False), "gr2o": lambda only: phase_gr2(only, "gr2o", False), "gr3o": lambda only: phase_gr3(only, "gr3o", False), "gr4o": lambda only: phase_gr4(only, "gr4o", False), "jl": phase_jl, "ml": phase_ml, "mg": phase_mg, "ll": phase_ll, "hlq": phase_hlq, "bq": phase_bq, "hlr": phase_hlr, "hs": phase_hs, "ngj": phase_ngj, "nl": phase_nl, "ff": phase_ff, "lk": phase_lk, "lkc": phase_lkc, "rt": phase_rt, "br": phase_br, "rf": phase_rf, "rj": phase_rj, "em": phase_em, "emf": phase_emf, "bd": phase_bd, "bdo": phase_bdo, "sm": phase_sm, "ef": phase_ef, "ngp": phase_ngp, "mb": phase_mb, "gb": phase_gb, "mbs": phase_mbs, "gbs": phase_gbs, "da": phase_da, "cv": phase_cv, "cvs": phase_cvs, "cvo": lambda only: phase_cvs(only, False), "cvr": phase_cvr, "cvm": phase_cvm, "cvc": phase_cvc, "cva": phase_cva, "cvf": phase_cvf, "cvk": phase_cvk, "cvt": phase_cvt, "cvl": phase_cvl, "cvh": lambda only: phase_cvt(only, "host"), "ie": phase_ie, "il": phase_il, "rw": phase_rw, "rwe": phase_rwe, "rwt": phase_rwt, "gag": phase_gag, "h5": phase_h5, "gv": phase_gv, "gvg": phase_gvg, "gvr": phase_gvr, "gvl": phase_gvl, "gvn": lambda only: phase_gv(only, "gvn", "dsl"), "gvm": phase_gvm, "gvs": phase_gvs, "gvt": phase_gvt, "gvw": phase_gvw, "gvwn": lambda only: phase_gvw(only, "gvwn", "dsl"), "gva": phase_gva, "rwl": phase_rwl, "tv": phase_tv, "nf": phase_nf, "nfa": phase_nfa, "nfe": phase_nfe, "nfw": phase_nfw, "nfn": lambda only: phase_nfh(only, "nfn"), "nfr": lambda only: phase_nfh(only, "nfr"), "nfv": lambda only: phase_nfh(only, "nfv"), "nfd": lambda only: phase_nfh(only, "nfd"), "nfb": phase_nfb, "nfh": lambda only: phase_nfb(only, "nfh"), "nfhk": lambda only: phase_nfb(only, "nfhk"), "nfn2": lambda only: phase_nfh(only, "nfn2"), "nfnk": lambda only: phase_nfh(only, "nfnk"), "nfn2k": lambda only: phase_nfh(only, "nfn2k"), "nfrk": lambda only: phase_nfh(only, "nfrk"), "npi": phase_npi, "npa": phase_npa, "npd": phase_npd, "pvd": phase_pvd, "pvh": phase_pvh, "pvn": phase_pvn, "npf": phase_npf, "eh": phase_eh, "bl": phase_bl, "mw": phase_mw, "px": phase_px, "pxg": lambda only: phase_px(only, True), "sj": phase_sj, "ou": phase_ou, "stg": phase_stg, "gdr": phase_gdr, "gdrd": lambda only: phase_gdr(only, "gdrd", "dsl"), "gdrb": lambda only: phase_gdr(only, "gdrb", "bad"), "gdrf": lambda only: phase_gdr(only, "gdrf", None, False), "mesh": phase_mesh, "oum": lambda only: phase_ou(only, "oum", VPN_MTU_SIM), "meshm": lambda only: phase_mesh(only, "meshm", VPN_MTU_SIM), "fp": phase_fp, "fp5": phase_fp5, "fpi5": phase_fpi5, "fp5x": lambda only: phase_fp5(only, "fp5x", True), "fpi5x": lambda only: phase_fpi5(only, "fpi5x", True), "fp6": lambda only: phase_fp5(only, "fp6", True, 5), "fp6j": phase_fp6j, "fp6k": lambda only: phase_fp6j(only, "fp6k", 5), "fpi6": lambda only: phase_fpi5(only, "fpi6", True, 4), "oj": phase_oj, "lo": phase_lo, "po": phase_po, "pos": phase_pos, "sg": phase_sg, "sg2": phase_sg2, "sgb": phase_sgb, "sgb2": phase_sgb2, "sgb3": phase_sgb3, "sgb4": phase_sgb4, "sgb4n": lambda only: phase_sgb4(only, "sgb4n", False), "sgp": phase_sgp, "csh": phase_csh, "csh2": phase_csh2, "csh3": phase_csh3, "cis": phase_cis, "cim": phase_cim, "ba": phase_ba, "bh": phase_bh, "bk": phase_bk, "hg": phase_hg, "bg": phase_bg, "lr": phase_lr, "lrg": phase_lrg, "mi": phase_mi, "mig": lambda only: phase_mi(only, "mig", True), "lw": phase_lw, "lwf": phase_lwf, "amp": phase_amp, "la": phase_la, "lb": phase_lb, "lc": phase_lc, "scb": phase_scb, "rr": phase_rr}
+          "s3": phase_s3, "sk": phase_sk, "nk": phase_nk, "nko": lambda only: phase_nk(only, "nko", False), "lg": phase_lg, "lv": phase_lv, "ga": phase_ga, "gl": phase_gl, "lf": phase_lf, "lfx": phase_lfx, "lfa": phase_lfa, "lfw": phase_lfw, "lfwc": phase_lfwc, "lfws": phase_lfws, "lfwcs": phase_lfwcs, "lfwf": phase_lfwf, "lfwcf": phase_lfwcf, "lfwbs": phase_lfwbs, "lfwcbs": phase_lfwcbs, "lu": phase_lu, "gxe": phase_gxe, "mk": phase_mk, "kd": phase_kd, "amy": phase_amy, "pr": phase_pr, "kg": phase_kg, "fdr": phase_fdr, "kw": phase_kw, "fl": phase_fl, "fd": phase_fd, "fdj": phase_fdj, "cd": phase_cd, "iw": phase_iw, "iwn": phase_iwn, "an": phase_an, "anl": phase_anl, "ld": phase_ld, "cl": phase_cl, "cy": phase_cy, "cyn": lambda only: phase_cy(only, "cyn", True), "clg": phase_clg, "clw": phase_clw, "cla": phase_cla, "caa": phase_caa, "cam": phase_cam, "camo": lambda only: phase_cam(only, "offline"), "camh": phase_camh, "cas": phase_cas, "cpr": phase_cpr, "chc": phase_chc, "chn": lambda only: phase_chc(only, "chn", True), "chw": phase_chw, "cpa": phase_cpa, "cae": phase_cae, "cao": phase_cao, "cag": phase_cag, "cage": lambda only: phase_cag(only, True), "cgt": phase_cgt, "cgp": phase_cgp, "cgu": phase_cgu, "cab": phase_cab, "caq": phase_caq, "caw": phase_caw, "el": phase_el, "lt": phase_lt, "bf": phase_bf, "bv": phase_bv, "bw": phase_bw, "ch": phase_ch, "md": phase_md, "mds": phase_mds, "svl": phase_svl, "lfd": phase_lfd, "rh": phase_rh, "rs": phase_rs, "fw": phase_fw, "fwg": phase_fwg, "fwb": phase_fwb, "fwe": phase_fwe, "fh": phase_fh, "lp": phase_lp, "gd": phase_gd, "gh": phase_gh, "gm": phase_gm, "gr": phase_gr, "gr2": phase_gr2, "gr3": phase_gr3, "gr4": phase_gr4, "mp": phase_mp, "mpg": phase_mpg, "mph": phase_mph, "mm": phase_mm, "mmn": lambda only: phase_mm(only, "mmn", "dsl"), "gro": lambda only: phase_gr(only, "gro", False), "gr2o": lambda only: phase_gr2(only, "gr2o", False), "gr3o": lambda only: phase_gr3(only, "gr3o", False), "gr4o": lambda only: phase_gr4(only, "gr4o", False), "jl": phase_jl, "ml": phase_ml, "mg": phase_mg, "ll": phase_ll, "hlq": phase_hlq, "bq": phase_bq, "hlr": phase_hlr, "hs": phase_hs, "ngj": phase_ngj, "nl": phase_nl, "ff": phase_ff, "lk": phase_lk, "lkc": phase_lkc, "rt": phase_rt, "br": phase_br, "rf": phase_rf, "rj": phase_rj, "em": phase_em, "emf": phase_emf, "bd": phase_bd, "bdo": phase_bdo, "sm": phase_sm, "ms": phase_ms, "ef": phase_ef, "ngp": phase_ngp, "mb": phase_mb, "gb": phase_gb, "mbs": phase_mbs, "gbs": phase_gbs, "da": phase_da, "cv": phase_cv, "cvs": phase_cvs, "cvo": lambda only: phase_cvs(only, False), "cvr": phase_cvr, "cvm": phase_cvm, "cvc": phase_cvc, "cva": phase_cva, "cvf": phase_cvf, "cvk": phase_cvk, "cvt": phase_cvt, "cvl": phase_cvl, "cvh": lambda only: phase_cvt(only, "host"), "ie": phase_ie, "il": phase_il, "rw": phase_rw, "rwe": phase_rwe, "rwt": phase_rwt, "gag": phase_gag, "h5": phase_h5, "gv": phase_gv, "gvg": phase_gvg, "gvr": phase_gvr, "gvl": phase_gvl, "gvn": lambda only: phase_gv(only, "gvn", "dsl"), "gvm": phase_gvm, "gvs": phase_gvs, "gvt": phase_gvt, "gvw": phase_gvw, "gvwn": lambda only: phase_gvw(only, "gvwn", "dsl"), "gva": phase_gva, "rwl": phase_rwl, "tv": phase_tv, "nf": phase_nf, "nfa": phase_nfa, "nfe": phase_nfe, "nfw": phase_nfw, "nfn": lambda only: phase_nfh(only, "nfn"), "nfr": lambda only: phase_nfh(only, "nfr"), "nfv": lambda only: phase_nfh(only, "nfv"), "nfd": lambda only: phase_nfh(only, "nfd"), "nfb": phase_nfb, "nfh": lambda only: phase_nfb(only, "nfh"), "nfhk": lambda only: phase_nfb(only, "nfhk"), "nfn2": lambda only: phase_nfh(only, "nfn2"), "nfnk": lambda only: phase_nfh(only, "nfnk"), "nfn2k": lambda only: phase_nfh(only, "nfn2k"), "nfrk": lambda only: phase_nfh(only, "nfrk"), "npi": phase_npi, "npa": phase_npa, "npd": phase_npd, "pvd": phase_pvd, "pvh": phase_pvh, "pvn": phase_pvn, "npf": phase_npf, "eh": phase_eh, "bl": phase_bl, "mw": phase_mw, "wn": phase_wn, "wnl": lambda only: phase_wn(only, "wnl", "latefx"), "mbd": phase_mbd, "mbl": lambda only: phase_mbd(only, "mbl", True), "px": phase_px, "pxg": lambda only: phase_px(only, True), "sj": phase_sj, "ou": phase_ou, "stg": phase_stg, "gdr": phase_gdr, "gdrd": lambda only: phase_gdr(only, "gdrd", "dsl"), "gdrb": lambda only: phase_gdr(only, "gdrb", "bad"), "gdrf": lambda only: phase_gdr(only, "gdrf", None, False), "mesh": phase_mesh, "oum": lambda only: phase_ou(only, "oum", VPN_MTU_SIM), "meshm": lambda only: phase_mesh(only, "meshm", VPN_MTU_SIM), "fp": phase_fp, "fp5": phase_fp5, "fpi5": phase_fpi5, "fp5x": lambda only: phase_fp5(only, "fp5x", True), "fpi5x": lambda only: phase_fpi5(only, "fpi5x", True), "fp6": lambda only: phase_fp5(only, "fp6", True, 5), "fp6j": phase_fp6j, "fp6k": lambda only: phase_fp6j(only, "fp6k", 5), "fpi6": lambda only: phase_fpi5(only, "fpi6", True, 4), "oj": phase_oj, "lo": phase_lo, "po": phase_po, "pos": phase_pos, "sg": phase_sg, "sg2": phase_sg2, "sgb": phase_sgb, "sgb2": phase_sgb2, "sgb3": phase_sgb3, "sgb4": phase_sgb4, "sgb4n": lambda only: phase_sgb4(only, "sgb4n", False), "sgb4k": lambda only: phase_sgb4(only, "sgb4k"), "sgb5": phase_sgb5, "sgp": phase_sgp, "csh": phase_csh, "csh2": phase_csh2, "csh3": phase_csh3, "cis": phase_cis, "cim": phase_cim, "ba": phase_ba, "bh": phase_bh, "bk": phase_bk, "hg": phase_hg, "bg": phase_bg, "lr": phase_lr, "lrg": phase_lrg, "mi": phase_mi, "mig": lambda only: phase_mi(only, "mig", True), "lw": phase_lw, "lwf": phase_lwf, "lwp": phase_lwp, "amp": phase_amp, "la": phase_la, "lb": phase_lb, "lc": phase_lc, "scb": phase_scb, "rr": phase_rr, "sqt": phase_sqt, "ab": phase_ab}
 # --only groups (a smaller run for repeat cycles): the phase each needs and the verdict rows it keeps
 GROUPS = {"invade_race": "ivr", "join_stagger": ",".join(JN_PHASES), "join_stagger_sim": "jn2d,jn3d", "invade_cross": "ivc", "invade_cross3": "ivc3,ivc3n,ivc3m", "invade_fallback": "ivf", "open_level_any": "ojla", "invade_two": "iv2,ivm", "invade_place": "ivp", "invade": "iv", "invade_sim": "ivn", "invade_refuse": "ivx", "invade_level": "ivl", "open_level": "ojl", "auto_hud": "ah", "party_chat": "pc", "version_options": "vm", "yahargul_join": "yj", "yahargul_join_other": "yjc", "lecture_lamp_party": "llp", "join": "s1", "leave": "s1", "death": "s1", "travel": "s1", "boss": "s1", "host_death": "s1",
           "wipe": "s1", "wipe_late": "s1", "kill": "s2", "arena": "s2", "itembox": "s2", "rejoin_kill": "s2", "c6": "s2", "host_crash": "s2",
-          "host_leave": "s2", "keyitems": "s2", "rules": "rules", "splitscreen": "ss", "stay_home": "sh", "guest_gather": "gg", "savecopy": "sc", "summonfail": "summonfail",
-          "host_revive": "s3", "streamkill": "sk", "load_gap": "lg", "leave_gap": "lv", "gather": "ga", "gather_ground": "gl", "lifts": "lf", "lifts2": "lfx", "lift_apart": "lfa", "lift_walk": "lfw,lfwc", "lift_walk_far": "lfwf,lfwcf", "lift_walk_slow": "lfws,lfwcs,lfwbs,lfwcbs", "lift_down": "lu", "ladder": "lf,ld", "mark": "mk", "kidnap": "kd,kg", "drop_far": "fdr", "story_warp": "kw", "fall": "fl", "fall_deep": "fd,fdj", "host_fall_lamp": "cd", "amygdala": "amy", "prologue_refusal": "pr", "cainhurst_scene": "iw,iwn", "cainhurst_annalise": "an,anl", "chalamp": "cl", "chalice_layers": "cy,cyn", "chalice_guest": "clg", "chalice_progress": "cpr", "chalice_curse": "chc,chn,chw", "chalice_altar": "cpa", "chalice_enter": "cae,cao", "chalice_altar_guest": "cag", "chalice_altar_guest_full": "cage", "chalice_boss": "cab", "chalice_queen": "caq,caw", "chalice_wipe": "clw", "chalice_alias": "cla,caa,cam,camo,camh,cas", "elevator": "el", "lifts_together": "lt", "fight_load": "bf", "cainhurst_lift": "ch", "cainhurst_maid": "md", "cloth_stall": "mds", "save_load": "svl", "live_fps_death": "lfd", "research_lift": "rh", "research_solo": "rs", "forbidden_lift": "fw", "forbidden_lift_guest": "fwg", "forbidden_lift_both": "fwb", "forbidden_lift_edge": "fwe", "hemwick_lift": "fh", "lamps": "lp", "guest_dream": "gd", "guest_dream_host": "gh", "guest_lamp": "gm", "guest_rest": "gr,gr2,gr3,gr4", "atlas": "mp,mpg,mph", "map_marks": "mm,mmn", "map_marks": "mm,mmn", "guest_rest_off": "gro,gr2o,gr3o,gr4o", "join_lamp": "jl", "mensis_lamp": "ml", "mensis_lamp_guest": "mg", "lecture_lamp": "ll", "host_lamp": "hlq", "boss_lamp": "bq", "host_lamp_repair": "hlr", "boss_lamp": "bq", "headstone_split": "hs", "ngplus_rejoin": "ngj", "npc_lamp": "nl", "frontier_fall": "ff", "lunarium_key": "lk,lkc",
+          "host_leave": "s2", "keyitems": "s2", "rules": "rules", "sysmenu": "sysmenu", "splitscreen": "ss", "stay_home": "sh", "guest_gather": "gg", "savecopy": "sc", "summonfail": "summonfail",
+          "host_revive": "s3", "streamkill": "sk", "kill_npc": "nk,nko", "load_gap": "lg", "parallel_follow": "pf0,pf1,pf1n,lbpf", "settled_drop": "pf0,sd1", "load_beside": "pf0,lb1,lb1w,lbpf", "quick_rejoin": "qr0,qr1", "seam": "pf0,pf1,sd1,lb1,pfsd,pf1n,lb1w,lbpf,qr0,qr1", "leave_gap": "lv", "nw_direct": "nd1,nd2,nd3,nd4,nd5", "gather": "ga", "gather_ground": "gl", "lifts": "lf", "lifts2": "lfx", "lift_apart": "lfa", "lift_walk": "lfw,lfwc", "lift_walk_far": "lfwf,lfwcf", "lift_walk_slow": "lfws,lfwcs,lfwbs,lfwcbs", "lift_down": "lu", "gx_ebrietas": "gxe", "ladder": "lf,ld", "mark": "mk", "kidnap": "kd,kg", "drop_far": "fdr", "story_warp": "kw", "fall": "fl", "fall_deep": "fd,fdj", "host_fall_lamp": "cd", "amygdala": "amy", "prologue_refusal": "pr", "cainhurst_scene": "iw,iwn", "cainhurst_annalise": "an,anl", "chalamp": "cl", "chalice_layers": "cy,cyn", "chalice_guest": "clg", "chalice_progress": "cpr", "chalice_curse": "chc,chn,chw", "chalice_altar": "cpa", "chalice_enter": "cae,cao", "chalice_altar_guest": "cag", "chalice_altar_guest_full": "cage", "chalice_boss": "cab", "chalice_queen": "caq,caw", "chalice_wipe": "clw", "chalice_alias": "cla,caa,cam,camo,camh,cas,crg", "elevator": "el", "lifts_together": "lt", "fight_load": "bf", "cainhurst_lift": "ch", "cainhurst_maid": "md", "cloth_stall": "mds", "save_load": "svl", "live_fps_death": "lfd", "research_lift": "rh", "research_solo": "rs", "forbidden_lift": "fw", "forbidden_lift_guest": "fwg", "forbidden_lift_both": "fwb", "forbidden_lift_edge": "fwe", "hemwick_lift": "fh", "lamps": "lp", "guest_dream": "gd", "guest_dream_host": "gh", "guest_lamp": "gm", "guest_rest": "gr,gr2,gr3,gr4", "atlas": "mp,mpg,mph", "map_marks": "mm,mmn", "map_marks": "mm,mmn", "guest_rest_off": "gro,gr2o,gr3o,gr4o", "join_lamp": "jl", "mensis_lamp": "ml", "mensis_lamp_guest": "mg", "lecture_lamp": "ll", "host_lamp": "hlq", "boss_lamp": "bq", "host_lamp_repair": "hlr", "boss_lamp": "bq", "headstone_split": "hs", "headstone_dlc": "hsd", "ngplus_rejoin": "ngj", "npc_lamp": "nl", "frontier_fall": "ff", "lunarium_key": "lk,lkc",
 
-          "rot": "rt", "boss_rooms": "br", "rom_fog": "rf", "rom_jump": "rj", "emissary": "em", "emissary_first": "emf", "boss_drops": "bd", "boss_drops_off": "bdo", "scene_mirror": "sm", "ending_flow": "ef", "ngplus_ending": "ngp", "moon_music": "mb", "gehrman_music": "gb", "moon_music_stop": "mbs", "gehrman_music_stop": "gbs", "dream_apart": "da", "covenant": "cv",
-          "valtr_rune": "cv", "covenant_talk": "cvt,cvh", "covenant_seq": "cvs,cvo", "covenant_runes": "cvr", "covenant_measure": "cvm", "covenant_chalice": "cvc", "covenant_annalise": "cva", "covenant_alfred": "cvf", "covenant_kneel": "cvk", "covenant_staff": "cvl", "items_every": "ie", "items_leak": "il", "reward_guest_kill": "rw", "reward_eye": "rwe", "reward_treasure": "rwt", "guest_gates": "gag", "look_sync": "h5", "give_items": "gv,gvg", "give_rollback": "gvr,gvl", "give_netsim": "gvn", "give_menu": "gvm,gvs,gvt", "give_gear": "gvw", "give_armor": "gva", "give_gear_netsim": "gvwn", "reward_late": "rwl", "shop_sync": "il", "travel_vote": "tv", "npc_fights": "nf,nfa", "npc_alfred": "nfa", "npc_eileen": "nfe", "npc_alfred_ward": "nfw", "npc_hunter_nightmare": "nfn", "npc_hunter_research": "nfr", "npc_valtr": "nfv", "npc_djura": "nfd", "npc_brador": "nfb", "npc_hamlet": "nfh", "npc_hunter_nightmare2": "nfn2", "npc_guest_kill": "nfnk,nfn2k,nfrk,nfhk", "npc_invader": "npi", "npc_attack": "npa", "npc_doll": "npd", "pvp_revive": "pvd", "pvp_full_hp": "pvh", "pvp_npc": "pvn", "npc_fog": "npf", "echo_hold": "eh", "limbo_leave": "bl", "boss_darkness": "mw", "death_poison": "px,pxg", "seam_rejoin": "sj", "outage_short": "ou", "stranger_port": "stg", "guest_restart": "gdr,gdrd,gdrb,gdrf", "guest_mesh": "mesh", "vpn_mtu": "oum,meshm", "fourp_nat": "fp", "fivep": "fp5", "fivep_invader": "fpi5", "six_stage": "fp5x,fpi5x", "six": "fp6,fpi6", "six_join": "fp6j,fp6k", "open_party": "oj", "lan_only": "lo", "phantom_own": "po", "phantom_save": "pos", "shop_repair": "sg", "shop_repair2": "sg2", "shop_badge": "sgb", "shop_badge_sync": "sgb2", "badge_guard": "sgb3", "badge_gate": "sgb4,sgb4n", "sgive_owner": "sgp", "chalice_shop": "csh,csh2", "chalice_shop3": "csh3", "chalice_insight": "cis", "chalice_madman": "cim", "chalice_glyph": "cgt,cgp,cgu", "boss_ai": "ba", "boss_dead": "bh,bk", "boss_late": "hg", "boss_guest": "bg", "boss_laurence_wipe": "lr", "boss_laurence_guest_first": "lrg", "micolash": "mi", "micolash_guest": "mig", "boss_visible": "bv,bw", "ludwig_wipe": "lw", "ludwig_refight": "lwf", "amelia_phase": "amp", "lone_ai": "la,lc", "scurry_beasts": "scb", "rot_recovery": "rr"}
-GROUP_ROWS = {"map_marks": r"^mmn? ", "invade_race": r"^ivr ", "join_stagger": r"^jn\d[a-d][ :]", "join_stagger_sim": r"^jn\dd[ :]", "invade_cross": r"^ivc ", "invade_cross3": r"^ivc3[nm]? ", "invade_fallback": r"^ivf ", "open_level_any": r"^ojla ", "invade_two": r"^(iv2|ivm) ", "invade_place": r"^ivp ", "invade": r"^iv ", "invade_sim": r"^ivn ", "invade_refuse": r"^ivx ", "invade_level": r"^ivl ", "open_level": r"^ojl ", "auto_hud": r"^ah ", "party_chat": r"^pc ", "version_options": r"^vm ", "yahargul_join": r"^yj ", "yahargul_join_other": r"^yj ", "lecture_lamp_party": r"^ll ", "join": r"^s1 join", "leave": r"s1 (Leave|Rejoin)", "death": r"guest death|bloodstain|revived",
+          "rot": "rt", "boss_rooms": "br", "rom_fog": "rf", "rom_jump": "rj", "emissary": "em", "emissary_first": "emf", "boss_drops": "bd", "boss_drops_off": "bdo", "scene_mirror": "sm", "scene_mode0": "ms", "ending_flow": "ef", "ngplus_ending": "ngp", "moon_music": "mb", "gehrman_music": "gb", "moon_music_stop": "mbs", "gehrman_music_stop": "gbs", "dream_apart": "da", "covenant": "cv",
+          "valtr_rune": "cv", "covenant_talk": "cvt,cvh", "covenant_seq": "cvs,cvo", "covenant_runes": "cvr", "covenant_measure": "cvm", "covenant_chalice": "cvc", "covenant_annalise": "cva", "covenant_alfred": "cvf", "covenant_kneel": "cvk", "covenant_staff": "cvl", "items_every": "ie", "items_leak": "il", "reward_guest_kill": "rw", "reward_eye": "rwe", "reward_treasure": "rwt", "guest_gates": "gag", "look_sync": "h5", "give_items": "gv,gvg", "give_rollback": "gvr,gvl", "give_netsim": "gvn", "give_menu": "gvm,gvs,gvt", "give_gear": "gvw", "give_armor": "gva", "give_gear_netsim": "gvwn", "reward_late": "rwl", "shop_sync": "il", "travel_vote": "tv", "npc_fights": "nf,nfa", "npc_alfred": "nfa", "npc_eileen": "nfe", "npc_alfred_ward": "nfw", "npc_hunter_nightmare": "nfn", "npc_hunter_research": "nfr", "npc_valtr": "nfv", "npc_djura": "nfd", "npc_brador": "nfb", "npc_hamlet": "nfh", "npc_hunter_nightmare2": "nfn2", "npc_guest_kill": "nfnk,nfn2k,nfrk,nfhk", "npc_invader": "npi", "npc_attack": "npa", "npc_doll": "npd", "pvp_revive": "pvd", "pvp_full_hp": "pvh", "pvp_npc": "pvn", "npc_fog": "npf", "echo_hold": "eh", "limbo_leave": "bl", "boss_darkness": "mw", "boss_wetnurse": "wn,wnl", "moon_end_dead": "mbd", "moon_end_late": "mbl", "death_poison": "px,pxg", "seam_rejoin": "sj", "outage_short": "ou", "stranger_port": "stg", "guest_restart": "gdr,gdrd,gdrb,gdrf", "guest_mesh": "mesh", "vpn_mtu": "oum,meshm", "fourp_nat": "fp", "fivep": "fp5", "fivep_invader": "fpi5", "six_stage": "fp5x,fpi5x", "six": "fp6,fpi6", "six_join": "fp6j,fp6k", "open_party": "oj", "lan_only": "lo", "phantom_own": "po", "phantom_save": "pos", "shop_repair": "sg", "shop_repair2": "sg2", "shop_badge": "sgb", "shop_badge_sync": "sgb2", "badge_guard": "sgb3", "badge_gate": "sgb4,sgb4n,sgb4k", "badge_own": "sgb5", "log_ips": "ipm,ipmr", "sgive_owner": "sgp", "chalice_shop": "csh,csh2", "chalice_shop3": "csh3", "chalice_insight": "cis", "chalice_madman": "cim", "chalice_glyph": "cgt,cgp,cgu,cdt,cdh,cdl", "boss_ai": "ba", "boss_dead": "bh,bk", "boss_late": "hg", "boss_guest": "bg", "boss_laurence_wipe": "lr", "boss_music_action": "lm", "boss_host_dead_passive": "hdp", "boss_host_dead_rebuilt": "hdr", "boss_laurence_guest_first": "lrg", "micolash": "mi", "micolash_guest": "mig", "boss_visible": "bv,bw", "ludwig_wipe": "lw", "ludwig_refight": "lwf", "ludwig_phase2": "lwp", "amelia_phase": "amp", "lone_ai": "la,lb,lc", "scurry_beasts": "scb", "rot_recovery": "rr", "save_quit": "sqt", "absolution": "ab"}
+GROUP_ROWS = {"guest_rest": r"^gr\d? ", "guest_rest_off": r"^gr\d?o ", "boss_lamp": r"^bq ", "atlas": r"^mp[gh]? ", "give_gear": r"^gvw ", "give_armor": r"^gva ", "give_gear_netsim": r"^gvwn ", "map_marks": r"^mmn? ", "invade_race": r"^ivr ", "join_stagger": r"^jn\d[a-d][ :]", "join_stagger_sim": r"^jn\dd[ :]", "invade_cross": r"^ivc ", "invade_cross3": r"^ivc3[nm]? ", "invade_fallback": r"^ivf ", "open_level_any": r"^ojla ", "invade_two": r"^(iv2|ivm) ", "invade_place": r"^ivp ", "invade": r"^iv ", "invade_sim": r"^ivn ", "invade_refuse": r"^ivx ", "invade_level": r"^ivl ", "open_level": r"^ojl ", "auto_hud": r"^ah ", "party_chat": r"^pc ", "version_options": r"^vm ", "yahargul_join": r"^yj ", "yahargul_join_other": r"^yj ", "lecture_lamp_party": r"^ll ", "join": r"^s1 join", "leave": r"s1 (Leave|Rejoin)", "death": r"guest death|bloodstain|revived",
               "travel": r"travel", "boss": r"Gascoigne|intro", "host_death": r"host death|limbo",
               "wipe": r"wipe", "wipe_late": r"late wipe", "kill": r"s2 boss kill|party stays", "arena": r"arena", "itembox": r"item box|reward on the summoned",
               "rejoin_kill": r"s2 (Leave after|Rejoin|no kick)", "c6": r"guest crash",
               "host_crash": r"host crash", "host_leave": r"host Leave", "keyitems": r"key item", "rules": r"^rules", "splitscreen": r"^ss ", "stay_home": r"^sh ", "guest_gather": r"^gg ",
               "savecopy": r"^sc ", "summonfail": r"^summonfail",
-              "host_revive": r"^s3 ", "streamkill": r"^sk ", "load_gap": r"^lg(:| )", "leave_gap": r"^lv(:| )", "gather": r"^ga ", "gather_ground": r"^gl ",
-              "lifts": r"^lf (join|lift|guest's lift|host)", "lifts2": r"^lfx (join|lift|guest's lift|host)", "lift_apart": r"^lfa ", "lift_walk": r"^lfwc? ", "lift_walk_far": r"^lfwc?f ", "lift_walk_slow": r"^lfwc?b?s ", "lift_down": r"^lu ", "ladder": r"^lf (join|ladder)|^ld ", "mark": r"^mk ", "kidnap": r"^k[dg] ", "drop_far": r"^fdr ", "story_warp": r"^kw ", "fall": r"^fl ", "fall_deep": r"^fd ", "host_fall_lamp": r"^cd ", "cainhurst_scene": r"^iwn? ", "cainhurst_annalise": r"^an |^anl ", "chalamp": r"^cl ", "chalice_layers": r"^cyn? ", "chalice_guest": r"^clg ", "chalice_progress": r"^cpr ", "chalice_curse": r"^ch[cw] ", "chalice_altar": r"^cpa ", "chalice_enter": r"^ca[eo] ", "chalice_altar_guest": r"^cag ", "chalice_altar_guest_full": r"^cage ", "chalice_boss": r"^cab ", "chalice_queen": r"^ca[qw] ", "chalice_enter": r"^ca[eo] ", "chalice_altar_guest": r"^cag ", "chalice_altar_guest_full": r"^cage ", "chalice_boss": r"^cab ", "chalice_wipe": r"^clw ", "chalice_alias": r"^(cla|caa|cam|camo|camh|cas) ", "elevator": r"^el ", "lifts_together": r"^lt ", "fight_load": r"^bf ", "cainhurst_lift": r"^ch ", "cainhurst_maid": r"^md ", "cloth_stall": r"^mds ", "save_load": r"^svl ", "live_fps_death": r"^lfd ", "research_lift": r"^rh ", "forbidden_lift": r"^fw ", "forbidden_lift_guest": r"^fwg ", "forbidden_lift_both": r"^fwb ", "forbidden_lift_edge": r"^fwe ", "hemwick_lift": r"^fh ", "research_solo": r"^rs ", "lamps": r"^lp ", "guest_dream": r"^gd ", "guest_dream_host": r"^gh ", "guest_lamp": r"^gm ", "join_lamp": r"^jl ", "mensis_lamp": r"^ml ", "lecture_lamp": r"^ll ", "host_lamp": r"^hlq ", "host_lamp_repair": r"^hlr ", "mensis_lamp_guest": r"^mg ", "headstone_split": r"^hs ", "ngplus_rejoin": r"^ngj ", "amygdala": r"^amy ", "prologue_refusal": r"^pr ", "npc_lamp": r"^nl ", "frontier_fall": r"^ff ", "lunarium_key": r"^lkc? ",
-              "rot": r"^rt ", "boss_rooms": r"^br ", "rom_fog": r"^rf ", "rom_jump": r"^rj ", "emissary": r"^em ", "emissary_first": r"^emf ", "boss_drops": r"^bd ", "boss_drops_off": r"^bdo ", "scene_mirror": r"^sm ", "ending_flow": r"^ef ", "ngplus_ending": r"^ngp ", "moon_music": r"^mb ", "gehrman_music": r"^gb ", "moon_music_stop": r"^mbs ", "gehrman_music_stop": r"^gbs ", "dream_apart": r"^da ",
+              "host_revive": r"^s3 ", "streamkill": r"^sk ", "kill_npc": r"^nk ", "load_gap": r"^lg(:| )", "parallel_follow": r"^(pf[01]n?|lbpf)[: ]", "settled_drop": r"^(pf0|sd1)[: ]", "load_beside": r"^(pf0|lb1w?|lbpf)[: ]", "quick_rejoin": r"^qr[01][: ]", "seam": r"^(pf0|pf1|sd1|lb1|pfsd|pf1n|lb1w|lbpf|qr0|qr1)[: ]", "leave_gap": r"^lv(:| )", "nw_direct": r"^nd[1-5][: ]", "gather": r"^ga ", "gather_ground": r"^gl ",
+              "lifts": r"^lf (join|lift|guest's lift|host)", "lifts2": r"^lfx (join|lift|guest's lift|host)", "lift_apart": r"^lfa ", "lift_walk": r"^lfwc? ", "lift_walk_far": r"^lfwc?f ", "lift_walk_slow": r"^lfwc?b?s ", "lift_down": r"^lu ", "gx_ebrietas": r"^gxe ", "ladder": r"^lf (join|ladder)|^ld ", "mark": r"^mk ", "kidnap": r"^k[dg] ", "drop_far": r"^fdr ", "story_warp": r"^kw ", "fall": r"^fl ", "fall_deep": r"^fd ", "host_fall_lamp": r"^cd ", "cainhurst_scene": r"^iwn? ", "cainhurst_annalise": r"^an |^anl ", "chalamp": r"^cl ", "chalice_layers": r"^cyn? ", "chalice_guest": r"^clg ", "chalice_progress": r"^cpr ", "chalice_curse": r"^ch[cw] ", "chalice_altar": r"^cpa ", "chalice_enter": r"^ca[eo] ", "chalice_altar_guest": r"^cag ", "chalice_altar_guest_full": r"^cage ", "chalice_boss": r"^cab ", "chalice_queen": r"^ca[qw] ", "chalice_enter": r"^ca[eo] ", "chalice_altar_guest": r"^cag ", "chalice_altar_guest_full": r"^cage ", "chalice_boss": r"^cab ", "chalice_wipe": r"^clw ", "chalice_alias": r"^(cla|caa|cam|camo|camh|cas|crg) ", "elevator": r"^el ", "lifts_together": r"^lt ", "fight_load": r"^bf ", "cainhurst_lift": r"^ch ", "cainhurst_maid": r"^md ", "cloth_stall": r"^mds ", "save_load": r"^svl ", "live_fps_death": r"^lfd ", "research_lift": r"^rh ", "forbidden_lift": r"^fw ", "forbidden_lift_guest": r"^fwg ", "forbidden_lift_both": r"^fwb ", "forbidden_lift_edge": r"^fwe ", "hemwick_lift": r"^fh ", "research_solo": r"^rs ", "lamps": r"^lp ", "guest_dream": r"^gd ", "guest_dream_host": r"^gh ", "guest_lamp": r"^gm ", "join_lamp": r"^jl ", "mensis_lamp": r"^ml ", "lecture_lamp": r"^ll ", "host_lamp": r"^hlq ", "host_lamp_repair": r"^hlr ", "mensis_lamp_guest": r"^mg ", "headstone_split": r"^hs ", "headstone_dlc": r"^hsd ", "ngplus_rejoin": r"^ngj ", "amygdala": r"^amy ", "prologue_refusal": r"^pr ", "npc_lamp": r"^nl ", "frontier_fall": r"^ff ", "lunarium_key": r"^lkc? ",
+              "rot": r"^rt ", "boss_rooms": r"^br ", "rom_fog": r"^rf ", "rom_jump": r"^rj ", "emissary": r"^em ", "emissary_first": r"^emf ", "boss_drops": r"^bd ", "boss_drops_off": r"^bdo ", "scene_mirror": r"^sm ", "scene_mode0": r"^ms ", "ending_flow": r"^ef ", "ngplus_ending": r"^ngp ", "moon_music": r"^mb ", "gehrman_music": r"^gb ", "moon_music_stop": r"^mbs ", "gehrman_music_stop": r"^gbs ", "dream_apart": r"^da ",
               "covenant": r"^cv(:| join| host's fixture| rule| covenant| shared| host's save| guest's save)",
-              "valtr_rune": r"^cv(:| join| rule| rune)", "covenant_talk": r"^cv[th] ", "covenant_seq": r"^cv[so] ", "covenant_runes": r"^cvr ", "covenant_measure": r"^cvm ", "covenant_chalice": r"^cvc ", "covenant_annalise": r"^cva ", "covenant_alfred": r"^cvf ", "covenant_kneel": r"^cvk ", "covenant_staff": r"^cvl ", "scurry_beasts": r"^scb ", "items_every": r"^ie ", "items_leak": r"^il ", "reward_guest_kill": r"^rw ", "reward_eye": r"^rwe ", "reward_treasure": r"^rwt ", "guest_gates": r"^gag ", "look_sync": r"^h5 ", "rot_recovery": r"^rr ", "give_items": r"^gv[g]? ", "give_rollback": r"^gv[rl] ", "give_netsim": r"^gvn ", "give_menu": r"^gv[ms] ", "give_items": r"^gv[g]? ", "give_rollback": r"^gv[rl] ", "give_netsim": r"^gvn ", "give_menu": r"^gv[ms] ", "give_items": r"^gv[g]? ", "give_rollback": r"^gv[rl] ", "give_netsim": r"^gvn ", "give_menu": r"^gv[ms] ", "reward_late": r"^rwl ", "shop_sync": r"^il (join|sync)", "travel_vote": r"^tv ", "npc_fights": r"^nfa? ", "npc_alfred": r"^nfa ", "npc_attack": r"^npa ", "npc_doll": r"^npd ", "pvp_revive": r"^pvd ", "pvp_full_hp": r"^pvh ", "pvp_npc": r"^pvn ", "npc_fog": r"^npf ", "npc_invader": r"^npi ", "npc_eileen": r"^nfe ", "npc_alfred_ward": r"^nfw ", "npc_hunter_nightmare": r"^nfn ", "npc_hunter_research": r"^nfr ", "npc_valtr": r"^nfv ", "npc_djura": r"^nfd ", "npc_brador": r"^nfb ", "npc_hamlet": r"^nfh ", "npc_hunter_nightmare2": r"^nfn2 ", "npc_guest_kill": r"^(nfnk|nfn2k|nfrk|nfhk) ", "echo_hold": r"^eh ", "limbo_leave": r"^bl ", "boss_darkness": r"^mw ", "death_poison": r"^pxg? ", "seam_rejoin": r"^sj ", "outage_short": r"^ou ", "stranger_port": r"^stg ", "guest_restart": r"^gdr[dbf]? ", "guest_mesh": r"^mesh ", "vpn_mtu": r"^(oum|meshm) ", "fourp_nat": r"^fp ", "fivep": r"^fp5 ", "fivep_invader": r"^fpi5 ", "six_stage": r"^fpi?5x ", "six": r"^fpi?6 ", "six_join": r"^fp6[jk] ", "open_party": r"^oj ", "lan_only": r"^lo ", "phantom_own": r"^po ", "phantom_save": r"^pos ", "shop_repair": r"^sg ", "shop_repair2": r"^sg2 ", "shop_badge": r"^sgb ", "shop_badge_sync": r"^sgb2 ", "badge_guard": r"^sgb3 ", "badge_gate": r"^sgb4n? ", "sgive_owner": r"^sgp ", "chalice_shop": r"^csh2? ", "chalice_shop3": r"^csh3 ", "chalice_insight": r"^cis ", "chalice_madman": r"^cim ", "chalice_glyph": r"^cg[tpu] ", "boss_ai": r"^ba ", "boss_dead": r"^b[hk][ :]", "boss_late": r"^hg ", "boss_guest": r"^bg ", "boss_laurence_wipe": r"^lr ", "boss_laurence_guest_first": r"^lrg ", "micolash": r"^mi ", "micolash_guest": r"^mig ", "boss_visible": r"^bv ", "ludwig_wipe": r"^lw ", "ludwig_refight": r"^lwf ", "amelia_phase": r"^amp ", "lone_ai": r"^la |^lc "}
+              "valtr_rune": r"^cv(:| join| rule| rune)", "covenant_talk": r"^cv[th] ", "covenant_seq": r"^cv[so] ", "covenant_runes": r"^cvr ", "covenant_measure": r"^cvm ", "covenant_chalice": r"^cvc ", "covenant_annalise": r"^cva ", "covenant_alfred": r"^cvf ", "covenant_kneel": r"^cvk ", "covenant_staff": r"^cvl ", "scurry_beasts": r"^scb ", "items_every": r"^ie ", "items_leak": r"^il ", "reward_guest_kill": r"^rw ", "reward_eye": r"^rwe ", "reward_treasure": r"^rwt ", "guest_gates": r"^gag ", "look_sync": r"^h5 ", "rot_recovery": r"^rr ", "save_quit": r"^sqt ", "absolution": r"^ab[ :]", "give_items": r"^gv[g]? ", "give_rollback": r"^gv[rl] ", "give_netsim": r"^gvn ", "give_menu": r"^gv[ms] ", "give_items": r"^gv[g]? ", "give_rollback": r"^gv[rl] ", "give_netsim": r"^gvn ", "give_menu": r"^gv[ms] ", "give_items": r"^gv[g]? ", "give_rollback": r"^gv[rl] ", "give_netsim": r"^gvn ", "give_menu": r"^gv[ms] ", "reward_late": r"^rwl ", "shop_sync": r"^il (join|sync)", "travel_vote": r"^tv ", "npc_fights": r"^nfa? ", "npc_alfred": r"^nfa ", "npc_attack": r"^npa ", "npc_doll": r"^npd ", "pvp_revive": r"^pvd ", "pvp_full_hp": r"^pvh ", "pvp_npc": r"^pvn ", "npc_fog": r"^npf ", "npc_invader": r"^npi ", "npc_eileen": r"^nfe ", "npc_alfred_ward": r"^nfw ", "npc_hunter_nightmare": r"^nfn ", "npc_hunter_research": r"^nfr ", "npc_valtr": r"^nfv ", "npc_djura": r"^nfd ", "npc_brador": r"^nfb ", "npc_hamlet": r"^nfh ", "npc_hunter_nightmare2": r"^nfn2 ", "npc_guest_kill": r"^(nfnk|nfn2k|nfrk|nfhk) ", "echo_hold": r"^eh ", "limbo_leave": r"^bl ", "boss_darkness": r"^mw ", "boss_wetnurse": r"^wn ", "moon_end_dead": r"^mbd ", "moon_end_late": r"^mbl ", "death_poison": r"^pxg? ", "seam_rejoin": r"^sj ", "outage_short": r"^ou ", "stranger_port": r"^stg ", "guest_restart": r"^gdr[dbf]? ", "guest_mesh": r"^mesh ", "vpn_mtu": r"^(oum|meshm) ", "fourp_nat": r"^fp ", "fivep": r"^fp5 ", "fivep_invader": r"^fpi5 ", "six_stage": r"^fpi?5x ", "six": r"^fpi?6 ", "six_join": r"^fp6[jk] ", "open_party": r"^oj ", "lan_only": r"^lo ", "phantom_own": r"^po ", "phantom_save": r"^pos ", "shop_repair": r"^sg ", "shop_repair2": r"^sg2 ", "shop_badge": r"^sgb ", "shop_badge_sync": r"^sgb2 ", "badge_guard": r"^sgb3 ", "badge_gate": r"^sgb4[nk]? ", "badge_own": r"^sgb5 ", "log_ips": r"^ipmr? ", "sgive_owner": r"^sgp ", "chalice_shop": r"^csh2? ", "chalice_shop3": r"^csh3 ", "chalice_insight": r"^cis ", "chalice_madman": r"^cim ", "chalice_glyph": r"^(cg[tpu]|cd[th]) ", "boss_ai": r"^ba ", "boss_dead": r"^b[hk][ :]", "boss_late": r"^hg ", "boss_guest": r"^bg ", "boss_laurence_wipe": r"^lr ", "boss_music_action": r"^lm ", "boss_host_dead_passive": r"^hdp ", "boss_host_dead_rebuilt": r"^hdr ", "boss_laurence_guest_first": r"^lrg ", "micolash": r"^mi ", "micolash_guest": r"^mig ", "boss_visible": r"^bv ", "ludwig_wipe": r"^lw ", "ludwig_refight": r"^lwf ", "ludwig_phase2": r"^lwp ", "amelia_phase": r"^amp ", "lone_ai": r"^la |^lc "}
 
 
 # --only: the log lines that end each group's checks (instances.py --until "I:RX"); a phase with
@@ -10394,6 +11039,8 @@ GROUP_UNTIL = {
     "fight_load": BF_UNTIL,
     "rot": [RT_UNTIL],
     "rot_recovery": [RR_UNTIL],
+    "save_quit": [SQT_UNTIL],
+    "absolution": AB_UNTIL,
     "echo_hold": [EH_UNTIL],
     "boss_rooms": BR_UNTIL,
     "rom_fog": RF_UNTIL,
@@ -10402,6 +11049,7 @@ GROUP_UNTIL = {
     "boss_drops": BD_UNTIL,
     "boss_drops_off": BDO_UNTIL,
     "scene_mirror": [SM_UNTIL],
+    "scene_mode0": [MS_UNTIL],
     "ending_flow": [EF_UNTIL], "ngplus_ending": [NGP_UNTIL],
     "moon_music": [MB_UNTIL],
     "gehrman_music": [GB_UNTIL],
@@ -10429,6 +11077,9 @@ GROUP_UNTIL = {
     "travel_vote": TV_UNTIL,
     "limbo_leave": BL_UNTIL,
     "boss_darkness": MW_UNTIL,
+    "boss_wetnurse": WN_UNTIL,
+    "moon_end_dead": [MBD_UNTIL],
+    "moon_end_late": [MBD_UNTIL],
     "death_poison": PX_UNTIL,
     "death_poison": PX_UNTIL,
     "boss_ai": BA_UNTIL,
@@ -10459,7 +11110,7 @@ GROUP_UNTIL = {
     "shop_repair2": [SG2_UNTIL],
     "shop_badge": SGB_UNTIL,
     "shop_badge_sync": SGB2_UNTIL,
-    "badge_guard": SGB3_UNTIL, "badge_gate": [SGB4_UNTIL],
+    "badge_guard": SGB3_UNTIL, "badge_gate": [SGB4_UNTIL], "badge_own": [SGB5_UNTIL],
     "sgive_owner": [SGP_UNTIL[0]],
     "chalice_shop": [CSH_UNTIL, CSH2_UNTIL],
     "chalice_shop3": [CSH_UNTIL],
@@ -12637,11 +13288,14 @@ def check_chc(v, L, wipe=False):
 
     def rows(i, after=0.0):
         out = []
-        for _t, line in L.all(i, rx, after):
+        for t, line in L.all(i, rx, after):
             m = re.search(rx, line)
             if m and m.group(3).lower().startswith("0x1d") and int(m.group(2)) > 0:
-                out.append(m)
-        return out
+                out.append((t, m))
+        # the dungeon's event script puts the curse on about 2 s after the map loads; the first
+        # samples can predate it, so "at first" is the first sample 4 s or more into the dungeon
+        settled = [m for t, m in out if t >= out[0][0] + 4.0] if out else []
+        return settled or [m for _t, m in out]
 
     h, g = rows(0), rows(1, join or 0)
     v.step("chc host: logged its max HP in the dungeon", bool(h), "%d lines" % len(h))
@@ -14126,13 +14780,12 @@ def check_pr(v, L):
 
 CHECKS = {**{n: (lambda v, L, d, n=n: check_jn(v, L, n)) for n in JN_PHASES}, "ivc": lambda v, L, d: check_ivc(v, L), "ivc3": lambda v, L, d: check_ivc3(v, L), "ivc3n": lambda v, L, d: check_ivc3(v, L, "ivc3n"), "ivc3m": lambda v, L, d: check_ivc3(v, L, "ivc3m"), "ivf": lambda v, L, d: check_ivf(v, L), "ojla": lambda v, L, d: check_ojla(v, L), "iv2": lambda v, L, d: check_iv2(v, L), "ivr": lambda v, L, d: check_ivr(v, L), "ivm": lambda v, L, d: check_ivm(v, L), "ivp": lambda v, L, d: check_ivp(v, L), "iv": lambda v, L, d: check_iv(v, L), "ivn": lambda v, L, d: check_iv(v, L, "ivn"), "ivx": lambda v, L, d: check_ivx(v, L), "ivl": lambda v, L, d: check_ivl(v, L), "ojl": lambda v, L, d: check_ojl(v, L), "ah": check_ah, "pc": check_pc, "vm": check_vm, "yj": check_yj, "yjc": lambda v, L, d: _with_env(YJC_ENV, check_yj, v, L, d), "llp": lambda v, L, d: _with_env(LLP_ENV, check_ll, v, L), "s1": lambda v, L, d: check_s1(v, L), "s2": check_s2, "rules": lambda v, L, d: check_rules(v, L),
           "sc": check_sc, "sh": lambda v, L, d: check_sh(v, L), "gg": lambda v, L, d: check_gg(v, L), "ss": lambda v, L, d: check_ss(v, L), "summonfail": lambda v, L, d: check_summonfail(v, L),
-          "s3": lambda v, L, d: check_s3(v, L), "sk": lambda v, L, d: check_sk(v, L), "lg": lambda v, L, d: check_lg(v, L), "lv": lambda v, L, d: check_lv(v, L),
-          "ga": lambda v, L, d: check_ga(v, L), "gl": lambda v, L, d: check_gl(v, L), "lf": lambda v, L, d: check_lf(v, L), "lfx": lambda v, L, d: check_lf(v, L, 2), "lfa": lambda v, L, d: check_lfa(v, L), "lfw": lambda v, L, d: check_lfw(v, L, "yh", "lfw"), "lfwc": lambda v, L, d: check_lfw(v, L, "ca", "lfwc"), "lfws": lambda v, L, d: check_lfw(v, L, "yh", "lfws"), "lfwcs": lambda v, L, d: check_lfw(v, L, "ca", "lfwcs"), "lfwbs": lambda v, L, d: check_lfw(v, L, "ybs", "lfwbs"), "lfwcbs": lambda v, L, d: check_lfw(v, L, "cbs", "lfwcbs"), "lu": lambda v, L, d: check_lift_down(v, L, "lu"), "lfwf": lambda v, L, d: check_lfw(v, L, "yh", "lfwf"), "lfwcf": lambda v, L, d: check_lfw(v, L, "ca", "lfwcf"), "el": lambda v, L, d: check_el(v, L), "lt": lambda v, L, d: check_lt(v, L), "ch": lambda v, L, d: check_ch(v, L), "md": check_md, "mds": check_mds, "svl": check_svl, "lfd": check_lfd, "rh": lambda v, L, d: check_rh(v, L), "rs": lambda v, L, d: check_rs(v, L), "fw": lambda v, L, d: check_fw(v, L), "fwg": lambda v, L, d: check_fw(v, L, "fwg", (1,)), "fwb": lambda v, L, d: check_fw(v, L, "fwb", (0, 1)), "fwe": lambda v, L, d: check_fw(v, L, "fwe", (0, 1)), "fh": lambda v, L, d: check_fw(v, L, "fh", (0, 1), FH_POS, FH_BUSY, "1", "0x16000000", (-211.25, 542.1), -20.3),
+          "s3": lambda v, L, d: check_s3(v, L), "sk": lambda v, L, d: check_sk(v, L), "nk": lambda v, L, d: check_nk(v, L), "nko": lambda v, L, d: check_nk(v, L, "nko"), "lg": lambda v, L, d: check_lg(v, L), "lv": lambda v, L, d: check_lv(v, L),           "ga": lambda v, L, d: check_ga(v, L), "gl": lambda v, L, d: check_gl(v, L), "lf": lambda v, L, d: check_lf(v, L), "lfx": lambda v, L, d: check_lf(v, L, 2), "lfa": lambda v, L, d: check_lfa(v, L), "lfw": lambda v, L, d: check_lfw(v, L, "yh", "lfw"), "lfwc": lambda v, L, d: check_lfw(v, L, "ca", "lfwc"), "lfws": lambda v, L, d: check_lfw(v, L, "yh", "lfws"), "lfwcs": lambda v, L, d: check_lfw(v, L, "ca", "lfwcs"), "lfwbs": lambda v, L, d: check_lfw(v, L, "ybs", "lfwbs"), "lfwcbs": lambda v, L, d: check_lfw(v, L, "cbs", "lfwcbs"), "lu": lambda v, L, d: check_lift_down(v, L, "lu"), "gxe": lambda v, L, d: check_gxe(v, L), "lfwf": lambda v, L, d: check_lfw(v, L, "yh", "lfwf"), "lfwcf": lambda v, L, d: check_lfw(v, L, "ca", "lfwcf"), "el": lambda v, L, d: check_el(v, L), "lt": lambda v, L, d: check_lt(v, L), "ch": lambda v, L, d: check_ch(v, L), "md": check_md, "mds": check_mds, "svl": check_svl, "lfd": check_lfd, "rh": lambda v, L, d: check_rh(v, L), "rs": lambda v, L, d: check_rs(v, L), "fw": lambda v, L, d: check_fw(v, L), "fwg": lambda v, L, d: check_fw(v, L, "fwg", (1,)), "fwb": lambda v, L, d: check_fw(v, L, "fwb", (0, 1)), "fwe": lambda v, L, d: check_fw(v, L, "fwe", (0, 1)), "fh": lambda v, L, d: check_fw(v, L, "fh", (0, 1), FH_POS, FH_BUSY, "1", "0x16000000", (-211.25, 542.1), -20.3),
           "mk": lambda v, L, d: check_mk(v, L), "kd": lambda v, L, d: check_kd(v, L), "amy": lambda v, L, d: check_amy(v, L), "pr": lambda v, L, d: check_pr(v, L), "kg": lambda v, L, d: check_kg(v, L), "fdr": lambda v, L, d: check_fdr(v, L), "kw": lambda v, L, d: check_kw(v, L),
           "fl": lambda v, L, d: check_fl(v, L), "fd": lambda v, L, d: check_fd(v, L), "fdj": lambda v, L, d: check_fdj(v, L), "cd": lambda v, L, d: check_cd(v, L), "scb": lambda v, L, d: check_scb(v, L), "iw": lambda v, L, d: check_iw(v, L), "iwn": lambda v, L, d: check_iwn(v, L), "an": lambda v, L, d: check_an(v, L), "anl": lambda v, L, d: check_anl(v, L), "ld": lambda v, L, d: check_ld(v, L),
-          "cl": lambda v, L, d: check_cl(v, L), "cy": lambda v, L, d: check_cy(v, L), "cyn": lambda v, L, d: check_cy(v, L, "cyn"), "clg": lambda v, L, d: check_clg(v, L), "cpr": lambda v, L, d: check_cpr(v, L), "chc": lambda v, L, d: check_chc(v, L), "chw": lambda v, L, d: check_chc(v, L, True), "chn": lambda v, L, d: check_chc(v, L), "cpa": lambda v, L, d: check_common(v, L, "cpa"), "cae": lambda v, L, d: check_cae(v, L), "cao": lambda v, L, d: check_cao(v, L), "cag": lambda v, L, d: check_cag(v, L), "cage": lambda v, L, d: check_cag(v, L, True), "cgt": lambda v, L, d: check_cgt(v, L), "cgp": lambda v, L, d: check_cgp(v, L), "cgu": lambda v, L, d: check_cgu(v, L), "cab": lambda v, L, d: check_cab(v, L), "caq": lambda v, L, d: check_common(v, L, "caq"), "caw": lambda v, L, d: check_common(v, L, "caw"), "clw": lambda v, L, d: check_clw(v, L), "cla": lambda v, L, d: check_cla(v, L), "caa": lambda v, L, d: check_caa(v, L), "cam": lambda v, L, d: check_cam(v, L), "camo": lambda v, L, d: check_cam(v, L, "offline"), "camh": lambda v, L, d: check_camh(v, L), "cas": lambda v, L, d: check_cas(v, L), "bf": lambda v, L, d: check_bf(v, L), "lp": check_lp, "gd": check_gd, "gh": lambda v, L, d: check_gh(v, L), "gm": check_gm, "gr": lambda v, L, d: check_gr(v, L), "gr2": lambda v, L, d: check_gr(v, L, 2), "gr3": lambda v, L, d: check_gr(v, L, 3), "gr4": lambda v, L, d: check_gr(v, L, 4), "mp": lambda v, L, d: check_mp(v, L), "mpg": lambda v, L, d: check_mp(v, L, "guest"), "mph": lambda v, L, d: check_mp(v, L, "host"), "mm": lambda v, L, d: check_mm(v, L), "mmn": lambda v, L, d: check_mm(v, L, "mmn"), "gro": lambda v, L, d: check_gr(v, L, 1, "gro"), "gr2o": lambda v, L, d: check_gr(v, L, 2, "gr2o"), "gr3o": lambda v, L, d: check_gr(v, L, 3, "gr3o"), "gr4o": lambda v, L, d: check_gr(v, L, 4, "gr4o"), "jl": check_jl, "ml": lambda v, L, d: check_ml(v, L), "mg": lambda v, L, d: check_mg(v, L), "ll": lambda v, L, d: check_ll(v, L), "hlq": check_hlq, "bq": check_bq, "hlr": check_hlr, "hs": lambda v, L, d: check_hs(v, L), "ngj": lambda v, L, d: check_ngj(v, L), "nl": lambda v, L, d: check_nl(v, L), "ff": lambda v, L, d: check_ff(v, L), "lk": lambda v, L, d: check_lk(v, L), "lkc": lambda v, L, d: check_lkc(v, L), "br": lambda v, L, d: check_br(v, L), "rf": lambda v, L, d: check_rf(v, L), "rj": lambda v, L, d: check_rj(v, L), "em": lambda v, L, d: check_em(v, L), "emf": lambda v, L, d: check_emf(v, L), "bd": lambda v, L, d: check_bd(v, L), "bdo": lambda v, L, d: check_bd(v, L, True), "sm": lambda v, L, d: check_sm(v, L), "ef": lambda v, L, d: check_ef(v, L), "ngp": lambda v, L, d: check_ngp(v, L), "mb": lambda v, L, d: check_mb(v, L), "gb": lambda v, L, d: check_gb(v, L), "mbs": lambda v, L, d: check_mbs(v, L), "gbs": lambda v, L, d: check_gbs(v, L), "da": lambda v, L, d: check_da(v, L), "cv": check_cv, "cvs": check_cvs, "cvo": lambda v, L, d: check_cvs(v, L, d, False), "cvr": check_cvr, "cvc": check_cvc, "cva": check_cva, "cvf": check_cvf, "cvk": check_cvk, "cvl": check_cvl, "cvm": check_cvm, "cvt": check_cvt, "cvh": lambda v, L, d: check_cvt(v, L, d, "host"), "ie": lambda v, L, d: check_ie(v, L), "il": check_il, "rw": lambda v, L, d: check_rw(v, L), "rwe": lambda v, L, d: check_rwe(v, L), "rwt": lambda v, L, d: check_rwt(v, L), "gag": lambda v, L, d: check_gag(v, L), "h5": lambda v, L, d: check_h5(v, L), "rr": lambda v, L, d: check_rr(v, L), "gv": lambda v, L, d: check_gv(v, L), "gvg": lambda v, L, d: check_gvg(v, L), "gvr": lambda v, L, d: check_gvr(v, L), "gvl": lambda v, L, d: check_gvl(v, L), "gvn": lambda v, L, d: check_gv(v, L, "gvn"), "gvm": lambda v, L, d: check_gvm(v, L), "gvs": lambda v, L, d: check_gvs(v, L), "gvt": lambda v, L, d: check_gvt(v, L), "gvw": lambda v, L, d: check_gvw(v, L), "gvwn": lambda v, L, d: check_gvw(v, L, "gvwn"), "gva": lambda v, L, d: check_gva(v, L), "rwl": lambda v, L, d: check_rwl(v, L), "nf": lambda v, L, d: check_nf(v, L), "nfa": lambda v, L, d: check_nfa(v, L), "nfe": lambda v, L, d: check_nfe(v, L), "nfw": lambda v, L, d: check_nfw(v, L), "nfn": lambda v, L, d: check_nfh(v, L, "nfn"), "nfr": lambda v, L, d: check_nfh(v, L, "nfr"), "nfv": lambda v, L, d: check_nfh(v, L, "nfv"), "nfd": lambda v, L, d: check_nfh(v, L, "nfd"), "nfb": lambda v, L, d: check_nfb(v, L), "nfh": lambda v, L, d: check_nfb(v, L, "nfh"), "nfhk": lambda v, L, d: check_nfb(v, L, "nfhk"), "nfn2": lambda v, L, d: check_nfh(v, L, "nfn2"), "nfnk": lambda v, L, d: check_nfh(v, L, "nfnk"), "nfn2k": lambda v, L, d: check_nfh(v, L, "nfn2k"), "nfrk": lambda v, L, d: check_nfh(v, L, "nfrk"), "npi": lambda v, L, d: check_npi(v, L), "npa": lambda v, L, d: check_npa(v, L), "npd": lambda v, L, d: check_npd(v, L), "pvd": lambda v, L, d: check_pvd(v, L), "pvh": lambda v, L, d: check_pvh(v, L), "pvn": lambda v, L, d: check_pvn(v, L), "npf": lambda v, L, d: check_npf(v, L), "sj": lambda v, L, d: check_sj(v, L), "bl": lambda v, L, d: check_bl(v, L), "mw": lambda v, L, d: check_mw(v, L), "px": lambda v, L, d: check_px(v, L), "pxg": lambda v, L, d: check_px(v, L, 1), "ba": lambda v, L, d: check_ba(v, L), "bh": lambda v, L, d: check_bh(v, L), "bk": lambda v, L, d: check_bk(v, L), "hg": lambda v, L, d: check_hg(v, L), "bg": lambda v, L, d: check_bg(v, L), "lr": lambda v, L, d: check_lr(v, L), "lrg": lambda v, L, d: check_lrg(v, L), "mi": lambda v, L, d: check_mi(v, L), "mig": lambda v, L, d: check_mi(v, L, "mig"), "lw": lambda v, L, d: check_lw(v, L), "lwf": lambda v, L, d: check_lwf(v, L), "amp": lambda v, L, d: check_amp(v, L), "amp": lambda v, L, d: check_amp(v, L), "la": lambda v, L, d: check_la(v, L), "lb": lambda v, L, d: check_common(v, L, "lb"), "lc": lambda v, L, d: check_lc(v, L),
+          "cl": lambda v, L, d: check_cl(v, L), "cy": lambda v, L, d: check_cy(v, L), "cyn": lambda v, L, d: check_cy(v, L, "cyn"), "clg": lambda v, L, d: check_clg(v, L), "cpr": lambda v, L, d: check_cpr(v, L), "chc": lambda v, L, d: check_chc(v, L), "chw": lambda v, L, d: check_chc(v, L, True), "chn": lambda v, L, d: check_chc(v, L), "cpa": lambda v, L, d: check_common(v, L, "cpa"), "cae": lambda v, L, d: check_cae(v, L), "cao": lambda v, L, d: check_cao(v, L), "cag": lambda v, L, d: check_cag(v, L), "cage": lambda v, L, d: check_cag(v, L, True), "cgt": lambda v, L, d: check_cgt(v, L), "cgp": lambda v, L, d: check_cgp(v, L), "cgu": lambda v, L, d: check_cgu(v, L), "cab": lambda v, L, d: check_cab(v, L), "caq": lambda v, L, d: check_common(v, L, "caq"), "caw": lambda v, L, d: check_common(v, L, "caw"), "clw": lambda v, L, d: check_clw(v, L), "cla": lambda v, L, d: check_cla(v, L), "caa": lambda v, L, d: check_caa(v, L), "cam": lambda v, L, d: check_cam(v, L), "camo": lambda v, L, d: check_cam(v, L, "offline"), "camh": lambda v, L, d: check_camh(v, L), "cas": lambda v, L, d: check_cas(v, L), "bf": lambda v, L, d: check_bf(v, L), "lp": check_lp, "gd": check_gd, "gh": lambda v, L, d: check_gh(v, L), "gm": check_gm, "gr": lambda v, L, d: check_gr(v, L), "gr2": lambda v, L, d: check_gr(v, L, 2), "gr3": lambda v, L, d: check_gr(v, L, 3), "gr4": lambda v, L, d: check_gr(v, L, 4), "mp": lambda v, L, d: check_mp(v, L), "mpg": lambda v, L, d: check_mp(v, L, "guest"), "mph": lambda v, L, d: check_mp(v, L, "host"), "mm": lambda v, L, d: check_mm(v, L), "mmn": lambda v, L, d: check_mm(v, L, "mmn"), "gro": lambda v, L, d: check_gr(v, L, 1, "gro"), "gr2o": lambda v, L, d: check_gr(v, L, 2, "gr2o"), "gr3o": lambda v, L, d: check_gr(v, L, 3, "gr3o"), "gr4o": lambda v, L, d: check_gr(v, L, 4, "gr4o"), "jl": check_jl, "ml": lambda v, L, d: check_ml(v, L), "mg": lambda v, L, d: check_mg(v, L), "ll": lambda v, L, d: check_ll(v, L), "hlq": check_hlq, "bq": check_bq, "hlr": check_hlr, "hs": lambda v, L, d: check_hs(v, L), "ngj": lambda v, L, d: check_ngj(v, L), "nl": lambda v, L, d: check_nl(v, L), "ff": lambda v, L, d: check_ff(v, L), "lk": lambda v, L, d: check_lk(v, L), "lkc": lambda v, L, d: check_lkc(v, L), "br": lambda v, L, d: check_br(v, L), "rf": lambda v, L, d: check_rf(v, L), "rj": lambda v, L, d: check_rj(v, L), "em": lambda v, L, d: check_em(v, L), "emf": lambda v, L, d: check_emf(v, L), "bd": lambda v, L, d: check_bd(v, L), "bdo": lambda v, L, d: check_bd(v, L, True), "sm": lambda v, L, d: check_sm(v, L), "ms": lambda v, L, d: check_ms(v, L), "ef": lambda v, L, d: check_ef(v, L), "ngp": lambda v, L, d: check_ngp(v, L), "mb": lambda v, L, d: check_mb(v, L), "gb": lambda v, L, d: check_gb(v, L), "mbs": lambda v, L, d: check_mbs(v, L), "gbs": lambda v, L, d: check_gbs(v, L), "da": lambda v, L, d: check_da(v, L), "cv": check_cv, "cvs": check_cvs, "cvo": lambda v, L, d: check_cvs(v, L, d, False), "cvr": check_cvr, "cvc": check_cvc, "cva": check_cva, "cvf": check_cvf, "cvk": check_cvk, "cvl": check_cvl, "cvm": check_cvm, "cvt": check_cvt, "cvh": lambda v, L, d: check_cvt(v, L, d, "host"), "ie": lambda v, L, d: check_ie(v, L), "il": check_il, "rw": lambda v, L, d: check_rw(v, L), "rwe": lambda v, L, d: check_rwe(v, L), "rwt": lambda v, L, d: check_rwt(v, L), "gag": lambda v, L, d: check_gag(v, L), "h5": lambda v, L, d: check_h5(v, L), "rr": lambda v, L, d: check_rr(v, L), "sqt": check_sqt, "ab": lambda v, L, d: check_ab(v, L), "gv": lambda v, L, d: check_gv(v, L), "gvg": lambda v, L, d: check_gvg(v, L), "gvr": lambda v, L, d: check_gvr(v, L), "gvl": lambda v, L, d: check_gvl(v, L), "gvn": lambda v, L, d: check_gv(v, L, "gvn"), "gvm": lambda v, L, d: check_gvm(v, L), "gvs": lambda v, L, d: check_gvs(v, L), "gvt": lambda v, L, d: check_gvt(v, L), "gvw": lambda v, L, d: check_gvw(v, L), "gvwn": lambda v, L, d: check_gvw(v, L, "gvwn"), "gva": lambda v, L, d: check_gva(v, L), "rwl": lambda v, L, d: check_rwl(v, L), "nf": lambda v, L, d: check_nf(v, L), "nfa": lambda v, L, d: check_nfa(v, L), "nfe": lambda v, L, d: check_nfe(v, L), "nfw": lambda v, L, d: check_nfw(v, L), "nfn": lambda v, L, d: check_nfh(v, L, "nfn"), "nfr": lambda v, L, d: check_nfh(v, L, "nfr"), "nfv": lambda v, L, d: check_nfh(v, L, "nfv"), "nfd": lambda v, L, d: check_nfh(v, L, "nfd"), "nfb": lambda v, L, d: check_nfb(v, L), "nfh": lambda v, L, d: check_nfb(v, L, "nfh"), "nfhk": lambda v, L, d: check_nfb(v, L, "nfhk"), "nfn2": lambda v, L, d: check_nfh(v, L, "nfn2"), "nfnk": lambda v, L, d: check_nfh(v, L, "nfnk"), "nfn2k": lambda v, L, d: check_nfh(v, L, "nfn2k"), "nfrk": lambda v, L, d: check_nfh(v, L, "nfrk"), "npi": lambda v, L, d: check_npi(v, L), "npa": lambda v, L, d: check_npa(v, L), "npd": lambda v, L, d: check_npd(v, L), "pvd": lambda v, L, d: check_pvd(v, L), "pvh": lambda v, L, d: check_pvh(v, L), "pvn": lambda v, L, d: check_pvn(v, L), "npf": lambda v, L, d: check_npf(v, L), "sj": lambda v, L, d: check_sj(v, L), "bl": lambda v, L, d: check_bl(v, L), "mw": lambda v, L, d: check_mw(v, L), "wn": lambda v, L, d: check_wn(v, L), "wnl": lambda v, L, d: check_wnl(v, L), "mbd": lambda v, L, d: check_mbd(v, L), "mbl": lambda v, L, d: check_mbd(v, L, "mbl"), "px": lambda v, L, d: check_px(v, L), "pxg": lambda v, L, d: check_px(v, L, 1), "ba": lambda v, L, d: check_ba(v, L), "bh": lambda v, L, d: check_bh(v, L), "bk": lambda v, L, d: check_bk(v, L), "hg": lambda v, L, d: check_hg(v, L), "bg": lambda v, L, d: check_bg(v, L), "lr": lambda v, L, d: check_lr(v, L), "lrg": lambda v, L, d: check_lrg(v, L), "mi": lambda v, L, d: check_mi(v, L), "mig": lambda v, L, d: check_mi(v, L, "mig"), "lw": lambda v, L, d: check_lw(v, L), "lwf": lambda v, L, d: check_lwf(v, L), "lwp": lambda v, L, d: check_lwp(v, L), "amp": lambda v, L, d: check_amp(v, L), "amp": lambda v, L, d: check_amp(v, L), "la": lambda v, L, d: check_la(v, L), "lb": lambda v, L, d: check_common(v, L, "lb"), "lc": lambda v, L, d: check_lc(v, L),
           "rt": lambda v, L, d: check_rt(v, L), "tv": lambda v, L, d: check_tv(v, L),
-          "eh": lambda v, L, d: check_eh(v, L), "ou": lambda v, L, d: check_ou(v, L), "stg": check_stg, "gdr": check_gdr, "gdrd": lambda v, L, d: check_gdr(v, L, d, "gdrd"), "gdrb": lambda v, L, d: check_gdr(v, L, d, "gdrb"), "gdrf": lambda v, L, d: check_gdr(v, L, d, "gdrf"), "mesh": lambda v, L, d: check_mesh(v, L), "oum": lambda v, L, d: check_ou(v, L, "oum"), "meshm": lambda v, L, d: check_mesh(v, L, "meshm"), "bv": lambda v, L, d: check_bv(v, L), "bw": lambda v, L, d: check_bw(v, L), "fp": lambda v, L, d: check_fp(v, L), "fp5": lambda v, L, d: check_fp5(v, L), "fpi5": lambda v, L, d: check_fpi5(v, L), "fp5x": lambda v, L, d: check_fp5(v, L, "fp5x"), "fpi5x": lambda v, L, d: check_fpi5(v, L, "fpi5x"), "fp6": lambda v, L, d: check_fp5(v, L, "fp6", 5), "fp6j": lambda v, L, d: check_fp6j(v, L), "fp6k": lambda v, L, d: check_fp6j(v, L, "fp6k", 5), "fpi6": lambda v, L, d: check_fpi5(v, L, "fpi6", 4), "oj": lambda v, L, d: check_oj(v, L), "lo": lambda v, L, d: check_lo(v, L), "po": lambda v, L, d: check_po(v, L), "pos": lambda v, L, d: check_pos(v, L), "sg": lambda v, L, d: check_sg(v, L), "sg2": lambda v, L, d: check_sg2(v, L), "sgb": lambda v, L, d: check_sgb(v, L), "sgb2": lambda v, L, d: check_sgb2(v, L), "sgb3": lambda v, L, d: check_sgb3(v, L), "sgb4": lambda v, L, d: check_sgb4(v, L), "sgb4n": lambda v, L, d: check_sgb4(v, L, "sgb4n", False), "sgp": lambda v, L, d: check_sgp(v, L), "csh": lambda v, L, d: check_csh(v, L), "csh2": lambda v, L, d: check_csh2(v, L), "csh3": lambda v, L, d: check_csh3(v, L), "cis": lambda v, L, d: check_cis(v, L, d), "cim": lambda v, L, d: check_cim(v, L, d)}
+          "eh": lambda v, L, d: check_eh(v, L), "ou": lambda v, L, d: check_ou(v, L), "stg": check_stg, "gdr": check_gdr, "gdrd": lambda v, L, d: check_gdr(v, L, d, "gdrd"), "gdrb": lambda v, L, d: check_gdr(v, L, d, "gdrb"), "gdrf": lambda v, L, d: check_gdr(v, L, d, "gdrf"), "mesh": lambda v, L, d: check_mesh(v, L), "oum": lambda v, L, d: check_ou(v, L, "oum"), "meshm": lambda v, L, d: check_mesh(v, L, "meshm"), "bv": lambda v, L, d: check_bv(v, L), "bw": lambda v, L, d: check_bw(v, L), "fp": lambda v, L, d: check_fp(v, L), "fp5": lambda v, L, d: check_fp5(v, L), "fpi5": lambda v, L, d: check_fpi5(v, L), "fp5x": lambda v, L, d: check_fp5(v, L, "fp5x"), "fpi5x": lambda v, L, d: check_fpi5(v, L, "fpi5x"), "fp6": lambda v, L, d: check_fp5(v, L, "fp6", 5), "fp6j": lambda v, L, d: check_fp6j(v, L), "fp6k": lambda v, L, d: check_fp6j(v, L, "fp6k", 5), "fpi6": lambda v, L, d: check_fpi5(v, L, "fpi6", 4), "oj": lambda v, L, d: check_oj(v, L), "lo": lambda v, L, d: check_lo(v, L), "po": lambda v, L, d: check_po(v, L), "pos": lambda v, L, d: check_pos(v, L), "sg": lambda v, L, d: check_sg(v, L), "sg2": lambda v, L, d: check_sg2(v, L), "sgb": lambda v, L, d: check_sgb(v, L), "sgb2": lambda v, L, d: check_sgb2(v, L), "sgb3": lambda v, L, d: check_sgb3(v, L), "sgb4": lambda v, L, d: check_sgb4(v, L), "sgb4n": lambda v, L, d: check_sgb4(v, L, "sgb4n", False), "sgb4k": lambda v, L, d: check_sgb4(v, L, "sgb4k"), "sgb5": lambda v, L, d: check_sgb5(v, L), "sgp": lambda v, L, d: check_sgp(v, L), "csh": lambda v, L, d: check_csh(v, L), "csh2": lambda v, L, d: check_csh2(v, L), "csh3": lambda v, L, d: check_csh3(v, L), "cis": lambda v, L, d: check_cis(v, L, d), "cim": lambda v, L, d: check_cim(v, L, d)}
 
 
 def sweep_args(argv):
@@ -14286,6 +14939,7 @@ RELEASE_SKIP = {
 CHANGED_MAP = [
     (r"party_lift|party_worldact|world_warper", "lf,lfw,lfwc,lfwbs,lfwcbs,ld,el,lt,fl,fdj"),
     (r"party_kidnap|kidnap", "kd,kw"),
+    (r"absolution|derive_absolve", "ab"),
     (r"party_chalice|chalice", "cl,clg,clw,cla,cpr,chc,chn,chw,cpa,cae,cao,cab,caq,caw,cis,cim,ch,cy,cyn"),
     (r"party_npc|npcfight|npcfog|npctalk|npcghost", "nf,nfa,nfe,nfw,npi,npa,npd,npf,cv,cvs,cvr,cvc,cva,cvt,tv,an,anl,scb"),
     (r"party_pvp|pvp_rules", "px,pxg,pvd,pvh,pvn"),
@@ -14296,7 +14950,7 @@ CHANGED_MAP = [
     (r"party_ping", "mm,mmn"),
     (r"death_rules|party_death|party_phantom|party_balance", "s1,s3,gd,gh,gm,chc,chn"),
     (r"party_vote", "br,s1"),
-    (r"party_items|droproll|item_notice|kill_award|kill_record", "ie,il,s2,rw,rwe,rwt,rwl,bd,bdo,sgb,sgb2,sgb3,sgb4,sgb4n,sgp"),
+    (r"party_items|droproll|item_notice|kill_award|kill_record", "ie,il,s2,rw,rwe,rwt,rwl,bd,bdo,sgb,sgb2,sgb3,sgb4,sgb4n,sgb4k,sgb5,sgp,sk,nk"),
     (r"party_give|give_rules", "gv,gvg,gvr,gvl,gvn"),
     (r"party_progress|party_flags|party_story|bossfog|test_newgame", "kw,ngp,br,rf,rj,em,ef,s1"),
     (r"party_hud|party_status|party_gestures|remote_show|party_glow", "rules,bf,bl,sg,sg2,sgb,sgb2,csh,csh2,csh3"),

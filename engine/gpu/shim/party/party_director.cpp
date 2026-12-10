@@ -3,6 +3,8 @@
 // droogie/bbhost src/engine/np_test.cpp @8f2746c (GPL-3.0-or-later): world-up detection, the
 // Insight write and the bell events.
 #include "party_director.h"
+#include "absolution.h"
+extern "C" void bbgpu_request_quit(void);  // bbgpu.cpp: the window's close button
 #include "../../../src/runtime_logdrain.h"
 #include "party_log_game.h"
 #include "../boot_marks.h"
@@ -42,6 +44,7 @@
 #include "party_gather.h"
 #include "party_vote.h"
 #include "party_stayhome.h"
+#include "party_fightfx.h"
 #include "party_invade.h"
 #include "lamp_travel.h"
 #include "party_phantom.h"
@@ -122,8 +125,8 @@ constexpr const char* kGuestBell = "OnEvent_SendSoulSign_NormalCoop";
 // SprjFlipper::Update (bbhost 0x2434770): push rbp; mov rbp, rsp; push r15, r14, r13, r12, rbx;
 // sub rsp, 0x38 - 17 bytes, no relative operands. Its one caller is the frame function 0x2018d20
 // (SprjWindow update, this, then the SprjTask step 0x20512a0).
-constexpr std::uint64_t kFlipperUpdate = 0x2034770;
-constexpr std::uint64_t kDispatchByName = 0x1339870;
+constexpr std::uint64_t kFlipperUpdate = coop::sites::kMainThreadTickSprjFlipperUpdate.off;
+constexpr std::uint64_t kDispatchByName = coop::sites::kLuaEventLogLuaEventDispatchByName.off;
 
 std::uint64_t ThreadId() {
 #ifdef _WIN32
@@ -382,7 +385,11 @@ struct Test {
     bool log_anim = false; // log_anim (covleft077): every new animation of the local player (its TimeAct ring), e.g. a gesture's
     bool log_oath = false; // log_oath (covfx077): every 2 s the covenant (oath rune) SpEffects on the local player
     std::string fx_last;  // log_fx=-1: the last list logged
+    bool immortal = false;  // immortal (wetnurse083): hits land, HP stops at 1
     int log_fx = 0;       // log_fx=ID (mergo077): every second the local player's SpEffect ID on / off
+    std::vector<std::uint32_t> log_chrs;  // log_chrs=E/E/.. (wetnurse083): those entities' HP, animation and SpEffects when they change
+    std::map<std::uint32_t, std::string> log_chrs_last;
+    Clock::time_point log_chrs_at{};
     Clock::time_point fx_at{};
     double log_pos_every = 1.0;  // log_pos=S (liftfix): every S s (0.2..10; a lift ride's vertical speed)
     Clock::time_point pos_at{};
@@ -642,7 +649,7 @@ BB_COOP_SYSV void FlipperEntry(std::uint64_t, std::uint64_t, std::uint64_t, std:
 // BB_PARTY_TRACE_SSINFO=1).
 using SsParseFn = std::uint64_t(BB_COOP_SYSV*)(std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t,
                                                std::uint64_t);
-constexpr std::uint64_t kSsParse = 0x1eb65e0, kSsParseCall = 0x1e89a21;
+constexpr std::uint64_t kSsParse = 0x1eb65e0, kSsParseCall = coop::sites::kSsInfoParseLog.off;
 __attribute__((noinline)) BB_COOP_SYSV std::uint64_t SsParseHook(std::uint64_t a0, std::uint64_t text,
                                                                  std::uint64_t n, std::uint64_t l, std::uint64_t out) {
     std::uint32_t nv = 0, lv = 0;
@@ -1830,13 +1837,24 @@ int TestHpValue(std::uint64_t data, int pct) {
 }
 
 void KillLoadedEnemyForTest(const char* what, std::uint32_t want, bool by_id, bool hp_only = false, int hp_pct = 0,
-                            bool npc_hit = false) {
-    const auto list = balance::LoadedEnemies();
+                            bool npc_hit = false, bool unattributed = false) {
+    auto list = balance::LoadedEnemies();
+    static std::set<std::uint32_t> picked;  // every enemy a test kill picked so far
     float me[3] = {};
     const std::uint64_t player = LocalPlayer();
     const bool have_me = player && balance::ChrPosition(player, me);
     int alive = 0;
     for (const auto& e : list) alive += e.alive ? 1 : 0;
+    if (!want && unattributed && have_me) {
+        // guest_kill=0:unk (killrec083): the enemy standing next to the spawn (Old Yharnam 2300950, 1498 HP, 3 m) does not
+        // die from an HP 0 write (its own state machine, not a lethal hit), so the nearest pick never reached the kill
+        // record; skip the enemies within 10 m and those this test already picked (a kill by the death path can show
+        // alive for a while: the earlier pick came up again, a run's third kill was the second).
+        for (auto& e : list) {
+            const float dx = e.pos[0] - me[0], dy = e.pos[1] - me[1], dz = e.pos[2] - me[2];
+            if ((e.have_pos && dx * dx + dy * dy + dz * dz < 100.0f) || picked.count(e.entity)) e.alive = false;
+        }
+    }
     const int k = have_me || want ? PickEnemyKillTarget(list, want, me, 500.0f) : -1;
     if (k < 0 && want && hp_only) {
         // ':hp' on a boss outside the census: its chr by entity id (0x13C97A0, as the boss clear
@@ -1886,6 +1904,7 @@ void KillLoadedEnemyForTest(const char* what, std::uint32_t want, bool by_id, bo
         return;
     }
     const auto& t = list[size_t(k)];
+    picked.insert(t.entity);
     const float dx = t.pos[0] - me[0], dy = t.pos[1] - me[1], dz = t.pos[2] - me[2];
     const int hp0 = balance::EnemyHp(t.chr);
     Log("test: %s: entity %u (census key %u; loaded, HP %d) at (%.1f, %.1f, %.1f), %.1f m away; %zu loaded enemies, "
@@ -1893,6 +1912,7 @@ void KillLoadedEnemyForTest(const char* what, std::uint32_t want, bool by_id, bo
     const int echoes0 = ReadGameState(false).echoes;
     Log("test: %s: before: own Echoes %d; %s", what, echoes0, balance::DescribeKillEchoGates(t.chr).c_str());
     const char* how = "none";
+    if (!npc_hit && !unattributed) balance::TestNotePlayerKill(t.chr);  // a test kill stands for a player's hit (the kill record's rule)
     if (hp_only) {
         // ':hp': only HP 0, the state a lethal hit leaves: the chr's own update runs its death.
         // ':npc' (guest_kill=0:npc, NW-c18f60b): the lethal hit is marked as a non-player's (an NPC's fire).
@@ -2227,6 +2247,19 @@ void TestAidTick(Test& t, Clock::time_point now) {
                         double(past), int(b2::BossBarLine(nullptr)), t.fog_tries + 1);
                 }
             }
+        }
+    }
+    if (t.immortal) {
+        // immortal (wetnurse083): the local player takes every hit (damage, hit effects) but its HP stops at 1: the data
+        // module's "no death" bit (+0x200 bit 0, what EMEVD 2004[12] sets on a chr); set again every tick (a load
+        // builds a new chr). Unlike `god` a hit still lands, so an effect a hit carries is applied.
+        std::uint64_t cm = 0, dm = 0;
+        std::uint16_t f = 0;
+        if (LocalPlayer() && SafeGet(LocalPlayer() + 0x3b0, &cm) && cm && SafeGet(cm + 0x20, &dm) && dm &&
+            SafeGet(dm + 0x200, &f) && !(f & 1)) {
+            f |= 1;
+            SafeWrite(dm + 0x200, &f, 2);
+            Log("test: immortal: the local player's no-death bit set");
         }
     }
     if (t.hp_floor > 0) {
@@ -2884,6 +2917,10 @@ void RunTravelSteps(State& st, const GameSnapshot& s, PartyRole role, Clock::tim
             const bool was = BbSettings::Get().party_stay.load();
             BbSettings::Get().party_stay.store(on);
             Log("test: own_rule: %s %d -> %d", key.c_str(), was ? 1 : 0, on ? 1 : 0);
+        } else if (key == "absolution") {  // 0.8.3 absol083, smoke group absolution: live, not saved
+            const bool was = BbSettings::Get().absolution.load();
+            BbSettings::Get().absolution.store(on);
+            Log("test: own_rule: %s %d -> %d", key.c_str(), was ? 1 : 0, on ? 1 : 0);
         } else if (key == "invade_view") {  // 0.7.8 invasions: the host's moment forced (boss / cutscene / loading / full / none)
             invade::TestView(step.args.substr(step.args.find(':') + 1));
         } else if (key == "invade_rejoin") {  // the invader asks again after a refusal (System > Party > Rejoin the host)
@@ -3028,10 +3065,17 @@ void RunTravelSteps(State& st, const GameSnapshot& s, PartyRole role, Clock::tim
         } else {
             // The Hunter's Mark item (EquipParamGoods 100) is SpEffect 2100 (stateInfo 16): applied
             // to the local player as the item use does; the game takes it from there.
+            // A negative id takes the effect off instead (wnl: a member that lacks the darkness the others carry,
+            // as one that got up or came in while it is on).
             const int effect = step.args.empty() ? 2100 : std::atoi(step.args.c_str());
-            const bool ok = ApplySpEffect(effect);
-            Log("test: Hunter's Mark: SpEffect %d %s (%s)", effect, ok ? "applied" : "NOT applied",
-                DescribeHere(s).c_str());
+            if (effect < 0) {
+                const bool ok = RemoveSpEffect(-effect);
+                Log("test: Hunter's Mark: SpEffect %d %s (%s)", -effect, ok ? "removed" : "NOT on", DescribeHere(s).c_str());
+            } else {
+                const bool ok = ApplySpEffect(effect);
+                Log("test: Hunter's Mark: SpEffect %d %s (%s)", effect, ok ? "applied" : "NOT applied",
+                    DescribeHere(s).c_str());
+            }
         }
     } else if (step.kind == TravelStep::HostObj || step.kind == TravelStep::GuestObj ||
                step.kind == TravelStep::HostChr || step.kind == TravelStep::GuestChr) {
@@ -3239,6 +3283,19 @@ void RunTravelSteps(State& st, const GameSnapshot& s, PartyRole role, Clock::tim
         const bool ok = RequestRemoSkip(&skippable);
         Log("test: %s: skip request %s (skippable bit %d)", TravelStepName(step.kind), ok ? "sent" : "NOT possible",
             skippable ? 1 : 0);
+    } else if (step.kind == TravelStep::GuestFlag && (step.args == "save" || step.args == "quit" || step.args == "kill")) {
+        // savequit083 test aids: guest_flag=save asks the game for a save now (as any autosave does), =quit is the
+        // window's close button / the pause menu's Quit to Desktop (bbgpu_request_quit), =kill ends the process at
+        // once (a crash: no exit path runs).
+        Log("test: guest_flag=%s %s", step.args.c_str(), DescribeHere(s).c_str());
+        if (step.args == "save") {
+            RequestGameSave("test aid guest_flag=save");
+        } else if (step.args == "quit") {
+            bbgpu_request_quit();
+        } else {
+            std::fflush(nullptr);
+            std::_Exit(3);
+        }
     } else if (step.kind == TravelStep::HostFlag || step.kind == TravelStep::GuestFlag) {
         // A story choice the game makes in a talk menu (e.g. 72100131 = refuse Gehrman): SetEventFlag.
         // "ID:0" clears it (a test save put back into its prologue: host_flag=12101021:0).
@@ -3279,8 +3336,9 @@ void RunTravelSteps(State& st, const GameSnapshot& s, PartyRole role, Clock::tim
         // own copy (split travel: an enemy killed while the players are apart).
         // guest_kill=ENTITY:hp on a boss: its HP 0 on the guest's game (a lone guest's boss kill).
         const bool npc_hit = step.args.rfind("npc", 0) == 0;  // guest_kill=0:npc: HP 0 by a non-player's hit
-        KillLoadedEnemyForTest("guest_kill", step.id, false, step.args.rfind("hp", 0) == 0 || npc_hit,
-                               std::atoi(step.args.c_str() + (step.args.rfind("hp", 0) == 0 ? 2 : 0)), npc_hit);
+        const bool unk = step.args.rfind("unk", 0) == 0;      // guest_kill=0:unk: HP 0, no lethal hit logged (fall, script)
+        KillLoadedEnemyForTest("guest_kill", step.id, false, step.args.rfind("hp", 0) == 0 || npc_hit || unk,
+                               std::atoi(step.args.c_str() + (step.args.rfind("hp", 0) == 0 ? 2 : 0)), npc_hit, unk);
     } else if (step.kind == TravelStep::HostKill) {
         // A boss (or any enemy) killed as the game's own death path: ForceDead on its entity id; the
         // boss-defeat EMEVD (4[00] death state -> 2003[12]) and the Lua boss clear follow.
@@ -3671,6 +3729,9 @@ void RequestGuestSendHome(const std::string& why) {
 void TestDieLocal() { DieForTest(); }
 
 bool GuestBellEffectOn() { return HasSpEffect(LocalPlayer(), kGuestBellEffect); }
+bool LocalHasSpEffect(int id) { return HasSpEffect(LocalPlayer(), id); }
+bool ApplyLocalSpEffect(int id) { return ApplySpEffect(id); }
+bool RemoveLocalSpEffect(int id) { return RemoveSpEffect(id); }
 bool DropGuestBellEffect() { return RemoveSpEffect(kGuestBellEffect); }
 
 // Mergo's Wet Nurse's darkness (SpEffect 5630, 50 s; 5631 on her): her defeat event 12601800 drops 5630 ~21 s
@@ -4191,6 +4252,42 @@ void RunTest(State& st, const GameSnapshot& s, Clock::time_point now) {
         if (ids != t.fx_last) {
             t.fx_last = ids;
             Log("test: SpEffects on the local player:%s", ids.empty() ? " none" : ids.c_str());
+        }
+    }
+    if (!t.log_chrs.empty() && s.world_up && !s.loading && s.player && Seconds(t.log_chrs_at, now) >= 0.25) {
+        // log_chrs=E/E/.. (wetnurse083): per entity one line when its HP, latest animation or SpEffect set changes
+        // (a boss made of several chrs: which part loses HP on which game, and which effects each game's copy holds).
+        t.log_chrs_at = now;
+        for (const std::uint32_t e : t.log_chrs) {
+            const std::uint64_t chr = ChrOfEntity(e);
+            std::string line;
+            if (!chr) {
+                line = "not loaded";
+            } else {
+                std::int32_t hp = -1, mhp = -1, anim = -1, idx = -1;
+                ChrHpOf(chr, &hp, &mhp);
+                std::uint64_t cm = 0, ta = 0, list = 0, node = 0;
+                if (SafeGet(chr + 0x3b0, &cm) && cm && SafeGet(cm + 0x18, &ta) && ta && SafeGet(ta + 0xc0, &idx) && idx >= 0 && idx < 10) {
+                    SafeGet(ta + 0x20 + std::uint64_t((idx + 9) % 10) * 0x10, &anim);
+                }
+                std::string ids;
+                if (SafeGet(chr + 0x1c8, &list) && list && SafeGet(list + 8, &node)) {
+                    for (int guard = 0; node && guard < 64; ++guard) {
+                        std::int32_t nid = 0;
+                        if (!SafeGet(node + 0x40, &nid)) break;
+                        ids += " " + std::to_string(nid);
+                        if (!SafeGet(node + 0x58, &node)) break;
+                    }
+                }
+                char buf[96];
+                std::snprintf(buf, sizeof buf, "HP %d/%d anim %d fx", hp, mhp, anim);
+                line = buf + (ids.empty() ? std::string(" none") : ids);
+            }
+            std::string& last = t.log_chrs_last[e];
+            if (line != last) {
+                last = line;
+                Log("test: chr %u: %s", e, line.c_str());
+            }
         }
     }
     if (t.log_fx > 0 && s.world_up && !s.loading && s.player && Seconds(t.fx_at, now) >= 1.0) {
@@ -4957,7 +5054,7 @@ void PartyDirector::ConfigureFromEnv() {
     }
     if (const char* t = std::getenv("BB_PARTY_DIRECTOR_TEST"); t && t[0]) {
         st.test.on = true;
-        std::string list = t;
+        std::string list = absolution::TestExpand(t);  // {ab.NAME}: ids of the absolve table (smoke phase ab)
         std::size_t at = 0;
         while (at <= list.size()) {
             std::size_t end = list.find(',', at);
@@ -5165,6 +5262,16 @@ void PartyDirector::ConfigureFromEnv() {
                 st.test.clear_radius = item.size() > 14 ? static_cast<float>(std::atof(item.c_str() + 14)) : 0.0f;
             } else if (item.rfind("log_fx=", 0) == 0) {
                 st.test.log_fx = std::atoi(item.c_str() + 7);
+            } else if (item == "immortal") {
+                st.test.immortal = true;
+            } else if (item.rfind("log_chrs=", 0) == 0) {
+                for (const char* q = item.c_str() + 9; *q;) {
+                    char* end = nullptr;
+                    const unsigned long v = std::strtoul(q, &end, 10);
+                    if (end == q) break;
+                    st.test.log_chrs.push_back(std::uint32_t(v));
+                    q = *end == '/' ? end + 1 : end;
+                }
             } else if (item == "log_anim") {
                 st.test.log_anim = true;
             } else if (item == "log_oath") {
@@ -5274,7 +5381,9 @@ void PartyDirector::ConfigureFromEnv() {
                 if (step.kind == TravelStep::HostWarp || step.kind == TravelStep::HostKill) {
                     step.id = static_cast<std::uint32_t>(std::strtoul(item.c_str() + 10, nullptr, 10));
                 }
-                if (step.kind == TravelStep::GuestKill && item.find(":npc") != std::string::npos) {
+                if (step.kind == TravelStep::GuestKill && item.find(":unk") != std::string::npos) {
+                    step.args = "unk";  // guest_kill=ID:unk@S: HP 0 with no lethal hit logged (killrec083)
+                } else if (step.kind == TravelStep::GuestKill && item.find(":npc") != std::string::npos) {
                     step.args = "npc";  // guest_kill=ID:npc@S: HP 0 marked as a non-player's lethal hit (NW-c18f60b)
                 } else if ((step.kind == TravelStep::HostKill || step.kind == TravelStep::GuestKill) && item.find(":hp") != std::string::npos) {
                     step.args = "hp";  // host_kill=ID:hp@S: HP 0 only (the game's own death path)
@@ -5774,6 +5883,8 @@ void PartyDirector::Tick() {
     if (role != PartyRole::None) PartyHudTick(s, link, LocalState(s, st.start_prologue));
     // Pings (I2, party_ping.h): the button -> the spot looked at -> the party; theirs -> the board.
     ping::Tick(s, role != PartyRole::None ? link : nullptr, s.world_up && !s.loading && s.player);
+    // A boss fight effect one member's player got from the boss goes to every member (party_fightfx.h).
+    fightfx::Tick(s, role != PartyRole::None ? link : nullptr, s.world_up && !s.loading && s.player);
     // Party text chat (party_chat.h): the box's line out, the members' lines into the log.
     chat::Tick(s, role != PartyRole::None ? link : nullptr, s.world_up && !s.loading && s.player);
     // #19: who in the party is still in its prologue (the holds below and in the sync modules;
@@ -6516,7 +6627,7 @@ void PartyInit(unsigned char* image, std::uint64_t size) {
         InstallBellTrace(std::make_integer_sequence<int, sizeof(g_trace_points) / sizeof(g_trace_points[0])>{});
     }
     if (const char* t = std::getenv("BB_PARTY_TRACE_SSINFO"); t && t[0] == '1') {
-        HookCallSite(kSsParseCall, kSsParse, reinterpret_cast<const void*>(&SsParseHook), "ss.info parse log");
+        HookCallSite(coop::sites::kSsInfoParseLog, reinterpret_cast<const void*>(&SsParseHook));
     }
     InstallTravelPatches(); // B1: Dream gate + travel hooks (byte-verified)
     b2::Init();             // B2 seamless prototype (BB_PARTY_B2=1; byte-verified)
@@ -6538,10 +6649,7 @@ void PartyInit(unsigned char* image, std::uint64_t size) {
         g_tick_installed = true;
         Log("main-thread tick (SprjFlipper::Update): through the engine's frame hook");
     } else {
-        g_tick_installed = HookPrologue(kFlipperUpdate,
-                                        {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53,
-                                         0x48, 0x83, 0xec, 0x38},
-                                        &FlipperEntry, "main-thread tick (SprjFlipper::Update)");
+        g_tick_installed = HookPrologue(coop::sites::kMainThreadTickSprjFlipperUpdate, &FlipperEntry);
     }
     if (!g_tick_installed) {
         Log("no main-thread tick: the director and Lua events are off");
@@ -6549,8 +6657,7 @@ void PartyInit(unsigned char* image, std::uint64_t size) {
     }
     if (S().test.on && S().test.log_state) {
         // The game's own Lua events: their thread (the tick's?) and what follows a bell.
-        HookPrologue(kDispatchByName, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &DispatchEntry, "Lua event log (LuaEvent_DispatchByName)");
+        HookPrologue(coop::sites::kLuaEventLogLuaEventDispatchByName, &DispatchEntry);
     }
 }
 

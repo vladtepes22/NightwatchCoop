@@ -624,6 +624,78 @@ static void TestNpcFollow() {
     CHECK(guest.PoolBit(12411800));
 }
 
+// savequit083 (NW-79470ce): with the guest's own pool as baseline, the host's NPC steps and snapshot never replace
+// an NPC state machine the own save already has, never clear an own bit; a machine the own save lacks follows the
+// host; OwnRestores puts back what anything else took from the own pool. Synthetic ids only.
+static void TestKeepOwn() {
+    const Policy p = Policy::FromEnv();
+    FakeStore host;
+    host.Build(0);
+    host.SetPoolBit(1143, true);      // host: its NPC (group 1140-1159) is at step 1143
+    host.SetPoolBit(1205, true);      // host: another NPC (group 1200-1219) at 1205; the guest never met it
+    host.SetPoolBit(72410337, true);  // per-map NPC bit
+    FlagStore hs = host.view();
+    HostTracker tr(9);
+    Scan(tr, hs);
+    FlagSnapshot wire;
+    std::string err;
+    CHECK(SnapshotFromJson(SnapshotToJson(tr.Snapshot(0)), &wire, &err));
+
+    FakeStore guest;
+    guest.Build(1);
+    guest.SetPoolBit(1141, true);      // the guest is at step 1141 of the first NPC: its own
+    guest.SetPoolBit(72410337, false);
+    guest.SetPoolBit(72410338, true);  // own per-map bit
+    std::vector<u8> base = guest.pool;
+    FlagStore gs = guest.view();
+    GuestApplier ap;
+    ap.SetOwnBaseline(base);
+    ap.QueueSnapshot(wire, GuestApplier::PlanSnapshot(wire, p));
+    ap.Apply(gs, p, false);
+    CHECK(guest.PoolBit(1141) && !guest.PoolBit(1143));         // own machine kept, host's step not written
+    CHECK(guest.PoolBit(1205));                                 // a machine the guest lacks follows the host
+    CHECK(guest.PoolBit(72410337) && guest.PoolBit(72410338));  // set-only elsewhere
+    CHECK(ap.counters().kept_own >= 1 && ap.counters().npc_cleared == 0);
+
+    // live: the host moves on (1143 off, 1144 on), clears its per-map bit: the guest's own states stay
+    host.SetPoolBit(1143, false);
+    host.SetPoolBit(1144, true);
+    host.SetPoolBit(72410337, false);
+    ap.QueueChanges(9, Scan(tr, hs));
+    ap.Apply(gs, p, false);
+    CHECK(guest.PoolBit(1141) && !guest.PoolBit(1143) && !guest.PoolBit(1144));
+    CHECK(!guest.PoolBit(72410337));  // not an own bit (the baseline lacked it): the host's clear follows
+    // the machine the guest followed (1205) keeps following: the host's next step reaches it
+    host.SetPoolBit(1205, false);
+    host.SetPoolBit(1206, true);
+    ap.QueueChanges(9, Scan(tr, hs));
+    ap.Apply(gs, p, false);
+    CHECK(!guest.PoolBit(1205) && guest.PoolBit(1206));
+
+    // the safety net: anything else that took own bits away (a stray clear, a replaced NPC machine)
+    guest.SetPoolBit(1141, false);
+    guest.SetPoolBit(1143, true);
+    guest.SetPoolBit(72410338, false);
+    const auto fix = ap.OwnRestores(guest.pool.data(), p);
+    std::map<u32, bool> m(fix.begin(), fix.end());
+    CHECK(m.count(1141) && m[1141]);
+    CHECK(m.count(1143) && !m[1143]);
+    CHECK(m.count(72410338) && m[72410338]);
+    for (const auto& [id, v] : fix) CHECK(gs.WritePoolBit(id, v));
+    CHECK(guest.PoolBit(1141) && !guest.PoolBit(1143) && guest.PoolBit(72410338));
+    CHECK(ap.OwnRestores(guest.pool.data(), p).empty());
+
+    // without a baseline (kill switch / not captured) the old behaviour: the host's step replaces the state
+    FakeStore g2;
+    g2.Build(1);
+    g2.SetPoolBit(1141, true);
+    FlagStore v2 = g2.view();
+    GuestApplier a2;
+    a2.QueueSnapshot(wire, GuestApplier::PlanSnapshot(wire, p));
+    a2.Apply(v2, p, false);
+    CHECK(g2.PoolBit(1143) && !g2.PoolBit(1141) && a2.counters().npc_cleared == 1);
+}
+
 // The host-world overlay map (SprjEventFlagMan +0x88/+0x90: key +0x20, buffer +0x28) over the
 // fake store's mode-1 overlay buffers (the visible tree's kind-2 nodes point at the same buffers).
 struct OvNode {
@@ -1252,6 +1324,7 @@ int main(int argc, char** argv) {
         TestDiffAndDedupe();
         TestApplier();
         TestNpcFollow();
+        TestKeepOwn();
         TestWorldMirror();
         TestShopStock();
         TestCovenantOutcomes();

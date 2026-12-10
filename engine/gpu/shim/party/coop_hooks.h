@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "coop_sites.h"
+
 #define BB_COOP_SYSV __attribute__((sysv_abi))
 
 namespace coop {
@@ -65,11 +67,15 @@ using PreHandler = void(BB_COOP_SYSV*)(u64 a0, u64 a1, u64 a2, u64 a3, u64 a4, u
 /// 5 bytes: they are compared, relocated into the stub and replaced by a jmp. False (and a log
 /// line naming `name`) when the bytes differ or there is no stub memory; nothing is written then.
 bool HookPrologue(u64 off, std::initializer_list<u8> prologue, PreHandler handler, const char* name);
+/// The same with the prologue as bytes (what the site table holds).
+bool HookPrologue(u64 off, const u8* prologue, std::size_t n, PreHandler handler, const char* name);
 
 /// Replaces the function at `off` by `handler` (same signature, System V). *original receives a
 /// trampoline that runs the game's function (the relocated `prologue`, then the rest), which the
 /// handler may call. Same `prologue` rules as HookPrologue.
 bool ReplacePrologue(u64 off, std::initializer_list<u8> prologue, const void* handler, void** original,
+                     const char* name);
+bool ReplacePrologue(u64 off, const u8* prologue, std::size_t n, const void* handler, void** original,
                      const char* name);
 
 /// Retargets the `call rel32` at `off` (which must call `target`) to `handler` (same signature as
@@ -96,5 +102,13 @@ bool HookValueFilter(u64 off, std::initializer_list<u8> original, std::initializ
 bool PatchBytes(u64 off, std::initializer_list<u8> original, std::initializer_list<u8> patched, const char* name);
 /// The same for `size` bytes held elsewhere (a table-driven patch set, party_sixp.h).
 bool PatchBytes(u64 off, const u8* original, const u8* patched, std::size_t size, const char* name);
+
+// The same installs, the site from the table (coop_sites.h): offset, original bytes and name come from there.
+bool HookPrologue(const sites::Site& site, PreHandler handler);
+bool ReplacePrologue(const sites::Site& site, const void* handler, void** original);
+bool HookCallSite(const sites::Site& site, const void* handler);
+bool HookTailJump(const sites::Site& site, const void* handler);
+bool HookValueFilter(const sites::Site& site, ValueFilter fn);
+bool PatchBytes(const sites::Site& site);
 
 } // namespace coop
