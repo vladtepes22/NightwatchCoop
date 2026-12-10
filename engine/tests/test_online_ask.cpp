@@ -26,7 +26,7 @@ static Ask MakeAsk(const char* id, AskKind k, const char* who = "Ann") {
 int main() {
     // kinds round-trip; unknown refused
     for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
-                      AskKind::Unreachable})
+                      AskKind::Unreachable, AskKind::NoTraffic, AskKind::Drops})
         CHECK(ParseAskKind(AskKindName(k)) == k);
     CHECK(ParseAskKind("rm -rf") == AskKind::None);
     // ids: 8..32 lowercase hex only (they are echoed into a file)
@@ -48,6 +48,17 @@ int main() {
     }
     // texts: every kind names the player and the shared VPN name where it is about the VPN
     {
+        // F2 rows 9 / 11 (asked by the game itself): the host named, the VPN offered, NO keeps the session
+        Ask sig = MakeAsk("0123abcd", AskKind::NoTraffic, "Host1");
+        CHECK(QuestionEnglish(sig).find("Connected to Host1, but the game's data does not get through.") == 0);
+        CHECK(QuestionEnglish(sig).find("ask Host1 to switch?") != std::string::npos);
+        CHECK(QuestionEnglish(sig).find("NO: keep trying.") != std::string::npos);
+        sig.kind = AskKind::Drops;
+        CHECK(QuestionEnglish(sig).find("The connection keeps dropping.\nMove to the Nightwatch VPN? Host1 is asked to switch.") == 0);
+        sig.install = true;
+        CHECK(QuestionEnglish(sig).find("This installs the Nightwatch VPN first.") != std::string::npos);
+        CHECK(!QuestionRussian(sig).empty() && QuestionRussian(sig).find("Host1") != std::string::npos);
+        CHECK(ParseAskKind("no_traffic") == AskKind::NoTraffic && ParseAskKind("drops") == AskKind::Drops);
         Ask a = MakeAsk("0123abcd", AskKind::MoveHost);
         CHECK(QuestionEnglish(a).find("Ann can't reach your party.") == 0);
         CHECK(QuestionEnglish(a).find("the Nightwatch VPN") != std::string::npos);
@@ -119,6 +130,12 @@ int main() {
         for (int i = 0; i < 40; ++i) r.Add(it);
         CHECK(r.Seq() == 42);
         CHECK(r.Json().find("a\\\"b") == std::string::npos);  // pushed out
+        Item sig;  // F2 row 10: a signal for the launcher, no answer field
+        sig.id = "89abcdef";
+        sig.type = "signal";
+        sig.kind = "peer_lost";
+        r.Add(sig);
+        CHECK(r.Json().find("{\"id\":\"89abcdef\",\"type\":\"signal\",\"kind\":\"peer_lost\"}") != std::string::npos);
     }
     // reach words for the launcher
     CHECK(std::string(ReachWord(false, true, true, false)).empty());

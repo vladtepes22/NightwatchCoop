@@ -351,5 +351,10 @@ std::int64_t p2p_peer_silence_ms(std::uint32_t addr_nbo, std::uint16_t port_host
 // the load's end counts again.
 void p2p_load_update(bool own_loading, bool host_loading, const std::vector<std::pair<std::string, bool>>& peers);
 void p2p_set_gap_hook(std::function<void(std::uint32_t, std::uint16_t, double)> fn);
+// Nightwatch online features (party/online_signals.cpp, friends.md F2 rows 9 / 10): game datagrams the game's P2P sockets
+// sent so far (a counter), and each other guest the socket layer routes to (its online id as the session named it) with
+// the ms since anything came from it on any path (direct, its LAN alias, IPv6 or the host relay; -1 never).
+std::uint64_t p2p_game_tx_count();
+std::vector<std::pair<std::string, std::int64_t>> p2p_peer_heard();
 
 }  // namespace bbnet

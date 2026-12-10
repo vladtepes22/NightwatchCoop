@@ -642,6 +642,11 @@ add_executable(party-online-ask-test EXCLUDE_FROM_ALL ../tests/test_online_ask.c
 target_include_directories(party-online-ask-test PRIVATE shim)
 target_compile_options(party-online-ask-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-ask-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# Online features: the connection signals of F2 rows 9 / 10 / 11 (shim/party/online_signals_rules.h).
+add_executable(party-online-signals-test EXCLUDE_FROM_ALL ../tests/test_online_signals.cpp shim/party/online_signals_rules.cpp)
+target_include_directories(party-online-signals-test PRIVATE shim)
+target_compile_options(party-online-signals-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-signals-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)

@@ -2,6 +2,7 @@
 // here, so the launcher bridge's test links it alone.
 #include "online_ask.h"
 
+#include <atomic>
 #include <mutex>
 
 namespace party::online {
@@ -9,7 +10,11 @@ namespace {
 std::mutex g_mu;
 AskQueue g_queue;     // under g_mu
 Requests g_requests;  // under g_mu
+std::atomic<int> g_ng{-1};
 }  // namespace
+
+void SetNgCycle(int ng) { g_ng.store(ng >= 0 && ng <= 7 ? ng : -1, std::memory_order_relaxed); }
+int NgCycle() { return g_ng.load(std::memory_order_relaxed); }
 
 bool Enqueue(const Ask& a) {
     std::lock_guard<std::mutex> lk(g_mu);
