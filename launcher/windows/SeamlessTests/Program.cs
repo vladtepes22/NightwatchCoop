@@ -215,6 +215,8 @@ if (args.Length == 3 && args[0] == "--firewall-script")
     return;
 }
 
+var socketGuard = new SocketGuard();
+
 static void Check(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
@@ -862,8 +864,8 @@ if (System.IO.File.Exists(System.IO.Path.Combine(msysSdl, "SDL3.dll")) && System
 
     // The listener on a spare port: a datagram from this PC (loopback, so any source) reaches the list.
     var heard = new PartyDiscovery.Book();
-    using (var listener = new PartyDiscovery.Listener(heard, () => Array.Empty<NetAdapter>(), 39308, anySource: true))
-    using (var sender = new System.Net.Sockets.UdpClient())
+    using (var listener = new PartyDiscovery.Listener(heard, () => Array.Empty<NetAdapter>(), 39308, anySource: true, bind: System.Net.IPAddress.Loopback))
+    using (var sender = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (DateTime.UtcNow < deadline && heard.Snapshot(PartyDiscovery.NowMs).Count == 0)
@@ -876,8 +878,8 @@ if (System.IO.File.Exists(System.IO.Path.Combine(msysSdl, "SDL3.dll")) && System
     }
     // Without anySource the same datagram is dropped (127.0.0.1 is on no allowed adapter).
     var strict = new PartyDiscovery.Book();
-    using (var listener = new PartyDiscovery.Listener(strict, () => new[] { new NetAdapter("Ethernet / Realtek", NetworkRoute.Parse("192.168.1.20"), NetworkRoute.Parse("255.255.255.0")) }, 39309))
-    using (var sender = new System.Net.Sockets.UdpClient())
+    using (var listener = new PartyDiscovery.Listener(strict, () => new[] { new NetAdapter("Ethernet / Realtek", NetworkRoute.Parse("192.168.1.20"), NetworkRoute.Parse("255.255.255.0")) }, 39309, bind: System.Net.IPAddress.Loopback))
+    using (var sender = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
     {
         for (var i = 0; i < 10; i++) { var packet = Packet(); sender.Send(packet, packet.Length, "127.0.0.1", 39309); Thread.Sleep(50); }
         Check(strict.Snapshot(PartyDiscovery.NowMs).Count == 0, "A datagram from outside the allowed subnets was listed");
@@ -1013,6 +1015,7 @@ CommandQueueTests.Run();
     Check(refused, "An incomplete save (no slot file) was imported");
     Directory.Delete(tmp, recursive: true);
 }
+socketGuard.Finish();
 Console.WriteLine("PASS: host/join validation, party codes against the engine's, start-up rules, VPN route, party discovery, password, save isolation, rule settings, base renderer options, package updates and the map's input with an update");
 
 [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
