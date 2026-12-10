@@ -269,7 +269,16 @@ internal static class MoveTests
         // the host said yes and never delivered
         var late = FollowFlow.Guest(req, "Host", true, t0, out _);
         late.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 5000);
-        Check(late.Tick(t0 + FollowFlow.CodeWaitMs - 1).Count == 0 && One<Notice>(late.Tick(t0 + FollowFlow.CodeWaitMs)).Kind == MoveNotice.MoveTimedOut, "no code in the game's wait");
+        Check(late.Tick(t0 + 5000 + FollowFlow.CodeWaitMs - 1).Count == 0 && One<Notice>(late.Tick(t0 + 5000 + FollowFlow.CodeWaitMs)).Kind == MoveNotice.MoveTimedOut,
+            "no code within 10.5 minutes of the host's yes");
+        // the host's yes after a long time playing alone: the code wait counts from the yes, not from the title
+        var patient = Restarted(req, t0);
+        patient.GameAlone(t0 + 70_000);
+        patient.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 60 * 60_000);
+        Check(patient.Tick(t0 + 60 * 60_000 + 1_000).Count == 0 && patient.Phase == FollowPhase.Alone, "accepted after an hour alone: no instant time-out");
+        var gaveUp = patient.Tick(t0 + 60 * 60_000 + FollowFlow.CodeWaitMs);
+        Check(One<Notice>(gaveUp).Kind == MoveNotice.MoveTimedOut && !Has<PlayAlone>(gaveUp) && !Has<CloseGame>(gaveUp) && patient.Phase == FollowPhase.Failed,
+            "no code after the yes: the message, the game keeps playing alone");
         // a code without the "move" before it (lost): still the host's yes
         var direct = Restarted(req, t0);
         direct.GameAlone(t0 + 70_000);

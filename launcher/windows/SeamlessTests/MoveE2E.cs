@@ -281,8 +281,8 @@ internal static class MoveE2E
                 try { await Task.Delay(300, stop.Token); } catch (OperationCanceledException) { }
             }
         });
-        var saved = (PartyMoves.FetchEvery, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs);
-        PartyMoves.FetchEvery = TimeSpan.FromSeconds(2);
+        var saved = (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs);
+        PartyMoves.FetchEvery = PartyMoves.FetchEveryAlone = TimeSpan.FromSeconds(2);
         FollowFlow.AloneRepostMs = 3_000;  // 30 s in the launcher
         try
         {
@@ -459,7 +459,7 @@ internal static class MoveE2E
         }
         finally
         {
-            (PartyMoves.FetchEvery, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs) = saved;
+            (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs) = saved;
             stop.Cancel();
             await loop;
             foreach (var s in services) await s.DisposeAsync();

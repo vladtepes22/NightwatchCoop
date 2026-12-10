@@ -49,6 +49,9 @@ public sealed class PartyMoves : IAsyncDisposable
 {
     public const string CodeFileName = "party_move_code.txt";
     public static TimeSpan FetchEvery { get; set; } = TimeSpan.FromSeconds(3);
+    /// <summary>The fetch while the follower's game plays alone (its request may wait long; the host posts every 30 s and a blob
+    /// lives 120 s).</summary>
+    public static TimeSpan FetchEveryAlone { get; set; } = TimeSpan.FromSeconds(10);
     public static TimeSpan CloseWait { get; set; } = TimeSpan.FromSeconds(20);
 
     private enum Owner { Host, Follow, Come }
@@ -157,7 +160,8 @@ public sealed class PartyMoves : IAsyncDisposable
         if (_follow != null)
         {
             Apply(Owner.Follow, _follow.Tick(now));
-            if (_follow.Phase != FollowPhase.Asked && !_follow.Done && DateTime.UtcNow - _fetchAt >= FetchEvery)
+            if (_follow.Phase != FollowPhase.Asked && !_follow.Done &&
+                DateTime.UtcNow - _fetchAt >= (_follow.Phase == FollowPhase.Alone ? FetchEveryAlone : FetchEvery))
             {
                 _fetchAt = DateTime.UtcNow;
                 await FetchAsync().ConfigureAwait(false);

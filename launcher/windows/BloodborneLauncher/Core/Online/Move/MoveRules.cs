@@ -336,7 +336,9 @@ public sealed class FollowFlow
             }
             return new();
         }
-        if (_code == null && now - (_yesAt >= 0 ? _yesAt : _start) >= CodeWaitMs) return Stop(MoveNotice.MoveTimedOut, failed: true);
+        // a guest counts from the host's yes (it may have played alone long before it), a member from its own yes
+        var since = Kind == FollowKind.Guest ? _acceptedAt : _yesAt >= 0 ? _yesAt : _start;
+        if (_code == null && now - since >= CodeWaitMs) return Stop(MoveNotice.MoveTimedOut, failed: true);
         return new();
     }
 
