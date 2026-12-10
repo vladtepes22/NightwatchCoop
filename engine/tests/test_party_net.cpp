@@ -334,6 +334,17 @@ static void test_netsim_block() {
     CHECK(parse("lat=0,udp=0", &c, &err));
     Queue qu(c);
     CHECK(qu.submit(at(1), 1, 0x0100007f, htons(9307), fits.data(), 4) == 0 && qu.stats().dropped == 1);
+    // online features, F2 row 10: drop_member=<name> names one party member (its online id; ASCII case ignored, the
+    // first 32 characters as p2p_add_peer keeps a label). The drop itself is the party port's: test_sockets.
+    CHECK(parse("drop_member=Member_B", &c, &err) && c.enabled && c.drop_member == "Member_B");
+    CHECK(describe(c).find(",drop_member=Member_B") != std::string::npos && !c.udp_off && c.lat_ms == 0);
+    CHECK(drops_member(c, "Member_B") && drops_member(c, "member_b") && drops_member(c, "MEMBER_B"));
+    CHECK(!drops_member(c, "Member_B2") && !drops_member(c, "Member_D") && !drops_member(c, ""));
+    CHECK(!drops_member(Config{}, "Member_B"));
+    CHECK(!parse("drop_member=", &c, &err) && err.find("player name") != std::string::npos);
+    CHECK(parse("dsl,drop_member=A Hunter With Spaces", &c, &err) && c.drop_member == "A Hunter With Spaces");
+    const std::string long_name(40, 'h');
+    CHECK(parse(("drop_member=" + long_name).c_str(), &c, &err) && drops_member(c, long_name.substr(0, 32)));
     std::printf("netsim block: ok\n");
 }
 
@@ -755,6 +766,65 @@ static void test_sockets(std::uint16_t party_port) {
     CHECK(recvfrom(p30, buf, sizeof(buf), 0, &from, &fromlen) == 3 && std::memcmp(buf, "rly", 3) == 0);
     CHECK(ntohs(from.port) == relay.vport && ntohs(from.vport) == 40);
     std::printf("relay: ok (port %u)\n", relay.vport);
+
+    // --- BB_NET_SIM drop_member (F2 row 10 test aid): nothing from one named member reaches the game or counts as
+    // heard, direct or through the host relay; another member and the host (here: ourselves) pass. ---
+    {
+        bbnet::netsim::Config dc;
+        std::string derr;
+        CHECK(bbnet::netsim::parse("lat=0,drop_member=member_b", &dc, &derr));
+        bbnet::netsim::reconfigure_for_tests(dc);
+        std::uint16_t pb = 0, pd = 0;
+        const int rb = raw_udp(&pb), rd = raw_udp(&pd);
+        // Member_B's relay port is ours, so the relay round trip delivers "its" traffic back through the host relay.
+        bbnet::p2p_add_peer_for_tests("Member_B", htonl(0x7f000001), pb, relay.vport);
+        bbnet::p2p_add_peer_for_tests("Member_D", htonl(0x7f000001), pd, 0);
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &one, 4) == 0);  // non-blocking
+        auto recv_wait = [&](int ms) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+            for (;;) {
+                const int r = recvfrom(p30, buf, sizeof(buf), 0, &from, &fromlen);
+                if (r >= 0 || std::chrono::steady_clock::now() >= until) return r;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        };
+        const std::uint64_t drops0 = bbnet::p2p_member_drops();
+        const std::uint8_t from_b[] = {0xff, 0xc3, 40, 30, 'b', 'b'}, from_d[] = {0xff, 0xc3, 40, 30, 'd', 'd'};
+        raw_send(rb, from_b, sizeof(from_b), party_port);  // direct
+        raw_send(rb, probe, sizeof(probe), party_port);    // its probe: neither answered nor heard
+        raw_send(rd, from_d, sizeof(from_d), party_port);
+        CHECK(recv_wait(2000) == 2 && std::memcmp(buf, "dd", 2) == 0 && ntohs(from.port) == pd);
+        CHECK(bbnet::p2p_member_drops() - drops0 >= 2);
+        CHECK(raw_recv(rb, wire, sizeof(wire), 200) < 0 || !bbnet::udp::is_probe_ack(wire, 8));
+        // Through the host relay: the delivery from Member_B's relay port is dropped too.
+        const std::uint64_t drops1 = bbnet::p2p_member_drops();
+        CHECK(sendto(p40, "rly", 3, 0, &via_relay, 16) == 3);
+        const auto relay_until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (bbnet::p2p_member_drops() == drops1 && std::chrono::steady_clock::now() < relay_until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(bbnet::p2p_member_drops() > drops1);
+        CHECK(recv_wait(100) < 0);  // nothing of Member_B's reached the game
+        // The host (ourselves, from the party port) passes.
+        CHECK(sendto(p40, "hst", 3, 0, &to30, 16) == 3);
+        CHECK(recv_wait(2000) == 3 && std::memcmp(buf, "hst", 3) == 0);
+        // Row 10's input (online_signals.cpp): Member_D heard, Member_B never.
+        std::int64_t age_b = -2, age_d = -2;
+        for (const auto& [name, age] : bbnet::p2p_peer_heard()) {
+            if (name == "Member_B") age_b = age;
+            if (name == "Member_D") age_d = age;
+        }
+        CHECK(age_b == -1 && age_d >= 0);
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &zero, 4) == 0);
+#if defined(_WIN32)
+        closesocket(static_cast<SOCKET>(rb));
+        closesocket(static_cast<SOCKET>(rd));
+#else
+        ::close(rb);
+        ::close(rd);
+#endif
+        std::printf("netsim drop_member: ok (%llu dropped)\n",
+                    static_cast<unsigned long long>(bbnet::p2p_member_drops() - drops0));
+    }
     std::printf("status: %s\n", bbnet_status_line());
 
     CHECK(close(p40) == 0 && close(p30) == 0);
