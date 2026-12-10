@@ -63,6 +63,23 @@ static void Traffic() {
         }
         CHECK(fired && at >= 40 && at <= 42);
     }
+    {  // the defaults on what the udp=0 row showed: an unanswered join sends few (5 before the link, 16 by 80 s)
+        TrafficWatch w;
+        bool fired = false;
+        double at = 0;
+        for (double t = 0; t <= 90; t += 0.5) {
+            const std::uint64_t tx = t < 10 ? 5 : t < 30 ? 7 : t < 40 ? 9 : t < 50 ? 13 : 16;
+            if (w.Feed(t, t < 2 ? Phase::Down : Phase::Up, tx, -1) && !fired) {
+                fired = true;
+                at = t;
+            }
+        }
+        CHECK(fired && at >= 40 && at <= 40.5);  // first datagram after the link at 10 s, 30 s on, 4 sent by then
+    }
+    {  // one datagram in 30 s (a stray keepalive) is not a join that tries: no signal
+        TrafficWatch w;
+        for (double t = 0; t <= 100; t += 0.5) CHECK(!w.Feed(t, Phase::Up, t >= 5 ? 1 : 0, -1));
+    }
     {  // too few datagrams (the game is not trying): no signal
         TrafficWatch w(30, 20);
         for (double t = 0; t <= 100; t += 0.5) CHECK(!w.Feed(t, Phase::Up, t > 1 ? 5 : 0, -1));

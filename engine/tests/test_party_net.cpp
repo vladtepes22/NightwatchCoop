@@ -328,6 +328,12 @@ static void test_netsim_block() {
     CHECK(qm.submit(at(1), 1, 0x0100007f, htons(9307), big.data(), big.size()) == 0);
     CHECK(qm.submit(at(1), 1, 0x0100007f, htons(9307), fits.data(), fits.size()) == 1);
     CHECK(qm.stats().mtu_dropped == 1 && qm.stats().dropped == 1);
+    // online features, F2 row 9: udp=0 drops every datagram (the link's TCP is not this queue's)
+    CHECK(parse("udp=0", &c, &err) && c.enabled && c.udp_off && describe(c).find("udp=0") != std::string::npos);
+    CHECK(parse("lat=5,udp=1", &c, &err) && !c.udp_off);
+    CHECK(parse("lat=0,udp=0", &c, &err));
+    Queue qu(c);
+    CHECK(qu.submit(at(1), 1, 0x0100007f, htons(9307), fits.data(), 4) == 0 && qu.stats().dropped == 1);
     std::printf("netsim block: ok\n");
 }
 

@@ -20,7 +20,8 @@
 namespace party::online::signals {
 
 constexpr double kWaitS = 30.0;           // rows 9 and 10: silence this long
-constexpr std::uint64_t kMinSent = 20;    // row 9: the game sent at least this many datagrams in that time
+constexpr std::uint64_t kMinSent = 3;     // row 9: the game sent at least this many datagrams in that time (an unanswered
+                                         // join sends few: 11 in 80 s in the udp=0 row)
 constexpr int kDrops = 3;                 // row 11: this many lost links ...
 constexpr double kDropWindowS = 600.0;    // ... within this long (10 minutes)
 
