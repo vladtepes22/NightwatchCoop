@@ -26,6 +26,9 @@ The launcher sets most of these, so players normally never need to set them by h
 
 | Name | What it does | Values and default | Where read |
 |---|---|---|---|
+| `BB_COMPILE_LOG` | Names each shader and pipeline built after start-up with its cache-miss reason (visy 0.8.3). | 1 enables; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp:598` |
+| `BB_OBJECT_MOTION_FACE` | Faces get their own motion vectors: the small-skeleton gate also hashes the world matrix, the shared face palette counts as a skeleton (visy 0.8.3, issue #42). | 0 disables; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_object_motion.cpp:101` |
+| `BB_SFX_QUANT` | Under the Live FPS clock, the game's effects step in whole 1/60 s with the rest carried (visy 0.8.3, #39: Ebrietas's effects above 60 FPS). | 0 disables; default on | `engine/gpu/shim/engine/live_clock.cpp:469` |
 | `BB_DLSS_CLEAN_COLOR` | Enables clean color output handling for DLSS. | 0/1; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp:1507` |
 | `BB_DLSS_PRESET_RULES` | Applies the DLSS preset rules table. | 0 disables; otherwise enabled; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_dlss.cpp:192` |
 | `BB_FOG_SCALE_COPY` | Controls copying scaled fog into the game's table. | 0/1; default on | `engine/gpu/shim/engine/graphics.cpp:251` |
@@ -44,6 +47,8 @@ The launcher sets most of these, so players normally never need to set them by h
 
 | Name | What it does | Values and default | Where read |
 |---|---|---|---|
+| `BB_AUTO_HALF_MAX_MB` | Texture quality Auto halves textures on cards with at most this much memory (visy 0.8.3 vram083). | MiB; default 4352 (0 never halves) | `engine/gpu/shadps4/video_core/texture_cache/texture_cache.cpp:239` |
+| `BB_IMAGE_OOM_RETRY` | A new image that finds no device memory after the texture collector's rounds is made in host-visible memory (visy 0.8.3, Mrsuss60 32892b5a). | 0 disables; default on | `engine/gpu/shadps4/video_core/texture_cache/image.cpp:210` |
 | `BB_GAME_HEAPS` | Controls enlarged game heaps. | 0 disables; 1 forces; unset automatic; default automatic | `engine/start/patches.cpp:478` |
 | `BB_GC_DRIVER_LEVEL` | Changes the texture cache's driver memory accounting policy. | 0 disables; default enabled | `engine/gpu/shadps4/video_core/texture_cache/texture_cache.cpp:1972` |
 | `BB_GUEST_PRELOAD` | Imports the game's memory chunks for the GPU ahead of first use while free RAM stays above max(3 GiB, a quarter of the RAM). | 0 disables (first use only, as 0.3.4 beta 3); default enabled | `engine/gpu/shim/bbport_guest_memory_win.cpp` |
@@ -85,4 +90,6 @@ The launcher sets most of these, so players normally never need to set them by h
 | `BB_CHALICE_GLYPH_BROWSER` | Enables the chalice glyph browser setting. | 0/1; default off | `engine/gpu/shim/bbport_settings.cpp:61` |
 | `BB_DRIVER_CACHE_SAVE` | Controls saving the driver pipeline cache. | 0 disables; otherwise enabled; default (unclear) | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp:632` |
 | `BB_READBACK_LOG` | Writes a log of GPU buffer readbacks to the given path. | path; default off | `engine/gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp:138` |
+| `BB_FACEGEN_GUARD` | Skips a FaceGenMan face job whose part data was released (crash at guest +0x18562dc; visy 0.8.3). | 0 disables; default on | `engine/gpu/shim/bbport_crash_guards.cpp:1068` |
+| `BB_FACEGEN_LOCK` | A face job's removal waits for FaceGenMan's worker instead of only trying its lock (+0x184b921; visy 0.8.3). | 0 disables; default on | `engine/gpu/shim/bbport_crash_guards.cpp:1067` |
 | `BB_SF_MESH_GUARD` | Skips a UI mesh fill into a dynamic buffer the game got no memory for (guest +0x10b3406; NW-618899b guest crash); logs "Stability: sf mesh: fill into ... skipped". | 0 disables; default on | `engine/gpu/shim/bbport_crash_guards.cpp:875` |
