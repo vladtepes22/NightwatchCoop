@@ -291,6 +291,9 @@ internal static class OnlineVectors
                 case "key_id":
                     Check(X(OnlineCrypto.KeyId(H(i["sign_pub"]))) == o["key_id"]!.GetValue<string>(), "key_id differs");
                     break;
+                case "tag":
+                    Check(X(OnlineCrypto.Tag(H(i["join_pub"]))) == o["tag"]!.GetValue<string>(), "tag differs");
+                    break;
                 case "friend_code":
                     Check(OnlineCrypto.FriendCode(H(i["sign_pub"])) == o["code"]!.GetValue<string>(), "code differs");
                     break;

@@ -40,6 +40,16 @@ public static class OnlineCrypto
     /// <summary>key_id = SHA-256(sign_pub)[0..16].</summary>
     public static byte[] KeyId(ReadOnlySpan<byte> signPub) => SHA256.HashData(signPub)[..KeyIdLength];
 
+    /// <summary>PROTOCOL 1.4: the recipient tag of a guest or member, from its per-join ECDH public key (65 B).</summary>
+    public static byte[] Tag(ReadOnlySpan<byte> joinPub)
+    {
+        var prefix = "nw-tag-v1"u8;
+        var all = new byte[prefix.Length + joinPub.Length];
+        prefix.CopyTo(all);
+        joinPub.CopyTo(all.AsSpan(prefix.Length));
+        return SHA256.HashData(all)[..16];
+    }
+
     /// <summary>dh_sig = Sign(sign_priv, "nw-dh-v1" || dh_pub).</summary>
     public static byte[] SignDh(byte[] signPriv, byte[] dhPub) => P256.Current.Sign(signPriv, Concat(Ascii("nw-dh-v1"), dhPub));
 
