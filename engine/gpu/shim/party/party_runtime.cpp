@@ -2134,7 +2134,7 @@ void start_host(LinkConfig cfg) {
                 bbnet::lobby::mods_label(env("BB_PARTY_MODS_LABEL"), !rr.cfg.mod_names.empty(), rr.cfg.mods_hash),
                 rr.cfg.patches_hash);
         }
-        // Listed under the party name ("Your name"), like LAN discovery, the party list, tags and chat.
+        // Listed under the party name (the player name of the launcher's name chip), like LAN discovery, the party list, tags and chat.
         const char* test_name = env("BB_PARTY_VPNLOBBY_NAME");  // tests only: a synthetic name, no character needed
         if (!(test_name && *test_name) && coop::CharacterName().empty()) return false;  // no character loaded yet: not listed
         a.name = bbnet::lobby::clean_name(test_name && *test_name ? std::string(test_name) : party_name);

@@ -97,14 +97,19 @@ namespace BloodborneLauncher
             if (state != HostHelloState.SlotTaken || _slotNoticeShown) return;
             _slotNoticeShown = true;
             var ws = Workspace.Current;
+            // Online shows no party code (friends and the lobby carry it); VPN / LAN hosts hand theirs out
+            var online = !HostTypes.IsLan(ws.Settings);
             if (!Prompt.Confirm(L.T("Someone else is using your party code"),
-                    L.T("Another launcher answers for your party code, so guests' connection codes cannot reach you automatically. A new party code fixes this; give guests the new code."),
+                    online
+                        ? L.T("Another launcher answers for your party (the same settings on a second PC?), so guests' connection details cannot reach you automatically. A new party code fixes this; friends and the lobby get it by themselves.")
+                        : L.T("Another launcher answers for your party code, so guests' connection codes cannot reach you automatically. A new party code fixes this; give guests the new code."),
                     L.T("New party code")))
                 return;
             try
             {
                 service.NewPartyCode(GameEnvironment.UserDir(ws.Settings), ws.Game.Running, ws.Settings.PartyPassword.Length > 0);
-                ws.Log(L.T("A new party code was made; share the new code with your guests."), LogLevel.Good);
+                ws.Log(online ? L.T("A new party code was made; friends and the lobby use it from now on.")
+                              : L.T("A new party code was made; share the new code with your guests."), LogLevel.Good);
                 _slotNoticeShown = false;
             }
             catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
