@@ -8,7 +8,8 @@
     "dev": "wrangler dev --var NW_DEV:1",
     "test": "vitest run && node scripts/vectors.mjs --check",
     "vectors": "node scripts/vectors.mjs --write",
-    "load": "node scripts/load.mjs"
+    "load": "node scripts/load.mjs",
+    "stats": "node scripts/stats.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.1",

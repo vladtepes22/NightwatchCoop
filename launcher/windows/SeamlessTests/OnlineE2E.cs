@@ -1,5 +1,7 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using BloodborneLauncher.Core;
@@ -12,7 +14,7 @@ using BloodborneLauncher.Core.Online;
 /// another host is held back until trusted; the guest's sealed code reaches the host's party_command.json (add_guest_code)
 /// with no paste; forged, wrong-kind, private-address and replayed blobs are refused; a member's code reaches a later guest
 /// as a relay candidate (add_relay_code); a second identity on the same code gets slot_taken; the join statistics count the
-/// direct join. Prints outcomes only (no codes, keys or addresses). Exit code 0 = all passed.</summary>
+/// direct join (with NW_STATS_TOKEN set; the statistics are private). Prints outcomes only (no codes, keys or addresses). Exit code 0 = all passed.</summary>
 internal static class OnlineE2E
 {
     private static int _failures;
@@ -211,9 +213,20 @@ internal static class OnlineE2E
             gameB.Role = "off";
             guestB.Update(new GameView(false, gameB.UserDir));
             Report(await Until(() => guestB.Guest == null, 10), "guest B: the session ends with the game");
-            var stats = await probe.GetAsync("/v1/stats/joins", CancellationToken.None, 1 << 20);
-            Report(stats.Ok && stats.Body!.Raw("days") is { } days && days.EnumerateArray().Any(d => d.TryGetProperty("direct", out var n) && n.GetInt32() >= 1),
-                "the Worker's join statistics count a direct join");
+            // The statistics are private (PROTOCOL.md 2.3 stats): checked only with the dev server's token from the environment.
+            var statsToken = Environment.GetEnvironmentVariable("NW_STATS_TOKEN");
+            if (string.IsNullOrEmpty(statsToken))
+                Console.WriteLine("skip: join statistics (set NW_STATS_TOKEN to the dev server's STATS_TOKEN to check them)");
+            else
+            {
+                using var http = new HttpClient();
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(server, "/v1/stats"));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", statsToken);
+                using var answer = await http.SendAsync(request);
+                var days = answer.IsSuccessStatusCode ? JsonNode.Parse(await answer.Content.ReadAsStringAsync())?["days"]?.AsArray() : null;
+                Report(days != null && days.Any(d => (d?["joins"]?["direct"]?.GetValue<int>() ?? 0) >= 1),
+                    "the Worker's join statistics count a direct join");
+            }
         }
         catch (Exception e)
         {

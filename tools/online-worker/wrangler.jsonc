@@ -19,6 +19,9 @@
 
   "limits": { "cpu_ms": 50 },
 
+  // Secret STATS_TOKEN (`wrangler secret put STATS_TOKEN`, 32+ characters; `.dev.vars` for `npm run dev`) opens the
+  // private GET /v1/stats. Without it the route answers 404 like an unknown one.
+
   "durable_objects": {
     "bindings": [
       { "name": "HUB", "class_name": "Hub" },

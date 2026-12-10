@@ -1,7 +1,7 @@
 // The thin stateless Worker: route table, caps, schemas, rate limits and signatures before any Durable Object call.
 // Logs carry route + error code only (never URLs, bodies, IPs or ids).
 
-import { b64uEncode, b64uExact } from "./bytes.js";
+import { b64uEncode, b64uExact, utf8 } from "./bytes.js";
 import { keyId, verifySig, httpSigMessage, dhSigMessage, mboxOwnMessage } from "./nwcrypto.js";
 import { T, opt, Invalid, parseChecked } from "./validate.js";
 import * as L from "./limits.js";
@@ -41,7 +41,7 @@ const ROUTES = {
   "GET /v1/ws/mbox": { kind: "ws_mbox" },
   "GET /v1/lobby": { kind: "lobby" },
   "POST /v1/stats/join": { auth: "none", hub: "statJoin", schema: { outcome: T.oneOf(L.STATS_OUTCOMES) } },
-  "GET /v1/stats/joins": { kind: "stats" },
+  "GET /v1/stats": { kind: "stats" }, // private: Authorization: Bearer <STATS_TOKEN>, else 404 like an unknown route
   "GET /v1/dev/counters": { kind: "dev" },
 };
 
@@ -68,7 +68,12 @@ export default {
     const url = new URL(request.url);
     const name = `${request.method} ${url.pathname}`;
     const route = ROUTES[name];
-    if (!route || url.search || (route.kind === "dev" && env.NW_DEV !== "1")) {
+    if (
+      !route ||
+      url.search ||
+      (route.kind === "dev" && env.NW_DEV !== "1") ||
+      (route.kind === "stats" && !(await statsAuthorized(request, env)))
+    ) {
       count("worker", "not_found");
       // A known path with another method is still "not found": no route list for scanners.
       return fail(404, "not_found");
@@ -124,12 +129,10 @@ async function handle(route, name, url, request, env, ctx) {
         return hubStub(env).lobbyList();
       });
     case "stats":
+      // Only after the token matched (a 429 here would tell a scanner that the route exists).
       await limit(env.RL_IP, ip);
-      await limit(env.RL_ANON, ip);
-      return cached(L.STATS_CACHE_KEY, 60, ctx, async () => {
-        count("do", "Hub.statsList");
-        return hubStub(env).statsList();
-      });
+      count("do", "Hub.stats");
+      return json(200, await hubStub(env).stats());
     case "ws_hub":
     case "ws_mbox": {
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") throw new HttpError(426, "upgrade_required");
@@ -191,6 +194,20 @@ async function handle(route, name, url, request, env, ctx) {
   count("do", `Hub.${route.hub}`);
   const r = await hubStub(env)[route.hub]({ ip, body });
   return json(r.status, r.body);
+}
+
+// The statistics token: Worker secret STATS_TOKEN (wrangler secret put; at least 32 characters, else the route is
+// off). Both sides are hashed first, so the constant-time compare also hides the token's length.
+async function statsAuthorized(request, env) {
+  const secret = env.STATS_TOKEN;
+  if (typeof secret !== "string" || secret.length < L.STATS_TOKEN_MIN) return false;
+  const m = /^Bearer ([\x21-\x7e]{1,512})$/.exec(request.headers.get("authorization") || "");
+  if (!m) return false;
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", utf8(m[1])),
+    crypto.subtle.digest("SHA-256", utf8(secret)),
+  ]);
+  return crypto.subtle.timingSafeEqual(a, b);
 }
 
 async function readCapped(request, cap) {
