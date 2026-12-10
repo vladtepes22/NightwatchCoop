@@ -729,9 +729,9 @@ namespace BloodborneLauncher
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             // Bubbling, so a key the page took first (the Controls page listening for a binding) stays its own.
-            if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && _friends != null)
+            if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
-                ShowFriends(FriendsHost.Visibility != Visibility.Visible);
+                ToggleProfile();  // the chip's click: the friends column, or the card alone without the online features
                 e.Handled = true;
                 return;
             }
