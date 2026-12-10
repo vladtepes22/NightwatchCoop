@@ -180,7 +180,7 @@ public sealed partial class PlayPage : LauncherPage
 
         var network = Fold(L.T("Advanced networking and troubleshooting"), InParty);
         // The master switch of the online features (friends.md Principles): off = no contact with the online server at all.
-        var onlineInfo = L.T("Guests' connection codes reach the host's launcher by themselves; later also friends and the lobby browser. While this is on, Cloudflare (which runs the server) sees this PC's IP address, and the server knows which players are friends with each other (never names). Off: no contact with the server at all; pasted codes, LAN and VPN work as before.");
+        var onlineInfo = L.T("Guests' connection codes reach the host's launcher by themselves; later also friends and the lobby browser. While this is on, Cloudflare (which runs the server) sees this PC's IP address, and the server knows which players are friends with each other (never names). It counts how many players are online per day and week without keeping who (salted per day and week, deleted when that ends); these counts are private. Off: no contact with the server at all; pasted codes, LAN and VPN work as before.");
         var online = SettingToggle(SymbolRegular.Globe24, L.T("Online features (friends, lobby browser, ...)"), onlineInfo,
             Core.Online.OnlineService.SettingKey, Rows(InParty, network), () => MainWindow.Instance?.SyncOnlineFeatures());
         online.ToolTip = onlineInfo;

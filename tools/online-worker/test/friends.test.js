@@ -136,11 +136,10 @@ describe("join statistics", () => {
       expect(r.status).toBe(200);
     }
     expect((await (await import("./helpers.js")).post("/v1/stats/join", { outcome: "teleport" }, ip)).status).toBe(400);
-    const days = await hub().statsList();
-    const today = days.days.at(-1);
+    const today = (await hub().stats()).days.at(-1).joins;
     expect(today.direct).toBeGreaterThanOrEqual(2);
     expect(today.vpn).toBeGreaterThanOrEqual(1);
-    expect(Object.keys(today).sort()).toEqual(["day", "direct", "failed", "ipv6", "member_relay", "refused", "vpn"]);
+    expect(Object.keys(today).sort()).toEqual(["direct", "failed", "ipv6", "member_relay", "refused", "vpn"]);
   });
 
   it("caps one IP at 30 a day", async () => {

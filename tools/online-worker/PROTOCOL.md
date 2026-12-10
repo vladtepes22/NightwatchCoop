@@ -152,7 +152,7 @@ nothing else is accepted before it.
   trailing bits not zero), which no correct encoder produces. Lengths: key id, mailbox id, tag, slot, row id, salt,
   ask id, HTTP / owner nonce 16 B; public keys 65 B; signatures 64 B; challenge nonce 32 B; `blob` 28-2048 B;
   `note` 28-512 B; status `body` 28-2048 B; `wraps` a multiple of 76 B.
-- Answers are JSON with `Cache-Control: no-store` (except `GET /v1/lobby` and `GET /v1/stats/joins`). An error is
+- Answers are JSON with `Cache-Control: no-store` (except `GET /v1/lobby`). An error is
   `{"error":"<code>"}`, plus `"field":"<key>"` when one key of our schema is at fault, plus `"server_ms"` on `stale`.
   No error ever repeats input. Codes: section 5.
 - Launchers ignore unknown fields in answers and unknown frame types (6).
@@ -194,7 +194,7 @@ and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry 
 | `POST /v1/mbox/take` | owner | `{"mbox","owner_pub","ts","nonce","sig"}` | `{"blobs"}` |
 | `GET /v1/lobby` | none | - | `{"rows","server_ms"}` (cached 10 s) |
 | `POST /v1/stats/join` | none | `{"outcome"}` | `{}` |
-| `GET /v1/stats/joins` | none | - | `{"days"}` (cached 60 s) |
+| `GET /v1/stats` | `Authorization: Bearer <STATS_TOKEN>` | - | `{"server_ms","online_now","max_online","max_daily_players","max_weekly_players","days","weeks"}` (private, never cached) |
 | `GET /v1/ws/presence` | socket (3.2) | - | 101 |
 | `GET /v1/ws/mbox` + `NW-Mbox` header | socket (3.3) | - | 101 |
 
@@ -247,7 +247,44 @@ while the Join page is open.
 
 **stats/join.** `outcome`: `direct`, `ipv6`, `member_relay`, `vpn`, `failed` or `refused`. One call per finished
 join attempt (how it ended), nothing else: no identity, no party. 429 `stats_limit` past 30 a day from one address.
-**stats/joins** answers `{"days":[{"day":"YYYY-MM-DD","direct",...,"refused"}]}` for the last 30 UTC days.
+
+**stats** (private; replaces the public `GET /v1/stats/joins` of 10 Dec, which now answers 404). Readable only with
+`Authorization: Bearer <token>`, where the token is the Worker secret `STATS_TOKEN` (`wrangler secret put
+STATS_TOKEN`, at least 32 characters, e.g. `openssl rand -base64 33`; never in the repo; `.dev.vars` for `npm run
+dev`). The Worker compares SHA-256 of both in constant time before anything else: a missing or wrong token, another
+scheme, or no (or a shorter) secret configured answers exactly like an unknown route (**404** `not_found`, no
+rate-limit answer, no object call). Reader: `NW_STATS_TOKEN=<token> npm run stats` (`scripts/stats.mjs`; server from
+`NW_ONLINE_SERVER`, default the base URL). Answer:
+
+```
+{"server_ms", "online_now": n,
+ "max_online": {"day", "online"}, "max_daily_players": {"day", "players"}, "max_weekly_players": {"week", "players"},
+ "days":  [{"day": "YYYY-MM-DD", "players", "peak_online",
+            "joins": {"direct", "ipv6", "member_relay", "vpn", "failed", "refused"}}],   # last 30 UTC days, oldest first
+ "weeks": [{"week": "YYYY-Www", "players"}]}                                            # last 12 ISO weeks, oldest first
+```
+
+- `online_now`: identities with an authenticated presence socket now (several sockets of one identity count once).
+- A **player** is an identity whose presence socket authenticated (online features on) in that UTC day / ISO week
+  (Monday-Sunday). `players` counts them once per day and once per week; the current day and week are running
+  values. A player online across midnight counts for both days.
+- `peak_online`: that day's highest `online_now`.
+- `max_*`: all-time highs over the closed totals and the running values; on a tie the later day / week. With no
+  data they name the current day / week with 0.
+- Days and weeks without data are listed with zeros.
+
+How players are counted without keeping who (Hub, 7):
+- Each open period (the current UTC day, the current ISO week) gets a random 32-byte salt when its first player
+  arrives, stored in `period_salts` for that period only.
+- On each authentication the Hub inserts `b64u(HMAC-SHA256(salt, key id)[0..16])` into the day's and the week's set
+  (`period_seen`, one `INSERT OR IGNORE` statement), unless this identity was already counted today in memory (then
+  nothing is written). A repeat after a restart is ignored by SQLite (no row written).
+- On the first event of a new UTC day (a socket open or frame, a statistics call; no timers), every period that is
+  no longer current is closed: its row count goes into `daystats` / `weekstats` (counts only), then its hashes and
+  its salt are deleted, in one transaction. The identities still online are then counted for the new day and week.
+- Without the salt a hash cannot be tied to a key id, and the salt is gone when its period ends; the totals hold no
+  ids, addresses or names. Point-in-time recovery (8) can bring deleted rows back for 30 days, so a reader of the
+  storage could still match a key id against a period's hashes within that window.
 
 **Sockets.** `GET` with `Upgrade: websocket`; 426 `upgrade_required` without it. Presence: 429 `too_many_sockets` (8
 live from one address) or `banned`. Mailbox: header `NW-Mbox: <mailbox id b64u>` (the id never goes into the URL),
@@ -405,6 +442,7 @@ code or a refusal (`end: true`), counting wrong answers itself (security 4 G).
 | Lobby | 1 row per identity, 2 per address, 500 in all; list cached 10 s | Hub, Worker |
 | Lobby asks | 10 / h per guest, 20 / h per address, 60 / h per host; 10 gate messages / h per guest and host; 60 s per ask | Hub |
 | Join statistics | 30 per address per day | Hub (memory) |
+| Statistics read | `STATS_TOKEN` (32+ characters); 120 / 60 s per address after the token matched | Worker |
 | CPU per request | 50 ms (`limits.cpu_ms`) | platform |
 
 All per-address and per-identity counters in memory restart when an object restarts; the SQLite caps do not.
@@ -463,7 +501,10 @@ All per-address and per-identity counters in memory restart when an object resta
 - **`Mailbox`** objects, one per mailbox id (`idFromName(b64u(mbox))`), memory only, never storage.
 - **Stored** (Hub SQLite, readable for 30 days after deletion through point-in-time recovery): `ids` (key id,
   `sign_pub`, `dh_pub`, `dh_sig`, friend code, day of registration), `edges` (owner, friend, day, the friend's
-  sealed note), `reqs` (pending requests: from, to, time, sealed note), `blocks`, `joinstats` (day, outcome, count).
+  sealed note), `reqs` (pending requests: from, to, time, sealed note), `blocks`, `joinstats` (day, outcome, count),
+  `daystats` (day, players, peak online), `weekstats` (week, players), `stats_meta` (the last day checked), and for
+  the current day and week only `period_salts` (period, random salt) and `period_seen` (period, salted hash of a
+  key id), deleted when the period ends (2.3 stats).
   Nothing else. **Memory only**: sockets and their attachments (socket id, key id, challenge, token bucket, and the
   host's public lobby row, so a Hub that went idle lists it again on the request that wakes it), statuses,
   lobby rows, asks, mailbox blobs and hellos, nonces, and every per-address counter (addresses are map keys only,
@@ -541,6 +582,11 @@ the Worker answered; DO = Durable Object calls the Worker made; frames = presenc
 | lobby list read 100 times | all from the cache | 100 | **0** | - |
 | one join through a mailbox (guest polls 2 s for 30 s) | host got the guest's blob | 19 | 19 | - |
 
+Player statistics (`npm run load -- 100`, 10 Dec 2026, columns `stat_inserts` / `stat_rows` of the load output):
+100 sockets authenticating = 100 insert statements, 200 rows (a day and a week row each); the same 100 identities
+reconnecting that day = 0 statements. After a Hub restart a repeat runs its statement but SQLite writes no row
+(checked in `test/stats.test.js`).
+
 The 5000 requests / s of the plan were not reachable from one PC (~350-550 / s); what matters held: rejected junk never
 reached an object, and one address could not get past 60 object calls a minute.
 
@@ -554,12 +600,18 @@ and 2 join-statistics events per player-day):
 | 2 joins (19 each, measured) + the host's mailbox socket and frames | 42 | 42 |
 | Join page: 20 lobby reads (cache misses at most) | 20 | <= 20 |
 | 2 join statistics, ~1 friend call | 3 | 3 |
+| Player statistics (counted inside the auth frame above) | 0 | 0 |
 | **Total** | **~69** | **<= ~70** |
 
 x 1000 players x 30 days = ~2.1 M Worker requests (10 M included: $0) and <= ~2.1 M DO requests (1 M included,
 then $0.15 / M: <= $0.17). Duration: the objects keep no timers and use hibernatable sockets, so they are billed
 only while handling events; even a Hub awake all month is 128 MB x 2.6 M s = 324,000 GB-s, inside the 400,000
-included. SQLite: registrations, friend changes and ~60,000 statistics rows a month, far inside 50 M rows written.
+included. SQLite: registrations, friend changes and ~60,000 join-statistics rows a month; player statistics write
+one day row per player-day and one week row per player-week (the identity's first socket that day; later sockets
+that day write nothing), deleted again when the period ends (deletes count as rows written), plus one row each
+time a day's peak rises and three at each day's close: at 1000 daily players about 30,000 + 30,000 day rows, ~25,000
+week rows (if ~3000 play in a week) and <= ~6000 peak rows, ~0.1 M a month in all, far inside the 50 M included.
+CPU: two HMACs per player-day. Reads of `GET /v1/stats` are one Worker request and one object call each (owner only).
 CPU: well inside the 30 M CPU-ms included. **Total: about $5.2 / month** (the $5 minimum plus cents); 5000 daily
 players would be about $6.5.
 

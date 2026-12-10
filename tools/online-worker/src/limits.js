@@ -57,7 +57,8 @@ export const GATE_MSGS_PER_GUEST_PARTY_HOUR = 10;
 export const STATS_OUTCOMES = ["direct", "ipv6", "member_relay", "vpn", "failed", "refused"];
 export const STATS_PER_IP_DAY = 30;
 export const STATS_DAYS = 30;
+export const STATS_WEEKS = 12;
+export const STATS_TOKEN_MIN = 32; // shorter STATS_TOKEN secrets count as not configured
 
 // Cache API keys (no client URL ever matches them).
 export const LOBBY_CACHE_KEY = "https://cache.nightwatch.invalid/v1/lobby";
-export const STATS_CACHE_KEY = "https://cache.nightwatch.invalid/v1/stats/joins";

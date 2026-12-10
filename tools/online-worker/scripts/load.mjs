@@ -1,6 +1,7 @@
 // Load / abuse scenarios (friends-security.md 5) against a local `npm run dev` (wrangler dev with NW_DEV=1).
 //   NW_BASE=http://127.0.0.1:8917 node scripts/load.mjs [players]
-// Prints Worker requests, Durable Object calls and Hub socket frames per scenario (from GET /v1/dev/counters).
+// Prints Worker requests, Durable Object calls, Hub socket frames and player-statistics writes per scenario (from
+// GET /v1/dev/counters).
 // Client addresses are synthetic labels sent in NW-Dev-IP (accepted only with NW_DEV=1).
 
 import { b64uEncode, b64uExact, utf8, randomBytes, concat } from "../src/bytes.js";
@@ -32,6 +33,9 @@ async function scenario(name, fn) {
     // The Hub's counters live in memory and restart from 0 when it hibernates between two reads.
     hub_frames_in: delta(a.hub.ws_in, b.hub.ws_in),
     hub_frames_out: delta(a.hub.ws_out, b.hub.ws_out),
+    // Player statistics: insert statements into the day / week sets and the rows they wrote.
+    stat_inserts: delta(a.hub.stat_inserts, b.hub.stat_inserts),
+    stat_rows: delta(a.hub.stat_rows, b.hub.stat_rows),
     hub_restarted: b.hub.ws_in < a.hub.ws_in || b.hub.rpc < a.hub.rpc,
     ...extra,
   };
@@ -215,6 +219,14 @@ await scenario("keep-alive: 1000 app pings (auto-response, no wake)", async () =
 await scenario(`close ${N} sockets`, async () => {
   for (const s of socks) s.ws.close();
   await sleep(3000);
+});
+
+await scenario(`${N} players reconnect the same day (statistics already counted)`, async () => {
+  const again = await pool(ids, 50, (id) => presence(id));
+  const ready = again.filter((s) => s.ready?.type === "ready").length;
+  for (const s of again) s.ws.close();
+  await sleep(3000);
+  return { ready };
 });
 
 await scenario("5000 junk requests from one address", async () => {

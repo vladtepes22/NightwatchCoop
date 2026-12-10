@@ -5,8 +5,9 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
-      // NW_TEST enables the clock / sweep hooks; NW_DEV lets tests pick a client IP (NW-Dev-IP).
-      miniflare: { bindings: { NW_TEST: "1", NW_DEV: "1" } },
+      // NW_TEST enables the clock / sweep hooks; NW_DEV lets tests pick a client IP (NW-Dev-IP). STATS_TOKEN: a
+      // test-only value (the real one is a Worker secret, never in the repo).
+      miniflare: { bindings: { NW_TEST: "1", NW_DEV: "1", STATS_TOKEN: "test-only-stats-token-0123456789abcdef" } },
     }),
   ],
   test: { include: ["test/**/*.test.js"], testTimeout: 30_000 },

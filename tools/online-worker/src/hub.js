@@ -1,5 +1,6 @@
-// Hub: one Durable Object for identities, friend edges, blocks, requests and join counters (SQLite: the only
-// things stored), and for presence sockets, status fan-out, invites, lobby rows and lobby asks (memory only).
+// Hub: one Durable Object for identities, friend edges, blocks, requests, join counters and player statistics
+// (SQLite: the only things stored), and for presence sockets, status fan-out, invites, lobby rows and lobby asks
+// (memory only).
 
 import { DurableObject } from "cloudflare:workers";
 import { b64uEncode, b64uExact } from "./bytes.js";
@@ -8,6 +9,7 @@ import { T, opt, Invalid, parseChecked } from "./validate.js";
 import { cleanLabel } from "./text.js";
 import { CLOSE, newAttachment, frameBytes, takeToken, send, closeWs, Window } from "./sockets.js";
 import * as L from "./limits.js";
+import { PlayerStats, STATS_SCHEMA, isoDay } from "./stats.js";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -64,13 +66,13 @@ const FRAMES = {
 const ok = (body = {}) => ({ status: 200, body });
 const err = (status, code) => ({ status, body: { error: code } });
 const day = (ms) => Math.floor(ms / DAY);
-const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 export class Hub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
+    this.sql.exec(STATS_SCHEMA);
     this.clock = 0;
     this.nonces = new Map();
     this.regByIp = new Map();
@@ -90,6 +92,7 @@ export class Hub extends DurableObject {
     this.closed = new Set();
     this.pending = new Map(); // sid -> opened ms, sockets not yet authenticated
     this.dev = { ws_in: 0, ws_out: 0, rpc: 0, resync: 0 };
+    this.players = new PlayerStats(ctx, this.sql, () => this.now(), () => this.byKey);
     let existing = 0;
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
@@ -360,9 +363,10 @@ export class Hub extends DurableObject {
 
   // ---------------- join statistics ----------------
 
-  statJoin({ ip, body }) {
+  async statJoin({ ip, body }) {
     this.dev.rpc++;
     this.wake();
+    await this.players.tick();
     const now = this.now();
     const d = day(now);
     const s = this.statsByIp.get(ip);
@@ -377,16 +381,12 @@ export class Hub extends DurableObject {
     return ok();
   }
 
-  statsList() {
+  // GET /v1/stats (the Worker checks the token first): players now, per day and week, all-time highs, join outcomes.
+  async stats() {
     this.dev.rpc++;
-    const from = isoDay(this.now() - (L.STATS_DAYS - 1) * DAY);
-    const byDay = new Map();
-    for (const r of this.sql.exec("SELECT day, outcome, n FROM joinstats WHERE day >= ? ORDER BY day", from)) {
-      let d = byDay.get(r.day);
-      if (!d) byDay.set(r.day, (d = { day: r.day, ...Object.fromEntries(L.STATS_OUTCOMES.map((o) => [o, 0])) }));
-      d[r.outcome] = r.n;
-    }
-    return { days: [...byDay.values()] };
+    this.wake();
+    await this.players.tick();
+    return this.players.report();
   }
 
   // ---------------- lobby list ----------------
@@ -406,6 +406,7 @@ export class Hub extends DurableObject {
     this.dev.rpc++;
     this.wake();
     this.sweep();
+    await this.players.tick();
     const ip = request.headers.get("nw-ip") || "?";
     const now = this.now();
     if ((this.bans.get(`i:${ip}`) ?? 0) > now) return new Response('{"error":"banned"}', { status: 429 });
@@ -445,6 +446,7 @@ export class Hub extends DurableObject {
   async webSocketMessage(ws, message) {
     this.wake();
     this.sweep();
+    await this.players.tick();
     this.dev.ws_in++;
     const a = ws.deserializeAttachment();
     if (!a || this.closed.has(a.s)) return;
@@ -515,6 +517,9 @@ export class Hub extends DurableObject {
       const wrap = st.wraps.get(key);
       if (wrap) this.sendSid(a.s, { type: "status", from: f2, body: st.body, wrap });
     }
+    // Statistics: a new identity online may raise the day's peak; the player counts once per day and week.
+    if (this.byKey.get(key).size === 1) this.players.notePeak(now);
+    await this.players.count(key, now);
   }
 
   // Closes a socket and forgets it at once (the close event may come later or not at all).
@@ -774,7 +779,7 @@ export class Hub extends DurableObject {
   // ---------------- dev and test hooks ----------------
 
   devCounters() {
-    return { ...this.dev, sockets: this.ctx.getWebSockets().length, identities_online: this.byKey.size, rows: this.rows.size };
+    return { ...this.dev, stat_inserts: this.players.inserts, stat_rows: this.players.rows, sockets: this.ctx.getWebSockets().length, identities_online: this.byKey.size, rows: this.rows.size };
   }
 
   testHook(op, arg) {
