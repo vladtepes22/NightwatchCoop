@@ -375,10 +375,11 @@ public static class OnlineCrypto
         return Concat(Ascii("nw-hello-v1"), mbox.ToArray(), sessPub.ToArray(), U64(t));
     }
 
-    /// <summary>The slot owner's proof on the hello post: "nw-mbox-own-v1" || mbox || u64be(ts) || nonce.</summary>
+    /// <summary>The slot owner's proof on the hello post and on take: "nw-mbox-own-v1" || mbox || u64be(ts) || nonce. Section 1
+    /// leaves the nonce's size open; the Worker's routes take 16 bytes (its schema b16), so 16 it is.</summary>
     public static byte[] MailboxOwnerSignedBytes(ReadOnlySpan<byte> mbox, long ts, ReadOnlySpan<byte> nonce)
     {
-        if (mbox.Length != 16 || nonce.Length == 0) throw new ArgumentException("owner proof fields have the wrong length");
+        if (mbox.Length != 16 || nonce.Length != 16) throw new ArgumentException("owner proof fields have the wrong length");
         return Concat(Ascii("nw-mbox-own-v1"), mbox.ToArray(), U64(ts), nonce.ToArray());
     }
 
