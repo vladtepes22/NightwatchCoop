@@ -637,7 +637,8 @@ target_compile_options(party-ipv6-pick-test PRIVATE -UNDEBUG -Wall -Wextra -Werr
 set_target_properties(party-ipv6-pick-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 # Online features: the launcher's in-game questions and the request file (shim/party/online_ask_rules.h).
-add_executable(party-online-ask-test EXCLUDE_FROM_ALL ../tests/test_online_ask.cpp)
+add_executable(party-online-ask-test EXCLUDE_FROM_ALL ../tests/test_online_ask.cpp shim/party/online_friends.cpp
+    shim/party/online_ask_queue.cpp shim/net/json.cpp)
 target_include_directories(party-online-ask-test PRIVATE shim)
 target_compile_options(party-online-ask-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-ask-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
@@ -700,7 +701,8 @@ add_dependencies(seamless-tests seamless-launcher-test)
 
 add_executable(game-menu-rows-test EXCLUDE_FROM_ALL ../tests/test_game_menu_rows.cpp
     shim/bbport_game_menu_pages.cpp shim/party/party_npctalk.cpp shim/party/party_flow_rows.cpp
-    shim/bbport_settings.cpp shim/bbport_menu_i18n.cpp shim/party/party_status.cpp shim/party/party_balance_rules.cpp shim/net/json.cpp)
+    shim/bbport_settings.cpp shim/bbport_menu_i18n.cpp shim/party/party_status.cpp shim/party/party_balance_rules.cpp shim/net/json.cpp
+    shim/party/online_friends.cpp shim/party/online_ask_queue.cpp)
 target_compile_definitions(game-menu-rows-test PRIVATE BB_PARTY_NPCTALK_NO_GAME)
 target_compile_options(game-menu-rows-test PRIVATE -UNDEBUG)
 target_include_directories(game-menu-rows-test PRIVATE .. shim)

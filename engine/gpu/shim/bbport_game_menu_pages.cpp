@@ -18,6 +18,7 @@
 #include "party/party_invade.h"
 #include "party/party_npctalk.h"
 #include "party/party_status.h"
+#include "party/online_friends.h"
 
 namespace BbGameMenu::Pages {
 namespace {
@@ -284,6 +285,14 @@ std::vector<GuestRule> guest_rules;
 std::string member_names[MaxMembers]; // the member row k stands for (kick)
 bool member_kickable[MaxMembers]{};
 int member_rows = 1;                  // rows the Members page shows (one when nobody is there)
+// Online features: "Party: invite friends" (party/online_friends.h), one row per friend from the launcher's list.
+constexpr int MaxFriendRows = int(RowsPerPage);
+struct FriendTexts {
+    u32 name[MaxFriendRows]{}, value[MaxFriendRows]{}, help[MaxFriendRows]{};
+} friend_texts;
+std::string friend_ids[MaxFriendRows];
+bool friend_invitable[MaxFriendRows]{};
+int friend_rows = 1;
 
 /// The Party page: its action table (built-in rows and AddPartyRow's), each with its run-time
 /// texts and the field its game row edits.
@@ -442,6 +451,44 @@ void RefreshParty() {
             return text;
         });
         SetDynamic(party.member_help[k], en, ru);
+    }
+}
+
+void RefreshFriends() {
+    namespace ps = party::status;
+    const ps::Board b = ps::Snapshot();
+    const bool host = b.role == ps::Role::Host;
+    std::vector<party::online::Friend> list = party::online::Friends();
+    friend_rows = std::clamp(int(list.size()), 1, MaxFriendRows);
+    std::string en, ru;
+    for (int k = 0; k < MaxFriendRows; ++k) {
+        if (k >= int(list.size())) {
+            friend_ids[k].clear();
+            friend_invitable[k] = false;
+            SetDynamic(friend_texts.name[k], k == 0 ? "No friends online" : "-", k == 0 ? "Нет друзей в сети" : "-");
+            SetDynamic(friend_texts.value[k], "-", "-");
+            SetDynamic(friend_texts.help[k], "Friends come from the launcher's friends list (online features on)",
+                       "Друзья берутся из списка друзей в лаунчере (онлайн-функции включены)");
+            continue;
+        }
+        const party::online::Friend& f = list[std::size_t(k)];
+        friend_ids[k] = f.id;
+        friend_invitable[k] = host && f.can_invite && f.state != "offline";
+        SetDynamic(friend_texts.name[k], f.name, f.name);
+        const bool hosting = f.state == "hosting", in_party = f.state == "in_party", offline = f.state == "offline";
+        SetDynamic(friend_texts.value[k],
+                   hosting ? "Hosting" : in_party ? "In a party" : offline ? "Offline" : "Online",
+                   hosting ? "Хост" : in_party ? "В группе" : offline ? "Не в сети" : "В сети");
+        en = f.line;
+        ru = f.line;
+        if (friend_invitable[k]) {
+            en += en.empty() ? "Press twice: invite to your party" : ". Press twice: invite";
+            ru += ru.empty() ? "Нажмите дважды: пригласить в группу" : ". Нажмите дважды: пригласить";
+        } else if (!host && !offline) {
+            en += en.empty() ? "Host a party to invite" : ". Host a party to invite";
+            ru += ru.empty() ? "Станьте хостом, чтобы приглашать" : ". Станьте хостом, чтобы приглашать";
+        }
+        SetDynamic(friend_texts.help[k], en, ru);
     }
 }
 
@@ -806,6 +853,22 @@ void DefineAll() {
            AddText("A notice with the fix when the firewall, router or address keeps the party from working",
                    "Уведомление с решением, когда брандмауэр, роутер или адрес мешают группе"),
            toggle, Kind::Toggle, [] { return member_rows + 1 <= int(RowsPerPage); });
+
+    // ---- Online features: invite friends (party/online_friends.h; the launcher sends the invite) ----
+    AddPage("Party: invite friends", "Группа: пригласить друзей",
+            "Your friends from the launcher; the host invites them to the party (bbport)",
+            "Ваши друзья из лаунчера; хост приглашает их в группу (bbport)");
+    for (int k = 0; k < MaxFriendRows; ++k) {
+        friend_texts.name[k] = AddDynamic(MaxNameLength);
+        friend_texts.value[k] = AddDynamic(MaxValueLength);
+        friend_texts.help[k] = AddDynamic(MaxHelpLength);
+        AddRow(Confirmed([k] {
+                   if (friend_invitable[k] && !friend_ids[k].empty() && party::online::InviteFriend(friend_ids[k]))
+                       party::status::SetLastEvent("Invite sent");
+               }),
+               friend_texts.name[k], friend_texts.help[k], {friend_texts.value[k]}, Kind::Button,
+               [k] { return k < friend_rows; });
+    }
 
     // ---- Party network (F2, 0.7.1, party_netroute.h): the link's path, the member relay, IPv6 ----
     AddPage("Party network", "Сеть группы", "The link's path, the public DHT, relaying for members, IPv6 (bbport)",
@@ -1907,6 +1970,7 @@ void Load() {
 void RefreshDynamic() {
     std::scoped_lock lock{StateMutex()};
     RefreshParty();
+    RefreshFriends();
     RefreshRestart();
     RefreshBalance();
     RefreshConfirmHelps();

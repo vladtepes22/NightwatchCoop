@@ -1,5 +1,6 @@
 // The launcher's in-game questions and the request file (party/online_ask_rules.h). ninja -C out/gpu party-online-ask-test
 #include "party/online_ask_rules.h"
+#include "party/online_friends.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -125,6 +126,26 @@ int main() {
     CHECK(std::string(ReachWord(true, false, false, false)) == "blocked");
     CHECK(std::string(ReachWord(true, false, true, true)) == "hard");
     CHECK(std::string(ReachWord(true, false, true, false)) == "cone");
+    // the launcher's friends list for the in-game page
+    {
+        std::vector<Friend> f;
+        CHECK(!ParseFriends("not json", &f));
+        CHECK(!ParseFriends("{\"v\":1}", &f));
+        const std::string good = "0123456789abcdef0123456789abcdef";
+        const std::string text = "{\"v\":1,\"friends\":["
+                                 "{\"id\":\"" + good + "\",\"name\":\"Ann\\u0007\",\"state\":\"hosting\",\"line\":\"Old Town - 2/4\",\"can_invite\":true},"
+                                 "{\"id\":\"0123\",\"name\":\"Short id\",\"state\":\"online\"},"
+                                 "{\"id\":\"" + good + "\",\"name\":\"Bad state\",\"state\":\"admin\"},"
+                                 "{\"id\":\"0123456789ABCDEF0123456789ABCDEF\",\"name\":\"Upper\",\"state\":\"online\"},"
+                                 "{\"id\":\"" + good + "\",\"name\":\"\",\"state\":\"offline\",\"can_invite\":\"yes\"}]}";
+        CHECK(ParseFriends(text, &f));
+        CHECK(f.size() == 2);
+        CHECK(f[0].name == "Ann" && f[0].state == "hosting" && f[0].line == "Old Town - 2/4" && f[0].can_invite);
+        CHECK(f[1].name == "A player" && f[1].state == "offline" && !f[1].can_invite);
+        std::string many = "{\"friends\":[";
+        for (int i = 0; i < 80; ++i) many += std::string(i ? "," : "") + "{\"id\":\"" + good + "\",\"name\":\"x\",\"state\":\"online\"}";
+        CHECK(ParseFriends(many + "]}", &f) && f.size() == kMaxFriends);
+    }
     std::puts("party-online-ask-test: ok");
     return 0;
 }
