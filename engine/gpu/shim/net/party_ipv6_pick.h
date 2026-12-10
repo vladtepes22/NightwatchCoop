@@ -10,6 +10,10 @@
 // MAC-based one (suffix from the link-layer address) while another candidate exists. An address Windows has no route to
 // the IPv6 Internet from (an adapter with a prefix but no default router) is never taken: nobody could reach it, and a
 // code that carries it makes the other side wait for an attempt that cannot work.
+//
+// The address stays for the session: once advertised (`keep`), it is taken again while it is still assigned and has a
+// route, also when Windows prefers a newer temporary address by then. The party port sets it as the source of every
+// IPv6 datagram (net_socket.cpp), so a flow keeps the address the other side's firewall and codes know.
 #pragma once
 
 #include <array>
@@ -40,13 +44,25 @@ inline bool eligible(const std::array<std::uint8_t, 16>& b) {
 struct Pick {
     const Candidate* chosen = nullptr;
     bool from_os = false;   // the address Windows sends from
+    bool kept = false;      // the address advertised before (`keep`)
     bool no_route = false;  // nothing chosen although an eligible address exists: none has a route
 };
 
-// `cands`: preferred (DAD done) addresses of up, non-loopback, non-tunnel, non-virtual adapters.
+// `cands`: preferred or deprecated (DAD done; deprecated: preferred lifetime 0) addresses of up, non-loopback,
+// non-tunnel, non-virtual adapters.
 // `os_source`: the local address of a UDP socket connected to a public IPv6 address, if any (none: no IPv6 route).
-inline Pick pick(const std::vector<Candidate>& cands, const std::optional<std::array<std::uint8_t, 16>>& os_source) {
+// `keep`: the address advertised earlier in this session, if any.
+inline Pick pick(const std::vector<Candidate>& cands, const std::optional<std::array<std::uint8_t, 16>>& os_source,
+                 const std::optional<std::array<std::uint8_t, 16>>& keep = std::nullopt) {
     Pick p;
+    if (keep && eligible(*keep))
+        for (const Candidate& c : cands)
+            if (c.ip == *keep && c.valid_lifetime != 0 && c.routed) {
+                p.chosen = &c;
+                p.kept = true;
+                p.from_os = os_source && *os_source == c.ip;
+                return p;
+            }
     if (os_source && eligible(*os_source))
         for (const Candidate& c : cands)
             if (c.ip == *os_source && c.preferred_lifetime != 0) {

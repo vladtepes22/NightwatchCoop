@@ -85,6 +85,34 @@ int main() {
         p = ipv6pick::pick(c, vpn);
         CHECK(!p.chosen && p.no_route);
     }
+    {   // the address advertised before stays for the session: also when Windows prefers a newer temporary address,
+        // and when it is deprecated by then (preferred lifetime 0, still valid)
+        std::vector<Candidate> c{cand(mac, 900, 1000, true), cand(temp, 0, 500, false), cand(temp2, 900, 1000, false)};
+        auto p = ipv6pick::pick(c, temp2, temp);
+        CHECK(p.chosen && p.chosen->ip == temp && p.kept && !p.from_os);
+        p = ipv6pick::pick(c, temp2, temp2);
+        CHECK(p.chosen && p.chosen->ip == temp2 && p.kept && p.from_os);
+        p = ipv6pick::pick(c, temp2);  // nothing advertised yet: a deprecated address is never a new choice
+        CHECK(p.chosen && p.chosen->ip == temp2 && !p.kept && p.from_os);
+    }
+    {   // not kept: no longer assigned (not in the scan), no longer valid, or without a route; then the usual choice
+        std::vector<Candidate> c{cand(mac, 900, 1000, true), cand(temp2, 900, 1000, false)};
+        auto p = ipv6pick::pick(c, temp2, temp);
+        CHECK(p.chosen && p.chosen->ip == temp2 && !p.kept && p.from_os);
+        std::vector<Candidate> d{cand(temp, 0, 0, false), cand(temp2, 900, 1000, false)};
+        p = ipv6pick::pick(d, temp2, temp);
+        CHECK(p.chosen && p.chosen->ip == temp2 && !p.kept);
+        std::vector<Candidate> e{cand(temp, 900, 1000, false, false), cand(temp2, 900, 1000, false)};
+        p = ipv6pick::pick(e, temp2, temp);
+        CHECK(p.chosen && p.chosen->ip == temp2 && !p.kept);
+        std::vector<Candidate> f{cand(temp, 900, 1000, false, false)};  // no route at all: nothing, kept or not
+        p = ipv6pick::pick(f, std::nullopt, temp);
+        CHECK(!p.chosen && p.no_route);
+        Ip ula = ip(0xfd, 0x00, 1);
+        std::vector<Candidate> g{cand(ula, 900, 1000, false), cand(temp2, 900, 1000, false)};
+        p = ipv6pick::pick(g, temp2, ula);  // never an address that is not eligible
+        CHECK(p.chosen && p.chosen->ip == temp2 && !p.kept);
+    }
     {   // no address at all is not "no route"
         auto p = ipv6pick::pick({}, std::nullopt);
         CHECK(!p.chosen && !p.no_route);

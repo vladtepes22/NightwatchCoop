@@ -26,6 +26,7 @@
 #include "party_udp.h"
 #include "party_game_admit.h"
 #include "party_ipv6_pick.h"
+#include "party_ipv6_send.h"
 #include "party_vpnlobby.h"
 
 #if defined(_WIN32)
@@ -675,6 +676,52 @@ std::atomic<bool> g_ipv6_wanted{false};
 void flush_route_notes() {
     for (const std::string& line : router().take_notes()) log("%s", line.c_str());
 }
+// The source address of our IPv6 datagrams: the one local_ipv6 chose, which our party code, guest code and net6 claim
+// carry. The IPv6 socket is bound to [::], where Windows would choose the source per datagram (what it prefers at that
+// moment for that destination); a stateful firewall on the way passes a flow only between the two addresses it started
+// with. Set per datagram (IPV6_PKTINFO), a flow keeps its source when Windows' preference changes mid-session (a new
+// temporary address) or is another adapter's address.
+std::mutex g_src6_mu;
+udp::Ip6 g_src6;
+bool g_src6_on = false;
+bool source6(udp::Ip6* out) {
+    std::lock_guard<std::mutex> lk(g_src6_mu);
+    if (g_src6_on) *out = g_src6;
+    return g_src6_on;
+}
+// Called by local_ipv6 with its choice (nullptr: none).
+void set_source6(const udp::Ip6* a) {
+    {
+        std::lock_guard<std::mutex> lk(g_src6_mu);
+        if (g_src6_on == (a != nullptr) && (!a || g_src6 == *a)) return;
+        g_src6_on = a != nullptr;
+        if (a) g_src6 = *a;
+    }
+    if (a) log("IPv6: datagrams leave from [%s] (the address in our codes)", udp::ip6_text(*a).c_str());
+    else log("IPv6: no address of our own to send from any more");
+}
+
+// A failed IPv6 send, logged with Windows' error: the first one, then a count every 10 s.
+void note_send6_error(const udp::Ip6& to, int err) {
+    static std::mutex mu;
+    static Clock::time_point last;
+    static std::uint64_t count = 0;
+    std::uint64_t n;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        ++count;
+        if (last != Clock::time_point{} && Clock::now() - last < std::chrono::seconds(10)) return;
+        last = Clock::now();
+        n = count;
+        count = 0;
+    }
+    const char* what = err == 10051 || err == 10065 || err == 101 || err == 113 ? ": Windows has no IPv6 route to it now"
+                       : err == 10049 || err == 10022                           ? ": the source address is not this PC's any more"
+                                                                                : "";
+    log("IPv6: sending to [%s] failed, error %d%s (%llu datagram(s) not sent)", udp::ip6_text(to).c_str(), err, what,
+        static_cast<unsigned long long>(n));
+}
+
 // One datagram as the route table put it on the wire.
 ssize_type wire_send(P2pPort& port, const udp::Wire& w) {
     if (!w.v6) {
@@ -690,8 +737,28 @@ ssize_type wire_send(P2pPort& port, const udp::Wire& w) {
     t6.sin6_family = AF_INET6;
     std::memcpy(&t6.sin6_addr, w.addr6.b.data(), 16);
     t6.sin6_port = w.port;
-    return ::sendto(fd6, reinterpret_cast<const char*>(w.data.data()), static_cast<int>(w.data.size()), 0,
-                    reinterpret_cast<const sockaddr*>(&t6), sizeof t6);
+#if defined(_WIN32)
+    if (udp::Ip6 src; source6(&src) && udp::ip6_global(w.addr6)) {
+        int err = 0;
+        const int sent = ipv6send::send_from(fd6, src.b, t6, w.data.data(), w.data.size(), &err);
+        if (sent >= 0) return static_cast<ssize_type>(sent);
+        if (err == WSAEWOULDBLOCK) return -1;
+        note_send6_error(w.addr6, err);
+        // The address is gone (WSAEINVAL / WSAEADDRNOTAVAIL): Windows chooses again until local_ipv6 has a new one.
+        if (err != WSAEINVAL && err != WSAEADDRNOTAVAIL) return -1;
+        set_source6(nullptr);
+    }
+#endif
+    const ssize_type r = ::sendto(fd6, reinterpret_cast<const char*>(w.data.data()), static_cast<int>(w.data.size()), 0,
+                                  reinterpret_cast<const sockaddr*>(&t6), sizeof t6);
+    if (r < 0) {
+#if defined(_WIN32)
+        if (const int err = ::WSAGetLastError(); err != WSAEWOULDBLOCK) note_send6_error(w.addr6, err);
+#else
+        if (errno != EAGAIN && errno != EWOULDBLOCK) note_send6_error(w.addr6, errno);
+#endif
+    }
+    return r;
 }
 // Every datagram of the party port leaves here: to the IPv4 endpoint `sa` as the layers above
 // know it, through the route table (IPv6, a member relay) onto the wire. A datagram the route
@@ -3258,11 +3325,13 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
         }
         if (adapter_is_virtual(name)) continue;
         for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
-            if (u->Address.lpSockaddr->sa_family != AF_INET6 || u->DadState != IpDadStatePreferred) continue;
+            if (u->Address.lpSockaddr->sa_family != AF_INET6 ||
+                (u->DadState != IpDadStatePreferred && u->DadState != IpDadStateDeprecated))
+                continue;
             ipv6pick::Candidate c;
             std::memcpy(c.ip.data(), &reinterpret_cast<sockaddr_in6*>(u->Address.lpSockaddr)->sin6_addr, 16);
             c.adapter = name;
-            c.preferred_lifetime = u->PreferredLifetime;
+            c.preferred_lifetime = u->DadState == IpDadStatePreferred ? u->PreferredLifetime : 0;
             c.valid_lifetime = u->ValidLifetime;
             c.mac_based = u->SuffixOrigin == IpSuffixOriginLinkLayerAddress;
             cands.push_back(std::move(c));
@@ -3274,12 +3343,18 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
     if (std::array<std::uint8_t, 16> b{}; ipv6_internet_route(nullptr, &b)) os_source = b;
     for (ipv6pick::Candidate& c : cands)
         c.routed = os_source && (c.ip == *os_source || (ipv6pick::eligible(c.ip) && ipv6_internet_route(&c.ip, nullptr)));
-    const ipv6pick::Pick p = ipv6pick::pick(cands, os_source);
+    // The address advertised before stays while it is assigned and has a route (party_ipv6_pick.h).
+    std::optional<std::array<std::uint8_t, 16>> keep;
+    if (udp::Ip6 k; source6(&k)) keep = k.b;
+    const ipv6pick::Pick p = ipv6pick::pick(cands, os_source, keep);
     const bool found = p.chosen != nullptr;
     if (found) std::memcpy(out->b.data(), p.chosen->ip.data(), 16);
+    set_source6(found ? out : nullptr);
     if (found && how)
         *how = "adapter " + p.chosen->adapter +
-               (p.from_os ? " (the address Windows sends from)" : " (Windows sends from another adapter's address; by lifetime)");
+               (p.from_os ? " (the address Windows sends from)"
+                : p.kept  ? " (this session's address; Windows prefers another one by now)"
+                          : " (Windows sends from another adapter's address; by lifetime)");
     if (!found && how)
         *how = p.no_route ? "Windows has no IPv6 route to the Internet for this PC's address" : "no global IPv6 address on an adapter";
     return found;
