@@ -54,6 +54,12 @@ internal static class OnlineE2E
             _commands = new GameCommandFake(UserDir);
         }
 
+        private readonly object _writeLock = new();
+
+        /// <summary>Writes party_status.json as the game does (temp file, then a replace). The test thread and the fake games'
+        /// loop both call it: one writer at a time (two on one temp file threw and the loop's throw stopped every fake game),
+        /// and a replace refused while the launcher reads the file is skipped like the game skips it (the next write, at
+        /// most a second later, carries the same state).</summary>
         public void Write()
         {
             var status = new JsonObject
@@ -63,8 +69,15 @@ internal static class OnlineE2E
             };
             lock (_commands) _commands.Ack(status);
             var path = Path.Combine(UserDir, "party_status.json");
-            File.WriteAllText(path + ".tmp", status.ToJsonString());
-            File.Move(path + ".tmp", path, true);
+            lock (_writeLock)
+            {
+                try
+                {
+                    File.WriteAllText(path + ".tmp", status.ToJsonString());
+                    File.Move(path + ".tmp", path, true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
 
         private JsonArray Members()
@@ -89,12 +102,23 @@ internal static class OnlineE2E
         }
     }
 
+    private static int _addresses;
+
+    /// <summary>Each test launcher its own client address (198.18.0.0/15, benchmarking) at a local Worker started with NW_DEV=1:
+    /// real players call from their own addresses, and one shared address put every launcher of a test under one per-address
+    /// budget (60 unsigned calls a minute), whose 429s dropped host-signed messages. Without NW_DEV=1 the Worker ignores it.</summary>
+    internal static string TestAddress()
+    {
+        var n = Interlocked.Increment(ref _addresses);
+        return $"198.18.{n / 250}.{n % 250 + 1}";
+    }
+
     internal static OnlineService Launcher(Uri server, string root, string name)
     {
         var config = Path.Combine(root, name, "config");
         Directory.CreateDirectory(config);
         var (primary, backup) = OnlineIdentity.Locations(config, true, root);
-        return new OnlineService(new OnlineOptions(server, true, false, config, primary, backup));
+        return new OnlineService(new OnlineOptions(server, true, false, config, primary, backup) { TestClientAddress = TestAddress() });
     }
 
     internal static async Task<int> Run(string url)

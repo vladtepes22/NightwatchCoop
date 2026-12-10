@@ -50,6 +50,20 @@ public sealed class OnlineClient : IDisposable
 
     public void Dispose() => _http.Dispose();
 
+    /// <summary>Tests: the address a local dev Worker (NW_DEV=1) counts this client's calls and sockets under ("nw-dev-ip");
+    /// only sent to an http loopback server (a production Worker ignores it anyway).</summary>
+    public string? DevAddress
+    {
+        get => _devAddress;
+        init
+        {
+            if (value == null || Server.Scheme != Uri.UriSchemeHttp || !Server.IsLoopback) return;
+            _devAddress = value;
+            _http.DefaultRequestHeaders.TryAddWithoutValidation("nw-dev-ip", value);
+        }
+    }
+    private readonly string? _devAddress;
+
     /// <summary>Unix ms on the server's clock as far as the client knows it.</summary>
     public long NowMs => OnlineEnvelope.NowMs() + Interlocked.Read(ref _offsetMs);
 
@@ -350,6 +364,7 @@ public sealed class OnlineSocket : IAsyncDisposable
         {
             ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
             foreach (var (name, value) in _headers) ws.Options.SetRequestHeader(name, value);
+            if (_client.DevAddress is { } dev) ws.Options.SetRequestHeader("nw-dev-ip", dev);
             _ws = ws;
             try { stable = await SessionAsync(ws).ConfigureAwait(false); }
             catch (Exception e) when (e is WebSocketException or OperationCanceledException or IOException or
