@@ -223,6 +223,9 @@ public static partial class SeamlessSettings
     /// <summary>The host's options a Join row told, for this start only; saved settings stay the guest's for hosting.</summary>
     public static Dictionary<string, string>? PendingHostOptions { get; set; }
 
+    /// <summary>Variables for the one start this is set around, applied last (a party move's restart, friends.md F).</summary>
+    public static Dictionary<string, string>? PendingEnv { get; set; }
+
     /// <summary>The host the game joins.</summary>
     public static string Code(LauncherSettings s) => PendingJoin?.Code ?? s.Str("party_code");
 
@@ -267,6 +270,11 @@ public static partial class SeamlessSettings
         // The host this start joins, for a join again after building the host's world (WorldRejoin); not for an invasion.
         if (s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null)) WorldRejoin.Started(Code(s).Trim(), Password(s), PendingHostOptions);
         else WorldRejoin.Forget();
+        // Online features (friends.md F): a join with an Internet party code lets the title ask about the Nightwatch VPN.
+        if (s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null))
+            foreach (var (key, value) in Online.Move.MoveEnv.ForStart(env["BB_PARTY_CODE"])) env[key] = value;
+        if (PendingEnv is { } extra)
+            foreach (var (key, value) in extra) env[key] = value;
     }
 
     /// <summary>BB_PARTY_LARGE for a party size: "1" for 5 players, "2" for 6, else "0".</summary>

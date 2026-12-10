@@ -22,6 +22,13 @@ if (args.Length == 2 && args[0] == "--online-e2e")
     Environment.Exit(await OnlineE2E.Run(args[1]));
     return;
 }
+// --move-e2e <http://127.0.0.1:port>: piece F (a failed join moves the party to the Nightwatch VPN) end to end against a
+// local Worker with three launcher identities, fake game folders, and a faked VPN and game start.
+if (args.Length == 2 && args[0] == "--move-e2e")
+{
+    Environment.Exit(await MoveE2E.Run(args[1]));
+    return;
+}
 // --online-watch <http://127.0.0.1:port> host|join <user> <config> <code file> <seconds>: the online service beside a headless
 // game (tools/smoke-coop.py rows with "online": true).
 if (args.Length == 7 && args[0] == "--online-watch")
@@ -925,6 +932,7 @@ OnlineTests.Run();
 FriendsTests.Run();
 OnlineClientTests.Run();
 HostCheckTests.Run();
+MoveTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).
     var tmp = Path.Combine(Path.GetTempPath(), "nw-import-" + Guid.NewGuid().ToString("N"));

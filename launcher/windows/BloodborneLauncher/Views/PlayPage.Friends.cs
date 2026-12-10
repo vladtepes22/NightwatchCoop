@@ -67,6 +67,7 @@ public sealed partial class PlayPage
         async void Start()
         {
             SeamlessSettings.PendingJoin = (code, party.Password);
+            Core.Online.Move.MoveEnv.PendingHostName = name;  // the title's VPN question names the host (friends.md F)
             var hostOptions = new Dictionary<string, string>();
             if (PartyDiscovery.PartySize(party.Max) is { } size) hostOptions["BB_PARTY_MAX"] = size;
             SeamlessSettings.PendingHostOptions = hostOptions.Count > 0 ? hostOptions : null;

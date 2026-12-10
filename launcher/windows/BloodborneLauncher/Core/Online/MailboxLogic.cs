@@ -233,6 +233,9 @@ public sealed class RelayPlanner
 
     public int Members(long nowMs) => _byTag.Values.Count(e => e.Member && nowMs - e.Seen <= MemberLifeMs);
 
+    /// <summary>The tags (b64u) of the members heard within 15 minutes.</summary>
+    public List<string> MemberTags(long nowMs) => _byTag.Where(e => e.Value.Member && nowMs - e.Value.Seen <= MemberLifeMs).Select(e => e.Key).ToList();
+
     public void Note(byte[] tag, GuestEndpoint code, bool member, long nowMs)
     {
         foreach (var old in _byTag.Where(e => nowMs - e.Value.Seen > MemberLifeMs).Select(e => e.Key).ToList()) _byTag.Remove(old);

@@ -271,7 +271,9 @@ public sealed class FriendsController : IFriendsColumnHost
         {
             case "yes":
                 Service.Take(asked);
-                _ = JoinAsync(asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true);
+                // invite_host: the guests are asked to come along first (InviteRouting.OnInvite), then the join
+                _ = InviteRouting.OnInvite(request.Kind, asked.FromName, asked.Invite.Party,
+                    () => JoinAsync(asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true));
                 break;
             case "no": Service.Ignore(asked); break;
             default: Service.Dismiss(asked); break;

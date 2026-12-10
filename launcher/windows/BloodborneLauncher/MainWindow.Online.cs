@@ -32,7 +32,7 @@ namespace BloodborneLauncher
         private OnlineService MakeService()
         {
             var ws = Workspace.Current;
-            var service = new OnlineService(OnlineOptions.ForLauncher(ws.Settings.Str(OnlineService.ServerSettingKey)));
+            var service = new OnlineService(OnlineOptions.ForLauncher(ws.Settings.Str(OnlineService.ServerSettingKey))) { MoveActions = new MoveActions() };
             service.IdentityLoaded += how => Ui(() => OnIdentityLoaded(how));
             service.Unsupported += () => Ui(() => ws.Log(L.T("Online features need a launcher update: the server no longer answers this version."), LogLevel.Warn));
             service.HostStateChanged += state => Ui(() => OnHostState(service, state));

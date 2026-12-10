@@ -40,7 +40,7 @@ public enum InviteRoute { InGame, Popup, Notification }
 
 public enum LauncherView { Visible, Minimized, Hidden }
 
-public static class InviteRouting
+public static partial class InviteRouting
 {
     public static InviteRoute Route(bool gameRunning, LauncherView view) =>
         gameRunning ? InviteRoute.InGame : view == LauncherView.Visible ? InviteRoute.Popup : InviteRoute.Notification;
