@@ -26,11 +26,12 @@ public static class SeamlessSession
         PostCommand(GameEnvironment.UserDir(settings), action, name);
     }
 
+    /// <summary>party_command.json through <see cref="Online.PartyCommandWriter"/>: only the game's fixed action names. The
+    /// pasted-code callers pass the clipboard text as before (the game picks the codes out of it).</summary>
     internal static void PostCommand(string user, string action, string name = "")
     {
-        var path = Path.Combine(user, "party_command.json");
-        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { action, name }));
-        File.Move(path + ".tmp", path, true);
+        var known = Online.PartyCommandWriter.Parse(action) ?? throw new ArgumentException("unknown party command: " + action);
+        Online.PartyCommandWriter.Write(user, known, name);
     }
 
     public static async Task<string> SaveTool(LauncherSettings settings, string action, params string[] extra)
