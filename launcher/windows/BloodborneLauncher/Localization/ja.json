@@ -3241,5 +3241,11 @@
   "Copy your friend code: a friend pastes it in Add friend.": "フレンドコードをコピー: フレンドが「フレンドを追加」に貼り付けます。",
   "Your name, status and friends (Ctrl+Shift+F)": "名前、状態、フレンド (Ctrl+Shift+F)",
   "Your name: click to change it": "名前: クリックして変更",
-  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "参加リストから参加するフレンドは、{0} の同じファイルが必要です（フォルダー名は問いません）。"
+  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "参加リストから参加するフレンドは、{0} の同じファイルが必要です（フォルダー名は問いません）。",
+  "Loading log (stuck loading screen)": "読み込みログ（読み込み画面で止まる）",
+  "BB_LOAD_TRACE: logs each step of every map load and, when a loading screen stays up for 40 seconds, a report of what the load is waiting for (the game's load steps, the file loader threads, the map blocks, the files it keeps opening), for reports of an endless loading screen. Costs a few log lines per load": "BB_LOAD_TRACE：マップの読み込みの各段階をログに記録し、読み込み画面が40秒以上表示されたままのときは、読み込みが何を待っているかのレポート（ゲームの読み込み段階、ファイル読み込みスレッド、マップブロック、開き続けているファイル）も記録します。終わらない読み込み画面の報告用です。読み込みごとにログが数行増えます",
+  "Absolution (calm NPCs you hit)": "赦免（殴ったNPCを落ち着かせる）",
+  "An NPC that turned hostile because you hit it goes back to exactly the quest step it was at when you next wake in the Hunter's Dream (return there from any lamp); it is friendly and talks again on your next visit. Free, no item needed. It never revives a dead NPC and never undoes a story turn (an NPC the story made hostile stays hostile). Works in single player too. In a party each player's own world is forgiven by its own setting; a host's forgiving reaches the guests' saves that follow the host's NPC quests. Only NPCs that turned hostile on this version or later can be forgiven": "あなたが殴ったために敵対したNPCは、次に Hunter's Dream で目覚めたとき（どのランプからでも戻れます）、敵対する直前のクエストの段階に戻ります。次の訪問では友好的になり、また話しかけてくれます。無料で、アイテムは不要です。死んだNPCが生き返ることはなく、ストーリー上の展開が取り消されることもありません（ストーリーによって敵対させられたNPCは敵対したままです）。シングルプレイでも機能します。パーティーでは、各プレイヤーの世界はそれぞれの設定により赦免されます。ホストの赦免は、ホストのNPCクエストに従うゲストのセーブデータにも反映されます。この版以降に敵対したNPCだけを赦免できます",
+  "Log suspicious party vitals (host)": "パーティーの不審なバイタルをログに記録（ホスト）",
+  "Off by default. When you host: your log names a member whose level, max HP or max stamina no unmodified game shows (the player's name is in the line, and the logs you share). Report only: nobody is refused, kicked or banned.": "初期設定はオフ。ホストするとき、ログには、レベル、最大HP、最大スタミナが改造していない素のゲームでは表示されないメンバーの名前が記録されます（名前は行に含まれ、共有するログにも残ります）。報告のみ：誰も拒否、キック、BANされません。"
 }

@@ -3242,5 +3242,11 @@
   "Copy your friend code: a friend pastes it in Add friend.": "复制你的好友代码：好友可以将其粘贴到“添加好友”中。",
   "Your name, status and friends (Ctrl+Shift+F)": "你的名字、状态和好友（Ctrl+Shift+F）",
   "Your name: click to change it": "你的名字：点击进行更改",
-  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "通过“加入”列表加入的好友需要以下内容的相同文件：{0}（文件夹名称不限）。"
+  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "通过“加入”列表加入的好友需要以下内容的相同文件：{0}（文件夹名称不限）。",
+  "Loading log (stuck loading screen)": "加载日志（卡住的加载画面）",
+  "BB_LOAD_TRACE: logs each step of every map load and, when a loading screen stays up for 40 seconds, a report of what the load is waiting for (the game's load steps, the file loader threads, the map blocks, the files it keeps opening), for reports of an endless loading screen. Costs a few log lines per load": "BB_LOAD_TRACE：记录每次地图加载的每个步骤；当加载画面停留超过40秒时，还会记录一份报告，说明加载在等待什么（游戏的加载步骤、文件加载线程、地图区块、仍在打开的文件），用于报告无尽加载画面的问题。每次加载会增加几行日志",
+  "Absolution (calm NPCs you hit)": "赦免（安抚你攻击过的 NPC）",
+  "An NPC that turned hostile because you hit it goes back to exactly the quest step it was at when you next wake in the Hunter's Dream (return there from any lamp); it is friendly and talks again on your next visit. Free, no item needed. It never revives a dead NPC and never undoes a story turn (an NPC the story made hostile stays hostile). Works in single player too. In a party each player's own world is forgiven by its own setting; a host's forgiving reaches the guests' saves that follow the host's NPC quests. Only NPCs that turned hostile on this version or later can be forgiven": "因你攻击而变为敌对的 NPC，在你下次于 Hunter's Dream 中醒来时（可从任意灯火处返回），会回到它当时所处的任务步骤；之后它会恢复友好，并在你下次拜访时再次交谈。免费，无需道具。它不会复活已死亡的 NPC，也不会撤销剧情转折（剧情使其敌对的 NPC 仍然保持敌对）。单人游戏同样有效。在队伍中，每位玩家自己的世界按其自身设置获得赦免；房主的赦免会影响跟随房主 NPC 任务的访客存档。只有在此版本或之后变为敌对的 NPC 才能被赦免",
+  "Log suspicious party vitals (host)": "记录队伍中可疑的属性数值（房主）",
+  "Off by default. When you host: your log names a member whose level, max HP or max stamina no unmodified game shows (the player's name is in the line, and the logs you share). Report only: nobody is refused, kicked or banned.": "默认关闭。作为房主时：日志会指出一名成员，其等级、最大 HP 或最大精力是未经修改的游戏不可能出现的数值（玩家名字会出现在该行中，也会出现在你分享的日志里）。仅报告：不会拒绝、踢出或封禁任何人。"
 }

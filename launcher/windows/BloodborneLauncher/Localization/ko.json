@@ -3241,5 +3241,11 @@
   "Copy your friend code: a friend pastes it in Add friend.": "친구 코드 복사: 친구가 친구 추가에 붙여 넣습니다.",
   "Your name, status and friends (Ctrl+Shift+F)": "이름, 상태, 친구 (Ctrl+Shift+F)",
   "Your name: click to change it": "이름: 클릭하여 변경",
-  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "참여 목록에서 참여하는 친구는 {0}의 같은 파일이 필요합니다 (폴더 이름은 무관)."
+  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "참여 목록에서 참여하는 친구는 {0}의 같은 파일이 필요합니다 (폴더 이름은 무관).",
+  "Loading log (stuck loading screen)": "로딩 로그 (멈춘 로딩 화면)",
+  "BB_LOAD_TRACE: logs each step of every map load and, when a loading screen stays up for 40 seconds, a report of what the load is waiting for (the game's load steps, the file loader threads, the map blocks, the files it keeps opening), for reports of an endless loading screen. Costs a few log lines per load": "BB_LOAD_TRACE: 맵 로딩의 각 단계를 로그에 기록하고, 로딩 화면이 40초 동안 계속 떠 있으면 로딩이 무엇을 기다리는지(게임의 로딩 단계, 파일 로더 스레드, 맵 블록, 계속 여는 파일)에 대한 보고서를 기록합니다. 끝나지 않는 로딩 화면을 보고할 때 씁니다. 로딩마다 로그 몇 줄이 추가됩니다",
+  "Absolution (calm NPCs you hit)": "용서 (때려서 적대하게 된 NPC 진정시키기)",
+  "An NPC that turned hostile because you hit it goes back to exactly the quest step it was at when you next wake in the Hunter's Dream (return there from any lamp); it is friendly and talks again on your next visit. Free, no item needed. It never revives a dead NPC and never undoes a story turn (an NPC the story made hostile stays hostile). Works in single player too. In a party each player's own world is forgiven by its own setting; a host's forgiving reaches the guests' saves that follow the host's NPC quests. Only NPCs that turned hostile on this version or later can be forgiven": "때려서 적대하게 된 NPC는 다음에 사냥꾼의 꿈에서 깨어날 때(어떤 램프에서든 그곳으로 돌아갈 수 있음) 적대하기 직전의 퀘스트 단계로 돌아갑니다. 다음 방문 때는 우호적으로 바뀌어 다시 말을 겁니다. 무료이며 아이템은 필요 없습니다. 죽은 NPC는 되살아나지 않으며 스토리 전개가 되돌려지지도 않습니다(스토리가 적대하게 만든 NPC는 계속 적대합니다). 싱글 플레이에서도 작동합니다. 파티에서는 각 플레이어의 세계가 자신의 설정에 따라 용서되며, 호스트의 용서는 호스트의 NPC 퀘스트를 따르는 게스트의 세이브에도 적용됩니다. 이 버전 이후에 적대하게 된 NPC만 용서할 수 있습니다",
+  "Log suspicious party vitals (host)": "파티의 의심스러운 바이탈을 로그에 기록 (호스트)",
+  "Off by default. When you host: your log names a member whose level, max HP or max stamina no unmodified game shows (the player's name is in the line, and the logs you share). Report only: nobody is refused, kicked or banned.": "기본값은 꺼짐. 호스트일 때: 로그에 레벨, 최대 HP, 최대 스태미나가 수정되지 않은 게임에서는 있을 수 없는 멤버의 이름이 기록됩니다(플레이어 이름은 그 줄과 공유하는 로그에 들어갑니다). 기록만 합니다: 아무도 거부, 추방, 차단되지 않습니다."
 }

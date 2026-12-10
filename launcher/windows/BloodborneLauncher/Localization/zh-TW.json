@@ -3241,5 +3241,11 @@
   "Copy your friend code: a friend pastes it in Add friend.": "複製你的朋友代碼：朋友可以將其貼到「新增朋友」中。",
   "Your name, status and friends (Ctrl+Shift+F)": "你的名稱、狀態與朋友（Ctrl+Shift+F）",
   "Your name: click to change it": "你的名稱：按一下進行變更",
-  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "透過「加入」清單加入的朋友需要以下內容的相同檔案：{0}（資料夾名稱不限）。"
+  "Friends who join it from the Join list need the same files of: {0} (any folder name).": "透過「加入」清單加入的朋友需要以下內容的相同檔案：{0}（資料夾名稱不限）。",
+  "Loading log (stuck loading screen)": "載入記錄（卡住的載入畫面）",
+  "BB_LOAD_TRACE: logs each step of every map load and, when a loading screen stays up for 40 seconds, a report of what the load is waiting for (the game's load steps, the file loader threads, the map blocks, the files it keeps opening), for reports of an endless loading screen. Costs a few log lines per load": "BB_LOAD_TRACE：記錄每次地圖載入的每個步驟；當載入畫面停留超過 40 秒時，還會記錄一份報告，說明載入正在等待什麼（遊戲的載入步驟、檔案載入執行緒、地圖區塊、仍在開啟的檔案），用於回報無止境的載入畫面問題。每次載入會增加幾行記錄",
+  "Absolution (calm NPCs you hit)": "赦免（安撫你攻擊過的 NPC）",
+  "An NPC that turned hostile because you hit it goes back to exactly the quest step it was at when you next wake in the Hunter's Dream (return there from any lamp); it is friendly and talks again on your next visit. Free, no item needed. It never revives a dead NPC and never undoes a story turn (an NPC the story made hostile stays hostile). Works in single player too. In a party each player's own world is forgiven by its own setting; a host's forgiving reaches the guests' saves that follow the host's NPC quests. Only NPCs that turned hostile on this version or later can be forgiven": "因你攻擊而變為敵對的 NPC，在你下次於 Hunter's Dream 醒來時（可從任意燈火處返回），會回到它當時所處的任務步驟；之後它會恢復友善，並在你下次拜訪時再次交談。免費，無需道具。它不會復活已死亡的 NPC，也不會撤銷劇情轉折（劇情使其敵對的 NPC 仍保持敵對）。單人遊戲同樣有效。在隊伍中，每位玩家自己的世界依其自身設定獲得赦免；房主的赦免會套用到跟隨房主 NPC 任務的訪客存檔。只有在此版本或之後變為敵對的 NPC 才能獲得赦免",
+  "Log suspicious party vitals (host)": "記錄隊伍中可疑的屬性數值（房主）",
+  "Off by default. When you host: your log names a member whose level, max HP or max stamina no unmodified game shows (the player's name is in the line, and the logs you share). Report only: nobody is refused, kicked or banned.": "預設關閉。作為房主時：記錄會指出一名成員，其等級、最大 HP 或最大耐力是未經修改的遊戲不可能出現的數值（玩家名稱會出現在該行中，也會出現在你分享的記錄中）。僅回報：不會拒絕、踢出或封鎖任何人。"
 }
