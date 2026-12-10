@@ -49,7 +49,8 @@ struct State {
     netpath::Chooser chooser;
     std::uint32_t host_addr = 0;  // the host's key (its code address), network order
     std::uint16_t host_port = 0;
-    bool host6 = false;  // the code's IPv6 tail and IPv6 on
+    bool host6 = false;  // the code's IPv6 tail, IPv6 on and an own address: the chooser's IPv6 step
+    bool code6 = false;  // the code's IPv6 tail and IPv6 on
     udp::Ip6 host_ip6;
     bool have6 = false;  // our own global IPv6 address
     udp::Ip6 own6;
@@ -75,6 +76,7 @@ struct State {
     std::map<std::string, Net6> net6;      // member name -> entry
     bool net6_dirty = false;
     std::string host_line;
+    Clock::time_point own6_checked = Clock::now();  // the host's own address (have6 / own6) was last asked
     std::set<std::uint64_t> relayed_seen;
     std::map<int, std::string> key_owner;  // slot -> member name that gave us a relay key
 };
@@ -217,9 +219,34 @@ bool parse_relay_token(const std::string& t, std::uint32_t* addr, std::uint16_t*
 }
 
 // ---- host tick: the members' IPv6 table, relayed members ----
+// Host, every 30 s: this PC's IPv6 address asked again. A route that came up after the start, one that went away or
+// another address is logged and the Internet code's IPv6 tail follows (Env::ipv6_changed).
+void host_recheck_ipv6(const Env& e) {
+    State& s = S();
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        if (Clock::now() - s.own6_checked < std::chrono::seconds(30)) return;
+        s.own6_checked = Clock::now();
+    }
+    if (!ipv6_on()) return;
+    udp::Ip6 a;
+    std::string how;
+    const bool have = bbnet::local_ipv6(&a, &how);
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        if (have == s.have6 && (!have || a == s.own6)) return;
+        s.have6 = have;
+        s.own6 = a;
+    }
+    log(have ? "IPv6: this PC is [" + udp::ip6_text(a) + "] now (" + how + ")"
+             : "IPv6: no usable address any more (" + how + "): IPv4 only");
+    if (e.ipv6_changed) e.ipv6_changed();
+}
+
 void host_tick() {
     State& s = S();
     const Env e = env_copy();
+    host_recheck_ipv6(e);
     PartyLink* link = e.link ? e.link() : nullptr;
     if (!link) return;
     const std::vector<RosterEntry> roster = link->roster();
@@ -405,10 +432,42 @@ void sync_relay_peer() {
         " (where it relays for us), whatever address the host lists for it");
 }
 
+// Guest: an attempt failed or the link dropped (GuestLinkState): this PC's IPv6 address is asked again on the watcher
+// thread. A route that came up after the game started carries the next attempts (the chooser gets its IPv6 step, the
+// guest code its IPv6 part for the host to punch towards); one that went away is no longer tried.
+std::atomic<bool> g_recheck6{false};
+void guest_recheck_ipv6(const Env& e) {
+    if (!g_recheck6.exchange(false) || !ipv6_on()) return;
+    udp::Ip6 a;
+    std::string how;
+    const bool have = bbnet::local_ipv6(&a, &how) && bbnet::p2p_ipv6_open();
+    State& s = S();
+    bool host6, code6;
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        if (have == s.have6 && (!have || a == s.own6)) return;
+        s.have6 = have;
+        s.own6 = a;
+        code6 = s.code6;
+        host6 = code6 && have;
+        if (host6 != s.host6) {
+            s.host6 = host6;
+            const netpath::Step before = s.chooser.current();
+            s.chooser.set_ipv6(host6);
+            if (!(s.chooser.current() == before)) apply_locked(s.chooser.current());
+        }
+    }
+    log(have ? "IPv6: this PC is [" + udp::ip6_text(a) + "] now (" + how + ")" +
+                   (host6 ? ": the next attempts try the host's IPv6 address too" : "; the party code has no IPv6 address")
+             : "IPv6: no usable address any more (" + how + "): the next attempts are IPv4 only");
+    if (e.ipv6_changed) e.ipv6_changed();
+}
+
 // ---- guest watcher: relaying for others, the relay handshake, our IPv6 endpoint ----
 void guest_tick(bool* serving, std::size_t* served_n, bool* net6_sent, bool* dialed) {
     State& s = S();
     const Env e = env_copy();
+    guest_recheck_ipv6(e);
     PartyLink* link = e.link ? e.link() : nullptr;
     if (!link) return;
     const LinkState st = link->state();
@@ -543,11 +602,16 @@ void HostStart(bool loopback, const std::string& password, const std::array<std:
         bbnet::p2p_set_ipv6(true);
         udp::Ip6 a;
         std::string how;
-        if (bbnet::local_ipv6(&a, &how))
+        const bool have = bbnet::local_ipv6(&a, &how);
+        if (have)
             log("IPv6: on; this PC is [" + udp::ip6_text(a) + "] (" + how + ")" +
                 (bbnet::p2p_ipv6_open() ? "" : "; but the party port has no IPv6 socket"));
         else
-            log("IPv6: on; no global IPv6 address here (" + how + "): IPv4 only");
+            log("IPv6: on; no usable address here (" + how + "): IPv4 only");
+        std::lock_guard<std::mutex> lk(S().mu);
+        S().have6 = have;
+        S().own6 = a;
+        S().own6_checked = Clock::now();
     } else {
         log("IPv6: off (BB_PARTY_IPV6=0 / System > Party network)");
     }
@@ -609,7 +673,7 @@ void GuestStart(PartyLink* link, const LinkConfig& cfg, const PartyCode& code, s
             std::memcpy(h6.b.data(), code.ipv6.data(), 16);
             host6 = true;
         }
-        log("IPv6: on; " + (have6 ? "this PC is [" + udp::ip6_text(own6) + "] (" + how + ")" : "no global IPv6 address here") +
+        log("IPv6: on; " + (have6 ? "this PC is [" + udp::ip6_text(own6) + "] (" + how + ")" : "no usable address here (" + how + ")") +
             "; the party code " + (host6 ? "has the host's [" + udp::ip6_text(h6) + "]" : "has no IPv6 address") +
             (have6 && host6 ? ": the link tries IPv6 after TCP" : ""));
     } else {
@@ -631,6 +695,7 @@ void GuestStart(PartyLink* link, const LinkConfig& cfg, const PartyCode& code, s
         s.have6 = have6;
         s.own6 = own6;
         s.host6 = host6 && have6;
+        s.code6 = host6;
         s.host_ip6 = h6;
         s.rkey = relay;
         bbnet::p2p_router().set_nonce_key(s.rkey);
@@ -678,6 +743,7 @@ void GuestLinkState(LinkState st) {
         return;
     }
     if (st != LinkState::Reconnecting) return;
+    g_recheck6.store(true);  // the watcher asks for this PC's IPv6 address again before the next attempt
     if (s.connected) {
         s.connected = false;
         s.chooser.lost();
