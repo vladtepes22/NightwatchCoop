@@ -168,9 +168,10 @@ NW-Pub: <sign_pub b64u, 65 B>
 
 The Worker checks, in order: header forms; `|now - ts| <= 120 s` (else **401** `stale` with `server_ms`);
 `key_id == SHA-256(NW-Pub)[0..16]` and the signature over 1.10's message with `path` = the URL path (else **401**
-`bad_sig`); the per-key rate limit; then the Hub checks the nonce (**409** `replay`) and that the key is registered
-with this `sign_pub` (**403** `not_registered`; not for `register`). The signed body bytes are exactly the bytes
-sent. Launcher rules: a fresh random nonce per call, never reused; on `stale` set `offset = server_ms - local_ms`
+`bad_sig`); the per-key rate limit; then the Hub checks the nonce (**409** `replay`), that the key is registered
+with this `sign_pub` (**403** `not_registered`; not for `register`) and its nonce memory (**429** `rate_limited` when
+full), and only then records the nonce (`register`: once the identity exists). The signed body bytes are exactly the
+bytes sent. Launcher rules: a fresh random nonce per call, never reused; on `stale` set `offset = server_ms - local_ms`
 and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry once with a new nonce; on
 `not_registered` call `register`, then retry.
 
@@ -486,7 +487,7 @@ one) gets a fresh source per request, so local tests meet the per-target totals 
 | Join statistics, all clients | 60 / 60 s (`RL_GLOBAL` key `join`) | Worker, binding (per location) |
 | Socket upgrades with `Origin` | refused (403) | Worker |
 | Body | 4096 B; 8192 B on `/v1/friends/*`; depth 4 | Worker |
-| Signed call window, nonce memory | +-120 s, 240 s | Worker, Hub / Mailbox |
+| Signed call window, nonce memory | +-120 s, 240 s; the Hub keeps nonces of registered keys only, 50000 live at most (then 429 `rate_limited`, no live nonce dropped) | Worker, Hub / Mailbox |
 | New identities | 5 per source per UTC day; 2000 per UTC day in all | Hub (memory; the total re-read from SQLite after a restart) |
 | Identities | deleted after 12 full calendar months unseen (month of the last signed call or socket login) | Hub (SQLite, checked once a UTC day) |
 | Friends, pending requests | 200 per identity; 50 pending to one target, at most 10 of them from identities younger than 7 days; a request expires after 30 days | Hub (SQLite) |
@@ -532,7 +533,7 @@ the mailbox reservation do not.
 | `slot_taken` | 409 | another key owns the hello slot | "someone else is using your party code" + New party code |
 | `not_owner` | 403 | take by a non-owner | post the hello first |
 | `mbox_rate`, `mbox_full`, `mbox_sockets` | 429 | mailbox caps (close 4004 for `mbox_sockets` after `auth`) | back off 10-30 s; host: use `take` |
-| `rate_limited` | 429 | Worker binding | back off 60 s |
+| `rate_limited` | 429 | Worker binding, or the Hub's nonce memory is full | back off 60 s |
 | `too_many_sockets`, `banned` | 429 | socket caps | back off; banned: 10 min |
 | `stats_limit` | 429 | statistics cap | drop the event |
 | `internal` | 500 | unexpected | back off, retry later |

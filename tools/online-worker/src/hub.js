@@ -87,7 +87,9 @@ export class Hub extends DurableObject {
     this.sql.exec("CREATE INDEX IF NOT EXISTS ids_day ON ids (day); CREATE INDEX IF NOT EXISTS ids_seen ON ids (seen);");
     this.sql.exec("UPDATE ids SET seen = ? WHERE seen = 0", month(Date.now()));
     this.clock = 0;
-    this.nonces = new Map();
+    this.nonces = new Map(); // "key.nonce" -> expiry, registered keys only (begin)
+    this.nonceCap = L.NONCE_CAP;
+    this.nonceFullSweep = 0;
     this.regBySrc = new Map(); // src -> { day, n }
     this.regDay = null; // { day, n }: new identities today, all sources
     this.maintDay = null; // UTC day the daily clean-up last ran (memory)
@@ -109,7 +111,7 @@ export class Hub extends DurableObject {
     this.asks = new Map();
     this.closed = new Set();
     this.pending = new Map(); // sid -> opened ms, sockets not yet authenticated
-    this.dev = { ws_in: 0, ws_out: 0, rpc: 0, resync: 0, join_writes: 0 };
+    this.dev = { ws_in: 0, ws_out: 0, rpc: 0, resync: 0, join_writes: 0, nonce_full: 0 };
     this.players = new PlayerStats(ctx, this.sql, () => this.now(), () => this.byKey, env.STATS_SALT_KEY);
     let existing = 0;
     for (const ws of ctx.getWebSockets()) {
@@ -161,14 +163,24 @@ export class Hub extends DurableObject {
 
   // ---------------- identities and friends (signed HTTP calls) ----------------
 
-  checkNonce(who) {
-    const now = this.now();
-    if (this.nonces.size > 50_000) for (const [k, exp] of this.nonces) if (exp < now) this.nonces.delete(k);
+  // Replay memory: "key.nonce" -> expiry. Entries go in with a constant TTL (re-set ones are deleted first), so the
+  // Map's order is expiry order and the sweep stops at the first live entry. If the clock ever steps back that order
+  // breaks; a full pass at the cap (at most once a second) covers it.
+  sweepNonces(now) {
+    for (const [k, exp] of this.nonces) {
+      if (exp > now) break;
+      this.nonces.delete(k);
+    }
+    if (this.nonces.size >= this.nonceCap && (now - this.nonceFullSweep >= 1000 || now < this.nonceFullSweep)) {
+      this.nonceFullSweep = now;
+      for (const [k, exp] of this.nonces) if (exp <= now) this.nonces.delete(k);
+    }
+  }
+
+  recordNonce(who) {
     const k = `${who.keyB64}.${who.nonceB64}`;
-    const exp = this.nonces.get(k);
-    if (exp && exp > now) return false;
-    this.nonces.set(k, now + L.NONCE_TTL_MS);
-    return true;
+    this.nonces.delete(k);
+    this.nonces.set(k, this.now() + L.NONCE_TTL_MS);
   }
 
   pub(key) {
@@ -215,15 +227,28 @@ export class Hub extends DurableObject {
     this.friendCache.clear();
   }
 
-  // Common entry: replay check and, unless registering, a registered identity with this key.
+  // Common entry (the Worker has checked the signature): replay check, then, unless registering, a registered identity
+  // with this key, then the nonce cap; only then is the nonce recorded, so keys that are not registered leave nothing
+  // in memory. `register` records its nonce itself, once the identity exists.
   begin(who, registering = false) {
     this.dev.rpc++;
     this.wake();
     this.maintain();
-    if (!this.checkNonce(who)) return err(409, "replay");
+    const now = this.now();
+    this.sweepNonces(now);
+    if ((this.nonces.get(`${who.keyB64}.${who.nonceB64}`) ?? 0) > now) return err(409, "replay");
+    let p = null;
+    if (!registering) {
+      p = this.pub(who.keyB64);
+      if (!p || p.sign_pub !== b64uEncode(who.signPub)) return err(403, "not_registered");
+    }
+    // Full: refuse rather than forget live nonces (a forgotten one could be replayed). Retryable like the Worker's.
+    if (this.nonces.size >= this.nonceCap) {
+      this.dev.nonce_full++;
+      return err(429, "rate_limited");
+    }
     if (registering) return null;
-    const p = this.pub(who.keyB64);
-    if (!p || p.sign_pub !== b64uEncode(who.signPub)) return err(403, "not_registered");
+    this.recordNonce(who);
     this.touch(who.keyB64, p);
     return null;
   }
@@ -238,6 +263,7 @@ export class Hub extends DurableObject {
     const existing = this.sql.exec("SELECT dh_pub, code FROM ids WHERE key_id = ?", key).toArray()[0];
     if (existing) {
       if (existing.dh_pub !== dhPub) return err(409, "exists");
+      this.recordNonce(who);
       return ok({ key_id: key, code: formatFriendCode(existing.code), existing: true });
     }
     if (this.sql.exec("SELECT 1 FROM ids WHERE code = ?", symbols).toArray().length) return err(409, "code_taken");
@@ -257,6 +283,7 @@ export class Hub extends DurableObject {
       "INSERT INTO ids (key_id, sign_pub, dh_pub, dh_sig, code, day, seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
       key, signPub, dhPub, b64uEncode(who.body.dh_sig), symbols, d, month(now),
     );
+    this.recordNonce(who);
     return { status: 201, body: { key_id: key, code: formatFriendCode(symbols), existing: false } };
   }
 
@@ -890,7 +917,7 @@ export class Hub extends DurableObject {
   // ---------------- dev and test hooks ----------------
 
   devCounters() {
-    return { ...this.dev, stat_writes: this.players.writes, stat_rows: this.players.rows, sockets: this.ctx.getWebSockets().length, identities_online: this.byKey.size, rows: this.rows.size };
+    return { ...this.dev, stat_writes: this.players.writes, stat_rows: this.players.rows, sockets: this.ctx.getWebSockets().length, identities_online: this.byKey.size, rows: this.rows.size, nonces: this.nonces.size };
   }
 
   testHook(op, arg) {
@@ -898,7 +925,8 @@ export class Hub extends DurableObject {
     if (op === "clock") this.clock = arg;
     else if (op === "sweep") this.sweep();
     else if (op === "state")
-      return { sockets: this.ctx.getWebSockets().length, keys: this.byKey.size, rows: this.rows.size, asks: this.asks.size, statuses: this.status.size };
+      return { sockets: this.ctx.getWebSockets().length, keys: this.byKey.size, rows: this.rows.size, asks: this.asks.size, statuses: this.status.size, nonces: this.nonces.size };
+    else if (op === "nonceCap") this.nonceCap = arg ?? L.NONCE_CAP;
     else if (op === "sql") return this.sql.exec(arg).toArray();
     else if (op === "regCount") this.regDay = arg === null ? null : { day: day(this.now()), n: arg };
     return null;
