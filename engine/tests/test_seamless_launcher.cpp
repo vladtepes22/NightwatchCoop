@@ -62,8 +62,7 @@ int main() {
     SeamlessLauncher::Poll();
     {
         party::online::Ask a;
-        std::string who;
-        assert(!party::online::PopAsk(&a) && party::online::ParkedRequest(&who) && who=="Bob");
+        assert(party::online::PopAsk(&a) && a.kind==party::online::AskKind::MoveHost && a.who=="Bob");
     }
     assert(party::online::GetHostWord()==party::online::HostWord::Unknown);
     _putenv("BB_ONLINE_JOIN_ID=0123456789abcdef");
@@ -111,5 +110,5 @@ int main() {
     poll();
     assert(party::online::GetHostWord()==party::online::HostWord::Live && ack()=="00000000bbbbbbbb/2");
     fs::remove_all(root);
-    puts("PASS: live roster serialization, member removal, graceful quit command, the moved question, the parked move request, online_host, the command queue (claim, order, ack, re-send)");
+    puts("PASS: live roster serialization, member removal, graceful quit command, the moved question, the move request (queued like any question), online_host, the command queue (claim, order, ack, re-send)");
 }

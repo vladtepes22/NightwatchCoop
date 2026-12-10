@@ -286,7 +286,7 @@ std::vector<GuestRule> guest_rules;
 std::string member_names[MaxMembers]; // the member row k stands for (kick)
 bool member_kickable[MaxMembers]{};
 int member_rows = 1;                  // rows the Members page shows (one when nobody is there)
-// Online features: "Party: friends, requests" (party/online_friends.h), one row per friend from the launcher's list.
+// Online features: "Party: friends" (party/online_friends.h), one row per friend from the launcher's list.
 constexpr int MaxFriendRows = int(RowsPerPage);
 struct FriendTexts {
     u32 name[MaxFriendRows]{}, value[MaxFriendRows]{}, help[MaxFriendRows]{};
@@ -294,10 +294,6 @@ struct FriendTexts {
 std::string friend_ids[MaxFriendRows];
 bool friend_invitable[MaxFriendRows]{};
 int friend_rows = 1;
-// Online features (friends-review S2): a guest's request to move the party waits here, not as a dialog mid-fight
-// (party/online_ask_rules.h ParkedAsk). Its row heads the page while it waits; the last friend row steps aside.
-u32 move_request_value = 0, move_request_help = 0;
-bool move_request_waiting = false;
 
 /// The Party page: its action table (built-in rows and AddPartyRow's), each with its run-time
 /// texts and the field its game row edits.
@@ -461,13 +457,6 @@ void RefreshParty() {
 
 void RefreshFriends() {
     namespace ps = party::status;
-    std::string asker;
-    move_request_waiting = party::online::ParkedRequest(&asker);
-    if (move_request_waiting) {
-        SetDynamic(move_request_value, asker, asker);
-        SetDynamic(move_request_help, asker + " can't reach the party. Press: the YES / NO question opens once the menu is closed",
-                   asker + " не может подключиться. Нажмите: вопрос ДА / НЕТ откроется, когда меню закроется");
-    }
     const ps::Board b = ps::Snapshot();
     const bool host = b.role == ps::Role::Host;
     std::vector<party::online::Friend> list = party::online::Friends();
@@ -866,18 +855,10 @@ void DefineAll() {
                    "Уведомление с решением, когда брандмауэр, роутер или адрес мешают группе"),
            toggle, Kind::Toggle, [] { return member_rows + 1 <= int(RowsPerPage); });
 
-    // ---- Online features: friends to invite and a guest's move request (party/online_friends.h, party/online_ask.h;
-    // the launcher sends the invite) ----
-    AddPage("Party: friends, requests", "Группа: друзья, запросы",
-            "Your friends from the launcher (the host invites them) and a guest's request to move the party (bbport)",
-            "Друзья из лаунчера (хост приглашает их) и запрос гостя на перенос группы (bbport)");
-    move_request_value = AddDynamic(MaxValueLength);
-    move_request_help = AddDynamic(MaxHelpLength);
-    AddRow(Button([] {
-               if (party::online::OpenParked()) party::status::SetLastEvent("The move question opens when the menu is closed");
-           }),
-           AddText("Move request", "Запрос переноса"), move_request_help, {move_request_value}, Kind::Button,
-           [] { return move_request_waiting; });
+    // ---- Online features: friends to invite (party/online_friends.h; the launcher sends the invite). A guest's request to
+    // move the party comes as an in-game question (party/online_ask.cpp), not from here. ----
+    AddPage("Party: friends", "Группа: друзья",
+            "Your friends from the launcher (the host invites them)", "Друзья из лаунчера (хост приглашает их)");
     for (int k = 0; k < MaxFriendRows; ++k) {
         friend_texts.name[k] = AddDynamic(MaxNameLength);
         friend_texts.value[k] = AddDynamic(MaxValueLength);
@@ -887,7 +868,7 @@ void DefineAll() {
                        party::status::SetLastEvent("Invite sent");
                }),
                friend_texts.name[k], friend_texts.help[k], {friend_texts.value[k]}, Kind::Button,
-               [k] { return k < friend_rows && (!move_request_waiting || k < MaxFriendRows - 1); });
+               [k] { return k < friend_rows; });
     }
 
     // ---- Party network (F2, 0.7.1, party_netroute.h): the link's path, the member relay, IPv6 ----

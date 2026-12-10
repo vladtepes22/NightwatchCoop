@@ -153,43 +153,63 @@ int main() {
     // the swapped dialog's result (1 = the first button shown) back to 1 YES / 2 NO
     CHECK(ResultOf(1, true) == 2 && ResultOf(2, true) == 1 && ResultOf(1, false) == 1 && ResultOf(2, false) == 2);
     CHECK(ResultOf(-1, true) == -1 && ResultOf(0, true) == 0 && ResultOf(7, true) == 7);
-    // an answer in the first second is a press meant for the game: ignored (the question opens again), a few times
-    CHECK(IgnoreAnswer(0.0, 0) && IgnoreAnswer(0.99, 4) && !IgnoreAnswer(1.0, 0) && !IgnoreAnswer(0.5, kMaxReopens));
+    // an answer in the first second is a press meant for the game: the box closes, the question comes back later, a few times
+    CHECK(IgnoreAnswer(0.0, 0) && IgnoreAnswer(0.99, kMaxStrays - 1) && !IgnoreAnswer(1.0, 0) && !IgnoreAnswer(0.5, kMaxStrays));
+    CHECK(kStrayBackS > kInputIgnoreS);
     // the test aid's presses: Cross on the first button; Right, then Cross on the second
     CHECK(TestPressIsCross(true, false, 0) && TestPressIsCross(false, true, 0));          // YES first / NO first: Cross
     CHECK(!TestPressIsCross(true, true, 0) && TestPressIsCross(true, true, 1));           // YES with NO first: Right, Cross
     CHECK(!TestPressIsCross(false, false, 0) && TestPressIsCross(false, false, 1));       // NO with YES first: Right, Cross
-    // the host's move request parks (a banner), opens when the player asks, the launcher withdraws it
+    // B10: every question, the host's move question too, interrupts play at once, only not where it could get the player
+    // killed or lost; it waits for that moment instead
     {
-        ParkedAsk p;
-        Ask out;
-        CHECK(!p.Waiting() && !p.Open() && !p.TakeOpened(&out) && !p.TakeFresh(&out));
-        CHECK(p.Park(MakeAsk("00000011", AskKind::MoveHost, "Ann")));
-        CHECK(!p.Park(MakeAsk("00000011", AskKind::MoveHost, "Ann")));  // the same command again
-        CHECK(p.Waiting() && p.Get().who == "Ann");
-        CHECK(!p.TakeOpened(&out));                        // not opened by the player: never a dialog by itself
-        CHECK(p.TakeFresh(&out) && out.id == "00000011");  // the banner, once
-        CHECK(!p.TakeFresh(&out));
-        CHECK(p.Open() && p.TakeOpened(&out) && out.who == "Ann" && !p.Waiting());
-        CHECK(p.Park(MakeAsk("00000012", AskKind::MoveHost, "Bob")));
-        CHECK(p.Park(MakeAsk("00000013", AskKind::MoveHost, "Cid")) && p.Get().who == "Cid");  // a newer one replaces it
-        CHECK(!p.Cancel("00000012") && p.Cancel("00000013") && !p.Waiting() && !p.Open());
-        // through the game's queue functions: MoveHost parks, the rest queues
+        PlayView v;
+        v.world_up = true;
+        CHECK(NotNowReason(v) == nullptr);
+        PlayView w = v;
+        w.loading = true;
+        CHECK(std::string(NotNowReason(w)) == "loading");
+        w = v;
+        w.alive = false;
+        CHECK(std::string(NotNowReason(w)) == "dead");
+        w = v;
+        w.spectating = true;
+        CHECK(std::string(NotNowReason(w)) == "dead");
+        w = v;
+        w.cutscene = true;
+        CHECK(std::string(NotNowReason(w)) == "cutscene");
+        w = v;
+        w.boss_fight = true;
+        CHECK(std::string(NotNowReason(w)) == "boss fight");
+        w = v;
+        w.travelling = true;
+        CHECK(std::string(NotNowReason(w)) == "travelling");
+        w = v;
+        w.since_hurt_s = kHurtCalmS - 0.1;
+        CHECK(std::string(NotNowReason(w)) == "in a fight");
+        w.since_hurt_s = kHurtCalmS;
+        CHECK(NotNowReason(w) == nullptr);
+        w = v;
+        w.menu = true;
+        CHECK(std::string(NotNowReason(w)) == "in a menu");
+        w = v;
+        w.dialog = true;
+        CHECK(std::string(NotNowReason(w)) == "another dialog");
+        CHECK(MaxWaitS(AskKind::MoveHost) == 300.0 && MaxWaitS(AskKind::Invite) == 120.0);
+        CHECK(WaitingNoticeEnglish(MakeAsk("00000024", AskKind::MoveHost, "Eve")) ==
+              "Eve can't reach your party: the question comes when you are out of danger");
+        // through the game's queue functions: MoveHost queues like the rest; a withdrawn one leaves the queue, or is
+        // marked for the question already taken out of it
         CHECK(Enqueue(MakeAsk("00000021", AskKind::MoveHost, "Dee")));
         Ask q;
-        CHECK(!PopAsk(&q));
-        std::string who;
-        CHECK(ParkedRequest(&who) && who == "Dee");
-        CHECK(TakeFreshParked(&q) && !TakeOpenedParked(&q));
-        CHECK(OpenParked() && TakeOpenedParked(&q) && q.id == "00000021" && !ParkedRequest(&who));
+        CHECK(PopAsk(&q) && q.kind == AskKind::MoveHost && q.who == "Dee");
         CHECK(Enqueue(MakeAsk("00000022", AskKind::MoveHost)));
         Cancel("00000022");
-        CHECK(!ParkedRequest(&who));
+        CHECK(!PopAsk(&q) && !TakeCancelled("00000022"));
+        Cancel("00000021");
+        CHECK(!TakeCancelled("00000020") && TakeCancelled("00000021") && !TakeCancelled("00000021"));
         CHECK(Enqueue(MakeAsk("00000023", AskKind::Moved)) && PopAsk(&q) && q.kind == AskKind::Moved);
         CHECK(!Enqueue(MakeAsk("bad", AskKind::MoveHost)));
-        const std::string banner = ParkedBannerEnglish(MakeAsk("00000024", AskKind::MoveHost, "Eve"));
-        CHECK(banner.find("Party move request\nEve can't reach your party") == 0);
-        CHECK(banner.find("System > Party Settings") != std::string::npos && !ParkedBannerRussian(MakeAsk("x", AskKind::MoveHost)).empty());
     }
     // the title (T1): the VPN question only while the launcher says the host is live; else "isn't hosting"
     {
@@ -197,8 +217,8 @@ int main() {
         CHECK(TitleNotHostingEnglish("Ann").find("VPN") == std::string::npos);
         CHECK(TitleNotHostingEnglish("").find("Can't reach the host.") == 0 && !TitleNotHostingRussian("").empty());
         TitleQuestion t;
-        CHECK(t.Feed(false, HostWord::Unknown, 0, false).text == TitleText::Game);  // still waiting for the link
-        TitleStep st = t.Feed(true, HostWord::Unknown, 0, false);                   // no word from the launcher
+        CHECK(t.Feed(false, HostWord::Unknown, 0, false).text == TitleText::Game);  // not waiting (or not long) for the link
+        TitleStep st = t.Feed(true, HostWord::Unknown, 0, false);  // armed (waiting, or waited in vain); no word from the launcher
         CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
         st = t.Feed(true, HostWord::Gone, 1, false);  // OK = try again: not a YES, nothing held
         CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);

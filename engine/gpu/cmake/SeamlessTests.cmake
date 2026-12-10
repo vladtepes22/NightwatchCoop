@@ -658,6 +658,11 @@ add_executable(party-online-verdict-test EXCLUDE_FROM_ALL ../tests/test_online_v
 target_include_directories(party-online-verdict-test PRIVATE shim)
 target_compile_options(party-online-verdict-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-verdict-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The title while a sign-in runs: the Cross hold and the game's request timer (shim/party/title_rules.h, header only).
+add_executable(party-title-rules-test EXCLUDE_FROM_ALL ../tests/test_title_rules.cpp)
+target_include_directories(party-title-rules-test PRIVATE shim)
+target_compile_options(party-title-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-title-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)

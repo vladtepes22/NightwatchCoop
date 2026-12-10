@@ -173,94 +173,51 @@ inline int ResultOf(int raw, bool no_first) {
     return raw == 1 ? 2 : 1;
 }
 
-/// An answer this soon after the question opened is a press meant for the game (a stray Cross mid-fight): the
-/// question opens again. At most kMaxReopens times, then the answer stands.
+/// When an in-game question opens (user, 10 Dec): at once, interrupting play, in the game's own YES / NO dialog like the
+/// gather / travel questions (party_gather.cpp, split::AskYesNo), but not where the dialog could get the player killed or
+/// lost: during a load, a cutscene, a boss fight, a travel or another menu / dialog, while dead or watching, or within
+/// kHurtCalmS of losing HP (a fight). The question waits for that moment instead, up to MaxWaitS.
+struct PlayView {
+    bool world_up = false, loading = false;
+    bool alive = true, spectating = false;
+    bool cutscene = false, boss_fight = false, travelling = false;
+    bool menu = false, dialog = false;
+    double since_hurt_s = 1e9;  // seconds since the player last lost HP
+};
+constexpr double kHurtCalmS = 4.0;
+/// Why the question waits now (nullptr: open it now).
+inline const char* NotNowReason(const PlayView& v) {
+    if (!v.world_up || v.loading) return "loading";
+    if (v.spectating || !v.alive) return "dead";
+    if (v.cutscene) return "cutscene";
+    if (v.boss_fight) return "boss fight";
+    if (v.travelling) return "travelling";
+    if (v.since_hurt_s < kHurtCalmS) return "in a fight";
+    if (v.menu) return "in a menu";
+    if (v.dialog) return "another dialog";
+    return nullptr;
+}
+/// How long a question may wait for that moment before it counts as "closed": the launcher withdraws a host's move
+/// question after 5 minutes itself (cancel_ask; the asking guest sends again); the others wait 2 minutes.
+inline double MaxWaitS(AskKind k) { return k == AskKind::MoveHost ? 300.0 : 120.0; }
+/// The party notice while a host's move question waits (the question itself comes as soon as it can).
+inline std::string WaitingNoticeEnglish(const Ask& a) {
+    return CleanName(a.who) + " can't reach your party: the question comes when you are out of danger";
+}
+
+/// An answer this soon after the question opened is a press meant for the game (a dodge or an attack mid-fight): the box
+/// is gone (the press closed it), the player has the controls back at once, and the question comes back after
+/// kStrayBackS (and only in a calm moment, NotNowReason). At most kMaxStrays times, then the answer stands.
 constexpr double kInputIgnoreS = 1.0;
-constexpr int kMaxReopens = 5;
-inline bool IgnoreAnswer(double open_for_s, int reopens) { return open_for_s < kInputIgnoreS && reopens < kMaxReopens; }
+constexpr double kStrayBackS = 8.0;
+constexpr int kMaxStrays = 3;
+inline bool IgnoreAnswer(double open_for_s, int strays) { return open_for_s < kInputIgnoreS && strays < kMaxStrays; }
 
 /// Test aid BB_ONLINE_ASK_TEST: the press for step n (0, 1, ...) towards `yes`: Cross on the first button, Right then
 /// Cross for the second.
 inline bool TestPressIsCross(bool yes, bool no_first, int step) {
     const bool second = yes == no_first;
     return !second || step % 2 == 1;
-}
-
-/// The host's move question waits as a notice (friends-review S2): a guest's request is not a modal dialog mid-fight.
-/// The party alert says a request came and where to answer; the System menu's "Party: friends, requests" page has a
-/// "Move request" row that opens the YES / NO question once the menu is closed. One request at a time (the launcher
-/// bundles); a newer one replaces it; the launcher withdraws it (cancel_ask) after its 5 minutes.
-class ParkedAsk {
-public:
-    /// Parks a MoveHost ask; false when it is the one already parked (a repeated command).
-    bool Park(const Ask& a) {
-        if (waiting_ && ask_.id == a.id) return false;
-        ask_ = a;
-        waiting_ = true;
-        opened_ = false;
-        fresh_ = true;
-        return true;
-    }
-    bool Cancel(const std::string& id) {
-        if (!waiting_ || ask_.id != id) return false;
-        waiting_ = opened_ = fresh_ = false;
-        return true;
-    }
-    /// The player asked for the question (the menu row): true when one waits.
-    bool Open() {
-        if (!waiting_) return false;
-        opened_ = true;
-        return true;
-    }
-    /// The question to open now (once).
-    bool TakeOpened(Ask* out) {
-        if (!waiting_ || !opened_) return false;
-        *out = ask_;
-        waiting_ = opened_ = fresh_ = false;
-        return true;
-    }
-    /// A request that just came (once): the banner.
-    bool TakeFresh(Ask* out) {
-        if (!waiting_ || !fresh_) return false;
-        fresh_ = false;
-        *out = ask_;
-        return true;
-    }
-    bool Waiting() const { return waiting_; }
-    const Ask& Get() const { return ask_; }
-
-private:
-    Ask ask_;
-    bool waiting_ = false, opened_ = false, fresh_ = false;
-};
-
-/// The party alert for a parked request (first line its title).
-inline std::string ParkedBannerEnglish(const Ask& a) {
-    return "Party move request\n" + CleanName(a.who) + " can't reach your party and asks to move it to " + std::string(kVpnName) +
-           ".\nTo answer: System > Party Settings, page \"Party: friends, requests\".";
-}
-inline std::string ParkedBannerRussian(const Ask& a) {
-    return "Запрос переноса группы\n" + CleanName(a.who) + " не может подключиться к группе и просит перенести её в Nightwatch VPN." +
-           "\nОтветить: Система > Настройки группы, страница \"Группа: друзья, запросы\".";
-}
-/// The reminder (the party notice) while it waits.
-inline std::string ParkedReminderEnglish(const Ask& a) {
-    return "Move request from " + CleanName(a.who) + ": System > Party Settings";
-}
-
-/// The title's login dialog after the guest waited for the host in vain (OK = 2 / CANCEL = 3, friends.md F 3):
-/// replaces the game's "Failed to log in" text while the online features can move the party.
-inline std::string TitleUnreachableEnglish(const std::string& host, bool install) {
-    const std::string h = host.empty() ? std::string("the host") : CleanName(host);
-    return "Can't reach " + h + ".\nUse " + std::string(kVpnName) + " and ask " + h + " to switch?" +
-           (install ? "\nThis installs " + std::string(kVpnName) + " first." : std::string()) +
-           "\nOK: yes, ask.  CANCEL: play offline.";
-}
-inline std::string TitleUnreachableRussian(const std::string& host, bool install) {
-    const std::string h = host.empty() ? std::string("хосту") : CleanName(host);
-    return "Не удаётся подключиться к " + h + ".\nИспользовать Nightwatch VPN и попросить " + h + " переключиться?" +
-           (install ? std::string("\nСначала будет установлен Nightwatch VPN.") : std::string()) +
-           "\nOK: да, попросить.  ОТМЕНА: играть офлайн.";
 }
 
 /// The title's login dialog when the launcher has seen no live host for this code (F2 row 7: a stale code, the host not
@@ -289,20 +246,21 @@ struct TitleStep {
     const char* answer = nullptr;  // "yes" / "no" for the launcher, once
 };
 
-/// The title (friends.md F 3, friends-review T1). Once the guest's login waited BB_PARTY_LOGIN_WAIT for the host in
-/// vain (`expired`), the dialog asks about the Nightwatch VPN only while the launcher says the host is live; otherwise
+/// The title (friends.md F 3, friends-review T1). While the guest's login waits BB_PARTY_LOGIN_WAIT for the party link,
+/// and once it waited in vain (`armed`: RemoteGuest::link_waiting; the text is in place before the wait ends, so the
+/// game's dialog never comes up with its own text first), the dialog asks about the Nightwatch VPN only while the
+/// launcher says the host is live; otherwise
 /// it says the host isn't hosting (OK tries again, nothing held). A YES holds the retry for the move; the launcher
 /// saying Gone afterwards (it cannot move the party) releases it and the dialog says "isn't hosting". The world coming
 /// up (CANCEL: offline) or the link coming up gives the game its own texts back, holds off.
 class TitleQuestion {
 public:
     /// `retries`: RemoteGuest::retries_after_wait (counts only while held).
-    TitleStep Feed(bool expired, HostWord word, std::uint32_t retries, bool world_up) {
+    TitleStep Feed(bool armed, HostWord word, std::uint32_t retries, bool world_up) {
         TitleStep step;
-        if (done_ || !expired) {
-            if (!expired) yes_ = false;
+        if (done_ || !armed) {
+            if (!armed) yes_ = false;
             text_ = TitleText::Game;
-            if (world_up && expired) done_ = true;
             return step;
         }
         const bool live = word == HostWord::Live;

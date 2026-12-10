@@ -180,6 +180,11 @@ bool RemoteGuest::link_wait_expired() const {
     return st_->waited_out && !st_->rpc && !st_->solo;
 }
 
+bool RemoteGuest::link_waiting() const {
+    std::lock_guard<std::mutex> lk(st_->mu);
+    return (st_->waited_out || st_->wait_until != std::chrono::steady_clock::time_point{}) && !st_->rpc && !st_->solo;
+}
+
 void RemoteGuest::set_host_endpoint(std::uint32_t addr_nbo, std::uint16_t port, bool loopback) {
     std::lock_guard<std::mutex> lk(st_->mu);
     st_->host_addr = addr_nbo;

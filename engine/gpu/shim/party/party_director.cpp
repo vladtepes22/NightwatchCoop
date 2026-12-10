@@ -38,6 +38,7 @@
 #include "party_npc_test.h"
 #include "party_guestsvc.h"
 #include "party_split.h"
+#include "title_rules.h"
 #include "online_ask.h"
 #include "party_give.h"
 #include "party_gather.h"
@@ -68,6 +69,7 @@
 
 #include "../net/bbnet_internal.h"
 #include "../net/party_host_service.h"
+#include "../net/party_transport.h"
 #include "../net/np_session.h"
 #include "../net/party_util.h"
 #include "../../party_env.h"
@@ -1307,14 +1309,27 @@ std::string DescribeSignPolling() {
 /// Manual play (CL-4b4614, NW-cab726f): the title's FROM sign-in (ss.info -> login -> sync_chara_id -> notices) starts
 /// after the first press and takes a few seconds (longer on a slow link); a Continue pressed meanwhile loads the world
 /// with the game offline for the whole session (no Chalice summon works). While it runs the player's Cross is held back
-/// (at most 30 s; a failed request ends the hold). BB_PARTY_SIGNIN_HOLD=0 turns it off.
+/// (at most 30 s; a failed request ends the hold; never behind a dialog: title_rules.h SigninHold).
+/// BB_PARTY_SIGNIN_HOLD=0 turns it off.
 void TitleSigninHold(State& st, const GameSnapshot& s, PartyRole role, Clock::time_point now) {
     static const bool on = bb_party_switch_on("BB_PARTY_SIGNIN_HOLD");
     bool hold = false;
+    bool dialog = false;
     if (on && role != PartyRole::None && !s.world_up && !s.loading && !st.signin_gave_up) {
         const bbnet::OnlineProgress op = bbnet::online_progress();
-        hold = (op.ss_info > 0 || op.ss_info_started > 0) && op.notice == 0 && op.failures == 0 &&
-               (op.pending > 0 || (op.since_last >= 0 && op.since_last < 5.0));
+        title::SigninView v;
+        v.on = on;
+        v.in_party = true;
+        v.ss_info = op.ss_info;
+        v.ss_info_started = op.ss_info_started;
+        v.notice = op.notice;
+        v.failures = op.failures;
+        v.pending = op.pending;
+        v.since_last = op.since_last;
+        v.dialog_up = dialog = split::DialogUp() || party::hud::GameDialog();
+        const bbnet::party::RemoteGuest* rg = role == PartyRole::Guest ? bbnet::party::remote_guest() : nullptr;
+        v.link_wait_over = rg && rg->link_wait_expired();
+        hold = title::SigninHold(v);
         if (hold && !st.signin_masked) {
             st.signin_mask_since = now;
         }
@@ -1329,9 +1344,38 @@ void TitleSigninHold(State& st, const GameSnapshot& s, PartyRole role, Clock::ti
         runtime_pad_director_mask(hold ? kPadCross : 0);
         const bbnet::OnlineProgress op = bbnet::online_progress();
         Log("title: %s (ss.info %d started %d, login %d, chara id %d, notice %d, pending %d)",
-            hold ? "the FROM sign-in runs; the Continue button is held back until it is over" : "the FROM sign-in is over; the Continue button is free",
+            hold     ? "the FROM sign-in runs; the Continue button is held back until it is over"
+            : dialog ? "a dialog is up: the Continue button is free for it"
+                     : "the FROM sign-in is over; the Continue button is free",
             op.ss_info, op.ss_info_started, op.login, op.chara_id, op.notice, op.pending);
     }
+}
+
+/// The game gives up on a sign-in request after 15 s by itself (the FROM client's request timer: the float at 0x5590698,
+/// set by the static initializer at 0x1EA72DA and copied into each request at 0x1E8AE93 / through 0x1E8A944 and
+/// 0x1E9453A). A guest's requests wait longer than that for the party link (BB_PARTY_LOGIN_WAIT, 30 s; a retry held for
+/// a move or a moved guest's code wait, up to 10 min), so the game's login error dialog came up while the wait still
+/// ran, with the game's own text and with Cross held back by TitleSigninHold. On the title a guest's timer is
+/// kTitleRequestS instead: its requests end when the transport answers them (RemoteGuest::rpc's own waits and
+/// timeouts). The game's value is back once a world is up. BB_PARTY_TITLE_TIMEOUT=0 leaves the timer alone.
+void TitleRequestTimeout(const GameSnapshot& s, PartyRole role) {
+    static const bool on = bb_party_switch_on("BB_PARTY_TITLE_TIMEOUT");
+    static bool raised = false, failed = false;
+    constexpr float kGameS = title::kGameRequestS, kTitleRequestS = title::kTitleRequestS;
+    constexpr std::uint64_t kRequestTimer = 0x5590698;
+    const bool want = title::RaiseRequestTimer(on, role == PartyRole::Guest, s.world_up);
+    if (want == raised || failed) return;
+    float now_s = 0;
+    const float from = want ? kGameS : kTitleRequestS, to = want ? kTitleRequestS : kGameS;
+    if (!SafeGet(Guest(kRequestTimer), &now_s) || now_s != from || !SafeWrite(Guest(kRequestTimer), &to, sizeof to)) {
+        if (now_s == 0.0f && want) return;  // the game's static initializers have not run yet
+        failed = true;
+        Log("title: the game's request timer is not as expected (%.1f s): left alone", static_cast<double>(now_s));
+        return;
+    }
+    raised = want;
+    Log("title: the game's request timer %.0f -> %.0f s (%s)", static_cast<double>(from), static_cast<double>(to),
+        want ? "a guest's sign-in waits for the party link, not for the game's own 15 s" : "the world is up");
 }
 
 /// Title screen: confirms "Continue" (the main menu's default item once a save exists) with the
@@ -5729,6 +5773,7 @@ void PartyDirector::Tick() {
     // Title: Continue on our own when asked (BB_PARTY_AUTOCONTINUE=1) or after a supervised crash
     // restart (run.bat's BB_PARTY_RESTARTED=1). A recovered party marker alone does not press
     // buttons on a game the player started by hand.
+    TitleRequestTimeout(s, role);
     if (role != PartyRole::None) {
         int ac;
         {
