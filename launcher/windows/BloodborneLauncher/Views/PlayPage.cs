@@ -101,6 +101,7 @@ public sealed partial class PlayPage : LauncherPage
         _onlineCodeButton.Margin = new Thickness(0, 0, 14, 4);
         _onlineCodeButton.Visibility = Visibility.Collapsed;
         showRows.Children.Add(_onlineCodeButton);
+        BuildLobbyHostLine(showRows);
         // visy 0.7.8 invasions (engine/docs/party/invasions.md): bbport.ini party_invaders, read live by the game; only the
         // host's value counts. The lobby lists an invadable host, and an invader needs no password.
         var invadeMods = new Grid();
@@ -167,6 +168,7 @@ public sealed partial class PlayPage : LauncherPage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         // The wheel at the list's ends: PageScroll (the page scrolls only after a pause, not in the same swipe).
         found.Children.Add(_lobbyScroll);
+        _publicScroll = BuildPublicLobby(found);  // the public lobby (PlayPage.Lobby.cs): only with online features on
         _partyList = new StackPanel(); found.Children.Add(_partyList);
         Rows(Joining).Children.Add(_joinChecks);  // right above the password in the fold below
         var byCode = Fold(L.T("Join by host code or address"), Joining);
@@ -381,10 +383,11 @@ public sealed partial class PlayPage : LauncherPage
             if (++_ticks % 5 == 0) RefreshRoute();
             RefreshLobby();
             RefreshParties();  // its help text goes by the lobby's rows
+            RefreshPublicLobby();
             UpdateVpn();
         };
         Loaded += (_, _) => { _timer.Start(); DefaultHostType(); RefreshPublic(); RefreshRoute(); StartListener(); RunCheck(); };
-        Unloaded += (_, _) => { _timer.Stop(); _listener?.Dispose(); _listener = null; _lobby?.Dispose(); _lobby = null; };
+        Unloaded += (_, _) => { _timer.Stop(); _listener?.Dispose(); _listener = null; _lobby?.Dispose(); _lobby = null; _publicBrowser.Forget(); };
         ShowMode();
     }
 
@@ -1210,11 +1213,16 @@ public sealed partial class PlayPage : LauncherPage
 
     /// <summary>"Use Nocturne X and join": a heads-up (with the download size when it must be fetched), the switch to that
     /// version in Nocturne mode, then the join as usual. The row's hint shows the download.</summary>
-    private async void UseNocturneAndJoin(LobbyGame game, string version, TextBlock? hint)
+    private void UseNocturneAndJoin(LobbyGame game, string version, TextBlock? hint) =>
+        UseNocturneAndJoin(game.Name, version, hint, () => JoinLobbyGame(game), () => _lobbySignature = "\0");
+
+    /// <summary>The same for any list's row: <paramref name="join"/> after the switch; <paramref name="redraw"/> makes that
+    /// list draw again.</summary>
+    private async void UseNocturneAndJoin(string hostName, string version, TextBlock? hint, Action join, Action? redraw = null)
     {
         if (Ws.Game.Running)
         {
-            Prompt.Tell(L.T("Join ") + game.Name, L.T("Restart the game to join ") + game.Name + ".");
+            Prompt.Tell(L.T("Join ") + hostName, L.T("Restart the game to join ") + hostName + ".");
             return;
         }
         var dir = GameEnvironment.ModsDir(S);
@@ -1223,8 +1231,8 @@ public sealed partial class PlayPage : LauncherPage
         var download = !(installed.Kind == InstalledKind.Known && string.Equals(installed.Version, version, StringComparison.OrdinalIgnoreCase));
         var mb = manifest?.Find(version) is { } entry ? (int)Math.Ceiling(entry.Size / 1e6) : 0;
         var text = download
-            ? string.Format(L.T("{0} plays with Nocturne {1}. It is downloaded now ({2} MB) and your game switches to Nocturne mode (your other mods are paused; My mods brings them back). Continue?"), game.Name, version, mb)
-            : string.Format(L.T("{0} plays with Nocturne {1}. Your game switches to Nocturne mode (your other mods are paused; My mods brings them back). Continue?"), game.Name, version);
+            ? string.Format(L.T("{0} plays with Nocturne {1}. It is downloaded now ({2} MB) and your game switches to Nocturne mode (your other mods are paused; My mods brings them back). Continue?"), hostName, version, mb)
+            : string.Format(L.T("{0} plays with Nocturne {1}. Your game switches to Nocturne mode (your other mods are paused; My mods brings them back). Continue?"), hostName, version);
         if (!Prompt.Confirm(L.T("Nocturne"), text, download ? L.T("Download and join") : L.T("Switch and join"))) return;
         try
         {
@@ -1235,11 +1243,11 @@ public sealed partial class PlayPage : LauncherPage
         catch (Exception e) when (e is IOException or InvalidDataException or System.Net.Http.HttpRequestException or TaskCanceledException or UnauthorizedAccessException)
         {
             Prompt.Tell(L.T("Nocturne"), L.F($"Nocturne could not be set up: {e.Message}"));
-            _lobbySignature = "\0";
+            redraw?.Invoke();
             return;
         }
-        _lobbySignature = "\0";
-        JoinLobbyGame(game);
+        redraw?.Invoke();
+        join();
     }
 
     /// <summary>"Build world and join": a heads-up (Nocturne's download size when it must be fetched, and the build), then
@@ -1744,7 +1752,8 @@ public sealed partial class PlayPage : LauncherPage
     }
     private void RefreshLists()
     {
-        _book.Clear(); _partySignature = _lobbySignature = "\0";
+        _book.Clear(); _partySignature = _lobbySignature = _publicSignature = "\0";
+        _publicBrowser.RefreshSoon();
         _lobby?.Dispose(); _lobby = null;
         RefreshRoute(); StartListener(restart: true); RefreshParties(); RefreshLobby();
     }
