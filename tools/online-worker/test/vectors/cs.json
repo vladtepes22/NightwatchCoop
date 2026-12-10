@@ -734,6 +734,76 @@
         "k_pw": "7ca4f64c345da93d757908f787d4f6e3eb3a7a3b5b1d82c965cefb2e117bdf88",
         "answer": "74a1b7164061560a665641527398bf634eebb1d355784e1c2b951a36f5676b19"
       }
+    },
+    {
+      "name": "work counter 0",
+      "op": "work",
+      "in": {
+        "key_id": "a1d451326563bc7bb9ce212e8bfced71",
+        "day": 20797,
+        "n": "0000000000000000"
+      },
+      "out": {
+        "message": "6e772d706f772d7631a1d451326563bc7bb9ce212e8bfced710000513d0000000000000000",
+        "hash": "0e23143eb2195c47de5b3b5d335d45bbfa27e123222635ee0e48dc098f25e3c5",
+        "bits": 4
+      }
+    },
+    {
+      "name": "work 12 bits",
+      "op": "work",
+      "in": {
+        "key_id": "a1d451326563bc7bb9ce212e8bfced71",
+        "day": 20797,
+        "n": "0000000000000e1f"
+      },
+      "out": {
+        "message": "6e772d706f772d7631a1d451326563bc7bb9ce212e8bfced710000513d0000000000000e1f",
+        "hash": "000f9442a8d6356e71b29fd73d3a3e176317feba01be16f5abf3cf2bac6f2dc3",
+        "bits": 12
+      }
+    },
+    {
+      "name": "work 18 bits",
+      "op": "work",
+      "in": {
+        "key_id": "a1d451326563bc7bb9ce212e8bfced71",
+        "day": 20797,
+        "n": "000000000001c21d"
+      },
+      "out": {
+        "message": "6e772d706f772d7631a1d451326563bc7bb9ce212e8bfced710000513d000000000001c21d",
+        "hash": "00001e7e8e87cd82b1f7992feaf21378e68c72d5b46cee04c017e3dbf82708aa",
+        "bits": 19
+      }
+    },
+    {
+      "name": "work the 18-bit counter under another key",
+      "op": "work",
+      "in": {
+        "key_id": "9a0cb02e1dad5e6cc01d753378863325",
+        "day": 20797,
+        "n": "000000000001c21d"
+      },
+      "out": {
+        "message": "6e772d706f772d76319a0cb02e1dad5e6cc01d7533788633250000513d000000000001c21d",
+        "hash": "bcfec6fb81dce46a2098d413f407140a737a5d2577200ff3f83605bd51877d7c",
+        "bits": 0
+      }
+    },
+    {
+      "name": "work the 18-bit counter on the next day",
+      "op": "work",
+      "in": {
+        "key_id": "a1d451326563bc7bb9ce212e8bfced71",
+        "day": 20798,
+        "n": "000000000001c21d"
+      },
+      "out": {
+        "message": "6e772d706f772d7631a1d451326563bc7bb9ce212e8bfced710000513e000000000001c21d",
+        "hash": "67567e9f067bb3bedd626de33267d074e4984a02826330e8c8affa44305ec8ba",
+        "bits": 1
+      }
     }
   ]
 }

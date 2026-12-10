@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { newIdentity, register, registered, call, raw, b64uEncode, C, freshIp, hub } from "./helpers.js";
+import { newIdentity, register, registered, registerCall, call, raw, b64uEncode, C, freshIp, hub } from "./helpers.js";
 
 describe("info and routing", () => {
   it("answers info with the versions and the server time", async () => {
@@ -30,7 +30,7 @@ describe("info and routing", () => {
 describe("register and lookup", () => {
   it("registers a key, returns its friend code, and is idempotent for the same keys", async () => {
     const a = await newIdentity();
-    const r = await call(a, "/v1/id/register", { dh_pub: b64uEncode(a.dh.pub), dh_sig: b64uEncode(a.dhSig) });
+    const r = await registerCall(a);
     expect(r.status).toBe(201);
     expect(r.json.code).toBe(await C.friendCode(a.sign.pub));
     expect(r.json.key_id).toBe(a.key);

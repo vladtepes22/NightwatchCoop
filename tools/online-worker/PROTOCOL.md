@@ -119,7 +119,9 @@ Header `NW-Sig: 1.<key_id b64u>.<ts ms>.<nonce b64u (16 B)>.<sig b64u>` where
 `sig = ECDSA-Sign(sign_priv, "nw-http-v1\n" || method || "\n" || path || "\n" || ts || "\n" || nonce_b64u || "\n" ||
 hex(SHA-256(body)) || "\n" || key_id_b64u)` (`ts` as decimal ASCII, hex lowercase; `path` is the URL path without a
 query, e.g. `/v1/friends/list`: the Worker refuses any URL with a query). Window +-120 s; a 401 answer carries
-`server_ms` so a skewed launcher retries once with an offset. Nonces remembered 240 s; a repeat is 409. The call
+`server_ms` so a skewed launcher retries once with an offset (a launcher takes an offset of at most 48 hours: a
+wrong time zone, a date one day off; further off it keeps its own clock, says so in its log and stays `stale`).
+Nonces remembered 240 s; a repeat is 409. The call
 also carries the header `NW-Pub: <sign_pub b64u>` (2.2), so the Worker can verify before it asks the Hub anything.
 
 ### 1.11 WebSocket challenge
@@ -133,14 +135,57 @@ nothing else is accepted before it.
 `K_pw = PBKDF2(UTF-8 NFC(password), salt = "nightwatch/gate/v1" || row_salt(16), 600000, 32)`;
 `answer = HMAC-SHA256(K_pw, "nw-gate-v1" || nonce(32) || guest key_id || row_id(16))`. Compared in fixed time.
 
+### 1.13 Registration work
+
+A new identity pays for its place with a proof of work (review, second pass P1: without it a few hundred sources
+could use up the day's 2000 new identities and lock every new player out until 00:00 UTC):
+
+```
+work = SHA-256("nw-pow-v1" || key_id(16) || u32be(day) || n(8))
+```
+
+`day` = the server's Unix time in whole days (`floor(ms / 86,400,000)`, the UTC day), `n` = 8 bytes the launcher
+chooses (a counter). The work shows **b bits** when the first `b` bits of `work` are zero (most significant bit of
+byte 0 first). It is bound to one key id (it registers that identity and no other; one identity registers once) and
+to one UTC day (it cannot be kept for later: valid on its day and for the first 10 minutes of the next, so a
+launcher that started at 23:59:59 is not refused at 00:00:01). The bits asked are **18** to start with and rise with
+the identities already made that UTC day (4, "Registration work"); both numbers are the Worker's (`src/limits.js`)
+and reach the launcher in the refusal, so they change with a deploy and no launcher update. A launcher does up to
+32 bits and treats more as "try later".
+
+How it runs (2.3 register): a launcher registers without work first. A key the Worker knows is answered as always;
+a new one gets **428** `pow_required` with `"pow":{"bits":b,"day":d}`. The launcher searches an `n` (on background
+threads, below normal priority; expected `2^b` hashes) and repeats the call with `"pow":{"day":d,"n":<b64u 8 B>}`.
+If the Worker meanwhile asks more (the day filled up, or midnight passed) it answers 428 again with the new
+numbers; the launcher repeats this up to three times in one attempt. Work whose answer was lost on the way is kept
+in memory and sent again at the next attempt if the day and the bits still fit.
+
+Checks, in order: the Worker counts the zero bits (one SHA-256 over 37 bytes, from the key id in `NW-Sig`) before
+any signature check and refuses less than the floor at once; the signature checks follow (so the key id is the
+caller's); the Hub then refuses, before any write, work for another day or with fewer bits than it asks at this
+moment. A call without `pow` costs what every other signed call from an unknown key costs (two signature checks and
+one Hub read) and stores nothing.
+
+What it does and does not do: the cost is per identity and unnoticed at the floor (measured: a median of 13 ms on a
+2020s desktop, about 0.2 s on one slow core at 1 M hashes / s; the last places of a busy day cost a slow PC minutes,
+in the background). A flood pays the same per identity: filling a day (2000) is about 10^11 hashes, some CPU-hours on
+a desktop where it was free before. SHA-256 is cheap on graphics cards (billions a second), so this does not stop a
+determined attacker with one; it stops scripts and makes the day's last places the dearest. The day number is
+public, so work for a coming day can be made ahead at the same cost; binding it to a value only the server knows
+would need a secret or stored state and would not raise the cost. The stored ceiling (2.3) stays behind all of it.
+
 ## 2. HTTP
 
 ### 2.1 General rules
 
-- Base URL: `https://api.nightwatchlauncher.com` (built-in default; the update check may name another `https://`
-  base: a line `<!-- nw-online-server: https://host -->` in the GitHub release notes, used from the launcher's next
-  start; `BB_ONLINE_SERVER` for tests, where `http://` is allowed for a loopback host only). Local: `npm run dev` serves
-  `http://127.0.0.1:<port>`.
+- Base URL: `https://api.nightwatchlauncher.com` (built-in default). The update check may name another base inside
+  the project's domain: a line `<!-- nw-online-server: https://host -->` in the GitHub release notes, used from the
+  launcher's next start. The launcher takes it only when it is `https`, on the default port, and the host is
+  `nightwatchlauncher.com` or a name under it; anything else is refused with one log line and the address in use
+  stays (the same rule is applied again to the saved address at every start). `BB_ONLINE_SERVER` in the launcher's
+  environment is the developer's switch and is not bound to the domain: any `https://` base, or `http://` for a
+  loopback host (tests; the end-to-end test modes pass their `http://127.0.0.1:<port>` directly). Local:
+  `npm run dev` serves `http://127.0.0.1:<port>`.
 - Every route sits under `/v1/`. A URL with a query string, an unknown path, or a known path with another method
   answers **404** `{"error":"not_found"}` (no Durable Object is called).
 - POST bodies: `Content-Type: application/json` (a `; charset=...` suffix is allowed), one UTF-8 JSON object, at most
@@ -166,7 +211,8 @@ NW-Sig: 1.<key_id b64u>.<ts ms>.<nonce b64u, 16 B>.<sig b64u>     (1.10)
 NW-Pub: <sign_pub b64u, 65 B>
 ```
 
-The Worker checks, in order: header forms; `|now - ts| <= 120 s` (else **401** `stale` with `server_ms`);
+The Worker checks, in order: header forms; on `register` with `pow`, the work's bits against the floor (1.13, else
+**428** `pow_required`); `|now - ts| <= 120 s` (else **401** `stale` with `server_ms`);
 `key_id == SHA-256(NW-Pub)[0..16]` and the signature over 1.10's message with `path` = the URL path (else **401**
 `bad_sig`); the per-key rate limit; then the Hub checks the nonce (**409** `replay`), that the key is registered
 with this `sign_pub` (**403** `not_registered`; not for `register`) and its nonce memory (**429** `rate_limited` when
@@ -180,7 +226,7 @@ and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry 
 | Route | Auth | Body | Answer |
 |---|---|---|---|
 | `GET /v1/info` | none | - | `{"versions":[1],"server_ms"}` |
-| `POST /v1/id/register` | signed | `{"dh_pub","dh_sig"}` | 201 `{"key_id","code","existing":false}`; 200 the same with `true` |
+| `POST /v1/id/register` | signed | `{"dh_pub","dh_sig","pow"?}` | 201 `{"key_id","code","existing":false}`; 200 the same with `true`; 428 `{"error":"pow_required","pow":{"bits","day"}}` |
 | `POST /v1/id/lookup` | signed | `{"code"}` | `{"key_id","sign_pub","dh_pub","dh_sig"}` |
 | `POST /v1/friends/list` | signed | `{}` | `{"friends","incoming","outgoing","blocked"}` |
 | `POST /v1/friends/request` | signed | `{"to","note"}` | `{"state":"pending"\|"friends"}` |
@@ -200,11 +246,16 @@ and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry 
 | `GET /v1/ws/mbox` + `NW-Mbox` header | socket (3.3) | - | 101 |
 
 **register.** `dh_sig` must verify (1.1) against `NW-Pub` (else 400 `bad_dh_sig`). The same `sign_pub` with the same
-`dh_pub` again answers 200 `existing: true` (safe to repeat); with another `dh_pub` 409 `exists`; another key whose
-80-bit code is already taken 409 `code_taken`; 429 `register_limit` for the 6th new identity from one source (an IPv4
-address or an IPv6 /56, 4) in a UTC day, and for every new identity once 2000 were made that UTC day in all (about
-twice the whole expected player base of ~1000 a day: a launch-day wave fits; past it new players wait until 00:00 UTC,
-known keys still answer 200). A launcher registers once, at the first start with online features on, before its first
+`dh_pub` again answers 200 `existing: true` (safe to repeat, and never needs work); with another `dh_pub` 409
+`exists`; another key whose 80-bit code is already taken 409 `code_taken`; 429 `register_limit` for the 6th new
+identity from one source (an IPv4 address or an IPv6 /56, 4) in a UTC day, and for every new identity once 2000 were
+made that UTC day in all (about twice the whole expected player base of ~1000 a day: a launch-day wave fits; past it
+new players wait until 00:00 UTC, known keys still answer 200). A new identity that passed those limits needs work
+(1.13): `pow` = `{"day": <integer>, "n": <b64u 8 B>}`; without it, for another day than the server's, or with fewer
+bits than asked now, 428 `pow_required` with `pow` = `{"bits","day"}` and nothing is written (the limits are told
+first, so no launcher works for a place it cannot get). A launcher sends `pow` only after such a refusal (which also
+tells it that this Worker knows the key, 6). A launcher from before the work (the first test package) keeps working
+with an identity it registered already; it cannot register a new one. A launcher registers once, at the first start with online features on, before its first
 socket. An identity that made no signed call and opened no presence socket for 12 full calendar months is deleted
 with its friend edges, requests and blocks (its launcher's next call gets `not_registered` and registers again, as a
 new identity without friends).
@@ -450,7 +501,10 @@ against its own 60 writes and 32 blobs.
 A row lives while the socket that posted it is open. One row per identity (a new `row_id` replaces the old row), 2
 per address, 500 in all; errors `row_taken`, `lobby_ip_limit`, `lobby_full`, `not_registered`, or `bad_field` with
 `field`. Public row (in `GET /v1/lobby`): the fields above (`mods` cleaned) plus `host` (key id), `sign_pub`, `tail`
-(the last 4 symbols of the host's friend code) and `since` (ms). A guest checks `sess_sig` against `sign_pub`, and
+(the last 4 symbols of the host's friend code; the first launchers require exactly these 4) and `since` (ms). A
+launcher shows a host's tag as the last **8** symbols of the friend code (`#XXXX-XXXX`, 40 bits: a look-alike row with
+the same name and tag takes about 10^12 key pairs), which it derives from `sign_pub` itself; it accepts a `tail` of 4
+to 16 symbols that ends that code and shows none of it. A guest checks `sess_sig` against `sign_pub`, and
 for a friend's row that `sign_pub` is the friend's.
 
 Code release and gate: the Worker forwards between the guest's and the host's presence sockets, keyed by an ask id
@@ -493,6 +547,7 @@ one) gets a fresh source per request, so local tests meet the per-target totals 
 | Body | 4096 B; 8192 B on `/v1/friends/*`; depth 4 | Worker |
 | Signed call window, nonce memory | +-120 s, 240 s; the Hub keeps nonces of registered keys only, 50000 live at most; a mailbox those of the slot owner's calls only, 2000 live at most (then 429 `rate_limited`, no live nonce dropped) | Worker, Hub / Mailbox |
 | New identities | 5 per source per UTC day; 2000 per UTC day in all | Hub (memory; the total re-read from SQLite after a restart) |
+| Registration work (1.13) | 18 bits; from the 250th new identity of the UTC day 20, the 500th 22, the 1000th 24, the 1500th 26, the 1750th 28; yesterday's work counts for 10 min; launchers do at most 32 | Worker (the floor, before the signature), Hub (the day's count) |
 | Identities | deleted after 12 full calendar months unseen (month of the last signed call or socket login) | Hub (SQLite, checked once a UTC day) |
 | Friends, pending requests | 200 per identity; 50 pending to one target, at most 10 of them from identities younger than 7 days; a request expires after 30 days | Hub (SQLite) |
 | Friend requests | 10 an hour, 50 a day per sender; 3 a day per source to one target | Hub (memory, never below the pending rows in SQLite) |
@@ -510,8 +565,16 @@ one) gets a fresh source per request, so local tests meet the per-target totals 
 | Statistics read | `STATS_TOKEN` and `STATS_SALT_KEY` (32+ characters each); 120 / 60 s per address after the token matched | Worker |
 | CPU per request | 50 ms (`limits.cpu_ms`) | platform |
 
-All per-address, per-source and per-identity counters in memory restart when an object restarts; the SQLite caps and
-the mailbox reservation do not.
+**Soft and hard limits.** Every limit marked "memory" above, and every per-address, per-source and per-identity
+counter, lives in the memory of its object and starts again from zero whenever the object restarts: when it
+hibernates after a quiet spell (open sockets do not keep it in memory, 8), on an eviction, on a deploy. For the Hub
+that covers
+asks per guest / address / host, gate messages, invites, friend-request rates, sockets per address, bans, new
+identities per source, statistics per address and the replay memory. These limits are **soft**: they slow a client
+down while the object lives and are not a guarantee over an hour or a day. What holds across restarts: the SQLite
+caps (friends, pending requests, the day's 2000 new identities, re-counted from the table), the mailbox reservation,
+the rate-limit bindings (the platform's, approximate) and the registration work (1.13: computed, not counted). The
+host launcher's own gate and ask counters also hold while that launcher runs.
 
 ## 5. Error codes
 
@@ -531,6 +594,7 @@ the mailbox reservation do not.
 | `not_registered` | 403 | the key is not registered | register, retry |
 | `bad_dh_sig`, `exists`, `code_taken` | 400, 409, 409 | register refused | `exists`: a damaged second copy of the key; `code_taken`: make a new identity |
 | `register_limit` | 429 | 5 new identities from this source today, or 2000 in all today | try tomorrow (after 00:00 UTC) |
+| `pow_required` | 428 | a new identity without work, with work for another day, or with too few bits (`pow`: `bits`, `day`) | search the work and register again (1.13); more than 32 bits: try later |
 | `bad_code`, `unknown_code` | 400, 404 | lookup | tell the player |
 | `self`, `unknown_identity`, `you_blocked`, `no_request` | 400, 404, 409, 404 | friend calls | tell the player |
 | `friend_cap`, `request_limit`, `target_full` | 409, 429, 429 | friend caps | tell the player |
@@ -551,7 +615,8 @@ the mailbox reservation do not.
 - Within v1 only additive changes: new routes, new answer fields, new server frame types, new optional request keys.
   The Worker is deployed first; launchers ignore what they do not know. Because key sets are fixed, a launcher sends
   a new optional key only to a Worker that lists the feature in `GET /v1/info` (a `features` list will be added the
-  first time this happens). Section 1 never changes within v1.
+  first time this happens), or that asked for it: `pow` on `register` is sent only after a `pow_required` answer.
+  Section 1 never changes within v1 (1.13 was added with the work; nothing before it changed).
 - A breaking change is v2: new paths next to `/v1/`, and the Worker keeps answering v1 while launchers of v1 are in
   use (at least one year after the release that moves to v2, as with a domain change; the SQLite data is shared).
 - `GET /v1/info` `versions` lists what the Worker answers. A launcher whose version is not listed turns online

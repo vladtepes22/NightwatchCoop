@@ -11,6 +11,7 @@ import { cleanLabel } from "./text.js";
 import { CLOSE, newAttachment, frameBytes, takeToken, send, closeWs, Window } from "./sockets.js";
 import * as L from "./limits.js";
 import { PlayerStats, STATS_SCHEMA, isoDay } from "./stats.js";
+import { workBase, workNeed, workDayOk } from "./work.js";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -93,6 +94,7 @@ export class Hub extends DurableObject {
     this.nonceFullSweep = 0;
     this.regBySrc = new Map(); // src -> { day, n }
     this.regDay = null; // { day, n }: new identities today, all sources
+    this.powBase = workBase(env); // registration work: the floor in bits (limits.js POW_BITS)
     this.maintDay = null; // UTC day the daily clean-up last ran (memory)
     this.reqSweep = 0; // last expiry sweep of pending requests (memory)
     this.joins = new Map(); // "day|outcome" -> { n, last }: join statistics not yet written
@@ -277,6 +279,12 @@ export class Hub extends DurableObject {
     const reg = this.regBySrc.get(src);
     const n = reg && reg.day === d ? reg.n : 0;
     if (n >= L.REG_PER_IP_DAY) return err(429, "register_limit");
+    // The work a new identity brings (1.13): made for today, and enough for how many were made today. The Worker
+    // counted its bits; the refusal names what is needed now, so a launcher follows any change of the numbers.
+    const need = workNeed(this.powBase, this.regDay.n);
+    if (need > 0 && !(who.pow && who.pow.bits >= need && workDayOk(who.pow.day, now))) {
+      return { status: 428, body: { error: "pow_required", pow: { bits: need, day: d } } };
+    }
     if (this.regBySrc.size > 50_000) this.regBySrc.clear();
     this.regBySrc.set(src, { day: d, n: n + 1 });
     this.regDay.n++;
@@ -947,6 +955,7 @@ export class Hub extends DurableObject {
     else if (op === "hold") this.hold = arg ?? 0;
     else if (op === "sql") return this.sql.exec(arg).toArray();
     else if (op === "regCount") this.regDay = arg === null ? null : { day: day(this.now()), n: arg };
+    else if (op === "powBase") this.powBase = arg ?? workBase(this.env);
     return null;
   }
 }

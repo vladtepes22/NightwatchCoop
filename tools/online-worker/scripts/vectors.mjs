@@ -6,7 +6,7 @@ import { createECDH, createHash, hkdfSync, createPublicKey, verify as nodeVerify
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { hex, fromHex, utf8, b64uEncode, concat } from "../src/bytes.js";
+import { hex, fromHex, utf8, b64uEncode, concat, u64be } from "../src/bytes.js";
 import * as C from "../src/nwcrypto.js";
 import { checkVectors } from "../test/vectors/check.js";
 
@@ -180,6 +180,29 @@ async function generate() {
     add("gate hunter", "gate", { password: "hunter", row_salt: hex(rowSalt), nonce: hex(nonce), guest_key_id: hex(bKey), row_id: hex(rowId) }, {
       k_pw: hex(k), answer: hex(await C.gateAnswer(k, nonce, bKey, rowId)),
     });
+  }
+
+  // registration work (1.13): counter 0, and the first counters from 0 that prove 12 and 18 bits for A on a fixed day;
+  // the 18-bit counter again under B's key and on the next day (work is for one key and one day)
+  {
+    const day = 20797;
+    const first = (bits) => {
+      for (let i = 0; ; i++) {
+        const n = u64be(i);
+        if (C.zeroBits(createHash("sha256").update(C.workMessage(aKey, day, n)).digest()) >= bits) return n;
+      }
+    };
+    const work = async (name, keyId, d, n) => {
+      const message = C.workMessage(keyId, d, n);
+      const hash = await C.sha256(message);
+      add(`work ${name}`, "work", { key_id: hex(keyId), day: d, n: hex(n) }, { message: hex(message), hash: hex(hash), bits: C.zeroBits(hash) });
+    };
+    const n18 = first(18);
+    await work("counter 0", aKey, day, u64be(0));
+    await work("12 bits", aKey, day, first(12));
+    await work("18 bits", aKey, day, n18);
+    await work("the 18-bit counter under another key", bKey, day, n18);
+    await work("the 18-bit counter on the next day", aKey, day + 1, n18);
   }
 
   const keyOut = Object.fromEntries(Object.entries(keys).map(([l, k]) => [l, { d: hex(k.d), pub: hex(k.pub) }]));

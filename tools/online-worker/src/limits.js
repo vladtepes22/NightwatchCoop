@@ -26,6 +26,14 @@ export const WRAPS_PER_FRAME = 100;
 // identities and friends (per-source = an IPv4 address or an IPv6 /56; per-address = an IPv4 address or an IPv6 /64)
 export const REG_PER_IP_DAY = 5; // new identities per source and UTC day
 export const REG_PER_DAY_ALL = 2000; // new identities per UTC day in all (about 2x the whole expected player base)
+// Registration work (PROTOCOL.md 1.13): the zero bits a new identity's work must show. POW_BITS is the floor (the
+// Worker checks it before the signature); POW_STEPS raise it with the identities already made that UTC day
+// ([from this many, this many more bits]), so the day's last places cost a flood the most. A launcher follows whatever
+// the refusal names up to POW_BITS_MAX, so all of these can change with a deploy alone.
+export const POW_BITS = 18;
+export const POW_STEPS = [[250, 2], [500, 4], [1000, 6], [1500, 8], [1750, 10]];
+export const POW_BITS_MAX = 32; // launchers refuse to do more
+export const POW_DAY_GRACE_MS = 600_000; // yesterday's work still counts this long after 00:00 UTC
 export const IDS_UNSEEN_MONTHS = 12; // an identity unseen for 12 full calendar months is deleted
 export const FRIENDS_MAX = 200;
 export const PENDING_IN_MAX = 50;

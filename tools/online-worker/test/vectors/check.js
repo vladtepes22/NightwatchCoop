@@ -25,7 +25,7 @@ export async function checkVectors(file, opts = {}) {
 
 export const REQUIRED_OPS = [
   "key_id", "friend_code", "friend_code_parse", "dh_sig", "http_sig", "ws_sig", "high_s", "hello_sig", "mbox_own_sig",
-  "lobby_sess_sig", "hkdf", "hkdf_expand", "pbkdf2", "aad", "aead", "ecdh", "seal", "friend_key", "status", "mailbox", "gate",
+  "lobby_sess_sig", "hkdf", "hkdf_expand", "pbkdf2", "aad", "aead", "ecdh", "seal", "friend_key", "status", "mailbox", "gate", "work",
 ];
 
 const eq = (a, b, what) => (a === b ? null : `${what}: got ${a}, want ${b}`);
@@ -123,6 +123,16 @@ async function checkOne(v, opts) {
       const k = opts.skipPbkdf2 ? H(o.k_pw) : await C.gateKey(i.password, H(i.row_salt));
       const answer = await C.gateAnswer(k, H(i.nonce), H(i.guest_key_id), H(i.row_id));
       return eq(hex(k), o.k_pw, "k_pw") ?? eq(hex(answer), o.answer, "answer");
+    }
+    case "work": {
+      const message = C.workMessage(H(i.key_id), i.day, H(i.n));
+      const hash = await C.sha256(message);
+      return (
+        eq(hex(message), o.message, "message") ??
+        eq(hex(hash), o.hash, "hash") ??
+        eq(C.zeroBits(hash), o.bits, "bits") ??
+        eq(await C.workBits(H(i.key_id), i.day, H(i.n)), o.bits, "workBits")
+      );
     }
     default:
       return `unknown op ${v.op}`;

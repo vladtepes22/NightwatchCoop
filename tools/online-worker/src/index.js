@@ -2,16 +2,18 @@
 // Logs carry route + error code only (never URLs, bodies, IPs or ids).
 
 import { b64uEncode, b64uExact, utf8, randomBytes } from "./bytes.js";
-import { keyId, verifySig, httpSigMessage, dhSigMessage, mboxOwnMessage } from "./nwcrypto.js";
+import { keyId, verifySig, httpSigMessage, dhSigMessage, mboxOwnMessage, workBits } from "./nwcrypto.js";
 import { T, opt, Invalid, parseChecked } from "./validate.js";
 import * as L from "./limits.js";
 import { counters, count } from "./counters.js";
 import { addrKeys, isLoopback } from "./ip.js";
 import { statsSecretOk } from "./stats.js";
+import { workBase, workDay } from "./work.js";
 
 export { Hub } from "./hub.js";
 export { Mailbox } from "./mailbox.js";
 
+const b8 = T.bytes(8);
 const b16 = T.bytes(16);
 const b64 = T.bytes(64);
 const b65 = T.bytes(65);
@@ -22,7 +24,11 @@ const tsInt = T.int(0, 2 ** 53 - 1);
 // auth: "sig" (NW-Sig + NW-Pub, 1.10), "own" (mailbox owner signature in the body, 1.9), "none".
 const ROUTES = {
   "GET /v1/info": { kind: "info" },
-  "POST /v1/id/register": { auth: "sig", hub: "register", schema: { dh_pub: b65, dh_sig: b64 } },
+  "POST /v1/id/register": {
+    auth: "sig",
+    hub: "register",
+    schema: { dh_pub: b65, dh_sig: b64, pow: opt(T.object({ day: T.int(0, 2 ** 32 - 1), n: b8 })) },
+  },
   "POST /v1/id/lookup": { auth: "sig", hub: "lookup", schema: { code: T.rawText(64) } },
   "POST /v1/friends/list": { auth: "sig", hub: "list", cap: L.BODY_CAP_LARGE, schema: {} },
   "POST /v1/friends/request": { auth: "sig", hub: "request", cap: L.BODY_CAP_LARGE, schema: { to: b16, note: noteBlob } },
@@ -185,13 +191,22 @@ async function handle(route, name, url, request, env, ctx) {
   if (route.hub === "statJoin" && env.NW_DEV !== "1") await limit(env.RL_GLOBAL, L.STATS_JOIN_GLOBAL_KEY);
 
   if (route.auth === "sig") {
-    const who = await verifyHttpSig(request, url.pathname, raw);
+    const parts = sigParts(request);
+    // Registration work (1.13): one hash, before the signature checks. The Hub decides whether it is enough and for
+    // the right day; work under the floor never gets that far.
+    let pow = null;
+    if (route.hub === "register" && body.pow) {
+      const floor = workBase(env);
+      pow = { day: body.pow.day, bits: await workBits(parts.kid, body.pow.day, body.pow.n) };
+      if (pow.bits < floor) throw new HttpError(428, "pow_required", { pow: { bits: floor, day: workDay(Date.now()) } });
+    }
+    const who = await verifyHttpSig(request, url.pathname, raw, parts);
     await limit(env.RL_KEY, who.keyB64);
     if (route.hub === "register" && !(await verifySig(who.signPub, body.dh_sig, dhSigMessage(body.dh_pub)))) {
       throw new HttpError(400, "bad_dh_sig");
     }
     count("do", `Hub.${route.hub}`);
-    const r = await hubStub(env)[route.hub]({ ...who, ip, src, body });
+    const r = await hubStub(env)[route.hub]({ ...who, ip, src, body, pow });
     return json(r.status, r.body);
   }
   if (route.auth === "own") {
@@ -256,9 +271,9 @@ async function readCapped(request, cap) {
 // NW-Sig: 1.<key_id>.<ts>.<nonce>.<sig>; NW-Pub: the 65-byte signing key (PROTOCOL 2.2).
 const SIG_RE = /^1\.([A-Za-z0-9_-]{22})\.(\d{1,16})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{86})$/;
 
-async function verifyHttpSig(request, path, raw) {
-  const header = request.headers.get("nw-sig") || "";
-  const m = SIG_RE.exec(header);
+// The two headers' forms only (nothing is verified yet).
+function sigParts(request) {
+  const m = SIG_RE.exec(request.headers.get("nw-sig") || "");
   const signPub = b64uExact(request.headers.get("nw-pub") || "", 65);
   if (!m || !signPub) throw new HttpError(401, "bad_sig");
   const [, keyB64, tsText, nonceB64, sigB64] = m;
@@ -266,6 +281,11 @@ async function verifyHttpSig(request, path, raw) {
   const nonce = b64uExact(nonceB64, 16);
   const sig = b64uExact(sigB64, 64);
   if (!kid || !nonce || !sig) throw new HttpError(401, "bad_sig");
+  return { keyB64, kid, tsText, nonceB64, sig, signPub };
+}
+
+async function verifyHttpSig(request, path, raw, parts) {
+  const { keyB64, tsText, nonceB64, sig, signPub } = parts;
   const now = Date.now();
   const ts = Number(tsText);
   if (!Number.isSafeInteger(ts) || Math.abs(now - ts) > L.SIG_WINDOW_MS) throw new HttpError(401, "stale", { server_ms: now });

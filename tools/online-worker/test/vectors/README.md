@@ -55,7 +55,12 @@ own signatures). `npm test` checks both files: in the Workers runtime (`test/vec
 | `status` | `ck`, `sender_key_id`, `json` (string), `body_nonce`, `friend_key`, `friend_key_id`, `wrap_nonce` | `body`, `wrap` (60 B) | 1.7 |
 | `mailbox` | `secret`, `port`, `password` (string, **not** normalized: the checker applies NFC) | `P`, `master`, `mbox`, `mkey` | 1.8 |
 | `gate` | `password` (string), `row_salt`, `nonce` (32 B), `guest_key_id`, `row_id` | `k_pw`, `answer` | 1.12 |
+| `work` | `key_id`, `day` (number), `n` (8 B, the counter) | `message`, `hash` (SHA-256 of it), `bits` (its leading zero bits) | 1.13 |
 
 The mailbox cases: a 6-byte secret without a password on port 9307; a 4-byte secret with the password `hunter` on
 port 9400; and the same 4-byte secret with a non-ASCII password given once decomposed (`e` + U+0301) and once
 composed (`é`): both must give the same `P` and `mbox` (proof that NFC is applied before encoding).
+
+The work cases, all for key `A_sign` on day 20797: the counter 0; the first counters from 0 upwards (`u64be`) whose hash
+shows 12 and 18 zero bits (a generator searches them in that order, so both files name the same counters); and the
+18-bit counter under `B_sign`'s key id and on day 20798, where it proves next to nothing.

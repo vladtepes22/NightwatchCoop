@@ -60,8 +60,28 @@ export async function post(path, body, ip = freshIp(), headers = {}) {
   });
 }
 
+export const regBody = (ident, pow) => ({
+  dh_pub: b64uEncode(ident.dh.pub),
+  dh_sig: b64uEncode(ident.dhSig),
+  ...(pow ? { pow: { day: pow.day, n: b64uEncode(pow.n) } } : {}),
+});
+
+// The work a refusal asks for (PROTOCOL 1.13): { day, n }.
+export async function solve(ident, asked) {
+  return { day: asked.day, n: await C.workSolve(ident.keyId, asked.day, asked.bits) };
+}
+
+// One register call the way a launcher makes it: without work first, then with the work the refusal names.
+export async function registerCall(ident, opts) {
+  let r = await call(ident, "/v1/id/register", regBody(ident), opts);
+  for (let i = 0; i < 3 && r.status === 428 && r.json?.error === "pow_required"; i++) {
+    r = await call(ident, "/v1/id/register", regBody(ident, await solve(ident, r.json.pow)), opts);
+  }
+  return r;
+}
+
 export async function register(ident) {
-  const r = await call(ident, "/v1/id/register", { dh_pub: b64uEncode(ident.dh.pub), dh_sig: b64uEncode(ident.dhSig) });
+  const r = await registerCall(ident);
   if (r.status !== 201 && r.status !== 200) throw new Error(`register ${r.status} ${r.text}`);
   ident.code = r.json.code;
   return ident;
