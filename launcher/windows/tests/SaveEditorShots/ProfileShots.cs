@@ -14,9 +14,10 @@ using TextBlock = System.Windows.Controls.TextBlock;
 
 /// <summary>The profile chip as built (user, 10 Dec 2026: "B, but with C's card, and instead of friends button you display the
 /// full friends menu like b does automatically"; work/renders/profile/). Off-screen renders of the REAL controls (ProfileChip,
-/// the FriendsColumn with its ProfileCard on top, ProfileHang for the hint and the card without online features, the real
+/// the FriendsColumn with its ProfileCard on top, ProfileHang for the card without online features, the real
 /// Play page) in a copy of the main window's frame (MainWindow.xaml's title bar, tab row and status bar, same styles).
-/// Classic and Eldritch. Also checks the card's editor: Esc puts the name back, a commit saves it.</summary>
+/// Classic and Eldritch. Also checks the card's editor (Esc puts the name back, a commit saves it) and that the settings
+/// search finds the name. No pictures, no explaining lines (user, 10 Dec).</summary>
 internal static class ProfileShots
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -35,7 +36,7 @@ internal static class ProfileShots
         public void Close() { }
     }
 
-    private enum Shot { Closed, Hint, Column, Editing, Offline, Narrow }
+    private enum Shot { Closed, Column, Editing, Offline, Narrow }
 
     internal static void Run(string output)
     {
@@ -66,9 +67,6 @@ internal static class ProfileShots
             settings.Set("party_mode", "host");
 
             Save(Window(Shot.Closed, eldritch).Root, W, H, 1, null, Path.Combine(output, $"chip-closed-{look}.png")); shots++;
-            var (hint, hintCrop) = Window(Shot.Hint, eldritch);
-            Save(hint, W, H, 1, null, Path.Combine(output, $"first-start-hint-{look}.png")); shots++;
-            Save(hint, W, H, 2, hintCrop, Path.Combine(output, $"first-start-hint-closeup-{look}.png")); shots++;
             var (column, columnCrop) = Window(Shot.Column, eldritch);
             Save(column, W, H, 1, null, Path.Combine(output, $"column-open-{look}.png")); shots++;
             Save(column, W, H, 2, columnCrop, Path.Combine(output, $"column-card-closeup-{look}.png")); shots++;
@@ -103,12 +101,17 @@ internal static class ProfileShots
         Require(!card.Editing && settings.Str("party_name") == "Other_name_" && changed == 1, "a commit did not save the cleaned name: " + settings.Str("party_name"));
         ProfileCard.NameChanged -= Count;
         settings.Set("party_name", Name);
+
+        // The settings search finds the name (on no page) as MainWindow.NamePlace lists it.
+        var place = new SettingSearch.Place("Profile", null, () => { }, new[] { ProfileCard.SearchRow() });
+        foreach (var query in new[] { "name", "Your name", "display name", "Display" })
+            Require(SettingSearch.Find(new[] { place }, query) is [{ Row.Title: "Your name" }], "the settings search does not find the name for: " + query);
     }
 
     // ---------------------------------------------------------------- the window
 
     /// <summary>The main window's frame with the real chip in the tab row and the real Play page; per shot the friends column
-    /// (card on top), the first-start hint, or the card alone (online features off). Returns the root and a close-up crop.</summary>
+    /// (card on top), or the card alone (online features off). Returns the root and a close-up crop.</summary>
     private static (Grid Root, Rect Crop) Window(Shot shot, bool eldritch)
     {
         var width = shot == Shot.Narrow ? Narrow : W;
@@ -126,11 +129,11 @@ internal static class ProfileShots
 
         var friends = shot != Shot.Offline;
         var service = friends ? Service() : null;
-        chip.Show(Name, ProfileAvatar.DotBrush(service), friends, service?.Friends.Count(f => f.Online) ?? 0, service?.Incoming.Count > 0);
+        chip.Show(Name, ProfileChip.DotBrush(service), friends, service?.Friends.Count(f => f.Online) ?? 0, service?.Incoming.Count > 0);
         Layout(root, width, H);
         // MainWindow.FitProfile: the whole chip where it fits right of the centred tab strip, else the avatar.
         chip.Compact = !ProfileName.FitsFull(Part<Border>("PageHost").ActualWidth, strip.ActualWidth, chip.FullWidth());
-        Require(chip.Compact == (shot == Shot.Narrow), $"{shot}: the chip is {(chip.Compact ? "" : "not ")}the avatar alone at {width} px");
+        Require(chip.Compact == (shot == Shot.Narrow), $"{shot}: the chip {(chip.Compact ? "drops" : "keeps")} its name at {width} px");
         Layout(root, width, H);
         var at = Bounds(chip, root);
         Require(at.Right <= width - 2 && at.Left >= 0, $"{shot}: the chip is outside the window");
@@ -140,9 +143,6 @@ internal static class ProfileShots
         FrameworkElement? hung = null;
         switch (shot)
         {
-            case Shot.Hint:
-                hung = ProfileHang.Hint(Name, () => { });
-                break;
             case Shot.Offline:
                 hung = ProfileHang.Alone(out _);
                 break;

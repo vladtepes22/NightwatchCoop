@@ -8,11 +8,11 @@ namespace BloodborneLauncher
 {
     /// <summary>The profile chip (user, 10 Dec 2026: option B with C's card; work/renders/profile/). A click or Ctrl+Shift+F
     /// opens the friends column, whose top is the player's card; with the online features off it opens the card alone under
-    /// the chip (a click away or Esc closes it). A one-time hint under the chip says what the name is. Below the width where
-    /// the chip meets the tab strip it is the avatar alone.</summary>
+    /// the chip (a click away or Esc closes it). Below the width where the chip meets the tab strip its name goes. The
+    /// settings search finds the name ("name", "display name") and opens its editor (<see cref="EditName"/>).</summary>
     public partial class MainWindow
     {
-        private ProfileHang? _profileCard, _profileHint;
+        private ProfileHang? _profileCard;
 
         private void InitProfile()
         {
@@ -33,8 +33,6 @@ namespace BloodborneLauncher
                 CloseProfileCard();
             };
             SyncProfile();
-            if (ProfileName.ShowHint(Workspace.Current.Settings))
-                ContentRendered += (_, _) => ShowProfileHint();
         }
 
         /// <summary>The chip's name, status dot, friends online and request dot.</summary>
@@ -42,7 +40,7 @@ namespace BloodborneLauncher
         {
             var name = SeamlessSettings.Name(Workspace.Current.Settings);
             var service = _friends?.Service;
-            Profile.Show(name, ProfileAvatar.DotBrush(service), service != null,
+            Profile.Show(name, ProfileChip.DotBrush(service), service != null,
                          service?.Friends.Count(f => f.Online) ?? 0, service?.Incoming.Count > 0);
             if (service != null) CloseProfileCard();  // the online features came on: the chip opens the column now
             else if (_profileCard?.Card.Child is ProfileCard card && !card.Editing) card.Refresh();
@@ -54,7 +52,6 @@ namespace BloodborneLauncher
         /// <summary>The chip's click and Ctrl+Shift+F: the friends column, or the card alone without the online features.</summary>
         private void ToggleProfile()
         {
-            HideProfileHint();
             if (_friends != null) { ShowFriends(FriendsHost.Visibility != Visibility.Visible); return; }
             if (_profileCard != null) { CloseProfileCard(); return; }
             _profileCard = ProfileHang.Alone(out var card);
@@ -66,6 +63,28 @@ namespace BloodborneLauncher
             PlaceProfileParts();
         }
 
+        /// <summary>The settings search's "Your name": the column (or the card alone) open with the name as a field.</summary>
+        internal void EditName()
+        {
+            if (_friends != null)
+            {
+                if (FriendsHost.Visibility != Visibility.Visible) ShowFriends(true);
+                _friends.Column.Card.BeginEdit();
+                return;
+            }
+            if (_profileCard == null) ToggleProfile();
+            (_profileCard?.Card.Child as ProfileCard)?.BeginEdit();
+        }
+
+        /// <summary>The settings search's entry for the name (it is on no page): "Your name", also found as "display name".</summary>
+        private SettingSearch.Place NamePlace()
+        {
+            _nameRow ??= ProfileCard.SearchRow();
+            return new SettingSearch.Place(L.T("Profile"), null, EditName, new[] { _nameRow });
+        }
+
+        private SettingRow? _nameRow;
+
         private void CloseProfileCard()
         {
             if (_profileCard == null) return;
@@ -73,28 +92,9 @@ namespace BloodborneLauncher
             _profileCard = null;
         }
 
-        private void ShowProfileHint()
-        {
-            if (_profileHint != null || FriendsHost.Visibility == Visibility.Visible) return;
-            _profileHint = ProfileHang.Hint(SeamlessSettings.Name(Workspace.Current.Settings), HideProfileHint);
-            ProfileLayer.Children.Add(_profileHint);
-            PlaceProfileParts();
-        }
-
-        /// <summary>Closes the hint for good (Got it, or the chip was used).</summary>
-        private void HideProfileHint()
-        {
-            var s = Workspace.Current.Settings;
-            if (ProfileName.ShowHint(s)) { s.Set(ProfileName.HintKey, true); Workspace.Current.SaveSoon(); }
-            if (_profileHint == null) return;
-            ProfileLayer.Children.Remove(_profileHint);
-            _profileHint = null;
-        }
-
         private void PlaceProfileParts()
         {
             _profileCard?.Place(Profile, ProfileLayer);
-            _profileHint?.Place(Profile, ProfileLayer);
         }
 
         private static bool Within(DependencyObject outer, DependencyObject source)

@@ -724,6 +724,7 @@ namespace BloodborneLauncher
                 else
                     yield return new SettingSearch.Place(name, made, Open);
             }
+            yield return NamePlace();  // the name is edited at the profile chip, on no page
         }
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
@@ -896,10 +897,11 @@ namespace BloodborneLauncher
             SearchBox.Clear();
             SearchResults.Visibility = Visibility.Collapsed;
             hit.Place.Show();
+            if (hit.Place.Page == null) return;  // shows itself (the profile chip's name editor)
             // A page shown for the first time is navigated to, loaded and grouped into its boxes first.
             Dispatcher.BeginInvoke(() =>
             {
-                if (!hit.Place.Page.Reveal(hit.Row))
+                if (!hit.Place.Page!.Reveal(hit.Row))
                     Keyboard.Focus(this);
             }, System.Windows.Threading.DispatcherPriority.ContextIdle);
         }
