@@ -3,6 +3,7 @@
 
 #include "online_ask.h"
 #include "online_signals_rules.h"
+#include "online_verdict.h"
 #include "party_async_io.h"
 #include "party_status.h"
 #include "../net/bbnet_internal.h"
@@ -114,6 +115,10 @@ void Tick(double now, bool world_up) {
         Log("row 9: the party link is up but no game data came back for %.0f s (%llu datagrams sent) and the host's UDP "
             "port answered no probe: asking about the Nightwatch VPN",
             WaitS(), static_cast<unsigned long long>(tx));
+        verdict::Facts f = GuestFacts();
+        f.stage = verdict::Stage::NoGameData;
+        f.fallback_offer = true;
+        coop::asyncio::Print("Online: " + verdict::LogLine(f, HostName(b).empty() ? "the host" : HostName(b)) + "\n");  // past Log's buffer
         AskPlayer(AskKind::NoTraffic, b);
     }
     if (host_known && s.traffic.WantProbe(now)) bbnet::p2p_probe_peer(host_addr, host_port);

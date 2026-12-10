@@ -36,6 +36,8 @@ public sealed class MailboxHost : IAsyncDisposable
     private readonly RelayPlanner _planner = new();
     private readonly ReplayGuard _guard = new();
     private readonly Dictionary<string, byte[]> _relaySlots = new(StringComparer.Ordinal);
+    /// <summary>The NAT word each guest code came with (its mailbox message), for the game's verdict of a failed punch.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _natOf = new(StringComparer.Ordinal);
     private readonly object _membersLock = new();
     private readonly Dictionary<string, long> _codeSeen = new(StringComparer.Ordinal);  // tag -> last guest code (under _membersLock)
     private readonly ConcurrentQueue<byte[]> _incoming = new();
@@ -274,7 +276,15 @@ public sealed class MailboxHost : IAsyncDisposable
             if (_planner.IsMember(message.Tag, nowMs)) return;
             codes = _planner.AnswerFor(message.Tag, nowMs);
         }
-        foreach (var code in message.All) _intake.Offer(code, nowMs);
+        foreach (var code in message.All)
+        {
+            if (message.Nat.Length > 0)
+            {
+                if (_natOf.Count >= 64 && !_natOf.ContainsKey(code.Code)) _natOf.Clear();  // a bound, not a cache
+                _natOf[code.Code] = message.Nat;
+            }
+            _intake.Offer(code, nowMs);
+        }
         if (codes == null) return;
         var key = B64u.Encode(message.Tag);
         if (!_relaySlots.TryGetValue(key, out var slot))
@@ -301,7 +311,7 @@ public sealed class MailboxHost : IAsyncDisposable
     {
         if (HandOverPaused || _intake.Waiting == 0) return;
         var batch = _intake.TakeBatch();
-        try { PartyCommandWriter.AddGuestCodes(_userDir, batch); }
+        try { PartyCommandWriter.AddGuestCodes(_userDir, batch, c => _natOf.TryGetValue(c.Code, out var nat) ? nat : null); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _intake.Return(batch);
@@ -569,7 +579,7 @@ public sealed class MailboxGuest : IAsyncDisposable
         var text = own.Code.Code + (own.Code6 is { } six ? "," + six.Code : "");
         var nowMs = _client.NowMs;
         if (!GuestPostRules.Due(text, _postedCode, _postedMember, _postedAt, member, nowMs)) return;
-        var blob = MailboxCrypto.GuestCodeBlob(_box, _hello.SessPub, own.Code, own.Code6, _joinPub, member, nowMs);
+        var blob = MailboxCrypto.GuestCodeBlob(_box, _hello.SessPub, own.Code, own.Code6, _joinPub, member, nowMs, status.reach);
         var answer = await _client.PostAsync("/v1/mbox/put", new JsonObject
         {
             ["mbox"] = B64u.Encode(_box.Id),

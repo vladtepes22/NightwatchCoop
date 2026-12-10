@@ -10,7 +10,7 @@ namespace party::online {
 namespace {
 std::mutex g_mu;
 AskQueue g_queue;     // under g_mu
-ParkedAsk g_parked;   // under g_mu
+std::string g_cancelled;  // under g_mu: the launcher withdrew the question that is already out of the queue
 std::atomic<int> g_host_word{0};  // HostWord
 Requests g_requests;  // under g_mu
 std::atomic<int> g_ng{-1};
@@ -21,36 +21,19 @@ int NgCycle() { return g_ng.load(std::memory_order_relaxed); }
 
 bool Enqueue(const Ask& a) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (a.kind == AskKind::MoveHost) return ValidId(a.id) && g_parked.Park(a);
     return g_queue.Push(a);
 }
 
 void Cancel(const std::string& id) {
     std::lock_guard<std::mutex> lk(g_mu);
-    g_queue.Cancel(id);
-    g_parked.Cancel(id);
+    if (!g_queue.Cancel(id) && ValidId(id)) g_cancelled = id;
 }
 
-bool ParkedRequest(std::string* who) {
+bool TakeCancelled(const std::string& id) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (!g_parked.Waiting()) return false;
-    *who = CleanName(g_parked.Get().who);
+    if (id.empty() || g_cancelled != id) return false;
+    g_cancelled.clear();
     return true;
-}
-
-bool OpenParked() {
-    std::lock_guard<std::mutex> lk(g_mu);
-    return g_parked.Open();
-}
-
-bool TakeFreshParked(Ask* out) {
-    std::lock_guard<std::mutex> lk(g_mu);
-    return g_parked.TakeFresh(out);
-}
-
-bool TakeOpenedParked(Ask* out) {
-    std::lock_guard<std::mutex> lk(g_mu);
-    return g_parked.TakeOpened(out);
 }
 
 void SetHostWord(const std::string& id, bool live) {

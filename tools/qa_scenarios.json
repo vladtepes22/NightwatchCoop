@@ -473,6 +473,10 @@
       ],
       [
         "guest",
+        "Online: join failed \\(no_game_data\\): can't reach Host directly: the party link is up, but the game's own data \\(UDP\\) does not get through"
+      ],
+      [
+        "guest",
         "Online: no_traffic [0-9a-f]{16}: question open \\(NO first\\)"
       ],
       [
@@ -481,8 +485,69 @@
       ]
     ]
   },
+  "unreachable": {
+    "about": "Online features, a failed direct join (A7, B11, B12): the guest's simulated NAT is symmetric (BB_NET_SIM nat=sym) and the host's port-restricted (nat=1: no TCP listener, unsolicited UDP dropped; the DHT is off), so the host's 60 s punch towards the guest's code (handed over through a shared code file, without a NAT word) and the guest's UDP never meet. The guest (BB_ONLINE_HELP=1, as the launcher starts a join with online features) waits BB_PARTY_LOGIN_WAIT (30 s) for the link with the game's own 15 s request timer raised, so the login dialog opens only after the wait ran out, with the verdict text in place; one verdict line in each log (guest: strict NAT and the host's port; host: the punch ended); the test aid says the launcher sees the host live (BB_ONLINE_TEST_HOST_LIVE) and presses OK on the dialog once it is up (Cross answers it: no input held): the retry waits for the move and the launcher hears 'yes'.",
+    "seconds": 240,
+    "no_join": true,
+    "host": "",
+    "guest": "",
+    "env": {
+      "BB_PARTY_GUEST_CODE_FILE": "{artifacts}\\guest_code.txt"
+    },
+    "host_env": {
+      "BB_NET_SIM": "nat=1"
+    },
+    "guest_env": {
+      "BB_NET_SIM": "nat=sym",
+      "BB_ONLINE_HELP": "1",
+      "BB_ONLINE_JOIN_ID": "0123456789abcdef",
+      "BB_ONLINE_HOST_NAME": "Host",
+      "BB_ONLINE_ASK_TEST": "yes",
+      "BB_ONLINE_TEST_HOST_LIVE": "1"
+    },
+    "expect": [
+      [
+        "guest",
+        "title: the game's request timer 15 -> 900 s"
+      ],
+      [
+        "guest",
+        "Online: the login waits for the host: its dialog names the cause and offers the fallback"
+      ],
+      [
+        "guest",
+        "Online: join failed \\(guest_strict\\): can't reach Host directly: your router gives every connection another port \\(strict NAT\\)"
+      ],
+      [
+        "guest",
+        "Online: title: a dialog opened [0-9.]+ s into the wait for the host's link \\(after the wait ran out\\)"
+      ],
+      [
+        "guest",
+        "Online: unreachable 0123456789abcdef: yes"
+      ],
+      [
+        "host",
+        "link: punching towards a guest at 127\\.0\\.0\\.1"
+      ],
+      [
+        "host",
+        "ended without it joining \\(its NAT: unknown\\): join failed \\(punch_failed\\): the guest could not reach this party directly"
+      ]
+    ],
+    "forbid": [
+      [
+        "guest",
+        "BEFORE the wait ran out"
+      ],
+      [
+        "host",
+        "cooperators 0 -> 1"
+      ]
+    ]
+  },
   "dropping": {
-    "about": "Online features, F2 row 11: the guest joins, then its network goes silent for 12 s every 45 s (BB_NET_SIM outage on the guest only: its received link bytes held, its UDP dropped), so its link drops and comes back again and again. After the third lost link within 10 minutes of a working session the guest (BB_ONLINE_HELP=1) is asked \"The connection keeps dropping. Move to the Nightwatch VPN?\"; the test aid answers YES and the answer goes to party_requests.json (kind drops). The guest's question has NO first (the test aid presses Right, then Cross for YES). The host (BB_ONLINE_TEST_ASK=move_host) asks itself the host's move question as the launcher would: it parks as a banner (no dialog mid-play), the test aid opens it from the menu, NO first, and answers YES (friends-review S2).",
+    "about": "Online features, F2 row 11: the guest joins, then its network goes silent for 12 s every 45 s (BB_NET_SIM outage on the guest only: its received link bytes held, its UDP dropped), so its link drops and comes back again and again. After the third lost link within 10 minutes of a working session the guest (BB_ONLINE_HELP=1) is asked \"The connection keeps dropping. Move to the Nightwatch VPN?\"; the test aid answers YES and the answer goes to party_requests.json (kind drops). The guest's question has NO first (the test aid presses Right, then Cross for YES). The host (BB_ONLINE_TEST_ASK=move_host) asks itself the host's move question as the launcher would: it opens at once as a banner (no dialog mid-play), the test aid opens it from the menu, NO first, and answers YES (friends-review S2).",
     "seconds": 420,
     "host": "",
     "guest": "",
@@ -503,14 +568,6 @@
         "host",
         "cooperators 0 -> 1",
         "anywhere"
-      ],
-      [
-        "host",
-        "Online: move_host 00000000000000aa: parked \\(banner"
-      ],
-      [
-        "host",
-        "Online: ask move_host 00000000000000aa opened by the player"
       ],
       [
         "host",

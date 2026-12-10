@@ -799,7 +799,7 @@ the keys named (plus `t` and `id`, 1.4); a receiver refuses any other key, a mis
 | Blob | From -> to | Seal | Plaintext |
 |---|---|---|---|
 | host hello | host -> mailbox (`hello` frame on its socket, or `mbox/hello`) | outer only | 1.9; posted again every 60 s and after `ready` / `resync` |
-| guest code | guest / member -> `"host"` (`mbox/put` with one `slot` per join) | kind 2 to the hello's `sess_pub` | `guest_code` (the game's BBG1 code, or its BBG6 one when it has none), `j` (65 B: the per-join key J), optional `guest_code6` (a BBG6 code beside a BBG1 one), optional `member: true` (sent once on entering the party, then on a change or every 5 min) |
+| guest code | guest / member -> `"host"` (`mbox/put` with one `slot` per join) | kind 2 to the hello's `sess_pub` | `guest_code` (the game's BBG1 code, or its BBG6 one when it has none), `j` (65 B: the per-join key J), optional `guest_code6` (a BBG6 code beside a BBG1 one), optional `member: true` (sent once on entering the party, then on a change or every 5 min), optional `nat` (`open` / `cone` / `hard` / `blocked`: the guest's NAT as its game measured it; the host's launcher hands the code to its game as `<code>@<nat>`, so the game can say why a punch towards that guest failed) |
 | relay candidates | host -> the guest's tag (`mbox/put` with a slot per guest) | kind 3 to J, recipient = tag | `relay`: 1-4 BBG1 codes of members (newest first; at most 3 answers per guest per 10 min, only when the set changed) |
 | to the host (piece F) | guest / member -> `"host"` (`mbox/put`, one slot per purpose) | kind 10 to the hello's `sess_pub` | `type` (`join`: a failed guest asks for the move; `lost`: a member asks for it because it hears another member on no path (F2 row 10; `name` is then that member); `follow` / `stay`: a member's answer to a move), `ref` (16 B: a join request's random id, or the move id answered), `name` (the sender's display name, cleaned), `j` (65 B: the sender's per-join key J; a join request makes a fresh one) |
 | party message (piece F, come along) | host -> one tag (`mbox/put` with a slot per tag and type) | kind 4 to J, recipient = tag | `msg` (b64u of the JSON message below, at most 1100 B), `sig` (64 B: ECDSA by the host's `sign_priv` over `"nw-pmsg-v1"`, mbox, tag, `u64be(t)`, `id`, `msg`, concatenated) |
@@ -826,7 +826,8 @@ with its J, then checks `sig` against the host key it pinned at the join (the he
 does not verify, unseen; the 1.4 age and id rules apply to the outer `t` / `id`. The host takes at most 5 join requests a
 minute per party, only from a guest whose guest code its game was handed in the last 10 minutes (a `lost` report only
 about a member the game has in), and asks its player at most once per 30 s (requests in between join that question).
-The question parks as a banner in game (opened from System > Party Settings, "Party: friends, requests"), NO first;
+The question opens in game at once, as the game's own YES / NO dialog (only not during a load, a cutscene, a boss fight
+or a fight: it waits for that moment), NO first;
 the host's NO mutes the guests it answered for 15 minutes and holds new questions for 10 (review S2). It posts the code
 again every 30 s for 10 minutes (a tag blob lives 120 s). Only the host learns a join request's J (it is sealed to the
 hosting session's key), so its answers reach that guest alone.

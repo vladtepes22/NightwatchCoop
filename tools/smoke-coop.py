@@ -28,8 +28,10 @@ def start_worker(port, artifacts):
     if not WATCHER.exists():
         raise RuntimeError('Online row: build the launcher tests first (dotnet build launcher/windows/SeamlessTests).')
     log = (artifacts / 'worker.log').open('w', encoding='utf-8')
+    # BB_QA_INSPECTOR_PORT: the Worker's debugger port (wrangler's default is shared by every run on the PC)
+    inspector = ['--inspector-port', os.environ['BB_QA_INSPECTOR_PORT']] if os.environ.get('BB_QA_INSPECTOR_PORT') else []
     worker = subprocess.Popen(['npx.cmd', 'wrangler', 'dev', '--var', 'NW_DEV:1', '--port', str(port), '--ip', '127.0.0.1',
-                               '--persist-to', str(artifacts / 'worker-state')],
+                               '--persist-to', str(artifacts / 'worker-state')] + inspector,
                               cwd=WORKER, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
     server = f'http://127.0.0.1:{port}'
     import urllib.request
@@ -189,8 +191,9 @@ def main():
     parser.add_argument('--game', help='Game folder (CUSA03173), passed to smoke-game.py.')
     parser.add_argument('--mods', type=Path, help='Mods for every game, passed to smoke-game.py.')
     parser.add_argument('--scenarios', type=Path, help='Scenario file instead of tools/qa_scenarios.json.')
-    parser.add_argument('--port-base', type=int, default=47912,
-                        help='The host port; guests take the next ones (another run or game on the PC: another base).')
+    parser.add_argument('--port-base', type=int, default=int(os.environ.get('BB_QA_PORT_BASE', '47912')),
+                        help='The host port; guests take the next ones (another run or game on the PC: another base; '
+                             'qa.py runs take BB_QA_PORT_BASE). An online row\'s Worker listens on the base + 50.')
     parser.add_argument('--host-mods', help='Mods for the host only (a folder, or "none"); overrides --mods.')
     parser.add_argument('--guest-mods', help='Mods for every guest (a folder, or "none"); overrides --mods.')
     parser.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='Extra switch for every game.')
@@ -287,6 +290,8 @@ def main():
             child_env = dict(env, BB_PAD_FILE=str(artifacts / f'{seed}-pad.txt'), BB_PARTY_DIRECTOR_TEST=steps[seed])
             child_env.update(scenario.get(f'{seed}_env', {}))  # one game's own switches (visy's ienv)
             child_env.update(pairs(args.host_env if role == 'host' else args.guest_env))
+            # "{artifacts}" in a row's value: this run's evidence folder (a file both games share, e.g. a guest code file)
+            child_env = {k: v.replace('{artifacts}', str(artifacts)) if isinstance(v, str) else v for k, v in child_env.items()}
             if role != 'host' and seed == guests[0] and args.guest_start_after > 0:
                 print(f'Late join: the guest starts in {args.guest_start_after:.0f} s.', flush=True)
                 time.sleep(args.guest_start_after)

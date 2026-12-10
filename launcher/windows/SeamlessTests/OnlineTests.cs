@@ -734,6 +734,9 @@ internal static class OnlineTests
             var six = GuestCodes.DecodeGuest6("BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20")!;
             PartyCommandWriter.AddGuestCodes(dir, new[] { guest, six, guest });
             Check(Taken() == "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A,BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20\"}", "several guest codes in one command");
+            PartyCommandWriter.AddGuestCodes(dir, new[] { guest, six }, c => c == guest ? "hard" : "nonsense");
+            Check(Taken() == "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A@hard,BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20\"}",
+                "guest codes with the guest's NAT word");
             threw = false;
             try
             {

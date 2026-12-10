@@ -100,7 +100,7 @@ bool RelaunchBat(const Plan& p, std::string* out, std::string* error);
 
 /// The party name a player gets when party.json has none (the first party action): "Hunter" + '-' + 4
 /// base-36 digits of `random` (the host admits one player per name). Never the Windows user name or the
-/// character's: Nightwatch Online lists hosts under this name.
+/// character's: the online lobby and the friends lists show hosts under this name.
 std::string DefaultName(std::uint32_t random);
 /// A stored name that 0.3.2 and earlier made from the user name (its allowed characters, at most 11, +
 /// '-' + 4 digits): it counts as unset, so it never reaches the public lobby.

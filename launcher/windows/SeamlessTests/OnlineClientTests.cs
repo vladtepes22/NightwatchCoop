@@ -141,6 +141,19 @@ internal static class OnlineClientTests
         var member = Fields(guest.Code);
         member["member"] = "yes";
         Check(MailboxCrypto.OpenGuestCode(box, sessPriv, Inner(member), new ReplayGuard(), now, Internet, out why) == null && why == BlobRefusal.Json, "string member flag accepted");
+        // the guest's NAT word travels with its code (the host's game says why a punch failed); only the four words
+        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, MailboxCrypto.GuestCodeBlob(box, sessPub, guest, null, joinPub, false, now, "hard"), new ReplayGuard(), now,
+            Internet, out _) is { Nat: "hard" }, "nat word lost");
+        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, MailboxCrypto.GuestCodeBlob(box, sessPub, guest, null, joinPub, false, now, "weird"), new ReplayGuard(), now,
+            Internet, out _) is { Nat: "" }, "unknown nat word sent");
+        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, blob, new ReplayGuard(), now, Internet, out _) is { Nat: "" }, "nat word without one");
+        foreach (var bad in new JsonNode[] { "symmetric", "", 3 })
+        {
+            var badNat = Fields(guest.Code);
+            badNat["nat"] = bad;
+            Check(MailboxCrypto.OpenGuestCode(box, sessPriv, Inner(badNat), new ReplayGuard(), now, Internet, out why) == null && why == BlobRefusal.Json,
+                "bad nat word accepted: " + bad.ToJsonString());
+        }
         Check(MailboxCrypto.OpenGuestCode(box, sessPriv, Inner(Fields(guest.Code + "0")), new ReplayGuard(), now, Internet, out why) == null && why == BlobRefusal.Code, "damaged code accepted");
         // the game's "BBG1-..., BBG6-..." guest code: both travel, each checked
         var six = G6("2606:4700:4700::1111", 40000);

@@ -139,6 +139,9 @@ public:
     // Online features: true once a request waited the whole BB_PARTY_LOGIN_WAIT for the party link and it never came
     // (the host cannot be reached); false again when the link is up.
     bool link_wait_expired() const;
+    // True from the first request that waits for the party link (and after the wait ran out) until the link is up: the
+    // title puts its text in place before the request fails.
+    bool link_waiting() const;
     // While on, a request that comes after the wait ran out (the title's OK = log in again) is counted and waits up to
     // 5 minutes for the link instead of failing (online features: the player said yes to the move). Turning it off
     // releases a request that waits (the launcher cannot move the party: it fails at once, the dialog comes back).

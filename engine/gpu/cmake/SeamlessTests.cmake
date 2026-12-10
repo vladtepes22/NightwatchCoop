@@ -660,6 +660,16 @@ add_executable(party-online-commands-test EXCLUDE_FROM_ALL ../tests/test_online_
 target_include_directories(party-online-commands-test PRIVATE shim)
 target_compile_options(party-online-commands-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-commands-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The verdict of a failed direct join (shim/party/online_verdict_rules.h, header only) and the in-game question gate.
+add_executable(party-online-verdict-test EXCLUDE_FROM_ALL ../tests/test_online_verdict.cpp)
+target_include_directories(party-online-verdict-test PRIVATE shim)
+target_compile_options(party-online-verdict-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-verdict-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The title while a sign-in runs: the Cross hold and the game's request timer (shim/party/title_rules.h, header only).
+add_executable(party-title-rules-test EXCLUDE_FROM_ALL ../tests/test_title_rules.cpp)
+target_include_directories(party-title-rules-test PRIVATE shim)
+target_compile_options(party-title-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-title-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 # UPnP port mapping, the text side (shim/party/upnp_rules.h): SSDP, URLs, HTTP, the description, SOAP.
 add_executable(party-upnp-rules-test EXCLUDE_FROM_ALL ../tests/test_upnp_rules.cpp shim/party/upnp_rules.cpp)
