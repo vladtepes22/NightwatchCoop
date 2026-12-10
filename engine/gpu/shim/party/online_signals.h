@@ -9,7 +9,8 @@ namespace party::online::signals {
 
 /// Game main thread, once a frame (online::Tick): reads the party board, the socket layer's counters and the peers twice a
 /// second. Row 9 / 11 ask this player in game (kinds no_traffic / drops: YES = the launcher's "ask the host to move", as
-/// the title's unreachable YES); row 10 writes a "peer_lost" signal for the launcher. Each at most once per game.
+/// the title's unreachable YES, but this game keeps playing until the host's yes); row 10 writes a "peer_lost" signal for
+/// the launcher. Each at most once per game.
 void Tick(double now, bool world_up);
 
 /// Any thread (party_runtime.cpp, the guest's link): the reconnect's WELCOME did not resume our session (the host

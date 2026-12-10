@@ -105,7 +105,8 @@ namespace BloodborneLauncher
             return false;
         }
 
-        /// <summary>The whole chip where it fits right of the centred tab strip, else the avatar alone.</summary>
+        /// <summary>The whole chip where it fits right of the centred tab strip, else without the name (the status dot and
+        /// the friends part).</summary>
         private void FitProfile()
         {
             if (PageFrame.ActualWidth <= 0 || TabStrip.ActualWidth <= 0) return;

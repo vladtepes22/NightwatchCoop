@@ -17,8 +17,9 @@ public static class OpenVpnSetup
     /// OpenVPN.GUI.OnLogon: nothing starts with Windows.</summary>
     public const string Features = "OpenVPN,OpenVPN.GUI,OpenVPN.Service,Drivers,Drivers.OvpnDco,Drivers.TAPWindows6";
 
-    /// <summary>"Want to know more?" in the install prompt: the README section that says what Nightwatch Online is, how safe
-    /// it is, and that it is optional. The section (anchor #nightwatch-online) is written by the 0.2.6 release.</summary>
+    /// <summary>"Want to know more?" in the install prompt: the README section that says what the Nightwatch VPN is, how
+    /// safe it is, and that it is optional. Its heading is now "Nightwatch VPN"; an HTML anchor keeps the old #nightwatch-online
+    /// for this link and older launchers.</summary>
     public const string LearnMoreUrl = "https://github.com/vladtepes22/NightwatchCoop#nightwatch-online";
 
     public static string PackagedMsi => Path.Combine(Paths.PortDir, "openvpn", MsiName);

@@ -15,9 +15,10 @@ and everyone's save keeps the progress. Free and open source. Needs your own gam
   through NG+ and beyond.
 - **Your party, your rules.** Enemy health scaling by party size, party voting on lamp travel,
   rot, shared or personal lamps and more.
-- **Easy to connect.** Over a VPN, UPnP, IPv6 or a forwarded port, with one code to share, or through
-  the optional [Nightwatch Online](#nightwatch-online): see each other's games and press Join, no
-  registration and no port forwarding.
+- **Easy to connect.** Host **Online** and friends find your party in the lobby or join it from the
+  friends list, no registration: UPnP, IPv6 and hole punching first, the optional
+  [Nightwatch VPN](#nightwatch-vpn) only when you say yes. Or **VPN / LAN**: your own VPN or local
+  network, with one code to share.
 - **Made for PC.** 120 FPS and beyond, ultrawide, popular community patches, DLSS and FSR upscaling,
   frame generation, and cheats you can switch on or off.
 - **Optional lighting.** Ten extra effects, all off until you switch them on (Graphics page, the
@@ -87,8 +88,8 @@ anything that differs from Windows. The map generator may not work under Proton 
 ## Co-op in four steps
 
 1. Everyone installs this release ([Install](#install)) and starts `Nightwatch Co-op.exe`.
-2. **Host:** Play page → **Host** (beside the button), connect to Nightwatch VPN, pick the **Player limit** → **Host**.
-3. **Friends:** Play page → **Join** → connect to Nightwatch VPN and join your friends using the lobby browser.
+2. **Host:** Play page → **Host** (beside the button), party type **Online**, pick the **Player limit** → **Host**.
+3. **Friends:** Play page → **Join** → pick the host's party in the **Lobby**, or **Join** it from the friends list.
 4. Continue a character and you appear next to the host (a new character plays its own prologue
    first, then joins by itself).
 
@@ -97,7 +98,7 @@ Can't connect? The host's **Network line** (Play page) says why: see
 
 **Guides:** [Install](#install) · [The map](#the-map) · [Host a game](#host-a-game) ·
 [Join a game](#join-a-friends-game) · [If friends can't connect](#if-friends-cant-connect) ·
-[Nightwatch Online](#nightwatch-online) · [Saves](#where-the-saves-are) · [Reporting a bug](#reporting-a-bug) ·
+[Nightwatch VPN](#nightwatch-vpn) · [Saves](#where-the-saves-are) · [Reporting a bug](#reporting-a-bug) ·
 [My party settings](engine/docs/party/my_party_settings.md) · [Credits](#credits)
 
 
@@ -130,17 +131,17 @@ have no map.
 
 ## Host a game
 
-1. Open the **Co-op** tab:
+1. Open the **Co-op** tab (your name is at the top right of the launcher: click it to change it; 1-16
+   letters, numbers, `_` or `-`):
    - **Mode:** Host
-   - **Your name:** any name (1-16 letters, numbers, `_` or `-`)
    - **Player limit:** how many players.
    - **Party type:** **Online** (over the internet) or **VPN / LAN** (your own VPN or a local network).
    - **Password (optional):** an Online party is always listed in the lobby. Without a password it is open to
      everyone there; with one it shows a lock and everyone types it, friends too. Players you invite join without
      it. As in any P2P game, players in your party can see your IP address. Under **VPN / LAN**, **Show my party
      in the lobby browser** lists it on your VPN / local network; off, only people with your code can join.
-   - UPnP is always on: it asks your router to open the party port (9307) for you, if you play over the internet
-     instead of Nightwatch VPN. **Easier connection** (on by default) tries other routes when that fails.
+   - **Online** asks your router to open the party port (9307) for you by UPnP (Advanced networking, on by
+     default), and tries IPv6 and hole punching when that fails.
 2. Press **Host** on the Play page. Allow the Windows Firewall prompt the first time.
    If friends still cannot connect, press **Fix firewall issues** on the Play page.
 3. Load a save, or start one, as usual.
@@ -158,15 +159,18 @@ by itself; until then a joining player shows as "joining" or "Prologue".
 1. Install this same release (everyone needs exactly the same build and gameplay mods).
 2. Open the **Co-op** tab:
    - **Mode:** Join
-   - **If playing over Nightwatch VPN or LAN:** select your friend's lobby. It asks for a password if the party has one, and you join automatically.
-   - **Otherwise:** paste the host's code or address under **Join by code or address**.
+   - Pick your friend's party in the **Lobby** (Online parties, and parties on the Nightwatch VPN marked "VPN"),
+     or press **Join** beside a hosting friend in the friends list. It asks for the password if the party has one,
+     and you join automatically.
+   - **VPN / LAN:** pick the party in the list, or paste the host's code or address under **Join by host code or address**.
 3. Continue an old save, or create a new character (and finish the prologue)
 
 ## Friends, public lobby and automatic codes (online features)
 
 With **Online features** on (Play > Advanced networking; on by default):
 
-- **Friends:** the people button at the top right opens your friends list. Share **My friend code**
+- **Friends:** your name at the top right opens your friends list, with your own card on top (click the name
+  to change it). Share **My friend code**
   (`NWF-...`), add a friend by theirs, and see who is online or hosting. **Join** a hosting friend in one
   click, or **Invite** friends while you host (also in game: System > Party Settings > Party: friends, requests). Choose
   **Appear offline** to hide. Removing or blocking someone gives your party a new code.
@@ -203,15 +207,18 @@ Only the **host** needs a reachable port; guests never do. Try these in order:
    UDP**, to it. Then restart the game.
 3. **Let someone else host:** a player whose port is open can host for everyone.
 
-## Nightwatch Online
+<a name="nightwatch-online"></a>
 
-Nightwatch Online is an optional, private network for co-op. It is an [OpenVPN](https://openvpn.net)
+## Nightwatch VPN
+
+The Nightwatch VPN is an optional, private network for co-op. It is an [OpenVPN](https://openvpn.net)
 network run for this project: the launcher installs OpenVPN once (one Windows administrator prompt),
 and **Connect** on the Play page joins the network. Hosts and guests then reach each other without
-any port forwarding, and the hosts of the network show up in the Join list.
+any port forwarding, and the parties on it show up in the Join page's lobby, marked "VPN".
 
-- **Optional.** The party type **UPnP/VPN/LAN** needs none of it. Nothing connects until you press
-  Connect, and closing the launcher ends the connection.
+- **Optional.** An **Online** party connects directly first and uses the VPN only when you say yes to a
+  question (a friend can't reach you) or press **Connect**; **VPN / LAN** needs none of it. Nothing
+  connects until then, and closing the launcher ends the connection.
 - **Idle.** With the launcher in the background and no game running for 10 minutes, the connection
   drops, and it comes back when you return to the launcher, pick Host or Join, or press Play. If you
   press Disconnect, it stays off until you press Connect.

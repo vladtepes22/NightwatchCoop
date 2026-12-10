@@ -30,7 +30,7 @@ public static class HostTypes
 
     public static bool OnVpnRoute(string type, string route) => type != Lan && route == "1";
 
-    /// <summary>The migration of settings_rev 8 (README "Migration"): today's Nightwatch Online hosts become Online; today's
+    /// <summary>The migration of settings_rev 8 (work/renders/host-tab/README.md "Migration"): today's Nightwatch Online hosts become Online; today's
     /// UPnP/VPN/LAN hosts stay on VPN / LAN when party_vpn names an adapter, a Host public address is set, or their last
     /// session ran over the LAN or an own VPN; everyone else becomes Online (they hosted over the internet with UPnP).
     /// <paramref name="oldRoute"/>: the old type's value ("1" or empty = Nightwatch Online, "0" = UPnP/VPN/LAN); without the

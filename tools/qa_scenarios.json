@@ -447,7 +447,7 @@
     ]
   },
   "nogametraffic": {
-    "about": "Online features, F2 row 9: the party link comes up over TCP but every UDP datagram is dropped on both games (BB_NET_SIM udp=0), so none of the game's data gets through and the join never reaches the host's world. The guest (started as the launcher starts a join with online features: BB_ONLINE_HELP=1) is asked in game about the Nightwatch VPN after 30 s of sending without an answer while the host's UDP port answers no probe either; the test aid answers YES and the answer goes to party_requests.json (kind no_traffic), which the launcher reads as the title's unreachable YES (SeamlessTests --move-e2e covers that half).",
+    "about": "Online features, F2 row 9: the party link comes up over TCP but every UDP datagram is dropped on both games (BB_NET_SIM udp=0), so none of the game's data gets through and the join never reaches the host's world. The guest (started as the launcher starts a join with online features: BB_ONLINE_HELP=1) is asked in game about the Nightwatch VPN after 30 s of sending without an answer while the host's UDP port answers no probe either; the test aid answers YES and the answer goes to party_requests.json (kind no_traffic), which the launcher reads as a join request from the world: the request goes to the host and the game keeps playing until the host's yes (FollowFlow.InWorld; SeamlessTests --move-e2e covers that half).",
     "seconds": 300,
     "no_join": true,
     "host": "",

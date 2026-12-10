@@ -131,7 +131,7 @@ internal static class ProfileShots
         var service = friends ? Service() : null;
         chip.Show(Name, ProfileChip.DotBrush(service), friends, service?.Friends.Count(f => f.Online) ?? 0, service?.Incoming.Count > 0);
         Layout(root, width, H);
-        // MainWindow.FitProfile: the whole chip where it fits right of the centred tab strip, else the avatar.
+        // MainWindow.FitProfile: the whole chip where it fits right of the centred tab strip, else without the name.
         chip.Compact = !ProfileName.FitsFull(Part<Border>("PageHost").ActualWidth, strip.ActualWidth, chip.FullWidth());
         Require(chip.Compact == (shot == Shot.Narrow), $"{shot}: the chip {(chip.Compact ? "drops" : "keeps")} its name at {width} px");
         Layout(root, width, H);

@@ -160,8 +160,8 @@ public static partial class SeamlessSettings
 
     public static string HunterName() => "hunter_" + Random.Shared.Next(10000).ToString("D4");
 
-    /// <summary>The name a player gets before picking one. Never the Windows user name: Nightwatch Online lists
-    /// hosts under the party name.</summary>
+    /// <summary>The name a player gets before picking one. Never the Windows user name: the lobby and the friends
+    /// column show hosts under the party name.</summary>
     public static string DefaultName() => "Hunter-" + Random.Shared.Next(0x10000).ToString("x4");
 
     /// <summary>A stored name that 0.3.2 and earlier made from the Windows user name (11 characters + '-' + 4 hex

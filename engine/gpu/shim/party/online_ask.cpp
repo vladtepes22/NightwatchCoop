@@ -39,7 +39,8 @@ struct Open {
     double opened_at = 0, asked_at = 0;
     bool active = false, no_first = false;
     int reopens = 0;  // answers within kInputIgnoreS ignored so far
-    // Test aid BB_ONLINE_ASK_TEST=yes|no: answers every question (YES = Cross; NO = Right, then Cross).
+    // Test aid BB_ONLINE_ASK_TEST=yes|no: answers every question (the first button = Cross; the second = Right, then
+    // Cross; NO is first where NoFirst says so: TestPressIsCross).
     int test_step = 0;
     double test_at = 0, release_at = 0;
 } g_open;
