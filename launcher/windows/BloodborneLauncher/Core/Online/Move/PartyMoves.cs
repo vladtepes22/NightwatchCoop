@@ -512,18 +512,20 @@ public sealed class PartyMoves : IAsyncDisposable
     private byte[] Slot(byte[] tag, string purpose) =>
         SHA256.HashData(OnlineCrypto.Concat(_slotSalt, tag, Encoding.ASCII.GetBytes(purpose)))[..16];
 
-    private async Task SendAsync(MailboxHost box, SendParty s)
+    /// <summary>Puts a host-signed message for one member (3 tries, 3 s apart); true when the mailbox took it.</summary>
+    private async Task<bool> SendAsync(MailboxHost box, SendParty s)
     {
         try
         {
             for (var attempt = 0; attempt < 3 && !_stop.IsCancellationRequested; attempt++)
             {
                 var blob = PartyMessages.PartyBlob(box.Box, Client.Identity, s.JoinPub, s.Message, Client.NowMs);
-                if (await box.PutAsync(s.Tag, blob, Slot(s.Tag, PartyMessages.TypeName(s.Message.Type)), _stop.Token).ConfigureAwait(false)) return;
+                if (await box.PutAsync(s.Tag, blob, Slot(s.Tag, PartyMessages.TypeName(s.Message.Type)), _stop.Token).ConfigureAwait(false)) return true;
                 await Task.Delay(3000, _stop.Token).ConfigureAwait(false);
             }
         }
         catch (Exception e) when (e is OperationCanceledException or ArgumentException) { }
+        return false;
     }
 
     private Task PostToHostAsync(FollowContext ctx, PostToHost p) =>
@@ -612,12 +614,13 @@ public sealed class PartyMoves : IAsyncDisposable
 
     // ---------------------------------------------------------------- come along, host side
 
-    /// <summary>"Come along" (friends.md D): this host accepted an invite to <paramref name="targetName"/>'s party; each member
-    /// of its own party gets the new party's status (host-signed, sealed to its tag) as far as that party has seats, the rest
-    /// "no room". Returns the members asked once the messages are in the mailbox (at most ~8 s), before this host's own join.</summary>
     /// <summary>The members of this player's hosted party its mailbox can reach (come along goes to these).</summary>
     public int ReachableGuests => _service.Host?.Members().Count ?? 0;
 
+    /// <summary>"Come along" (friends.md D): this host accepted an invite to <paramref name="targetName"/>'s party; each member
+    /// of its own party gets the new party's status (host-signed, sealed to its tag) as far as that party has seats, the rest
+    /// "no room". Returns the members whose come-along the mailbox took (waits at most ~8 s), before this host's own join.
+    /// <paramref name="targetKeyId"/>: the target host's key id, which each member's join then expects (review S4).</summary>
     public async Task<int> BringGuestsAsync(string targetName, FriendStatus party, byte[]? targetKeyId = null)
     {
         if (_service.Host is not { } box || _service.Client == null) return 0;
@@ -625,10 +628,12 @@ public sealed class PartyMoves : IAsyncDisposable
         if (members.Count == 0) return 0;
         var effects = ComeAlongPlan.Effects(members, _actions.OwnName, NameRules.Clean(targetName), party, () => RandomNumberGenerator.GetBytes(16),
             targetKeyId is { Length: OnlineCrypto.KeyIdLength } ? targetKeyId : null);
-        var sends = effects.OfType<SendParty>().Select(s => SendAsync(box, s)).ToList();
-        await Task.WhenAny(Task.WhenAll(sends), Task.Delay(8000)).ConfigureAwait(false);
+        var comeAlong = effects.OfType<SendParty>().Where(s => s.Message.Type == PartyMessageType.ComeAlong).ToList();
+        var sends = effects.OfType<SendParty>().ToDictionary(s => s, s => SendAsync(box, s));
+        await Task.WhenAny(Task.WhenAll(sends.Values), Task.Delay(8000)).ConfigureAwait(false);
         foreach (var notice in effects.OfType<Notice>()) _actions.Notice(notice, MoveTexts.Text(notice), false);
-        return effects.OfType<SendParty>().Count(s => s.Message.Type == PartyMessageType.ComeAlong);
+        // the members whose come-along the mailbox took within the wait (a refused put, e.g. 429, is not "asked")
+        return comeAlong.Count(s => sends[s].IsCompletedSuccessfully && sends[s].Result);
     }
 
     public async ValueTask DisposeAsync()
