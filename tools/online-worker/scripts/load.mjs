@@ -33,9 +33,10 @@ async function scenario(name, fn) {
     // The Hub's counters live in memory and restart from 0 when it hibernates between two reads.
     hub_frames_in: delta(a.hub.ws_in, b.hub.ws_in),
     hub_frames_out: delta(a.hub.ws_out, b.hub.ws_out),
-    // Player statistics: insert statements into the day / week sets and the rows they wrote.
-    stat_inserts: delta(a.hub.stat_inserts, b.hub.stat_inserts),
+    // Player statistics: statements writing the day / week sketches and the rows they wrote; join statistics rows.
+    stat_writes: delta(a.hub.stat_writes, b.hub.stat_writes),
     stat_rows: delta(a.hub.stat_rows, b.hub.stat_rows),
+    join_writes: delta(a.hub.join_writes, b.hub.join_writes),
     hub_restarted: b.hub.ws_in < a.hub.ws_in || b.hub.rpc < a.hub.rpc,
     ...extra,
   };
@@ -244,6 +245,58 @@ await scenario("3000 mailbox writes to one mailbox from 3000 addresses", async (
   const mbox = b64uEncode(randomBytes(16));
   const st = await pool(Array.from({ length: 3000 }), 100, (_, i) => post("/v1/mbox/put", { mbox, to: "host", blob: b64uEncode(randomBytes(64)) }, `${RUN}-mflood-${i}`));
   return { answers: tally(st) };
+});
+
+await scenario("1000 join statistics from 1000 addresses (counted in memory)", async () => {
+  const outcomes = ["direct", "ipv6", "member_relay", "vpn", "failed", "refused"];
+  const st = await pool(Array.from({ length: 1000 }), 50, (_, i) => post("/v1/stats/join", { outcome: outcomes[i % 6] }, `${RUN}-jstat-${i}`));
+  return { answers: tally(st) };
+});
+
+await scenario("mailbox flood from 3000 addresses while its owner refreshes the hello every 5 s", async () => {
+  const host = ids[2];
+  const mbox = randomBytes(16);
+  const s = await openSocket("/v1/ws/mbox", `${RUN}-own-host`, { "NW-Mbox": b64uEncode(mbox) });
+  const sig = await C.sign(host.sign.priv, C.wsSigMessage(b64uExact(s.nonce, 32), host.keyId));
+  const ready = waitFor(s, "ready");
+  s.ws.send(JSON.stringify({ type: "auth", key_id: host.key, sig: b64uEncode(sig), sign_pub: b64uEncode(host.sign.pub) }));
+  await ready;
+  let helloOk = 0;
+  let helloRefused = 0;
+  s.onFrame = (m) => {
+    if (m.type === "hello_ok") helloOk++;
+    else if (m.type === "error" && m.ref === "hello") helloRefused++;
+  };
+  let flooding = true;
+  const refresher = (async () => {
+    while (flooding) {
+      s.ws.send(JSON.stringify({ type: "hello", blob: b64uEncode(randomBytes(300)) }));
+      await sleep(5000); // 12x the launcher's real rate (every 60 s), within the owner's 12 a minute
+    }
+  })();
+  const st = await pool(Array.from({ length: 3000 }), 100, (_, i) =>
+    post("/v1/mbox/put", { mbox: b64uEncode(mbox), to: b64uEncode(randomBytes(16)), blob: b64uEncode(randomBytes(64)) }, `${RUN}-oflood-${i}`),
+  );
+  flooding = false;
+  await refresher;
+  await sleep(500);
+  s.ws.close();
+  return { answers: tally(st), owner_hello_ok: helloOk, owner_hello_refused: helloRefused };
+});
+
+await scenario("200 sockets from one IPv6 /64 (200 interface ids)", async () => {
+  const ss = await pool(Array.from({ length: 200 }), 20, (_, i) => openSocket("/v1/ws/presence", `2001:db8:5:1:${(i + 1).toString(16)}::1`));
+  const accepted = ss.filter((s) => s.nonce).length;
+  for (const s of ss) s.ws.close();
+  await sleep(1000);
+  return { accepted, refused: 200 - accepted };
+});
+
+await scenario("100 new identities from one IPv6 /56 (100 /64s)", async () => {
+  const fresh = [];
+  for (let i = 0; i < 100; i++) fresh.push(await identity(`2001:db8:6:${(0x100 + i).toString(16)}::1`));
+  const st = await pool(fresh, 20, (id) => signed(id, "/v1/id/register", { dh_pub: b64uEncode(id.dh.pub), dh_sig: b64uEncode(id.dhSig) }));
+  return { answers: tally(st.map((r) => r.status)) };
 });
 
 await scenario("200 sockets from one address", async () => {

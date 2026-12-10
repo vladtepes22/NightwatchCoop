@@ -1,11 +1,13 @@
 // The thin stateless Worker: route table, caps, schemas, rate limits and signatures before any Durable Object call.
 // Logs carry route + error code only (never URLs, bodies, IPs or ids).
 
-import { b64uEncode, b64uExact, utf8 } from "./bytes.js";
+import { b64uEncode, b64uExact, utf8, randomBytes } from "./bytes.js";
 import { keyId, verifySig, httpSigMessage, dhSigMessage, mboxOwnMessage } from "./nwcrypto.js";
 import { T, opt, Invalid, parseChecked } from "./validate.js";
 import * as L from "./limits.js";
 import { counters, count } from "./counters.js";
+import { addrKeys, isLoopback } from "./ip.js";
+import { statsSecretOk } from "./stats.js";
 
 export { Hub } from "./hub.js";
 export { Mailbox } from "./mailbox.js";
@@ -97,12 +99,18 @@ export default {
   },
 };
 
-function clientIp(request, env) {
+// The client's address keys (src/ip.js): `rate` (IPv6 /64) for rate limits and per-address caps, `src` (IPv6 /56) for
+// registrations and per-source shares.
+function clientAddr(request, env) {
+  let ip = null;
   if (env.NW_DEV === "1") {
     const dev = request.headers.get("nw-dev-ip");
-    if (dev && dev.length <= 64) return dev;
+    if (dev && dev.length <= 64) ip = dev;
   }
-  return request.headers.get("cf-connecting-ip") || "local";
+  const addr = ip ?? (request.headers.get("cf-connecting-ip") || "local");
+  const keys = addrKeys(addr);
+  if (isLoopback(addr)) keys.src = `lo:${b64uEncode(randomBytes(6))}`;
+  return keys;
 }
 
 async function limit(binding, key) {
@@ -115,7 +123,7 @@ const hubStub = (env) => env.HUB.get(env.HUB.idFromName("hub"));
 const mboxStub = (env, mbox) => env.MAILBOX.get(env.MAILBOX.idFromName(b64uEncode(mbox)));
 
 async function handle(route, name, url, request, env, ctx) {
-  const ip = clientIp(request, env);
+  const { rate: ip, src } = clientAddr(request, env);
   switch (route.kind) {
     case "info":
       return json(200, { versions: L.VERSIONS, server_ms: Date.now() });
@@ -136,9 +144,13 @@ async function handle(route, name, url, request, env, ctx) {
     case "ws_hub":
     case "ws_mbox": {
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") throw new HttpError(426, "upgrade_required");
+      // Browsers always send Origin on a WebSocket upgrade and sockets have no CORS: refusing it keeps any web page
+      // from opening sockets from its visitors' browsers (and getting their addresses banned). The launcher's
+      // ClientWebSocket sends no Origin.
+      if (request.headers.has("origin")) throw new HttpError(403, "origin_refused");
       await limit(env.RL_IP, ip);
       await limit(env.RL_ANON, ip);
-      const headers = { upgrade: "websocket", "nw-ip": ip };
+      const headers = { upgrade: "websocket", "nw-ip": ip, "nw-src": src };
       for (const h of ["sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"]) {
         const v = request.headers.get(h);
         if (v) headers[h] = v;
@@ -149,6 +161,7 @@ async function handle(route, name, url, request, env, ctx) {
       }
       const mbox = b64uExact(request.headers.get("nw-mbox") || "", 16);
       if (!mbox) throw new Invalid("bad_field", "NW-Mbox");
+      headers["nw-mbox"] = b64uEncode(mbox);
       count("do", "Mailbox.fetch");
       return mboxStub(env, mbox).fetch(new Request("https://mbox.internal/ws", { headers }));
     }
@@ -167,6 +180,9 @@ async function handle(route, name, url, request, env, ctx) {
     throw new Invalid("bad_json");
   }
   const body = parseChecked(text, route.schema);
+  // Join statistics: one global budget for all clients (per location), so many /64s cannot flood the Hub through
+  // this anonymous route. Legitimate volume is ~2 a player-day. Off under `wrangler dev` (load tests).
+  if (route.hub === "statJoin" && env.NW_DEV !== "1") await limit(env.RL_GLOBAL, L.STATS_JOIN_GLOBAL_KEY);
 
   if (route.auth === "sig") {
     const who = await verifyHttpSig(request, url.pathname, raw);
@@ -175,7 +191,7 @@ async function handle(route, name, url, request, env, ctx) {
       throw new HttpError(400, "bad_dh_sig");
     }
     count("do", `Hub.${route.hub}`);
-    const r = await hubStub(env)[route.hub]({ ...who, ip, body });
+    const r = await hubStub(env)[route.hub]({ ...who, ip, src, body });
     return json(r.status, r.body);
   }
   if (route.auth === "own") {
@@ -188,19 +204,20 @@ async function handle(route, name, url, request, env, ctx) {
   }
   if (route.mbox) {
     count("do", `Mailbox.${route.mbox}`);
-    const r = await mboxStub(env, body.mbox)[route.mbox]({ ip, body });
+    const r = await mboxStub(env, body.mbox)[route.mbox]({ ip, src, body });
     return json(r.status, r.body);
   }
   count("do", `Hub.${route.hub}`);
-  const r = await hubStub(env)[route.hub]({ ip, body });
+  const r = await hubStub(env)[route.hub]({ ip, src, body });
   return json(r.status, r.body);
 }
 
 // The statistics token: Worker secret STATS_TOKEN (wrangler secret put; at least 32 characters, else the route is
-// off). Both sides are hashed first, so the constant-time compare also hides the token's length.
+// off; also off without the player-counting secret STATS_SALT_KEY). Both sides are hashed first, so the constant-time
+// compare also hides the token's length.
 async function statsAuthorized(request, env) {
   const secret = env.STATS_TOKEN;
-  if (typeof secret !== "string" || secret.length < L.STATS_TOKEN_MIN) return false;
+  if (typeof secret !== "string" || secret.length < L.STATS_TOKEN_MIN || !statsSecretOk(env.STATS_SALT_KEY)) return false;
   const m = /^Bearer ([\x21-\x7e]{1,512})$/.exec(request.headers.get("authorization") || "");
   if (!m) return false;
   const [a, b] = await Promise.all([

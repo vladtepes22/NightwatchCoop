@@ -200,8 +200,13 @@ and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry 
 
 **register.** `dh_sig` must verify (1.1) against `NW-Pub` (else 400 `bad_dh_sig`). The same `sign_pub` with the same
 `dh_pub` again answers 200 `existing: true` (safe to repeat); with another `dh_pub` 409 `exists`; another key whose
-80-bit code is already taken 409 `code_taken`; the 6th new identity from one address in a UTC day 429
-`register_limit`. A launcher registers once, at the first start with online features on, before its first socket.
+80-bit code is already taken 409 `code_taken`; 429 `register_limit` for the 6th new identity from one source (an IPv4
+address or an IPv6 /56, 4) in a UTC day, and for every new identity once 2000 were made that UTC day in all (about
+twice the whole expected player base of ~1000 a day: a launch-day wave fits; past it new players wait until 00:00 UTC,
+known keys still answer 200). A launcher registers once, at the first start with online features on, before its first
+socket. An identity that made no signed call and opened no presence socket for 12 full calendar months is deleted
+with its friend edges, requests and blocks (its launcher's next call gets `not_registered` and registers again, as a
+new identity without friends).
 
 **lookup.** `code` is any spelling 1.2 accepts (at most 64 characters): 400 `bad_code`, 404 `unknown_code`. The
 launcher recomputes the code and the key id from the returned `sign_pub` and checks `dh_sig` before using anything.
@@ -220,7 +225,10 @@ sender key id, recipient = recipient key id, plaintext `{"t","id","name"}`. The 
 requests become a friendship; each side's note goes to the other); `pending` otherwise. A repeat while pending only
 replaces the note (not counted). When `to` has blocked you the answer is also `pending` and nothing is stored.
 Errors: 400 `self`, 404 `unknown_identity`, 409 `you_blocked` (you blocked `to`: unblock first), 409 `friend_cap`
-(you have 200 friends), 429 `request_limit` (10 an hour, 50 a day), 429 `target_full` (`to` has 50 pending).
+(you have 200 friends), 429 `request_limit` (10 an hour, 50 a day; or the 4th new request to `to` from one source in a
+day), 429 `target_full` (`to` has 50 pending, or you are younger than 7 days and 10 of its pending requests already
+come from identities younger than 7 days). A pending request expires 30 days after it was sent (removed within a
+minute of that). These keep a handful of fresh identities from holding a target's list full.
 
 **friends/accept.** 404 `no_request` without a pending request from `from`; 409 `friend_cap` when either side has
 200. **decline** always answers `{}`. **remove** drops both edges and any request between the two. **block** does
@@ -229,9 +237,11 @@ the same and stores the block (400 `self`, 404 `unknown_identity`); **unblock** 
 
 **mbox/put.** `to` is `"host"` or a tag (1.4). `blob` is the outer layer (kind 1, 1.8). `slot` (optional, 16 random
 bytes the sender keeps per purpose, e.g. one per join attempt) replaces that slot's live blob instead of adding one,
-so a sender re-posting every ~20 s holds one place. A host blob is pushed to the owner's mailbox sockets and, once
-sent to one, removed; otherwise it waits for `take` or for its 120 s. Errors: 429 `mbox_rate` (60 writes a minute,
-puts and hellos together), 429 `mbox_full` (32 live blobs).
+so a sender re-posting every ~20 s holds one place (a slot belongs to the source that made it). A host blob is
+pushed to the owner's mailbox sockets and, once sent to one, removed; otherwise it waits for `take` or for its 120 s.
+Errors: 429 `mbox_rate` and 429 `mbox_full`, by the mailbox budgets of 4 (per source 20 writes a minute and 8 live
+blobs; 60 guest writes a minute in all, past which a source with fewer than 4 writes this minute still gets in, up
+to 120; 64 guest blobs; the owner's socket has its own 60 writes and 32 blobs).
 
 **mbox/fetch.** `hello` is `{"owner_pub","blob"}` of the live hello or null; `blobs` are `[{"id","blob"}]` addressed to
 `tag` (not removed: they expire 120 s after their last put). A joining guest polls this every ~2 s until it is in.
@@ -239,21 +249,40 @@ puts and hellos together), 429 `mbox_full` (32 live blobs).
 **mbox/hello, mbox/take.** "owner" auth = 1.9's `owner_pub` + `sig` over `"nw-mbox-own-v1" || mbox || u64be(ts) ||
 nonce` in the body; the Worker checks the window (401 `stale`) and the signature (401 `bad_sig`), the mailbox the
 nonce (409 `replay`). hello: 409 `slot_taken` while another key owns the slot (the live hello's key, or the key of
-an open owner socket); a hello lives 120 s after its last post, and as long as its owner holds a mailbox socket.
-take: answers and removes the waiting host blobs; 403 `not_owner` for any other key or when nobody owns the slot.
+an open owner socket) or while the slot is reserved for another key (below); a hello lives 120 s after its last
+post, and as long as its owner holds a mailbox socket. The owner's hellos have their own budget (12 a minute) and
+never count against the guests' writes, so a flood of puts cannot crowd out the host's refresh. take: answers and
+removes the waiting host blobs; 403 `not_owner` for any other key or when nobody owns the slot.
+
+Grace period: when a hello lapses, the slot stays reserved for its key for **10 minutes**; only that key may post a
+hello (or come back on a socket as owner) in that time, so whoever holds the code cannot take the slot in the gap of a
+launcher or game restart, a crash relaunch, a short sleep or a deploy (sockets close at a deploy; launchers return
+within ~90 s by their backoff). The reservation is the one thing a Mailbox stores: `{h, until}` with
+`h = SHA-256("nw-resv-v1" || mbox || owner_pub)[0..16]`, written when a key takes the slot and again at most every 5
+minutes while it is live, so it survives a deploy or an eviction (after a restart the grace is at least 5 minutes);
+an alarm deletes it when it ends. The hash cannot be tied to an identity without the mailbox id, which needs the
+party code. A slot nobody ever held is still first come, first served (after a deploy too, if its owner never posted:
+the host's launcher posts its hello again at once when its socket drops).
 
 **lobby.** `rows` are the public rows of 3.4. The answer may be up to 10 s old. Fetch it about every 15 s, only
 while the Join page is open.
 
 **stats/join.** `outcome`: `direct`, `ipv6`, `member_relay`, `vpn`, `failed` or `refused`. One call per finished
-join attempt (how it ended), nothing else: no identity, no party. 429 `stats_limit` past 30 a day from one address.
+join attempt (how it ended), nothing else: no identity, no party. 429 `stats_limit` past 30 a day from one address
+(an IPv4 address or IPv6 /64). The Worker also holds one budget for all clients (`RL_GLOBAL` key `join`, 60 a minute
+per Cloudflare location; legitimate use is ~2 a player-day), answering 429 `rate_limited` past it without calling the
+Hub. The Hub counts in memory: a (day, outcome) count is written at once when its last write is a minute old, else
+at the next call after that minute, at a statistics read or on a new day: at most one row write a minute per outcome
+whatever the call rate; a restart of the Hub loses at most the last minute's counts.
 
 **stats** (private; replaces the public `GET /v1/stats/joins` of 10 Dec, which now answers 404). Readable only with
 `Authorization: Bearer <token>`, where the token is the Worker secret `STATS_TOKEN` (`wrangler secret put
 STATS_TOKEN`, at least 32 characters, e.g. `openssl rand -base64 33`; never in the repo; `.dev.vars` for `npm run
-dev`). The Worker compares SHA-256 of both in constant time before anything else: a missing or wrong token, another
-scheme, or no (or a shorter) secret configured answers exactly like an unknown route (**404** `not_found`, no
-rate-limit answer, no object call). Reader: `NW_STATS_TOKEN=<token> npm run stats` (`scripts/stats.mjs`; server from
+dev`). Player counting needs a second secret, `STATS_SALT_KEY` (at least 32 characters, made the same way, never in
+the repo; never changed within a week, or that week's count mixes two keys and runs high). The Worker compares SHA-256
+of both tokens in constant time before anything else: a missing or wrong token, another scheme, or a missing (or
+shorter) `STATS_TOKEN` or `STATS_SALT_KEY` answers exactly like an unknown route (**404** `not_found`, no rate-limit
+answer, no object call). Without `STATS_SALT_KEY` the Hub counts no players at all. Reader: `NW_STATS_TOKEN=<token> npm run stats` (`scripts/stats.mjs`; server from
 `NW_ONLINE_SERVER`, default the base URL). Answer:
 
 ```
@@ -273,22 +302,33 @@ rate-limit answer, no object call). Reader: `NW_STATS_TOKEN=<token> npm run stat
   data they name the current day / week with 0.
 - Days and weeks without data are listed with zeros.
 
-How players are counted without keeping who (Hub, 7):
-- Each open period (the current UTC day, the current ISO week) gets a random 32-byte salt when its first player
-  arrives, stored in `period_salts` for that period only.
-- On each authentication the Hub inserts `b64u(HMAC-SHA256(salt, key id)[0..16])` into the day's and the week's set
-  (`period_seen`, one `INSERT OR IGNORE` statement), unless this identity was already counted today in memory (then
-  nothing is written). A repeat after a restart is ignored by SQLite (no row written).
+How players are counted without a list of who (Hub, `src/stats.js`; review S6 of 10 Dec replaced the stored salt and
+the per-player hash rows of the first version, whose tables are dropped at start-up):
+- Each open period (the current UTC day, the current ISO week) is one HyperLogLog sketch: 16,384 one-byte registers
+  in one row of `period_sketch (period, regs)`.
+- The period key is `HMAC-SHA256(STATS_SALT_KEY, "nw-stats-v1|" || period)` (period = `d:YYYY-MM-DD` or
+  `w:YYYY-Www`), derived in memory and never stored. On each authentication, unless this identity was already counted
+  today (memory), the Hub computes `m = HMAC-SHA256(period key, key id)` for the day and the week: register
+  `idx` = the first 14 bits of `m`, `rank` = 1 + the leading zero bits of `m[4..12]`; the register becomes
+  `max(register, rank)`, and only a register that rose is written (one statement for the changed rows). A repeat
+  after a restart sets nothing higher and writes nothing.
+- The estimate: standard HyperLogLog with the linear-counting correction below 2.5 x 16,384; standard error about
+  0.8 %, and with few players (no two in one register) the exact count.
 - On the first event of a new UTC day (a socket open or frame, a statistics call; no timers), every period that is
-  no longer current is closed: its row count goes into `daystats` / `weekstats` (counts only), then its hashes and
-  its salt are deleted, in one transaction. The identities still online are then counted for the new day and week.
-- Without the salt a hash cannot be tied to a key id, and the salt is gone when its period ends; the totals hold no
-  ids, addresses or names. Point-in-time recovery (8) can bring deleted rows back for 30 days, so a reader of the
-  storage could still match a key id against a period's hashes within that window.
+  no longer current is closed: its estimate goes into `daystats` / `weekstats` (counts only) and its sketch row is
+  deleted, in one transaction. The identities still online are then counted for the new day and week.
+- What a reader of the storage gets: counts, and the open periods' registers. Without `STATS_SALT_KEY` the registers
+  cannot be tied to any key id. With the secret too, one could test a known key id against a sketch it can read (the
+  open periods, and closed ones for 30 days through point-in-time recovery, 8) and learn "certainly not counted" or
+  "maybe counted" (at 1000 players about 6 % of the registers are set, so a match is no proof). No row per player
+  exists at any time. Trade-off: counts are estimates, and the secret must stay the same across a week.
 
-**Sockets.** `GET` with `Upgrade: websocket`; 426 `upgrade_required` without it. Presence: 429 `too_many_sockets` (8
-live from one address) or `banned`. Mailbox: header `NW-Mbox: <mailbox id b64u>` (the id never goes into the URL),
-400 `bad_field` without a valid one, 429 `mbox_sockets` (16 live) or `banned`.
+**Sockets.** `GET` with `Upgrade: websocket`; 426 `upgrade_required` without it; **403** `origin_refused` when the
+request carries an `Origin` header (browsers always send one on a WebSocket upgrade and sockets have no CORS, so
+without this any web page could open sockets from its visitors' browsers; the launcher's `ClientWebSocket` sends
+none). Presence: 429 `too_many_sockets` (8 live from one address: an IPv4 address or an IPv6 /64). Mailbox: header
+`NW-Mbox: <mailbox id b64u>` (the id never goes into the URL), 400 `bad_field` without a valid one, 429
+`mbox_sockets` (18 open, or 4 from one source) or `banned`.
 
 `GET /v1/dev/counters` exists only under `wrangler dev` with `NW_DEV=1` (load tests); production answers 404.
 `NW_DEV=1` also lets a request choose its client address with `NW-Dev-IP`; production ignores that header.
@@ -299,8 +339,9 @@ live from one address) or `banned`. Mailbox: header `NW-Mbox: <mailbox id b64u>`
 
 - Frames are text, one JSON object each, with a `"type"`; at most **16384 bytes**. A binary frame closes with 1003.
 - Every socket has a token bucket of **10 frames, one back per second** (the auth frame counts). An empty bucket or
-  an oversized frame closes with **1008** and bans for **10 minutes** (presence: the key id, or the address before
-  auth; mailbox: the address, for that mailbox).
+  an oversized frame closes with **1008**; after `auth` it also bans for **10 minutes** (presence: the key id;
+  mailbox: the socket's source, for that mailbox). Before `auth` only that socket closes: the sender is unknown (a
+  page in a visitor's browser, a CGNAT neighbour), so no address is ever banned.
 - The first server frame is `{"type":"challenge","nonce"}` (32 B). The first client frame must be `auth` (3.2, 3.3)
   within **10 s**. Wrong answer or any other frame: close 4001; too late: 4002.
 - A refused frame gets `{"type":"error","code","field"?,"ref"}` (`ref` = the refused frame's type); the socket stays.
@@ -322,6 +363,7 @@ live from one address) or `banned`. Mailbox: header `NW-Mbox: <mailbox id b64u>`
 | 4001 | `auth_failed`, `auth_required` | bad signature, or a first frame that is not `auth` |
 | 4002 | `auth_timeout` | no `auth` within 10 s |
 | 4003 | `not_registered` | the key id is not registered |
+| 4004 | `mbox_sockets` | mailbox: the 16 non-owner places are taken (closed right after `auth`; reconnect with backoff) |
 
 ### 3.2 Presence socket (`/v1/ws/presence`)
 
@@ -374,7 +416,11 @@ hello (`hello`) and the waiting blobs for its tag.
 | `take` | - | `take_ok {"blobs"}` or error `not_owner` |
 
 Server pushes: `blob {"id","to","blob"}` (host blobs to the owner, tagged blobs to that tag's sockets), `hello
-{"owner_pub","blob"}` (to non-owners when a hello is posted), `resync`. 16 sockets per mailbox.
+{"owner_pub","blob"}` (to non-owners when a hello is posted), `resync`. Places: 16 for non-owners; the door takes 18
+open sockets (2 kept for the owner, who is known only after `auth`) and at most 4 from one source; a non-owner that
+authenticates when 16 non-owners are in is closed with 4004. `owner` in `ready` is also true for the key the slot is
+reserved for (2.3, grace period). The owner's `hello` frames count against its 12 hellos a minute, its `put` frames
+against its own 60 writes and 32 blobs.
 
 ### 3.4 Lobby rows, asks and the gate
 
@@ -414,7 +460,9 @@ Code release and gate: the Worker forwards between the guest's and the host's pr
 
 The Worker ends an ask with `ask_end {"ask","code"}`: `no_row`, `own_row`, `ask_taken`, `ask_limit`, `gate_limit`,
 `no_ask` (unknown, ended or not yours), `expired` (60 s after the ask), `gone` (the other socket closed).
-Caps: asks 10 an hour per guest, 20 per address, 60 per host; `ask_msg` 10 an hour per guest and host (gate attempts).
+Caps: asks 10 an hour per guest, 20 per address, 60 per host, and 4 per source and host (so 15 sources are needed to
+use up a host's 60, not 6 identities); `ask_msg` 10 an hour per guest and host and 4 per source and host (gate
+attempts: 8 sources to reach the 30 wrong answers after which the host's launcher closes its gate, not 3 identities).
 
 Suggested use (launcher side; the Worker does not check it): the `ask` blob is `Seal(sess_pub, 9, row_id, guest
 key_id, {"t","id","want","reply_pub"})` with a fresh `reply_pub`; host answers are `Seal(reply_pub, 9, row_id, guest
@@ -424,28 +472,41 @@ code or a refusal (`end: true`), counting wrong answers itself (security 4 G).
 
 ## 4. Limits
 
+**Addresses** (`src/ip.js`; review S5): one IPv6 customer holds at least a /64 (often a /56 or a /48), so a full IPv6
+address is not a limit. An **address** below is an IPv4 address or an IPv6 /64 (request rate limits and per-address
+caps); a **source** is an IPv4 address or an IPv6 /56 (new identities, and each source's share of one target: a
+mailbox, a host's asks, a party's gate, a friend's pending list). IPv4-mapped IPv6 counts as IPv4. Both are memory map
+keys and rate-limit keys only: never stored, never logged, never in a socket attachment. A loopback client (`wrangler dev` runs, where every launcher of a test sits on one PC; production never sees
+one) gets a fresh source per request, so local tests meet the per-target totals but not the per-source shares.
+
 | What | Limit | Where |
 |---|---|---|
 | Requests per address | 120 / 60 s; unauthenticated routes and socket opens 60 / 60 s | Worker, rate-limit binding (approximate, per location) |
 | Requests per key id | 60 / 60 s | Worker, binding |
+| Join statistics, all clients | 60 / 60 s (`RL_GLOBAL` key `join`) | Worker, binding (per location) |
+| Socket upgrades with `Origin` | refused (403) | Worker |
 | Body | 4096 B; 8192 B on `/v1/friends/*`; depth 4 | Worker |
 | Signed call window, nonce memory | +-120 s, 240 s | Worker, Hub / Mailbox |
-| New identities | 5 per address per UTC day | Hub (memory) |
-| Friends, pending requests | 200 per identity; 50 pending to one target | Hub (SQLite) |
-| Friend requests | 10 an hour, 50 a day per sender | Hub (memory, never below the pending rows in SQLite) |
+| New identities | 5 per source per UTC day; 2000 per UTC day in all | Hub (memory; the total re-read from SQLite after a restart) |
+| Identities | deleted after 12 full calendar months unseen (month of the last signed call or socket login) | Hub (SQLite, checked once a UTC day) |
+| Friends, pending requests | 200 per identity; 50 pending to one target, at most 10 of them from identities younger than 7 days; a request expires after 30 days | Hub (SQLite) |
+| Friend requests | 10 an hour, 50 a day per sender; 3 a day per source to one target | Hub (memory, never below the pending rows in SQLite) |
 | Invites | 30 per 10 min per identity | Hub (memory) |
-| Frames | 16384 B; 10 per socket, one back per second; 1008 + 10 min ban | Hub, Mailbox |
+| Frames | 16384 B; 10 per socket, one back per second; 1008 (+ 10 min ban after `auth` only) | Hub, Mailbox |
 | Auth | 10 s | Hub, Mailbox |
 | Presence sockets | 3 per identity (4th closes the oldest); 8 per address | Hub |
 | Status | body 2048 B; 100 entries per frame; 200 in all | Hub |
-| Mailbox | blobs 2048 B, 120 s, 32 live, 60 writes / min, 16 sockets | Mailbox |
+| Mailbox, guests | blobs 2048 B, 120 s; 20 writes / min and 8 live blobs per source; 60 writes / min in all, then sources under 4 this minute up to 120; 64 live blobs | Mailbox |
+| Mailbox, owner | 12 hellos / min, 60 socket puts / min, 32 live blobs, its own; the slot reserved 10 min after the hello lapses | Mailbox (reservation hash in storage) |
+| Mailbox sockets | 16 non-owner places; 18 at the door; 4 per source | Mailbox |
 | Lobby | 1 row per identity, 2 per address, 500 in all; list cached 10 s | Hub, Worker |
-| Lobby asks | 10 / h per guest, 20 / h per address, 60 / h per host; 10 gate messages / h per guest and host; 60 s per ask | Hub |
-| Join statistics | 30 per address per day | Hub (memory) |
-| Statistics read | `STATS_TOKEN` (32+ characters); 120 / 60 s per address after the token matched | Worker |
+| Lobby asks | 10 / h per guest, 20 / h per address, 60 / h per host, 4 / h per source and host; gate messages 10 / h per guest and host, 4 / h per source and host; 60 s per ask | Hub |
+| Join statistics | 30 per address per day; written at most once a minute per outcome | Hub (memory) |
+| Statistics read | `STATS_TOKEN` and `STATS_SALT_KEY` (32+ characters each); 120 / 60 s per address after the token matched | Worker |
 | CPU per request | 50 ms (`limits.cpu_ms`) | platform |
 
-All per-address and per-identity counters in memory restart when an object restarts; the SQLite caps do not.
+All per-address, per-source and per-identity counters in memory restart when an object restarts; the SQLite caps and
+the mailbox reservation do not.
 
 ## 5. Error codes
 
@@ -458,18 +519,19 @@ All per-address and per-identity counters in memory restart when an object resta
 | `bad_content_type` | 415 | not `application/json` | bug |
 | `too_large` | 413 | body over the cap | bug |
 | `upgrade_required` | 426 | socket route without `Upgrade` | bug |
+| `origin_refused` | 403 | socket upgrade with an `Origin` header (a browser) | bug: the launcher sends none |
 | `stale` | 401 | timestamp outside +-120 s (`server_ms` given) | retry once with the offset |
 | `bad_sig` | 401 | bad header, key id or signature | bug or a damaged key: show an error |
 | `replay` | 409 | nonce seen in the last 240 s | retry once with a new nonce |
 | `not_registered` | 403 | the key is not registered | register, retry |
 | `bad_dh_sig`, `exists`, `code_taken` | 400, 409, 409 | register refused | `exists`: a damaged second copy of the key; `code_taken`: make a new identity |
-| `register_limit` | 429 | 5 new identities from this address today | try tomorrow |
+| `register_limit` | 429 | 5 new identities from this source today, or 2000 in all today | try tomorrow (after 00:00 UTC) |
 | `bad_code`, `unknown_code` | 400, 404 | lookup | tell the player |
 | `self`, `unknown_identity`, `you_blocked`, `no_request` | 400, 404, 409, 404 | friend calls | tell the player |
 | `friend_cap`, `request_limit`, `target_full` | 409, 429, 429 | friend caps | tell the player |
 | `slot_taken` | 409 | another key owns the hello slot | "someone else is using your party code" + New party code |
 | `not_owner` | 403 | take by a non-owner | post the hello first |
-| `mbox_rate`, `mbox_full`, `mbox_sockets` | 429 | mailbox caps | back off 10-30 s; host: use `take` |
+| `mbox_rate`, `mbox_full`, `mbox_sockets` | 429 | mailbox caps (close 4004 for `mbox_sockets` after `auth`) | back off 10-30 s; host: use `take` |
 | `rate_limited` | 429 | Worker binding | back off 60 s |
 | `too_many_sockets`, `banned` | 429 | socket caps | back off; banned: 10 min |
 | `stats_limit` | 429 | statistics cap | drop the event |
@@ -490,7 +552,8 @@ All per-address and per-identity counters in memory restart when an object resta
 - `GET /v1/info` `versions` lists what the Worker answers. A launcher whose version is not listed turns online
   features off and says that an update is needed.
 - Storage only grows (`CREATE TABLE IF NOT EXISTS`, new columns with defaults); no migration drops data that an
-  older launcher still needs.
+  older launcher still needs. (The first version's `period_salts` / `period_seen` statistics tables are dropped at
+  start-up: no launcher reads them, and keeping them is what review S6 objected to.)
 
 ## 7. Design notes (the Worker's choices)
 
@@ -498,17 +561,20 @@ All per-address and per-identity counters in memory restart when an object resta
   Directory objects: at ~1000 players one object is far below its limits (32,768 sockets, ~1000 requests / s),
   friend fan-out needs the friend edges next to the sockets, and a single SQLite keeps every friend check in one
   place. Sharding by key-id prefix is the way out if it is ever needed (friend fan-out would then cross objects).
-- **`Mailbox`** objects, one per mailbox id (`idFromName(b64u(mbox))`), memory only, never storage.
-- **Stored** (Hub SQLite, readable for 30 days after deletion through point-in-time recovery): `ids` (key id,
-  `sign_pub`, `dh_pub`, `dh_sig`, friend code, day of registration), `edges` (owner, friend, day, the friend's
-  sealed note), `reqs` (pending requests: from, to, time, sealed note), `blocks`, `joinstats` (day, outcome, count),
-  `daystats` (day, players, peak online), `weekstats` (week, players), `stats_meta` (the last day checked), and for
-  the current day and week only `period_salts` (period, random salt) and `period_seen` (period, salted hash of a
-  key id), deleted when the period ends (2.3 stats).
-  Nothing else. **Memory only**: sockets and their attachments (socket id, key id, challenge, token bucket, and the
-  host's public lobby row, so a Hub that went idle lists it again on the request that wakes it), statuses,
-  lobby rows, asks, mailbox blobs and hellos, nonces, and every per-address counter (addresses are map keys only,
-  never in an attachment, never stored, never logged).
+- **`Mailbox`** objects, one per mailbox id (`idFromName(b64u(mbox))`), memory only except the slot reservation
+  (2.3: one `{h, until}` record while a host is live and 10 minutes after, deleted by an alarm).
+- **Stored** (readable for 30 days after deletion through point-in-time recovery). Hub SQLite: `ids` (key id,
+  `sign_pub`, `dh_pub`, `dh_sig`, friend code, day of registration, month last seen; deleted after 12 months unseen),
+  `edges` (owner, friend, day, the friend's sealed note), `reqs` (pending requests: from, to, time, sealed note;
+  expire after 30 days), `blocks` (owner, blocked), `joinstats` (day, outcome, count), `daystats` (day, players, peak
+  online), `weekstats` (week, players), `stats_meta` (the last day checked), and for the current day and week only
+  `period_sketch` (period, 16 KiB of HyperLogLog registers; no key id, no salt, deleted when the period ends, 2.3
+  stats). Mailbox storage: the slot reservation `{h, until}` (2.3). Nothing else; no secret is stored
+  (`STATS_SALT_KEY` and `STATS_TOKEN` are Worker secrets). **Memory only**: sockets and their attachments (socket id,
+  key id, challenge, token bucket, a random per-object source label on mailbox sockets, the mailbox id, and the
+  host's public lobby row, so a Hub that went idle lists it again on the request that wakes it), statuses, lobby
+  rows, asks, mailbox blobs and hellos, nonces, join counts not yet written, and every per-address counter
+  (addresses are map keys only, never in an attachment, never stored, never logged).
 - **Logs**: invocation logs off (`observability.logs.invocation_logs = false`); the Worker writes one line
   `{"route","error":"internal"}` on an unexpected exception and nothing else.
 - **State loss**: after a restart the objects rebuild their socket index from attachments and send `resync` at
@@ -519,9 +585,18 @@ All per-address and per-identity counters in memory restart when an object resta
   locally, state loss through `evictDurableObject`; then the vectors in Node). `npm run vectors` rewrites
   `test/vectors/js.json`. `npm run dev` + `npm run load` for the load scenarios (9).
 - **Known limits of the design**: (1) a flood against one mailbox from many addresses reaches the Mailbox object on
-  every request (load test: 3000 of 3000); only the zone's WAF rate rule stops it before billing. (2) A code holder
-  can fill a mailbox's 16 socket places; the host then polls `take`. (3) Per-address limits trust
-  `cf-connecting-ip`; CGNAT users share them (limits are sized for that).
+  every request (load test, 9); only the zone's WAF rate rule stops it before billing; the owner's budget and the
+  per-source shares keep the host and new guests working meanwhile. (2) A code holder with 5+ sources can keep a
+  mailbox's 16 non-owner places full; the owner still gets in through the 2 door places unless those are cycled too,
+  and then polls `take`. (3) Per-address limits trust `cf-connecting-ip`; CGNAT users share them (limits are sized
+  for that; per-source shares are per target, so CGNAT neighbours only meet when they use the same mailbox, host or
+  friend). (4) One IPv6 /48 (free from some tunnel brokers) holds 256 sources and 65,536 addresses: the global caps
+  (2000 new identities a day, join statistics) and the per-target shares bound what it can do, not per-address
+  limits; a /48-rotating flood of other routes reaches the Hub (rate limits are per /64) and only the WAF stops it.
+  (5) The host's launcher closes its password gate for 15 minutes after 30 wrong answers in an hour (launcher rule,
+  `LobbyGate`): with the 4 per source and host here that needs 8 sources, still within reach of a determined
+  attacker; counting wrong answers per source in the launcher would need the source on the `ask` frame (a later,
+  additive change). The same holds for the launcher's own 60 asks an hour per host (15 sources).
 
 ## 8. Platform facts checked (developers.cloudflare.com, 10 Dec 2026)
 
@@ -562,36 +637,45 @@ in production on `api.nightwatchlauncher.com` (documented for custom domains; ch
 
 ## 9. Load test and cost
 
-`npm run dev`, then `NW_BASE=http://127.0.0.1:<port> npm run load -- 1000` (one PC, 10 Dec 2026, two runs with the same counts; Worker = requests
-the Worker answered; DO = Durable Object calls the Worker made; frames = presence frames into / out of the Hub):
+`npm run dev` (with a `.dev.vars` holding test-only `STATS_TOKEN` and `STATS_SALT_KEY`), then
+`NW_BASE=http://127.0.0.1:<port> npm run load -- 1000` (one PC; Worker = requests the Worker answered; DO = Durable
+Object calls the Worker made; frames = presence frames into / out of the Hub). Rerun on 10 Dec 2026 after the review
+fixes; "before" is the same script on the code before them, where it differs:
 
 | Scenario | Result | Worker | DO | Frames in / out |
 |---|---|---|---|---|
 | register 1000 identities (5 per address) | 1000 x 201 | 1000 | 1000 | - |
 | friend graph: 3000 requests + 3000 accepts | 6000 x 200 | 6000 | 6000 | - |
-| 1000 presence sockets open and authenticate | 1000 ready | 1000 | 1000 | 1000 / 0 |
+| 1000 presence sockets open and authenticate | 1000 ready; 1000 sketch statements, 1965 rows | 1000 | 1000 | 1000 / 0 |
 | 1000 initial statuses (6 friends each) | 6000 delivered | 0 | 0 | 1000 / 6000 |
 | 1000 status changes over 60 s (~17 / s) | 6000 delivered | 0 | 0 | 1000 / 6000 |
 | 1000 `{"type":"ping"}` keep-alives | 1000 pongs | 0 | 0 | 0 / 0 (auto-response) |
-| 5000 junk requests from one address (~350-550 / s, the PC's limit) | 60 x 400, 4940 x 429 | 5000 | **0** | - |
-| 1000 valid mailbox puts from one address | 32 x 200, 968 x 429 | 1000 | 60 | - |
-| 3000 writes to one mailbox from 3000 addresses | 32 x 200, 2968 x 429 | 3000 | **3000** | - |
+| the 1000 players reconnect the same day | 1000 ready; 0 statistics writes | 1000 | 1000 | - |
+| 5000 junk requests from one address | 60 x 400, 4940 x 429 | 5000 | **0** | - |
+| 1000 valid mailbox puts from one address | 8 x 200 (8 live blobs per source; before: 32), 992 x 429 | 1000 | 60 | - |
+| 3000 writes to one mailbox from 3000 addresses | 64 x 200 (before: 32), 2936 x 429 | 3000 | **3000** | - |
+| 1000 join statistics from 1000 addresses | 1000 x 200; **6** row writes (before: 1000) | 1000 | 1000 | - |
+| the same mailbox flood while its owner refreshes its hello every 5 s | owner: 5 of 5 hellos admitted | 3001 | 3001 | - |
+| 200 sockets from one IPv6 /64 (200 interface ids) | 8 accepted (before: 200 addresses, no limit) | 200 | 60 | - |
+| 100 new identities from one IPv6 /56 (100 /64s) | 5 x 201, 95 x 429 (before: 100 x 201) | 100 | 100 | - |
 | 200 sockets from one address | 8 accepted | 200 | 60 | - |
 | lobby flood: 100 identities on one address | 8 sockets, 2 rows | 100 | 60 | 16 / 0 |
 | lobby cap: 600 hosts on own addresses | 500 rows, 100 `lobby_full`; list 277 KB | 601 | 601 | 1200 / 0 |
 | lobby list read 100 times | all from the cache | 100 | **0** | - |
 | one join through a mailbox (guest polls 2 s for 30 s) | host got the guest's blob | 19 | 19 | - |
 
-Player statistics (`npm run load -- 100`, 10 Dec 2026, columns `stat_inserts` / `stat_rows` of the load output):
-100 sockets authenticating = 100 insert statements, 200 rows (a day and a week row each); the same 100 identities
-reconnecting that day = 0 statements. After a Hub restart a repeat runs its statement but SQLite writes no row
-(checked in `test/stats.test.js`).
+Player statistics: 1000 first authentications of the day = 1000 statements writing 1965 sketch rows (a day and a
+week row each, except where neither register rose); the same identities again that day = 0 statements; after a Hub
+restart a repeat sets no register higher and writes nothing (`test/stats.test.js`). Before the fixes: 1000 statements
+and 2000 rows, the same order.
 
 The 5000 requests / s of the plan were not reachable from one PC (~350-550 / s); what matters held: rejected junk never
-reached an object, and one address could not get past 60 object calls a minute.
+reached an object, one address could not get past 60 object calls a minute, an IPv6 /64 or /56 counts as one, and a
+flood of many addresses could not crowd out the mailbox owner.
 
 **Monthly model, 1000 daily players** (2 launcher sessions, 2 joins, 20 status changes, 5 minutes on the Join page
-and 2 join-statistics events per player-day):
+and 2 join-statistics events per player-day; ~670 host-hours a day: each player ~2 h, ~3 players per party). The review
+of 10 Dec found the first model left out the rows marked *new*:
 
 | Per player-day | Worker | DO (billed) |
 |---|---|---|
@@ -600,25 +684,33 @@ and 2 join-statistics events per player-day):
 | 2 joins (19 each, measured) + the host's mailbox socket and frames | 42 | 42 |
 | Join page: 20 lobby reads (cache misses at most) | 20 | <= 20 |
 | 2 join statistics, ~1 friend call | 3 | 3 |
-| Player statistics (counted inside the auth frame above) | 0 | 0 |
-| **Total** | **~69** | **<= ~70** |
+| *new*: followers waiting on a host's answer (piece F: `mbox/fetch` every 3-10 s, re-posts every 20-30 s per game run): one 10-minute wait per 5 player-days, ~140 requests each | 28 | 28 |
+| *new*: the host's HTTP fallback while its mailbox socket is down (hello every 60 s + `take` every 5 s = ~780 / h): 5 % of host-hours | 26 | 26 |
+| *new*: reconnect storms (a deploy or a network blip: every launcher reopens 2-3 sockets once; ~10 a month) | ~1 | ~1 |
+| Player statistics (inside the auth frame above) | 0 | 0 |
+| **Total** | **~124** | **<= ~125** |
 
-x 1000 players x 30 days = ~2.1 M Worker requests (10 M included: $0) and <= ~2.1 M DO requests (1 M included,
-then $0.15 / M: <= $0.17). Duration: the objects keep no timers and use hibernatable sockets, so they are billed
-only while handling events; even a Hub awake all month is 128 MB x 2.6 M s = 324,000 GB-s, inside the 400,000
-included. SQLite: registrations, friend changes and ~60,000 join-statistics rows a month; player statistics write
-one day row per player-day and one week row per player-week (the identity's first socket that day; later sockets
-that day write nothing), deleted again when the period ends (deletes count as rows written), plus one row each
-time a day's peak rises and three at each day's close: at 1000 daily players about 30,000 + 30,000 day rows, ~25,000
-week rows (if ~3000 play in a week) and <= ~6000 peak rows, ~0.1 M a month in all, far inside the 50 M included.
-CPU: two HMACs per player-day. Reads of `GET /v1/stats` are one Worker request and one object call each (owner only).
-CPU: well inside the 30 M CPU-ms included. **Total: about $5.2 / month** (the $5 minimum plus cents); 5000 daily
-players would be about $6.5.
+x 1000 players x 30 days = ~3.7 M Worker requests (10 M included: $0) and <= ~3.8 M DO requests (1 M included, then
+$0.15 / M: <= $0.42). A host whose socket never works costs ~2,300 requests per 3-hour session; if every host fell
+back for good, the fallback row would be ~520 and the total ~620 per player-day: ~19 M Worker requests a month
+(~$2.60 over the included 10 M) and ~19 M DO requests (~$2.60): about $10 a month in all. Duration: the objects use
+hibernatable sockets; their only timers are the Mailbox reservation alarms (one per hosting session end), so they are
+billed only while handling events; even a Hub awake all month is 128 MB x 2.6 M s = 324,000 GB-s, inside the 400,000
+included. SQLite rows written a month: registrations and friend changes (tens of thousands); join statistics at most
+one row a minute per outcome (~60,000 at the modelled rate, at most ~260,000 under any flood); player statistics one
+statement per player-day writing up to 2 sketch rows (~60,000) plus the closes; `ids.seen` at most one write per
+identity a month; pending-request expiry and identity expiry deletes (rare); mailbox reservations ~2 writes (record
++ alarm) per 5 host-minutes (~16,000 a day, ~0.5 M a month): **~0.7 M a month**, far inside the 50 M included. CPU:
+two HMACs per player-day, one SHA-256 per hello post and owner socket login, a 16,384-register estimate per
+statistics read. **Total: about $5.4 / month** (the $5 minimum plus cents); 5000 daily players would be about $7.5.
 
 What could cost more: a sustained flood. The Worker rejects it cheaply but every request is still a billed Worker
 request: 100 requests / s for a month is ~259 M requests, ~$75. A flood against one mailbox from many addresses
-also reaches the Mailbox object (~$39 more at 100 / s). Guards: the zone's WAF rate rule (blocked before the
-Worker), the billing notifications, and these counters.
+also reaches the Mailbox object (~$39 more at 100 / s). New identities are capped at 2000 a day (storage: ~400 B
+each, ~0.3 GB a year at the cap, bounded further by the one-year expiry) and join statistics at 60 Hub calls a minute
+per location, so neither can fill or saturate the Hub any more; other routes from a /48 rotating its /64s still reach
+the Hub (7, known limits). Guards: the zone's WAF rate rule (blocked before the Worker), the billing notifications,
+and these counters.
 
 ## 10. Launcher payloads (inside the sealed blobs; the Worker never sees them)
 
@@ -664,4 +756,4 @@ alone, for as long as that game runs. A repost is a delivery retry, not a new re
 `move` or `code` ends the reposts, and so does `stay`, the guest closing its game, or its launcher closing. A `code` that
 reaches a guest playing alone restarts its game into the join (after a notice in game); `stay` never quits the guest's
 game. Message kinds and keys are unchanged; the Worker sees only more `mbox/put` calls (at most 3 a minute per waiting
-guest, under the mailbox's 60 writes a minute).
+guest, under its source's 20 writes a minute).

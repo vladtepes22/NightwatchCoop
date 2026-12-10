@@ -34,6 +34,7 @@
   "ratelimits": [
     { "name": "RL_IP", "namespace_id": "7301", "simple": { "limit": 120, "period": 60 } },
     { "name": "RL_ANON", "namespace_id": "7302", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_KEY", "namespace_id": "7303", "simple": { "limit": 60, "period": 60 } }
+    { "name": "RL_KEY", "namespace_id": "7303", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_GLOBAL", "namespace_id": "7304", "simple": { "limit": 60, "period": 60 } }
   ]
 }

@@ -20,12 +20,18 @@ export const WRAP_LEN = 60;
 export const WRAP_ENTRY = 16 + WRAP_LEN; // key_id || wrap
 export const WRAPS_PER_FRAME = 100;
 
-// identities and friends
-export const REG_PER_IP_DAY = 5;
+// identities and friends (per-source = an IPv4 address or an IPv6 /56; per-address = an IPv4 address or an IPv6 /64)
+export const REG_PER_IP_DAY = 5; // new identities per source and UTC day
+export const REG_PER_DAY_ALL = 2000; // new identities per UTC day in all (about 2x the whole expected player base)
+export const IDS_UNSEEN_MONTHS = 12; // an identity unseen for 12 full calendar months is deleted
 export const FRIENDS_MAX = 200;
 export const PENDING_IN_MAX = 50;
+export const PENDING_IN_YOUNG = 10; // of those, at most 10 from identities younger than YOUNG_DAYS
+export const YOUNG_DAYS = 7;
+export const REQ_TTL_MS = 30 * 86_400_000; // pending requests expire after 30 days
 export const REQ_PER_HOUR = 10;
 export const REQ_PER_DAY = 50;
+export const REQ_PER_SRC_TARGET_DAY = 3; // requests to one target from one source per day
 export const INVITES_PER_10MIN = 30;
 
 // sockets
@@ -37,11 +43,22 @@ export const AUTH_DEADLINE_MS = 10_000;
 export const SOCKETS_PER_KEY = 3;
 export const SOCKETS_PER_IP = 8;
 
-// mailbox
+// mailbox (guest side counted per source; the owner has its own budget)
 export const MBOX_TTL_MS = 120_000;
-export const MBOX_LIVE = 32;
-export const MBOX_WRITES_PER_MIN = 60;
-export const MBOX_SOCKETS = 16;
+export const MBOX_GRACE_MS = 600_000; // a lapsed slot stays reserved for its key this long
+export const MBOX_RESV_REFRESH_MS = 300_000; // the stored reservation is renewed at most this often
+export const MBOX_LIVE = 64; // guests' live blobs
+export const MBOX_LIVE_PER_SRC = 8;
+export const MBOX_OWNER_LIVE = 32; // blobs posted on the owner's socket
+export const MBOX_WRITES_PER_MIN = 60; // guest writes in all
+export const MBOX_WRITES_PER_SRC_MIN = 20; // a host on HTTP re-posting to 7 members every 30 s fits
+export const MBOX_WRITES_FLOOR = 4; // past the 60, a source under 4 this minute is still admitted ...
+export const MBOX_WRITES_HARD = 120; // ... up to this many in all
+export const MBOX_OWNER_HELLOS_PER_MIN = 12;
+export const MBOX_OWNER_WRITES_PER_MIN = 60;
+export const MBOX_SOCKETS = 16; // non-owner places
+export const MBOX_SOCKETS_DOOR = 2; // extra unauthenticated places, so the owner gets in when strangers hold the 16
+export const MBOX_SOCKETS_PER_SRC = 4;
 
 // lobby
 export const LOBBY_ROWS = 500;
@@ -51,14 +68,19 @@ export const ASK_TTL_MS = 60_000;
 export const ASKS_PER_GUEST_HOUR = 10;
 export const ASKS_PER_IP_HOUR = 20;
 export const ASKS_PER_HOST_HOUR = 60;
+export const ASKS_PER_SRC_HOST_HOUR = 4; // one source's share of a host's 60: 15 sources to use them up
 export const GATE_MSGS_PER_GUEST_PARTY_HOUR = 10;
+export const GATE_MSGS_PER_SRC_PARTY_HOUR = 4; // one source's share of a party's gate: 8 sources to reach the host's 30
 
 // statistics
 export const STATS_OUTCOMES = ["direct", "ipv6", "member_relay", "vpn", "failed", "refused"];
 export const STATS_PER_IP_DAY = 30;
+export const STATS_JOIN_GLOBAL_KEY = "join"; // RL_GLOBAL key: join statistics, all clients together, per location
+export const JOIN_FLUSH_MS = 60_000; // join counts are written at most once a minute per day and outcome
 export const STATS_DAYS = 30;
 export const STATS_WEEKS = 12;
 export const STATS_TOKEN_MIN = 32; // shorter STATS_TOKEN secrets count as not configured
+export const STATS_SALT_KEY_MIN = 32; // shorter STATS_SALT_KEY secrets: no player counting, GET /v1/stats off
 
 // Cache API keys (no client URL ever matches them).
 export const LOBBY_CACHE_KEY = "https://cache.nightwatch.invalid/v1/lobby";
