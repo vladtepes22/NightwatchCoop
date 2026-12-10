@@ -62,7 +62,11 @@ public sealed class FriendsController : IFriendsColumnHost
     {
         _window = window;
         Demo = demo;
-        Service = new FriendsService(transport) { RouteNow = RouteNow };
+        Service = new FriendsService(transport)
+        {
+            RouteNow = RouteNow,
+            Names = new FriendNames(demo ? null : Path.Combine(Paths.ConfigDir, "online-friend-names.json")),
+        };
         Column = new FriendsColumn(Service, this);
         Popup = new InvitePopup();
         Service.Changed += () => { Column.Refresh(); window.FriendsChanged(); };
@@ -76,6 +80,8 @@ public sealed class FriendsController : IFriendsColumnHost
             window.BringToFront();
             if (Service.Invites.Current == invite) Popup.Show(invite, Verdict(invite.Invite.Party));
         };
+        // The launcher came to the front by itself (its taskbar button): the pop-up in it is the prompt now, the notice goes.
+        window.Activated += (_, _) => { if (Service.Invites.Current is { } open) InviteNotice.Withdraw(open); };
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         Service.Start();
@@ -133,11 +139,16 @@ public sealed class FriendsController : IFriendsColumnHost
         else Prompt.Tell(L.T("Invite"), error);
     }
 
-    public void Copy(string text)
+    public bool Copy(string text)
     {
-        if (text.Length == 0) return;  // the friend code is known once the identity is loaded
-        if (ClipboardText.Set(text, out var holder)) Ws.Log(L.T("Friend code copied."), LogLevel.Good);
-        else Prompt.Tell(L.T("Friends"), ClipboardText.Busy(holder));
+        if (text.Length == 0) return false;  // the friend code is known once the identity is loaded
+        if (ClipboardText.Set(text, out var holder))
+        {
+            Ws.Log(L.T("Friend code copied."), LogLevel.Good);
+            return true;
+        }
+        Prompt.Tell(L.T("Friends"), ClipboardText.Busy(holder));
+        return false;
     }
 
     public void Close() => _window.ShowFriends(false);
@@ -177,7 +188,7 @@ public sealed class FriendsController : IFriendsColumnHost
         if (_inGame is { } asked && Service.Invites.Current == asked)
         {
             _inGame = null;
-            Popup.Show(asked, Verdict(asked.Invite.Party), focus: _window.IsActive);
+            ShowInvite(asked);
         }
     }
 
@@ -243,14 +254,22 @@ public sealed class FriendsController : IFriendsColumnHost
                 else
                     _bridge.Ask(invite.AskId, "invite", invite.FromName, _state is { Role: "guest" } guest ? guest.HostName : "");
                 break;
-            case InviteRoute.Notification:
-                InviteNotice.Announce(invite, _window);
-                break;
             default:
-                Popup.Show(invite, Verdict(invite.Invite.Party), focus: _window.IsActive);
-                if (!_window.IsActive) InviteNotice.Announce(invite, _window);  // behind other windows: a notice too, the same prompt
+                ShowInvite(invite);
                 break;
         }
+    }
+
+    /// <summary>An invite outside the game (<see cref="PopupFront"/>): the pop-up in the launcher's window, which comes back
+    /// and to the front when it was minimized or behind other windows; while a game runs (one that is in no party, so it
+    /// can't ask) the launcher stays where it is and a small notice above the game says so instead, without taking its
+    /// input. The pop-up is filled in either way, so it is there however the player opens the launcher.</summary>
+    private void ShowInvite(PendingInvite invite)
+    {
+        var plan = WindowFront.Plan(_window);
+        Popup.Show(invite, Verdict(invite.Invite.Party), focus: plan != PopupPlan.AloneOnTop);
+        if (plan == PopupPlan.AloneOnTop) InviteNotice.Announce(invite, _window);
+        else if (!_window.IsActive) _window.BringToFront();  // also in front of the launcher's own other windows
     }
 
     private void Gone(PendingInvite invite)

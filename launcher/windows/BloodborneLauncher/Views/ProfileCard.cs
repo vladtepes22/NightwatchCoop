@@ -15,9 +15,10 @@ namespace BloodborneLauncher.Views
     /// <summary>
     /// The player's own card (user, 10 Dec 2026: option B with C's card, then "no profile pictures", no explaining lines;
     /// work/renders/profile/README.md). At the top of the friends column, or alone under the chip while the online features
-    /// are off. One line: the name with a pencil (a click edits it in place: Enter or a click away saves, Esc puts it back;
-    /// the rules of <see cref="ProfileName"/>), then the small <c>#tag</c> friends tell same-named players apart by. With
-    /// friends: Online / Appear offline and Copy my friend code; without: one line that friends need Online features.
+    /// are off. One line: the name, the small <c>#tag</c> friends tell same-named players apart by, and a pencil button (a
+    /// click on any of them edits the name in place: Enter or a click away saves, Esc puts it back; the rules of
+    /// <see cref="ProfileName"/>). With friends: Online / Appear offline and Copy my friend code, which reads "Copied" for a
+    /// moment; without: one line that friends need Online features.
     /// The name is the <c>party_name</c> setting, read where it always was (the game, the lobby, friends, moves, log copies).
     /// </summary>
     public sealed class ProfileCard : UserControl
@@ -36,13 +37,18 @@ namespace BloodborneLauncher.Views
         private readonly SymbolIcon _onlineCheck = Check(), _hiddenCheck = Check();
         private readonly TextBlock _codeTail = Text(11, "TextFillColorTertiaryBrush");
         private readonly Button? _copyItem;
+        private readonly SymbolIcon _pencil = new() { Symbol = SymbolRegular.Edit16, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private readonly Border _pencilBox;
+        private readonly SymbolIcon _copyIcon = Icon(SymbolRegular.Copy16);
+        private readonly TextBlock _copyLabel = Text(12.5, "TextFillColorPrimaryBrush", text: L.T("Copy my friend code"));
+        private System.Windows.Threading.DispatcherTimer? _copiedBack;
 
         public bool Editing { get; private set; }
 
         /// <param name="service">The friends service, or null while the online features are off (the name alone).</param>
-        /// <param name="copy">Copies a text (the friend code) and says so.</param>
+        /// <param name="copy">Copies a text (the friend code); true when it is on the clipboard.</param>
         /// <param name="close">A close button at the top right (the column's), or null.</param>
-        public ProfileCard(FriendsService? service, Action<string>? copy, Action? close)
+        public ProfileCard(FriendsService? service, Func<string, bool>? copy, Action? close)
         {
             _service = service;
             Focusable = false;
@@ -52,22 +58,32 @@ namespace BloodborneLauncher.Views
             head.ColumnDefinitions.Add(new ColumnDefinition());
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var who = new StackPanel { Margin = new Thickness(0, 0, close == null ? 0 : 6, 0), VerticalAlignment = VerticalAlignment.Center };
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
-            _name.MaxWidth = 170;
-            line.Children.Add(_name);
+            // The pencil and the tag keep their room at the right; a long name is cut with an ellipsis (the tag may be 8 symbols).
+            var line = new DockPanel { LastChildFill = true };
+            _pencilBox = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(5), Margin = new Thickness(5, 0, 0, 0), Background = Brushes.Transparent,
+                                      Child = _pencil, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(_pencilBox, Dock.Right);
+            line.Children.Add(_pencilBox);
             if (service != null)
             {
                 // The friend-code tail after the name, as friend rows show theirs (#WRFE): part of the name line, no label.
                 _tag.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
                 _tag.Margin = new Thickness(6, 2, 0, 0);
+                DockPanel.SetDock(_tag, Dock.Right);
                 line.Children.Add(_tag);
             }
-            var pencil = new SymbolIcon { Symbol = SymbolRegular.Edit16, FontSize = 13, Margin = new Thickness(7, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            pencil.SetResourceReference(Control.ForegroundProperty, "TextFillColorTertiaryBrush");
-            line.Children.Add(pencil);
-            _nameButton = new Button { Content = line, Template = Flat(stretch: false), Padding = new Thickness(4, 3, 6, 3), Cursor = Cursors.IBeam,
+            line.Children.Add(_name);
+            // One button for the name, the tag and the pencil: a hand cursor, and the pencil lights up as an icon button does
+            // while the pointer is over it or the keyboard focus is on it.
+            _nameButton = new Button { Content = line, Template = Flat(stretch: false, tint: false), Padding = new Thickness(4, 1, 0, 1), Cursor = Cursors.Hand,
                                        HorizontalAlignment = HorizontalAlignment.Left, ToolTip = L.T("Click to change your name") };
             _nameButton.Click += (_, _) => BeginEdit();
+            TrackKeyboardFocus(_nameButton);
+            _nameButton.MouseEnter += (_, _) => PencilLit();
+            _nameButton.MouseLeave += (_, _) => PencilLit();
+            _nameButton.GotKeyboardFocus += (_, _) => PencilLit();
+            _nameButton.LostKeyboardFocus += (_, _) => PencilLit();
+            PencilLit();
             who.Children.Add(_nameButton);
             _box.Visibility = Visibility.Collapsed;
             _box.SetResourceReference(Control.BorderBrushProperty, "AccentTextFillColorPrimaryBrush");
@@ -120,7 +136,11 @@ namespace BloodborneLauncher.Views
                                         L.T("Appear offline: friends see you offline and can't invite you.")));
                 stack.Children.Add(Rule());
                 _codeTail.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
-                _copyItem = Item(Icon(SymbolRegular.Copy16), L.T("Copy my friend code"), _codeTail, () => { copy?.Invoke(service.OwnCode); return Task.CompletedTask; }, null);
+                _copyItem = Item(_copyIcon, _copyLabel, _codeTail, () =>
+                {
+                    if (copy?.Invoke(service.OwnCode) == true) ShowCopied();
+                    return Task.CompletedTask;
+                }, null);
                 stack.Children.Add(_copyItem);
                 stack.Children.Add(Rule());
             }
@@ -205,6 +225,43 @@ namespace BloodborneLauncher.Views
             _box.Text = text;
         }
 
+        /// <summary>The pencil's hover look: a filled box and a bright pencil while the pointer is over the name line or the
+        /// keyboard moved the focus to it (<paramref name="force"/>: the renders).</summary>
+        internal void PencilLit(bool force = false)
+        {
+            var lit = force || _nameButton.IsMouseOver || KeyboardFocus(_nameButton);
+            if (lit) _pencilBox.SetResourceReference(Border.BackgroundProperty, "ControlFillColorSecondaryBrush");
+            else _pencilBox.Background = Brushes.Transparent;
+            _pencil.SetResourceReference(Control.ForegroundProperty, lit ? "TextFillColorPrimaryBrush" : "TextFillColorTertiaryBrush");
+        }
+
+        /// <summary>How long "Copied" stays.</summary>
+        internal static readonly TimeSpan CopiedFor = TimeSpan.FromSeconds(1.5);
+
+        /// <summary>Copy my friend code reads "Copied" with a check mark for a moment, then its own text again.</summary>
+        internal void ShowCopied()
+        {
+            _copyIcon.Symbol = SymbolRegular.Checkmark16;
+            _copyIcon.SetResourceReference(Control.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+            _copyLabel.Text = L.T("Copied");
+            _copiedBack?.Stop();
+            _copiedBack = new System.Windows.Threading.DispatcherTimer { Interval = CopiedFor };
+            _copiedBack.Tick += (_, _) => CopiedOver();
+            _copiedBack.Start();
+        }
+
+        internal void CopiedOver()
+        {
+            _copiedBack?.Stop();
+            _copiedBack = null;
+            _copyIcon.Symbol = SymbolRegular.Copy16;
+            _copyIcon.SetResourceReference(Control.ForegroundProperty, "TextFillColorSecondaryBrush");
+            _copyLabel.Text = L.T("Copy my friend code");
+        }
+
+        /// <summary>Is "Copied" showing (tests)?</summary>
+        internal bool CopiedShown => _copiedBack != null;
+
         // ---------------------------------------------------------------- building blocks
 
         private static TextBlock Text(double size, string brush, FontWeight? weight = null, string text = "")
@@ -245,7 +302,10 @@ namespace BloodborneLauncher.Views
         }
 
         /// <summary>A menu line: lead (dot or icon), label, and a check or a short text at the right end.</summary>
-        private static Button Item(FrameworkElement lead, string label, FrameworkElement? right, Func<Task> click, string? tip)
+        private static Button Item(FrameworkElement lead, string label, FrameworkElement? right, Func<Task> click, string? tip) =>
+            Item(lead, Text(12.5, "TextFillColorPrimaryBrush", text: label), right, click, tip);
+
+        private static Button Item(FrameworkElement lead, TextBlock text, FrameworkElement? right, Func<Task> click, string? tip)
         {
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
@@ -253,7 +313,6 @@ namespace BloodborneLauncher.Views
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             lead.HorizontalAlignment = HorizontalAlignment.Left;
             grid.Children.Add(lead);
-            var text = Text(12.5, "TextFillColorPrimaryBrush", text: label);
             text.Margin = new Thickness(6, 0, 0, 0);
             Grid.SetColumn(text, 1);
             grid.Children.Add(text);
@@ -264,13 +323,29 @@ namespace BloodborneLauncher.Views
                 grid.Children.Add(right);
             }
             var button = new Button { Content = grid, Template = Flat(stretch: true), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(4, 0, 4, 0),
-                                      HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, ToolTip = tip };
+                                      HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, ToolTip = tip,
+                                      Cursor = Cursors.Hand };
             button.Click += async (_, _) => await click();
+            TrackKeyboardFocus(button);
             return button;
         }
 
-        /// <summary>A button with no chrome but a hover / focus tint.</summary>
-        internal static ControlTemplate Flat(bool stretch)
+        /// <summary>True while the button has the keyboard focus and got it from the keyboard (Tab, arrows), not from a click:
+        /// only then a flat button shows the focus tint, so a clicked line does not stay grey.</summary>
+        internal static readonly DependencyProperty KeyboardFocusProperty =
+            DependencyProperty.RegisterAttached("KeyboardFocus", typeof(bool), typeof(ProfileCard), new PropertyMetadata(false));
+
+        internal static bool KeyboardFocus(DependencyObject element) => (bool)element.GetValue(KeyboardFocusProperty);
+
+        internal static void TrackKeyboardFocus(Button button)
+        {
+            button.GotKeyboardFocus += (_, _) => button.SetValue(KeyboardFocusProperty, InputManager.Current.MostRecentInputDevice is KeyboardDevice);
+            button.LostKeyboardFocus += (_, _) => button.SetValue(KeyboardFocusProperty, false);
+        }
+
+        /// <summary>A button with no chrome but a tint while the pointer is over it or the keyboard moved the focus to it
+        /// (<see cref="TrackKeyboardFocus"/>); <paramref name="tint"/> false: no tint at all (the name line lights its pencil).</summary>
+        internal static ControlTemplate Flat(bool stretch, bool tint = true)
         {
             var template = new ControlTemplate(typeof(Button));
             var border = new FrameworkElementFactory(typeof(Border), "Bg");
@@ -282,7 +357,7 @@ namespace BloodborneLauncher.Views
             presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
             border.AppendChild(presenter);
             template.VisualTree = border;
-            foreach (var property in new[] { UIElement.IsMouseOverProperty, UIElement.IsKeyboardFocusedProperty })
+            foreach (var property in tint ? new[] { UIElement.IsMouseOverProperty, KeyboardFocusProperty } : Array.Empty<DependencyProperty>())
             {
                 var trigger = new Trigger { Property = property, Value = true };
                 trigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("SidebarItemHoverBrush"), "Bg"));

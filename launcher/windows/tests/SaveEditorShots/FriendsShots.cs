@@ -27,7 +27,7 @@ internal static class FriendsShots
         public string? ModsDoubt(FriendStatus status) => null;
         public void Join(Friend friend, JoinVerdict verdict) { }
         public void Invite(Friend friend) { }
-        public void Copy(string text) { }
+        public bool Copy(string text) => true;
         public void Close() { }
     }
 
