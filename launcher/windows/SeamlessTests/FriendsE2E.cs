@@ -1,0 +1,279 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using BloodborneLauncher.Core;
+using BloodborneLauncher.Core.Online;
+using BloodborneLauncher.Core.Online.Friends;
+using BloodborneLauncher.Core.Online.Lobby;
+
+/// <summary>--friends-e2e &lt;http://127.0.0.1:port&gt;: friends (step 5) and the public lobby end to end against a local Worker
+/// (`npm run dev` in tools/online-worker), with no game. Two launcher identities in their own config folders run the real
+/// OnlineService, LiveFriendsTransport and FriendsService (on one pumped thread, as the UI thread would run them): register,
+/// request, accept, both online, a hosting status whose code and password arrive decrypted, "Friends can see and join my
+/// party" off hides the code, "Appear offline" hides the player, an invite arrives, a join expects the friend's key (a hello
+/// of another key is not trusted; the friend's is), remove renews the remover's party secret, block stops requests. Lobby:
+/// the host posts a row, the guest lists it, asks and gets the sealed code; a passworded row refuses a wrong password and
+/// releases with the right one. Prints outcomes only (no codes, keys or addresses). Exit code 0 = all passed.</summary>
+internal static class FriendsE2E
+{
+    private static int _failures;
+
+    private static void Report(bool ok, string what)
+    {
+        Console.WriteLine((ok ? "ok:   " : "FAIL: ") + what);
+        if (!ok) _failures++;
+    }
+
+    private static async Task<bool> Until(Func<bool> condition, int seconds)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            if (condition()) return true;
+            await Task.Delay(100);
+        }
+        return condition();
+    }
+
+    /// <summary>One thread for the friends services and the test, as the launcher's UI thread is: the services' events are
+    /// posted here.</summary>
+    private sealed class Pump : SynchronizationContext
+    {
+        private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = new();
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            try { _queue.Add((d, state)); }
+            catch (InvalidOperationException) { }  // after the run: late events are dropped
+        }
+
+        public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
+
+        public static int Run(Func<Task<int>> body)
+        {
+            var pump = new Pump();
+            var previous = Current;
+            SetSynchronizationContext(pump);
+            try
+            {
+                var task = body();
+                task.ContinueWith(_ => pump._queue.CompleteAdding(), TaskScheduler.Default);
+                foreach (var (callback, state) in pump._queue.GetConsumingEnumerable()) callback(state);
+                return task.GetAwaiter().GetResult();
+            }
+            finally { SetSynchronizationContext(previous); }
+        }
+    }
+
+    internal static int Run(string url) => Pump.Run(() => RunAsync(url));
+
+    private static async Task<int> RunAsync(string url)
+    {
+        var server = OnlineOptions.ParseServer(url, allowLocalHttp: true) ?? throw new ArgumentException("a local http server address is expected");
+        var root = Path.Combine(Path.GetTempPath(), "nw-friends-e2e-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        var services = new List<OnlineService>();
+        var friends = new List<FriendsService>();
+        var lobbies = new List<IDisposable>();
+        var games = new List<OnlineE2E.FakeGame>();
+        using var stop = new CancellationTokenSource();
+        var writer = Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                lock (games) foreach (var g in games) if (g.Role != "off") g.Write();
+                try { await Task.Delay(1000, stop.Token); } catch (OperationCanceledException) { }
+            }
+        });
+        try
+        {
+            var prefix = PartyDiscovery.BuildPrefix(Updater.ReleaseVersion());
+            var build = prefix + "e2e";
+            var a = OnlineE2E.Launcher(server, root, "alder");
+            var b = OnlineE2E.Launcher(server, root, "birch");
+            services.Add(a);
+            services.Add(b);
+            a.Start();
+            b.Start();
+            Report(await Until(() => a.Client?.Registered == true && b.Client?.Registered == true, 30), "two identities in their own config folders are registered");
+
+            var ta = new LiveFriendsTransport(new OnlineFriendsLink(a));
+            var tb = new LiveFriendsTransport(new OnlineFriendsLink(b));
+            var fa = new FriendsService(ta);
+            var fb = new FriendsService(tb);
+            friends.Add(fa);
+            friends.Add(fb);
+            fa.Start();
+            fb.Start();
+            Report(await Until(() => fa.Connected && fb.Connected, 30), "both presence sockets are ready");
+            OwnState Launcher(string name) => new(false, "", "", 1, 4, -1, build, "", "", PartyRoute.Direct, "", "", true, "", name);
+            await fa.UpdateOwnAsync(Launcher("Alder"));
+            await fb.UpdateOwnAsync(Launcher("Birch"));
+
+            // ---- request, accept
+            var (error, made) = await fa.AddAsync(fb.OwnCode, "Alder");
+            Report(error == null && !made && fa.Outgoing.Any(o => o.KeyId == tb.OwnKeyId), "Alder's request to Birch's friend code is pending");
+            Report(await Until(() => fb.Incoming.Any(r => r.KeyId == ta.OwnKeyId && r.Name == "Alder"), 15),
+                "Birch sees the request (friends_changed), with the name from its sealed note");
+            Report(await fb.AcceptAsync(fb.Incoming.First(r => r.KeyId == ta.OwnKeyId), "Birch") == null, "Birch accepts");
+            Report(await Until(() => fa.Find(tb.OwnKeyId) is { Online: true, Name: "Birch" } && fb.Find(ta.OwnKeyId) is { Online: true, Name: "Alder" }, 20),
+                "both see each other online, by name");
+
+            // ---- a hosting status with the party code
+            var code = PartyCodes.Encode(false, true, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(4));
+            var hosting = new OwnState(true, "host", "Old Town", 1, 4, -1, build, "", "", PartyRoute.Direct, code, "hunter", true, "", "Birch");
+            await fb.UpdateOwnAsync(hosting);
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Password: "hunter" } s && s.Code == code, 15),
+                "Birch's hosting status arrives decrypted with the party code and password");
+            var verdict = JoinGate.Decide(fa.Find(tb.OwnKeyId)?.Status, prefix);
+            Report(verdict.CanJoin && verdict.Code == code, "Join is offered with the code");
+            await fb.UpdateOwnAsync(hosting with { OpenToFriends = false });
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Code: "", Password: "" }, 15),
+                "\"Friends can see and join my party\" off: hosting without the code");
+            await fb.UpdateOwnAsync(hosting);
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status?.Code == code, 15), "on again: the code is back");
+
+            // ---- appear offline
+            await fb.SetHiddenAsync(true);
+            Report(await Until(() => fa.Find(tb.OwnKeyId) is { Online: false }, 15), "Appear offline: Birch shows offline to Alder");
+            await fb.SetHiddenAsync(false);
+            Report(await Until(() => fa.Find(tb.OwnKeyId) is { Online: true, State: FriendState.Hosting }, 15), "back online: hosting again");
+
+            // ---- an invite
+            PendingInvite? invite = null;
+            fa.InviteArrived += p => invite = p;
+            var inviteError = await fb.InviteAsync(ta.OwnKeyId, OwnStatus.Build(hosting));
+            Report(inviteError == null && await Until(() => invite != null, 15) && invite!.From == tb.OwnKeyId && invite.Invite.Party.Code == code &&
+                   invite.Invite.Party.Password == "hunter", "Birch's invite reaches Alder with the code");
+
+            // ---- a join from the friends list expects the friend's key as the host
+            var hostGame = new OnlineE2E.FakeGame(root, "birch") { Role = "host", State = "hosting" };
+            File.WriteAllText(Path.Combine(hostGame.UserDir, "party_code.txt"), "internet=" + code + "\nlan=\n");
+            hostGame.Write();
+            var guestGame = new OnlineE2E.FakeGame(root, "alder") { Role = "guest", State = "connecting", GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 40000) };
+            guestGame.Write();
+            lock (games) { games.Add(hostGame); games.Add(guestGame); }
+            b.SetRun(new PartyRun("host", "", "hunter", 4, OnlineEnvelope.NowMs()));
+            b.Update(new GameView(true, hostGame.UserDir));
+            Report(await Until(() => b.HostState == HostHelloState.Live, 30), "Birch's launcher answers for its party code");
+            OnlineService.ExpectHost(code, RandomNumberGenerator.GetBytes(16));
+            a.SetRun(new PartyRun("join", code, "hunter", 4, OnlineEnvelope.NowMs()));
+            a.Update(new GameView(true, guestGame.UserDir));
+            Report(await Until(() => a.GuestState == GuestJoinState.WrongHost, 30), "a join that expects another friend's key: the hello is not trusted");
+            await Task.Delay(2500);
+            Report(hostGame.TakeCommand() == null && a.Guest?.Posts == 0, "nothing is sent to a host that is not the friend");
+            OnlineService.ExpectHost(code, FriendCrypto.KeyIdOf(tb.OwnKeyId));
+            a.SetRun(new PartyRun("join", code, "hunter", 4, OnlineEnvelope.NowMs()));
+            (string Action, string Name)? command = null;
+            Report(await Until(() => (command = hostGame.TakeCommand()) != null, 30) && command?.Action == "add_guest_code" && command?.Name == guestGame.GuestCode,
+                "a join that expects Birch's key: the connection code reaches Birch's game");
+            OnlineService.ExpectHost(null, null);
+            hostGame.Role = guestGame.Role = "off";
+            a.Update(new GameView(false, guestGame.UserDir));
+            b.Update(new GameView(false, hostGame.UserDir));
+            Report(await Until(() => a.Guest == null && b.HostState == null, 10), "the sessions end with the games");
+
+            // ---- the public lobby
+            var la = new OnlineLobbyTransport(a);
+            var lb = new OnlineLobbyTransport(b);
+            lobbies.Add(la);
+            lobbies.Add(lb);
+            la.Start();
+            lb.Start();
+            Report(await Until(() => la.Connected && lb.Connected, 15), "lobby: both transports ride the presence sockets");
+            // The Hub keeps rows in memory, which an idle object loses (hibernation after ~10 s quiet, PROTOCOL 3.1 resync), and
+            // the cached list can hold the Hub quiet for 10 s: a signed call every 3 s keeps it awake while the lobby is tested
+            // here; what a quiet Hub does is checked at the end of this part.
+            using var awake = new CancellationTokenSource();
+            var keepAwake = Task.Run(async () =>
+            {
+                while (!awake.IsCancellationRequested)
+                {
+                    await a.Client!.SignedAsync("/v1/friends/list", new System.Text.Json.Nodes.JsonObject(), CancellationToken.None, LiveFriendsTransport.ListAnswerMax);
+                    try { await Task.Delay(3000, awake.Token); } catch (OperationCanceledException) { }
+                }
+            });
+            var host = new LobbyHost(lb, b.Identity!);
+            var guest = new LobbyGuest(la, a.Identity!);
+            lobbies.Add(host);
+            lobbies.Add(guest);
+            var open = new LobbyOffer(LobbyRoute.Internet, PartyCodes.Encode(false, false, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort,
+                RandomNumberGenerator.GetBytes(6)), "", null, 1, 4, build, "", "Birch", new[] { 1, 2, 3, 5 }, 0x0101, 3, 1);
+            await host.UpdateAsync(open);
+            // The Worker's list may be up to 10 s old (PROTOCOL 2.3): fetched again until the row shows.
+            async Task<LobbyRow?> Listed(byte[]? rowId)
+            {
+                for (var until = DateTime.UtcNow.AddSeconds(30); rowId != null && DateTime.UtcNow < until; await Task.Delay(1000))
+                {
+                    var body = await la.FetchListAsync(CancellationToken.None);
+                    if (LobbyRows.ParseList(body)?.Rows.FirstOrDefault(r => OnlineCrypto.Same(r.RowId, rowId)) is { } found) return found;
+                }
+                return null;
+            }
+            var row = await Listed(host.RowId);
+            Report(row != null && host.RowError == null && !row.Password && row.Name == "Birch", "lobby: Birch's row is posted and Alder lists it");
+            if (row != null)
+            {
+                var result = await guest.RequestAsync(row, "");
+                Report(result.Release?.Code == open.Code, "lobby: Alder asks and gets the sealed party code");
+            }
+            var locked = open with
+            {
+                Code = PartyCodes.Encode(false, true, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(4)),
+                Password = "lantern",
+            };
+            await host.UpdateAsync(locked);
+            var row2 = await Listed(host.RowId);
+            Report(row2 is { Password: true } && row != null && !OnlineCrypto.Same(row2.RowId, row.RowId), "lobby: the passworded party is a new row with its gate");
+            if (row2 != null)
+            {
+                var wrong = await guest.RequestAsync(row2, "not it");
+                Report(wrong.Release == null && wrong.Refusal == LobbyRefusal.WrongPassword && host.WrongAnswers == 1, "lobby: a wrong password is refused");
+                var right = await guest.RequestAsync(row2, "lantern");
+                Report(right.Release is { Password: "lantern" } r && r.Code == locked.Code, "lobby: the right password releases the code and password");
+            }
+            await host.UpdateAsync(open);
+            awake.Cancel();
+            await keepAwake;
+            var quietRow = host.RowId;
+            Report(await Listed(quietRow) != null, "lobby: the open row again");
+            // A quiet Hub: nothing reaches it for 20 s (the list's 10 s cache included), then the list is fetched once.
+            await Task.Delay(20_000);
+            var quiet = LobbyRows.ParseList(await la.FetchListAsync(CancellationToken.None))?.Rows.Any(r => quietRow != null && OnlineCrypto.Same(r.RowId, quietRow));
+            Console.WriteLine(quiet == true ? "info: a row survives 20 s of a quiet Hub"
+                : "info (Worker finding): after 20 s with no traffic the Hub lost its rows; the host posts again on resync, but this list came back without it");
+            await host.UpdateAsync(null);
+            Report(!host.Listed, "lobby: the row is removed when hosting stops");
+
+            // ---- remove renews the remover's party secret; block stops requests
+            var renewed = 0;
+            var secretFile = Path.Combine(guestGame.UserDir, "party_secret.txt");
+            var before = File.Exists(secretFile) ? File.ReadAllText(secretFile) : "";
+            fa.SecretRenewalNeeded += () => { renewed++; a.NewPartyCode(guestGame.UserDir, gameRunning: false, password: false); };
+            Report(await fa.RemoveAsync(tb.OwnKeyId) == null && renewed == 1 && File.Exists(secretFile) && File.ReadAllText(secretFile) != before,
+                "remove: the remover's party secret is renewed");
+            Report(await Until(() => fb.Find(ta.OwnKeyId) == null && fa.Find(tb.OwnKeyId) == null, 15), "remove: both lists drop the friendship");
+            Report(await fb.BlockAsync(ta.OwnKeyId) == null && await Until(() => fb.Blocked.Contains(ta.OwnKeyId), 10), "Birch blocks Alder");
+            var (again, _) = await fa.AddAsync(fb.OwnCode, "Alder");
+            await Task.Delay(3000);
+            await fb.RefreshAsync();
+            Report(again == null && fb.Incoming.Count == 0, "block: Alder's new request never reaches Birch (the Worker answers as if pending)");
+        }
+        catch (Exception e)
+        {
+            Report(false, "unexpected " + e.GetType().Name + ": " + e.Message);
+        }
+        finally
+        {
+            stop.Cancel();
+            await writer;
+            foreach (var l in lobbies) l.Dispose();
+            foreach (var f in friends) f.Dispose();
+            foreach (var s in services) await s.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine(_failures == 0 ? "friends-e2e passed" : $"friends-e2e failed ({_failures})");
+        return _failures == 0 ? 0 : 1;
+    }
+}

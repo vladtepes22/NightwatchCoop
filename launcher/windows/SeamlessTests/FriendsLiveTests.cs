@@ -17,6 +17,7 @@ internal static class FriendsLiveTests
     internal static void Run()
     {
         Transport().GetAwaiter().GetResult();
+        Pacing();
         StatusBuilder();
         Console.WriteLine("PASS: friends live transport: frames in / out, status_more, resync, hidden, invites, errors; own status table");
     }
@@ -268,6 +269,37 @@ internal static class FriendsLiveTests
         Check(!t.Connected && connection.SequenceEqual(new[] { true, false }), "down: disconnected");
         Check(await Fails(() => t.PublishHiddenAsync()) == "offline", "a send on a closed socket = offline");
         t.Dispose();
+    }
+
+    /// <summary>The client's pacing never empties the Worker's bucket (10 frames, one back per whole second, the auth frame
+    /// first), however fast frames are asked for.</summary>
+    private static void Pacing()
+    {
+        long now = 0;
+        var pacer = new FramePacer(() => now);
+        Check(Enumerable.Range(0, FramePacer.Burst).All(_ => pacer.TryTake() == TimeSpan.Zero) && pacer.TryTake() > TimeSpan.Zero, "a burst of 8, then wait");
+        // The Worker's bucket (sockets.js takeToken), fed with the auth frame and then 60 frames as fast as the pacer allows.
+        long serverAt = 0;
+        var serverTokens = 10;
+        bool Take(long at)
+        {
+            var refill = (at - serverAt) / 1000;
+            if (refill > 0) { serverTokens = (int)Math.Min(10, serverTokens + refill); serverAt += refill * 1000; }
+            if (serverTokens < 1) return false;
+            serverTokens--;
+            return true;
+        }
+        now = 0;
+        pacer.Reset();
+        var ok = Take(now);  // auth
+        for (var i = 0; i < 60 && ok; i++)
+        {
+            for (var wait = pacer.TryTake(); wait > TimeSpan.Zero; wait = pacer.TryTake()) now += (long)wait.TotalMilliseconds;
+            ok = Take(now);
+        }
+        Check(ok, "60 paced frames after the auth never empty the Worker's bucket");
+        now += 60_000;
+        Check(Enumerable.Range(0, FramePacer.Burst).All(_ => pacer.TryTake() == TimeSpan.Zero) && pacer.TryTake() > TimeSpan.Zero, "the burst comes back, capped at 8");
     }
 
     private static SeamlessSession.Status Game(string role, string state, params SeamlessSession.Member[] members) =>

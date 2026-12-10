@@ -26,9 +26,63 @@ public interface IFriendsLink
     event Action? Down;
 }
 
-/// <summary>The launcher's <see cref="IFriendsLink"/>: the running <see cref="OnlineService"/>'s client and presence socket.</summary>
+/// <summary>Client frames on one socket stay under the Worker's token bucket (PROTOCOL 3.1: 10 frames, one back per second; an
+/// empty bucket closes the socket with 1008 and bans the key for 10 minutes): at most <see cref="Burst"/> at once, then one
+/// per <see cref="Every"/>; a send waits for its token instead. The auth frame takes one of the Worker's ten, and the rest
+/// is a margin for timing. Full again after each "ready" (a new connection, a new bucket).</summary>
+public sealed class FramePacer
+{
+    public const int Burst = 8;
+    public static readonly TimeSpan Every = TimeSpan.FromMilliseconds(1100);
+
+    private readonly Func<long> _nowMs;
+    private readonly object _lock = new();
+    private double _tokens = Burst;
+    private long _at;
+
+    public FramePacer(Func<long>? nowMs = null)
+    {
+        _nowMs = nowMs ?? (() => Environment.TickCount64);
+        _at = _nowMs();
+    }
+
+    /// <summary>A new connection: the bucket is full.</summary>
+    public void Reset()
+    {
+        lock (_lock) { _tokens = Burst; _at = _nowMs(); }
+    }
+
+    /// <summary>Takes a token now (TimeSpan.Zero) or says how long to wait before trying again.</summary>
+    public TimeSpan TryTake()
+    {
+        lock (_lock)
+        {
+            var now = _nowMs();
+            _tokens = Math.Min(Burst, _tokens + (now - _at) / Every.TotalMilliseconds);
+            _at = now;
+            if (_tokens >= 1)
+            {
+                _tokens -= 1;
+                return TimeSpan.Zero;
+            }
+            return TimeSpan.FromMilliseconds(Math.Ceiling((1 - _tokens) * Every.TotalMilliseconds));
+        }
+    }
+
+    public async Task TakeAsync(CancellationToken ct = default)
+    {
+        for (var wait = TryTake(); wait > TimeSpan.Zero; wait = TryTake()) await Task.Delay(wait, ct).ConfigureAwait(false);
+    }
+}
+
+/// <summary>The launcher's <see cref="IFriendsLink"/>: the running <see cref="OnlineService"/>'s client and presence socket.
+/// The friends and the lobby each have one over the same socket; they share its <see cref="FramePacer"/>.</summary>
 public sealed class OnlineFriendsLink : IFriendsLink
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<OnlineSocket, FramePacer> Pacers = new();
+
+    private static FramePacer PacerOf(OnlineSocket socket) => Pacers.GetValue(socket, _ => new FramePacer());
+
     private readonly OnlineService _service;
     private readonly object _lock = new();
     private OnlineSocket? _socket;
@@ -100,15 +154,21 @@ public sealed class OnlineFriendsLink : IFriendsLink
         _socket = null;
     }
 
-    private void OnReady(ServerFrame ready) => Ready?.Invoke((int)(ready.Json.Int("sockets") ?? 1));
+    private void OnReady(ServerFrame ready)
+    {
+        if (_socket is { } socket) PacerOf(socket).Reset();
+        Ready?.Invoke((int)(ready.Json.Int("sockets") ?? 1));
+    }
     private void OnFrame(ServerFrame frame) => Frame?.Invoke(frame);
     private void OnDisconnected(int? code) => Down?.Invoke();
 
-    public Task<bool> SendAsync(JsonObject frame)
+    public async Task<bool> SendAsync(JsonObject frame)
     {
         OnlineSocket? socket;
         lock (_lock) socket = _socket;
-        return socket?.SendAsync(frame) ?? Task.FromResult(false);
+        if (socket == null || !socket.IsReady) return false;
+        await PacerOf(socket).TakeAsync().ConfigureAwait(false);
+        return await socket.SendAsync(frame).ConfigureAwait(false);
     }
 }
 
@@ -140,6 +200,8 @@ public sealed class LiveFriendsTransport : IFriendsTransport
     private readonly Dictionary<string, (byte[] Body, byte[] Wrap)> _waiting = new(StringComparer.Ordinal);
     private readonly List<DateTimeOffset> _invites = new();
     private IReadOnlyList<JsonObject>? _lastFrames;
+    private readonly SemaphoreSlim _statusLock = new(1, 1);
+    private long _statusVersion;
     private TaskCompletionSource<string>? _inviteError;
     private OnlineIdentity? _identity;
     private CancellationTokenSource? _run;
@@ -318,7 +380,8 @@ public sealed class LiveFriendsTransport : IFriendsTransport
         IReadOnlyList<JsonObject>? frames;
         lock (_lock) frames = _lastFrames;
         if (frames == null) return;
-        foreach (var f in frames) await _link.SendAsync((JsonObject)f.DeepClone()).ConfigureAwait(false);
+        try { await SendFramesAsync(frames).ConfigureAwait(false); }
+        catch (FriendsException) { }  // the socket went: "ready" brings a new publish
     }
 
     // ---------------------------------------------------------------- calls
@@ -471,16 +534,25 @@ public sealed class LiveFriendsTransport : IFriendsTransport
         return frames;
     }
 
+    /// <summary>Sends a status (or "hidden") in order: one at a time, and one that a newer status replaced while it waited for
+    /// the socket's pacing is not sent at all (the Worker keeps only the last; an older one sent late would replace it).</summary>
     private async Task SendFramesAsync(IReadOnlyList<JsonObject> frames)
     {
+        var mine = Interlocked.Increment(ref _statusVersion);
         lock (_lock) _lastFrames = frames;
-        foreach (var f in frames)
+        await _statusLock.WaitAsync().ConfigureAwait(false);
+        try
         {
-            bool sent;
-            try { sent = await _link.SendAsync((JsonObject)f.DeepClone()).ConfigureAwait(false); }
-            catch (ArgumentException) { throw new FriendsException("too_large"); }
-            if (!sent) throw new FriendsException("offline");
+            foreach (var f in frames)
+            {
+                if (Interlocked.Read(ref _statusVersion) != mine) return;
+                bool sent;
+                try { sent = await _link.SendAsync((JsonObject)f.DeepClone()).ConfigureAwait(false); }
+                catch (ArgumentException) { throw new FriendsException("too_large"); }
+                if (!sent) throw new FriendsException("offline");
+            }
         }
+        finally { _statusLock.Release(); }
     }
 
     public Task PublishStatusAsync(FriendStatus status, CancellationToken ct = default)

@@ -2,6 +2,7 @@ using System.Windows.Threading;
 using BloodborneLauncher.Core;
 using BloodborneLauncher.Core.Online;
 using BloodborneLauncher.Core.Online.Friends;
+using BloodborneLauncher.Core.Online.Lobby;
 using BloodborneLauncher.Views;
 
 namespace BloodborneLauncher
@@ -22,6 +23,7 @@ namespace BloodborneLauncher
             FriendsController.TransportFactory = service == null ? null
                 : () => OnlineService.Current is { } current ? new LiveFriendsTransport(new OnlineFriendsLink(current)) : null;
             SyncFriends();
+            SyncLobby(service);
             if (_onlineTimer == null)
             {
                 _onlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -38,7 +40,7 @@ namespace BloodborneLauncher
         {
             var ws = Workspace.Current;
             var service = new OnlineService(OnlineOptions.ForLauncher(ws.Settings.Str(OnlineService.ServerSettingKey)));
-            service.IdentityLoaded += how => Ui(() => OnIdentityLoaded(how));
+            service.IdentityLoaded += how => Ui(() => { OnIdentityLoaded(how); SyncLobby(OnlineService.Current); });
             service.Unsupported += () => Ui(() => ws.Log(L.T("Online features need a launcher update: the server no longer answers this version."), LogLevel.Warn));
             service.HostStateChanged += state => Ui(() => OnHostState(service, state));
             service.GuestStateChanged += state => Ui(() => OnGuestState(service, state));
@@ -49,6 +51,29 @@ namespace BloodborneLauncher
         }
 
         private void Ui(Action action) => Dispatcher.BeginInvoke(action);
+
+        private OnlineLobbyTransport? _lobby;
+
+        /// <summary>The public lobby's transport and identity (friends.md G): set together once the service's identity is loaded
+        /// (LobbyHostFeed makes its host only with both), null while the switch is off.</summary>
+        private void SyncLobby(OnlineService? service)
+        {
+            if (service?.Identity is { } identity)
+            {
+                if (_lobby != null && LobbyService.Transport == _lobby && LobbyService.Identity == identity) return;
+                _lobby?.Dispose();
+                _lobby = new OnlineLobbyTransport(service);
+                LobbyService.Identity = identity;
+                LobbyService.Transport = _lobby;
+                _lobby.Start();
+            }
+            else if (service == null)
+            {
+                if (_lobby != null && LobbyService.Transport == _lobby) { LobbyService.Transport = null; LobbyService.Identity = null; }
+                _lobby?.Dispose();
+                _lobby = null;
+            }
+        }
 
         private void OnIdentityLoaded(IdentityLoad how)
         {

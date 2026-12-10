@@ -28,6 +28,12 @@ if (args.Length == 2 && args[0] == "--online-e2e")
     Environment.Exit(await OnlineE2E.Run(args[1]));
     return;
 }
+// --friends-e2e <http://127.0.0.1:port>: friends (step 5) and the public lobby end to end against a local Worker, no game.
+if (args.Length == 2 && args[0] == "--friends-e2e")
+{
+    Environment.Exit(FriendsE2E.Run(args[1]));
+    return;
+}
 // --online-watch <http://127.0.0.1:port> host|join <user> <config> <code file> <seconds>: the online service beside a headless
 // game (tools/smoke-coop.py rows with "online": true).
 if (args.Length == 7 && args[0] == "--online-watch")

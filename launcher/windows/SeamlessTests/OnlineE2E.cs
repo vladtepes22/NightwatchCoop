@@ -35,7 +35,7 @@ internal static class OnlineE2E
     }
 
     /// <summary>The fake game of one launcher: its user folder and the status it writes every second.</summary>
-    private sealed class FakeGame
+    internal sealed class FakeGame
     {
         public readonly string UserDir;
         public volatile string Role = "off", State = "off", GuestCode = "", Network = "";
@@ -73,7 +73,7 @@ internal static class OnlineE2E
         }
     }
 
-    private static OnlineService Launcher(Uri server, string root, string name)
+    internal static OnlineService Launcher(Uri server, string root, string name)
     {
         var config = Path.Combine(root, name, "config");
         Directory.CreateDirectory(config);
