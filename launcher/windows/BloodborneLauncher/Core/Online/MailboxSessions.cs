@@ -218,7 +218,7 @@ public sealed class MailboxHost : IAsyncDisposable
 public enum GuestJoinState { WaitingForHost, Sent, InParty, HostChanged, WrongHost, Stopped }
 
 /// <summary>Piece A + B, guest side: from the moment the game joins with an Internet party code. Fetches the mailbox every
-/// 2 s while the link is not up (the hello, and relay candidates for this join's tag); checks the hello (a friend's or lobby
+/// 2 s while the game is joining (every 15 s after 10 minutes without getting in) (the hello, and relay candidates for this join's tag); checks the hello (a friend's or lobby
 /// row's expected key, else the pin of this code: the first hello is trusted, a later other identity is reported and nothing
 /// is sent until <see cref="TrustHost"/>); seals the game's guest code with a per-join key J to the hello's session key and
 /// posts it with one stable slot, again every 20 s and whenever the game's code changes. Relay candidates go to the game
@@ -227,6 +227,10 @@ public enum GuestJoinState { WaitingForHost, Sent, InParty, HostChanged, WrongHo
 public sealed class MailboxGuest : IAsyncDisposable
 {
     public static TimeSpan FetchEvery { get; set; } = TimeSpan.FromSeconds(2);
+    /// <summary>After this long without getting in, the fetch slows to <see cref="SlowFetchEvery"/> (a host that is gone
+    /// must not cost 30 requests a minute for hours).</summary>
+    public static TimeSpan SlowAfter { get; set; } = TimeSpan.FromMinutes(10);
+    public static TimeSpan SlowFetchEvery { get; set; } = TimeSpan.FromSeconds(15);
 
     private readonly OnlineClient _client;
     private readonly MailboxKeys _box;
@@ -306,6 +310,7 @@ public sealed class MailboxGuest : IAsyncDisposable
     private async Task LoopAsync()
     {
         var fetchAt = DateTime.MinValue;
+        DateTime? joiningSince = null;
         while (!_stop.IsCancellationRequested)
         {
             try { await Task.Delay(250, _stop.Token).ConfigureAwait(false); }
@@ -326,7 +331,11 @@ public sealed class MailboxGuest : IAsyncDisposable
                         SetState(GuestJoinState.WaitingForHost);
                     }
                 }
-                if (!member && DateTime.UtcNow - fetchAt >= FetchEvery)
+                // fetch only while the game is trying to join (not before its status exists, not after an error)
+                var joining = PartyStates.Joining(status?.role, status?.state);
+                joiningSince = joining ? joiningSince ?? DateTime.UtcNow : null;
+                var every = joiningSince is { } since && DateTime.UtcNow - since >= SlowAfter ? SlowFetchEvery : FetchEvery;
+                if (joining && DateTime.UtcNow - fetchAt >= every)
                 {
                     fetchAt = DateTime.UtcNow;
                     await FetchAsync().ConfigureAwait(false);
