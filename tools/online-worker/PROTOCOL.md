@@ -510,6 +510,57 @@ Verified on the pages:
   tests).
 
 Not verified (no page states it): whether WAF-blocked requests are billed; .NET `ClientWebSocket` keep-alive frame
-type under Proton; whether a pending `setTimeout` (the 10 s auth sweep) keeps an object out of hibernation in
-production (locally it does; the auth deadline is also enforced on the socket's next frame); whether production
-caps PBKDF2 iterations in WebCrypto (local workerd ran 600,000; the Worker never runs PBKDF2).
+type under Proton; how long an idle object stays in memory before it hibernates (the objects use no timers, so
+they never block hibernation; the 10 s auth deadline is enforced at the next event); whether production caps
+PBKDF2 iterations in WebCrypto (local workerd ran 600,000; the Worker never runs PBKDF2); that the Cache API works
+in production on `api.nightwatchlauncher.com` (documented for custom domains; checked here only under
+`wrangler dev`).
+
+## 9. Load test and cost
+
+`npm run dev`, then `NW_BASE=http://127.0.0.1:<port> npm run load -- 1000` (one PC, 10 Dec 2026, two runs with the same counts; Worker = requests
+the Worker answered; DO = Durable Object calls the Worker made; frames = presence frames into / out of the Hub):
+
+| Scenario | Result | Worker | DO | Frames in / out |
+|---|---|---|---|---|
+| register 1000 identities (5 per address) | 1000 x 201 | 1000 | 1000 | - |
+| friend graph: 3000 requests + 3000 accepts | 6000 x 200 | 6000 | 6000 | - |
+| 1000 presence sockets open and authenticate | 1000 ready | 1000 | 1000 | 1000 / 0 |
+| 1000 initial statuses (6 friends each) | 6000 delivered | 0 | 0 | 1000 / 6000 |
+| 1000 status changes over 60 s (~17 / s) | 6000 delivered | 0 | 0 | 1000 / 6000 |
+| 1000 `{"type":"ping"}` keep-alives | 1000 pongs | 0 | 0 | 0 / 0 (auto-response) |
+| 5000 junk requests from one address (~350-550 / s, the PC's limit) | 60 x 400, 4940 x 429 | 5000 | **0** | - |
+| 1000 valid mailbox puts from one address | 32 x 200, 968 x 429 | 1000 | 60 | - |
+| 3000 writes to one mailbox from 3000 addresses | 32 x 200, 2968 x 429 | 3000 | **3000** | - |
+| 200 sockets from one address | 8 accepted | 200 | 60 | - |
+| lobby flood: 100 identities on one address | 8 sockets, 2 rows | 100 | 60 | 16 / 0 |
+| lobby cap: 600 hosts on own addresses | 500 rows, 100 `lobby_full`; list 277 KB | 601 | 601 | 1200 / 0 |
+| lobby list read 100 times | all from the cache | 100 | **0** | - |
+| one join through a mailbox (guest polls 2 s for 30 s) | host got the guest's blob | 19 | 19 | - |
+
+The 5000 requests / s of the plan were not reachable from one PC (~350-550 / s); what matters held: rejected junk never
+reached an object, and one address could not get past 60 object calls a minute.
+
+**Monthly model, 1000 daily players** (2 launcher sessions, 2 joins, 20 status changes, 5 minutes on the Join page
+and 2 join-statistics events per player-day):
+
+| Per player-day | Worker | DO (billed) |
+|---|---|---|
+| 2 presence sockets + 2 `friends/list` | 4 | 4 |
+| ~25 frames in (auth, statuses, invites, resync answers) at 20:1 | 0 | 1.3 |
+| 2 joins (19 each, measured) + the host's mailbox socket and frames | 42 | 42 |
+| Join page: 20 lobby reads (cache misses at most) | 20 | <= 20 |
+| 2 join statistics, ~1 friend call | 3 | 3 |
+| **Total** | **~69** | **<= ~70** |
+
+x 1000 players x 30 days = ~2.1 M Worker requests (10 M included: $0) and <= ~2.1 M DO requests (1 M included,
+then $0.15 / M: <= $0.17). Duration: the objects keep no timers and use hibernatable sockets, so they are billed
+only while handling events; even a Hub awake all month is 128 MB x 2.6 M s = 324,000 GB-s, inside the 400,000
+included. SQLite: registrations, friend changes and ~60,000 statistics rows a month, far inside 50 M rows written.
+CPU: well inside the 30 M CPU-ms included. **Total: about $5.2 / month** (the $5 minimum plus cents); 5000 daily
+players would be about $6.5.
+
+What could cost more: a sustained flood. The Worker rejects it cheaply but every request is still a billed Worker
+request: 100 requests / s for a month is ~259 M requests, ~$75. A flood against one mailbox from many addresses
+also reaches the Mailbox object (~$39 more at 100 / s). Guards: the zone's WAF rate rule (blocked before the
+Worker), the billing notifications, and these counters.
