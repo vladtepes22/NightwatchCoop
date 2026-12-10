@@ -92,7 +92,11 @@ public static class PartyCommandWriter
     // ---------------------------------------------------------------- in-game questions (online features)
 
     /// <summary>The ask kinds the game knows (engine/gpu/shim/party/online_ask_rules.h ParseAskKind).</summary>
-    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable" };
+    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable", "moved" };
+
+    /// <summary>The kinds an answer in party_requests.json may carry: the asks', plus the game's own "code_wait" (a restarted
+    /// guest's wait for its code file ended without a code: it plays alone, party_runtime.cpp code_wait_alone).</summary>
+    public static readonly string[] AnswerKinds = AskKinds.Append("code_wait").ToArray();
 
     /// <summary>A request id the game accepts and echoes: 8 to 32 characters of [0-9a-f] (online_ask_rules.h ValidId).</summary>
     public static bool ValidAskId(string? id) => id is { Length: >= 8 and <= 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');

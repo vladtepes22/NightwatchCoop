@@ -62,7 +62,21 @@ void Poll() {
                             a.count = static_cast<int>(n->number);
                         const auto* inst = value.find("install");
                         a.install = inst && inst->type == json::Value::Type::Bool && inst->boolean;
-                        party::online::Enqueue(a);
+                        if (a.kind == party::online::AskKind::Moved) {
+                            // A notice, not a question: the party alert (no input; on the title too), answered at once
+                            // so the launcher can close the game cleanly after the player had time to read it.
+                            if (party::online::ValidId(a.id)) {
+                                SetAlert(party::online::MovedNoticeEnglish(a.who));
+                                party::online::Item it;
+                                it.id = a.id;
+                                it.type = "answer";
+                                it.kind = "moved";
+                                it.answer = "yes";
+                                party::online::Request(it);
+                            }
+                        } else {
+                            party::online::Enqueue(a);
+                        }
                     }
                 }
             }

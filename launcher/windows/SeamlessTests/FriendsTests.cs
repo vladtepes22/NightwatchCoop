@@ -486,6 +486,14 @@ internal static class FriendsTests
             fresh.SkipExisting();
             Check(fresh.ReadNewRequests().Count == 0, "a new game's bridge skips the old entries");
             Check(GameBridge.ParseRequests("[]"u8).Count == 0 && GameBridge.ParseRequests("{"u8).Count == 0, "malformed request files");
+            var online = GameBridge.ParseRequests(Encoding.UTF8.GetBytes(
+                "{\"v\":1,\"seq\":2,\"items\":[{\"id\":\"0123456789abcde5\",\"type\":\"answer\",\"kind\":\"code_wait\",\"answer\":\"closed\"}," +
+                "{\"id\":\"0123456789abcde6\",\"type\":\"answer\",\"kind\":\"moved\",\"answer\":\"yes\"}]}"));
+            Check(online.Count == 2 && online[0].Kind == "code_wait" && online[1].Kind == "moved", "the game's code_wait report and the moved notice's answer");
+            Check(PartyCommandWriter.SerializeAsk("0123456789abcde6", "moved", "Host").Length > 0, "the moved notice is an ask kind");
+            var refusedKind = false;
+            try { PartyCommandWriter.SerializeAsk("0123456789abcde7", "code_wait", "Host"); } catch (ArgumentException) { refusedKind = true; }
+            Check(refusedKind, "code_wait is the game's own report, never asked");
 
             // Questions go one at a time through the command slot.
             bridge.Ask("00000000000000000000000000000002", "invite", "Ashwyn");

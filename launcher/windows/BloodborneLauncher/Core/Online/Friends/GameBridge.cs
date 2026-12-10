@@ -122,7 +122,7 @@ public sealed class GameBridge
                 case "answer":
                     var kind = S(item, "kind");
                     var answer = S(item, "answer");
-                    if (PartyCommandWriter.AskKinds.Contains(kind) && answer is "yes" or "no" or "closed")
+                    if (PartyCommandWriter.AnswerKinds.Contains(kind) && answer is "yes" or "no" or "closed")
                         list.Add(new GameRequest(id, "answer", kind, answer, ""));
                     break;
             }

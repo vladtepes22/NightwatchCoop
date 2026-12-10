@@ -45,7 +45,7 @@ internal sealed class MoveActions : IMoveActions
 
     public Task<VpnOutcome> ConnectVpnAsync() => Ui(() => MainWindow.Instance!.FriendsPlayPage().ConnectVpnForMoveAsync());
 
-    public Task<bool> StartGuestAsync(string joinCode, string password, string codeFile) => Ui(async () =>
+    public Task<bool> StartGuestAsync(string joinCode, string password, IReadOnlyDictionary<string, string> env) => Ui(async () =>
     {
         if (Ws.Game.Running) return true;
         if (Ws.Settings.Str("party_mode") != "join")
@@ -54,7 +54,7 @@ internal sealed class MoveActions : IMoveActions
             Ws.SaveSoon();
         }
         SeamlessSettings.PendingJoin = (joinCode, password);
-        SeamlessSettings.PendingEnv = MoveEnv.Restart(codeFile);
+        SeamlessSettings.PendingEnv = new Dictionary<string, string>(env);
         try { await MainWindow.Instance!.PlayOrStopAsync(); }
         finally
         {
