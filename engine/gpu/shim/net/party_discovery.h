@@ -18,7 +18,7 @@
 //   listener drops it as junk): [0xfa]['M'][ver 1] id u32  label: u8 len + 1..255 of a-z 0-9 @ . _ : + - (the VPN
 //   lobby's mods label, party_vpnlobby.h valid_mods_label / mods_label: "nocturne@1.0.1" from the launcher, else
 //   "mods:" + 8 hex of the party mod hash); 9..263 bytes. A listener uses it only as a key, never as a path or address.
-//   start-up rules (Nightwatch, its own datagram after the mods label; an old listener drops it as junk): [0xfa]['R']
+//   start-up rules (its own datagram after the mods label; an old listener drops it as junk): [0xfa]['R']
 //   [ver 1] id u32  flags u8 (bit 0 Guests use lamps, 1 Guests can use Hunter's Mark, 2 Full rewards for guests,
 //   3 Party starts right away, 4 Key items for every player)  insight u8 (0 Same as the host, 1 Full bonus, 2 the game's own); 9 bytes. The rules a
 //   host compares with every guest's (party_link identity_mismatch): a guest's launcher sets them before it starts the
@@ -66,7 +66,7 @@ struct Announce {
     std::uint32_t area_id = 0;
     std::uint8_t phase = 0, ng = 255;
     std::string mods;  // 0.7.9: the mods label (above), "" = none
-    // Nightwatch: the start-up rules (above); sent only when filled
+    // the start-up rules (above); sent only when filled
     bool startup = false;
     bool st_lamps = true, st_mark = true, st_rewards = true, st_immediate = false, st_items = true;
     std::uint8_t st_insight = 0;

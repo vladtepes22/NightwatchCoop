@@ -59,6 +59,8 @@ const PartySwitch PartySwitches[] = {
     {"party_guest_altar", "BB_PARTY_GUEST_ALTAR", &Values::party_guest_altar, false},  // 0.7.9, CL-13f7d1
     {"chalice_glyphdb", "BB_CHALICE_GLYPHDB", &Values::chalice_glyphdb, false},  // visy 0.8.1, glyphdb081
     {"chalice_glyph_browser", "BB_CHALICE_GLYPH_BROWSER", &Values::chalice_glyph_browser, false},  // Nightwatch
+    {"chalice_glyphdb", "BB_CHALICE_GLYPHDB", &Values::chalice_glyphdb, false},  // 0.8.1, glyphdb081
+    {"absolution", "BB_ABSOLUTION", &Values::absolution, false},  // 0.8.3, absol083 (solo and party; read live)
     {"party_title_room_hold", "BB_PARTY_TITLE_ROOM_HOLD", &Values::party_title_room_hold, true},  // 0.7.9, gdrf079
     {"party_covenant_per_player", "BB_PARTY_COVENANT_PER_PLAYER", &Values::party_covenant_per_player, false},
     // 0.7.3: lamp travel voting (party_vote.h reads it live; the host's rule, off by default).
@@ -267,6 +269,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.party_nw_direct = i != 0;
     } else if (key == "party_quick_rejoin") {
         v.party_quick_rejoin = i != 0;
+    } else if (key == "party_cheat_watch") {
+        v.party_cheat_watch = i != 0;
     } else if (key == "party_map_marks") {
         v.party_map_marks = i != 0;
     } else if (key == "party_through_walls") {
@@ -974,7 +978,7 @@ void Load() {
         {"BB_LIVE_FPS", "live_fps"}, {"BB_MAX_DT_HZ", "max_dt_hz"}, {"BB_PARTY_INVADERS", "party_invaders"}, {"BB_PARTY_MAX_INVADERS", "party_max_invaders"},
         {"BB_AUTO_HUD", "auto_hide_hud"}, {"BB_PARTY_NAME_COLOURS", "party_name_colours"}, {"BB_PARTY_LOOK_SYNC", "party_look_sync"}, {"BB_PARTY_MAP_MARKS", "party_map_marks"},
         {"BB_PARTY_PARALLEL_FOLLOW", "party_parallel_follow"}, {"BB_PARTY_SETTLED_DROP", "party_settled_drop"}, {"BB_PARTY_LOAD_BESIDE", "party_load_beside"},
-        {"BB_PARTY_QUICK_REJOIN", "party_quick_rejoin"}, {"BB_PARTY_NW_DIRECT", "party_nw_direct"},
+        {"BB_PARTY_QUICK_REJOIN", "party_quick_rejoin"}, {"BB_PARTY_NW_DIRECT", "party_nw_direct"}, {"BB_PARTY_CHEAT_WATCH", "party_cheat_watch"},
         {"BB_PARTY_OPEN", "party_open"}, {"BB_PARTY_OPEN_ANY_LEVEL", "party_open_any_level"}, {"BB_PARTY_SPLITSCREEN", "party_splitscreen"}, {"BB_PARTY_STAY", "party_stay"}, {"BB_PARTY_MESSAGES", "party_messages"},  // visy 0.7.5 (2179ec17, 51fb67e9)
         {"BB_FSR_SHARPNESS", "sharpness"},        {"BB_JITTER", "jitter"},
         {"BB_REACTIVE", "reactive"},              {"BB_REACTIVE_SCALE", "reactive_scale"},
@@ -1179,6 +1183,7 @@ void Save() {
     put("party_quick_rejoin", flag(v.party_quick_rejoin));
     put("party_nw_direct", flag(v.party_nw_direct));
     put("party_map_marks", flag(v.party_map_marks));
+    put("party_cheat_watch", flag(v.party_cheat_watch));
     put("party_through_walls", flag(v.party_through_walls));
     put("party_stain_marker", flag(v.party_stain_marker));
     put("auto_hide_hud", flag(v.auto_hide_hud));

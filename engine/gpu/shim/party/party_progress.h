@@ -256,7 +256,18 @@ class GuestApplier {
 public:
     struct Counters {
         u64 received = 0, applied = 0, already = 0, skipped = 0, dropped_seq = 0, failed = 0, npc_cleared = 0;
+        u64 kept_own = 0;  ///< host NPC writes that would have replaced the guest's own state (savequit083)
     };
+    /// savequit083: the guest's own pool as it was before any host flag reached it (kPoolBlocks * kBlockBytes bytes;
+    /// empty = none). While set, a host NPC state (Follow mode) never replaces an NPC state machine (1000-1999,
+    /// 20 flags) the guest's own save already has a bit of, and never clears a bit the own save has set: the guest's
+    /// save keeps its own quest progress, the host's world shows its own through the overlay. Other categories are
+    /// set-only already.
+    void SetOwnBaseline(std::vector<u8> pool) { own_ = std::move(pool); }
+    bool HasOwnBaseline() const { return !own_.empty(); }
+    /// The bits set in the baseline that `cur` (a pool copy) lost, plus every NPC state machine the baseline has a bit
+    /// of and `cur` changed: the (id, value) writes that put the guest's own progress back. Pure.
+    std::vector<std::pair<u32, bool>> OwnRestores(const u8* cur, const Policy& policy) const;
     void QueueChanges(u64 epoch, const std::vector<FlagChange>& changes);
     void QueueSnapshot(const FlagSnapshot& snap);
     /// What Apply would write for `snap` under `policy`: the (id, value) pairs it hands to the
@@ -293,6 +304,8 @@ private:
     };
     std::vector<Item> items_;
     std::vector<std::pair<u32, bool>> held_; // boss flags of the map the guest stood in (mode 0)
+    std::vector<u8> own_;                    // SetOwnBaseline
+    bool OwnProtects(u32 id, bool value, SyncMode m) const;
     GuestCursor cursor_;
     Counters n_;
 };
@@ -614,6 +627,10 @@ void ApplyHostSnapshot(const FlagSnapshot& snap);
 /// Guest, the thread of the vanilla packet-0x10 apply (party_b2 K11, right after 0x13BECA0): the
 /// host's world image into the freshly built overlay, before the host-world load reads it.
 void OnVanillaSnapshotApplied();
+/// Guest main thread, after a map load in the host's world (or any later moment the host's world image must be
+/// in the overlay again): the full copy of the host's image into the overlay (NW-3f9e317: the load itself can
+/// zero the overlay after the first copy). Off: BB_PARTY_MIRROR_AFTER_LOAD=0.
+void RefreshWorldMirror(const char* why);
 /// Guest main thread: those groups OR-ed into the overlay (set-only), for a follow that drained the snapshot packet
 /// instead of applying it (party_b2 parallel follow). Returns the bits set.
 std::size_t ApplyMapZonesFromSnapshot(const u8* blob, std::size_t size);

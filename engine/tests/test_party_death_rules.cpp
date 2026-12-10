@@ -381,6 +381,18 @@ int main() {
         CHECK(!KilledAfterHp0(true, true, 169.5, 160.0, 182.2));   // that fight ended before HP 0
         CHECK(!KilledAfterHp0(true, true, 0.0, 181.4, 182.2));     // no HP 0 seen (a load since)
         CHECK(!KilledAfterHp0(true, true, 100.0, 120.0, 161.0));   // 61 s: not this death's fight
+        // NW-caceb74: the host's death taken within seconds AFTER the kill (a trade at the last blow)
+        CHECK(KilledJustBeforeDeath(true, 100.0, 109.5));
+        CHECK(!KilledJustBeforeDeath(false, 100.0, 109.5));        // no kill seen
+        CHECK(!KilledJustBeforeDeath(true, 0.0, 109.5));           // no kill time (a load since)
+        CHECK(!KilledJustBeforeDeath(true, 100.0, 99.0));          // the kill came after (KilledAfterHp0's case)
+        CHECK(!KilledJustBeforeDeath(true, 100.0, 140.0));         // 40 s: another death
+        // NW-6755437: a phase change (the bar hidden by the game) is no kill; the limbo holds for the window
+        CHECK(PhaseGapHolds(true, 0.0));                           // the bar just went (Ludwig's second-phase scene)
+        CHECK(PhaseGapHolds(true, 12.0));
+        CHECK(!PhaseGapHolds(true, 30.0));                         // no new bar in the window: the old rules
+        CHECK(!PhaseGapHolds(true, 1e9 + 5.0));                    // its last change was a defeat or a load
+        CHECK(!PhaseGapHolds(false, 1.0));                         // BB_PARTY_BOSS_PHASE_HOLD=0
         HostDeathView v;
         v.members = 1;
         v.revive_opt_in = true;

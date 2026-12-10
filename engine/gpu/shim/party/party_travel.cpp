@@ -579,13 +579,13 @@ constexpr u64 kWtsRequested = 0x08, kWtsMap = 0x0c, kWtsWarpPoint = 0x10, kWtsFo
               kWtsLastLamp = 0x1528, kWtsRespawnMode = 0x1538, kWtsRespawn = 0x153c, kWtsOwnWorld = 0x1592;
 constexpr u64 kWorldChrMan = 0x553e878; // +0x60 PlayerIns, +0x78 chr type
 
-constexpr u64 kFunnel = 0x13cde30;        // SessionWorldTransition, no arguments, returns 0/1
-constexpr u64 kLampWarp = 0x13cdf30;      // void (u32 id)
-constexpr u64 kOnReviveMagic = 0x1389d20; // Lua state: Hunter's Mark (session left at 0x1389DDD)
-constexpr u64 kBlockClear3 = 0x1385930;   // Lua state BlockClear2_3: tail jump 0x13859DF -> funnel
+constexpr u64 kFunnel = coop::sites::kTravelFunnelSessionWorldTransition.off;        // SessionWorldTransition, no arguments, returns 0/1
+constexpr u64 kLampWarp = coop::sites::kTravelLampWarp.off;      // void (u32 id)
+constexpr u64 kOnReviveMagic = coop::sites::kTravelHunterSMarkOnReviveMagic.off; // Lua state: Hunter's Mark (session left at 0x1389DDD)
+constexpr u64 kBlockClear3 = coop::sites::kSendHomeBlockClear23.off;   // Lua state BlockClear2_3: tail jump 0x13859DF -> funnel
 constexpr u64 kBlockClear3Jump = 0x13859df;
 constexpr u64 kGuestDiedCall = 0x1382663; // PartyGhostDeath_2: `call 0x13CDE30` (e8 c8 b7 04 00)
-constexpr u64 kMarkTailJump = 0x1389f20;  // OnReviveMagic_1: `jmp 0x13CDE30` (e9 0b 3f 04 00)
+constexpr u64 kMarkTailJump = coop::sites::kGuestHunterSMarkRedirectOnReviveMagic1.off;  // OnReviveMagic_1: `jmp 0x13CDE30` (e9 0b 3f 04 00)
 constexpr u64 kMarkItemCall = 0x18ffa1d;  // `call 0x1317550` (Hunter's Mark item); its tail jump reaches the funnel
 constexpr u64 kWarpNextStage = 0x132e010; // (ctx unused, area, block, region, u8 index, warp point)
 constexpr u64 kWarpBonfire = 0x132e050;   // (ctx unused, id)
@@ -1316,26 +1316,20 @@ void InstallTravelPatches() {
     }
     // push rbp; mov rbp, rsp; push r15, r14, r13, r12, rbx; push rax (14 bytes; next is the
     // rip-relative load of the WorldTransitionState slot).
-    const bool funnel = ReplacePrologue(
-        kFunnel, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x50},
-        reinterpret_cast<const void*>(&FunnelHook), &g_funnel_orig, "travel funnel (SessionWorldTransition)");
+    const bool funnel = ReplacePrologue(coop::sites::kTravelFunnelSessionWorldTransition, reinterpret_cast<const void*>(&FunnelHook), &g_funnel_orig);
     // push rbp; mov rbp, rsp; push r15, r14, rbx; sub rsp, 0x38 (13 bytes; then mov ebx, edi).
-    ReplacePrologue(kLampWarp, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x38},
-                    reinterpret_cast<const void*>(&LampWarpHook), &g_lamp_warp_orig, "travel lamp warp (0x13CDF30)");
+    ReplacePrologue(coop::sites::kTravelLampWarp, reinterpret_cast<const void*>(&LampWarpHook), &g_lamp_warp_orig);
     // push rbp; mov rbp, rsp; push r15, r14, r13, r12, rbx; push rax (14 bytes; then mov rbx, rsi).
-    HookPrologue(kOnReviveMagic, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x50},
-                 &ReviveMagicEntry, "travel Hunter's Mark (OnReviveMagic)");
+    HookPrologue(coop::sites::kTravelHunterSMarkOnReviveMagic, &ReviveMagicEntry);
     // Guest send-home sites: `call 0x13CDE30` right after the forced-placement selector.
     if (funnel) {
-        HookCallSite(0x138a51c, kFunnel, reinterpret_cast<const void*>(&SendHomeHook), "send-home OnLeave_Limit");
-        HookCallSite(0x1381a93, kFunnel, reinterpret_cast<const void*>(&SendHomeHook), "send-home HostDead_1");
-        HookCallSite(0x13856f4, kFunnel, reinterpret_cast<const void*>(&SendHomeHook), "send-home BlockClear2_1");
+        HookCallSite(coop::sites::kSendHomeOnLeaveLimit, reinterpret_cast<const void*>(&SendHomeHook));
+        HookCallSite(coop::sites::kSendHomeHostDead1, reinterpret_cast<const void*>(&SendHomeHook));
+        HookCallSite(coop::sites::kSendHomeBlockClear21, reinterpret_cast<const void*>(&SendHomeHook));
         // BlockClear2_3: push rbp; mov rbp, rsp; push rbx; push rax (6 bytes), and its funnel tail
         // jump; FunnelHook is what sees that call.
         if (JumpsTo(kBlockClear3Jump, kFunnel)) {
-            ReplacePrologue(kBlockClear3, {0x55, 0x48, 0x89, 0xe5, 0x53, 0x50},
-                            reinterpret_cast<const void*>(&BlockClear3Hook), &g_block_clear3_orig,
-                            "send-home BlockClear2_3");
+            ReplacePrologue(coop::sites::kSendHomeBlockClear23, reinterpret_cast<const void*>(&BlockClear3Hook), &g_block_clear3_orig);
         } else {
             Log("send-home BlockClear2_3: +0x%llx is not a jmp to the funnel; not installed", ull(kBlockClear3Jump));
         }
@@ -1345,8 +1339,7 @@ void InstallTravelPatches() {
         } else {
             Log("guest death redirect: PartyGhostDeath_2 call +0x%llx seen by the funnel hook", ull(kGuestDiedCall));
         }
-        HookTailJump(kMarkTailJump, kFunnel, reinterpret_cast<const void*>(&MarkTailHook),
-                     "guest Hunter's Mark redirect (OnReviveMagic_1)");
+        HookTailJump(coop::sites::kGuestHunterSMarkRedirectOnReviveMagic1, reinterpret_cast<const void*>(&MarkTailHook));
     } else {
         Log("no funnel hook: the host cannot report travel and send-home retargets are off");
     }

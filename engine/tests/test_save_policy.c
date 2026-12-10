@@ -233,7 +233,7 @@ int main(void) {
     }
 
     /* Older days: besides the newest 3, the last backup of each of the 14 newest days is kept
-     * (20 old days with two backups each, plus today's). */
+     * (20 old days with two backups each, plus today's). Rotation idea from Nightwatch. */
     {
         remove_tree(base);
         for (int day=1;day<=20;++day)

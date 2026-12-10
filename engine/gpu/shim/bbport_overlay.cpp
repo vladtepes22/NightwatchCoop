@@ -1073,9 +1073,9 @@ void EffectsSection() {
         }
         Hint(BbSettings::MenuText(
             "Big compressed textures are loaded without their largest mip levels: less video memory, "
-            "softer surfaces up close. Auto: half on cards with 3 GB or less.",
+            "softer surfaces up close. Auto: half on cards with 4 GB or less.",
             "Большие сжатые текстуры загружаются без самых крупных мип-уровней: меньше видеопамяти, "
-            "вблизи поверхности мягче. Авто: половина на картах до 3 ГБ."));
+            "вблизи поверхности мягче. Авто: половина на картах до 4 ГБ."));
     }
     // Lantern 4889a8a8b (engine/graphics.cpp): the game's own shadow map sizes, after a restart.
     const auto shadow_pick = [](const char* english, const char* russian, std::atomic<int>& value,

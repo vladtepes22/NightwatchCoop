@@ -87,6 +87,14 @@ struct StoryIntent {
 };
 std::string DescribeStory(const StoryIntent& s);
 
+/// The host's event id of the later-Snatcher-grab waking scene offer (NoteHostGaolScene): nothing plays on the host.
+constexpr std::uint32_t kStoryOfferEvent = 9422;
+/// A mode 0 cutscene intent that is only an OFFER (the host plays nothing: 0.8.1's later grab of the Gaol). Every other mode 0
+/// scene is a real play on the host and mirrors live (NW-255f09d). `all`: the 0.8.1 rule (any mode 0).
+constexpr bool IsStoryOffer(const StoryIntent& s, bool all = false) {
+    return s.kind == StoryKind::Cutscene && s.mode == 0 && (all || s.event_id == kStoryOfferEvent);
+}
+
 // ---- PartyLink EVENT "story" payload ----
 constexpr const char* kStoryEventName = "story";
 json::Value StoryToJson(const StoryIntent& s);

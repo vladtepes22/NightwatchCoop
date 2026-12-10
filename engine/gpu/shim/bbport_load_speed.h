@@ -8,4 +8,8 @@
 namespace BbLoadSpeed {
 /// bbgpu_patch_image, after coop::HooksInit: reads the switches and installs the hooks.
 void Install();
+/// One line on the resource post-processor threads for the loading screen watchdog (bbport_load_trace.cpp): their
+/// count and, per thread, the open decompress units, the queued decrypt / decompress chunks and the accepting flag.
+/// Empty when the resource manager is not up. Reads the game's memory without locks (a diagnostic).
+void DescribeWorkers(char* out, unsigned long size);
 } // namespace BbLoadSpeed

@@ -121,8 +121,7 @@ bool SixpActive() {
 
 void SixpInit() {
     if (const char* pr = std::getenv("BB_PARTY_SIX_PROBE"); pr && pr[0] == '1' && bb_party_enabled() && Image()) {
-        if (!HookValueFilter(0x1bf993e, {0x4c, 0x63, 0xb4, 0x88, 0xc8, 0x15, 0x00, 0x00}, {0x48, 0x89, 0xc7, 0x4c, 0x89, 0xf6},
-                             &MenuIdFilter, 0x1bf9946, "6p probe menu event id")) {
+        if (!HookValueFilter(coop::sites::k6pProbeMenuEventId, &MenuIdFilter)) {
             Log("menu id probe not installed");
         }
     }
@@ -149,21 +148,18 @@ void SixpInit() {
     }
     if (stage >= 2) {  // the hook first: its prologue is compared by ReplacePrologue, nothing is written when it differs
         void* original = nullptr;
-        if (!ReplacePrologue(0x14e4e80, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                             reinterpret_cast<const void*>(&GdmInitHook), &original, "6p GameDataMan init (5th row)")) {
+        if (!ReplacePrologue(coop::sites::k6pGameDataManInit5thRow, reinterpret_cast<const void*>(&GdmInitHook), &original)) {
             Log("the GameDataMan init differs from 1.09: the 6-seat set is off");
             return;
         }
         g_gdm_original = reinterpret_cast<GdmInit>(original);
     }
     if (stage >= 3) {
-        const std::initializer_list<std::uint8_t> p13 = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53};
         void* o1 = nullptr;
         void* o2 = nullptr;
-        if (!ReplacePrologue(0x15ba630, p13, reinterpret_cast<const void*>(&PresCtorHook), &o1, "6p presentation ctor (slot 5, tracked handles)") ||
-            !ReplacePrologue(0x15bc080, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53},
-                             reinterpret_cast<const void*>(&PresReleaseHook), &o2, "6p presentation release (slot 5 -> 4)") ||
-            !HookCallSite(0x1942312, 0x15bcfc0, reinterpret_cast<const void*>(&PresResetHook), "6p presentation reset (slot 5, tracked handles)")) {
+        if (!ReplacePrologue(coop::sites::k6pPresentationCtorSlot5TrackedHandles, reinterpret_cast<const void*>(&PresCtorHook), &o1) ||
+            !ReplacePrologue(coop::sites::k6pPresentationReleaseSlot54, reinterpret_cast<const void*>(&PresReleaseHook), &o2) ||
+            !HookCallSite(coop::sites::k6pPresentationResetSlot5TrackedHandles, reinterpret_cast<const void*>(&PresResetHook))) {
             Log("a presentation hook differs from 1.09: the 6-seat set is off");
             return;
         }

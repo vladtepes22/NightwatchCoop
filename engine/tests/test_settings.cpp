@@ -625,6 +625,20 @@ int main() {
     assert(s.chalice_glyphdb);
     assert(bb_test_setenv("BB_CHALICE_GLYPHDB", "") == 0);
     s.chalice_glyphdb = true;
+    // 0.8.3 (absol083): Absolution: OFF by default, ini key + variable
+    assert(bb_test_setenv("BB_ABSOLUTION", "") == 0);
+    BbSettings::Load();
+    assert(!s.absolution);
+    s.absolution = true;
+    BbSettings::Save();
+    assert(Read(path).find("absolution=1\n") != std::string::npos);
+    BbSettings::Load();
+    assert(s.absolution);
+    assert(bb_test_setenv("BB_ABSOLUTION", "0") == 0);
+    BbSettings::Load();
+    assert(!s.absolution);
+    assert(bb_test_setenv("BB_ABSOLUTION", "") == 0);
+    s.absolution = false;
     // visy 0.8.1 loading speed-ups: fast_fades and load_workers ON by default, saved and read back
     assert(s.fast_fades && s.load_workers);
     s.fast_fades = false;

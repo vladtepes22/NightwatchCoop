@@ -331,8 +331,8 @@ std::int64_t NowMs() {
 }
 
 // ---- offsets (ours) ----
-constexpr u64 kTalkLine = 0x2049170;      // (state, voiceId)
-constexpr u64 kTalkCommand = 0x203FFD0;   // (env, call)
+constexpr u64 kTalkLine = sites::kNpcTalkLine.off;  // (state, voiceId)
+constexpr u64 kTalkCommand = sites::kNpcTalkCommand.off;  // (env, call)
 constexpr u64 kSoundPlay = 0x27D3A80;     // (handle out, name, pos16, -1, 0, 1, 0)
 constexpr u64 kSoundPoll = 0x27E2C50;     // (handle)
 constexpr u64 kSoundStart = 0x27E2380;    // (handle)
@@ -831,16 +831,12 @@ void Init() {
     g_installed = true;
     g_cmd_trace = std::getenv("BB_PARTY_NPC_TALK_TRACE") && std::getenv("BB_PARTY_NPC_TALK_TRACE")[0] == '1';
     // push rbp; mov rbp, rsp; push r15, r14, r12, rbx; sub rsp, 0x170 (18 bytes; then mov r14d, esi).
-    const bool line = HookPrologue(kTalkLine, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48,
-                                               0x81, 0xec, 0x70, 0x01, 0x00, 0x00},
-                                   &LineEntry, "NPC talk line (observer)");
+    const bool line = HookPrologue(sites::kNpcTalkLine, &LineEntry);
     // push rbp; mov rbp, rsp; push r15..r12, rbx; sub rsp, 0x3c8 (20 bytes; then mov rbx, rsi).
     // Lamp travel (on by default) replaces this switch's prologue first; then the tracker rides on
     // its hook (issue #4: it could not hook the switch itself and never ran).
     const bool shared = lamptravel::AddTalkCommandObserver(&CommandEntry);
-    const bool cmd = shared || HookPrologue(kTalkCommand, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55,
-                                                           0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xc8, 0x03, 0x00, 0x00},
-                                            &CommandEntry, "talk command switch (observer)");
+    const bool cmd = shared || HookPrologue(sites::kNpcTalkCommand, &CommandEntry);
     Log("shared NPC dialogue: talk line observer %s, talk menu observer %s%s; %s, %s", line ? "on" : "NOT installed",
         cmd ? "on" : "NOT installed", shared ? " (through lamp travel's hook)" : "", Enabled() ? "on" : "off",
         DescribeRange(Range()).c_str());

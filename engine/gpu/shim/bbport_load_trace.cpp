@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "bbport_load_policy.h"
+#include "bbport_load_speed.h"
 #include "bbport_toggles.h"
 #include "party/coop_hooks.h"
 #include "party/game_state.h"
@@ -26,6 +28,7 @@
 
 extern "C" int runtime_win_thread_name(std::uint32_t thread_id, char* out, std::size_t size);
 extern "C" void runtime_win_set_thread_name(const char* name);
+extern "C" std::size_t runtime_file_recent_opens(char (*paths)[120], std::uint64_t* age_ms, std::size_t max);
 extern "C" void runtime_file_io_stats(std::uint64_t* opens, std::uint64_t* reads, std::uint64_t* bytes,
                                       std::uint64_t* read_ns);
 namespace Vulkan {
@@ -385,7 +388,10 @@ int FilesPending(u64 block) {
 /// it changes (at most every 100 ms).
 void ProbeSubGates(u64 now);
 
+std::mutex g_probe_mu;  // ProbeWorld runs from the MoveMapStep update (BB_LOAD_PROFILE) and from the screen watchdog
+
 void ProbeWorld(u64 now) {
+    std::lock_guard<std::mutex> probe_lock(g_probe_mu);
     u64 fa = 0, wr = 0;
     if (!coop::SafeGet(coop::Guest(kFieldAreaPtr), &fa) || !fa || !coop::SafeGet(fa + 8, &wr) || !wr) return;
     u32 n = 0;
@@ -704,6 +710,159 @@ void ScreenPoller() {
                         double(c.upload - at_up.upload) / 1e6, double(c.cpu_100ns - at_up.cpu_100ns) / 1e7);
             PrintLoadThreads(threads_up, ThreadCpu(), wall);
             std::fflush(stdout);
+        }
+    }
+}
+
+// ---- the loading screen watchdog (BB_LOAD_TRACE; launcher "Loading log") ---------------------------------------
+// The MoveMapStep stall guard above only sees a load whose MoveMapStep object exists and whose update runs. A load
+// that stops earlier (the InGameStep before it, the resource pipeline) never reaches it. This watchdog looks only at
+// the loading screen: up for BB_LOAD_WATCH_S seconds (default 40) with no drop, it prints what a hung load needs to
+// be named, three times at most (40 s, then 2 and 4 minutes later): the steps the trace saw last, the NowLoading
+// state, the file IO and the threads' CPU since the screen came up, the resource post-processors' queues, every
+// world block / area / map part / collision state (the BB_LOAD_PROFILE probes, forced) and the newest game files
+// opened (a path opened again and again with no reads is a retry loop on one file).
+void ReportScreenStall(double up_s, const Counters& at_up, const std::unordered_map<u32, u64>& threads_up, int dump_no) {
+    const Counters now = Snapshot();
+    int nl_state = -1, nl_style = -1;
+    float nl_timer = 0;
+    u64 nl = 0;
+    if (coop::SafeGet(coop::Guest(kNowLoadingPtr), &nl) && nl) {
+        coop::SafeGet(nl + kNlState, &nl_state);
+        coop::SafeGet(nl + kNlStyle, &nl_style);
+        coop::SafeGet(nl + kNlTimer, &nl_timer);
+    }
+    int move_step = -1, ingame = -1;
+    double step_age = 0;
+    u64 move_obj = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_lock);
+        move_step = g_move_step;
+        ingame = g_ingame_step;
+        move_obj = g_move_obj;
+        step_age = g_step_since_ns ? Ms(g_step_since_ns, NowNs()) / 1e3 : -1.0;
+    }
+    float hold = 0, others = 0;
+    u32 map = 0;
+    if (move_obj && move_step >= 0) {
+        coop::SafeGet(move_obj + kHold, &hold);
+        coop::SafeGet(move_obj + kOthers, &others);
+        coop::SafeGet(move_obj + kStepMap, &map);
+    }
+    std::printf("Load trace: STALL #%d: the loading screen has been up for %.0f s: InGameStep last step %d, MoveMapStep %s%d "
+                "(for %.0f s; map 0x%08x, hold %.2f s, others-gate %.2f s), NowLoading state %d style %d timer %.2f; since the "
+                "screen came up: %llu frames, io %llu opens %llu reads %.1f MB, cpu %.2f s, %llu images\n",
+                dump_no, up_s, ingame, move_step < 0 ? "none seen, " : "", move_step, step_age, map, double(hold), double(others),
+                nl_state, nl_style, double(nl_timer), ull(now.frames - at_up.frames), ull(now.opens - at_up.opens),
+                ull(now.reads - at_up.reads), double(now.bytes - at_up.bytes) / 1e6, double(now.cpu_100ns - at_up.cpu_100ns) / 1e7,
+                ull(now.images - at_up.images));
+    // threads: the busiest by name and every resource thread, CPU since the screen came up
+    {
+        const auto cpu = ThreadCpu();
+        std::vector<std::pair<u64, u32>> busy;
+        for (const auto& [tid, t] : cpu) {
+            const auto it = threads_up.find(tid);
+            busy.emplace_back(t - (it == threads_up.end() ? 0 : it->second), tid);
+        }
+        std::sort(busy.begin(), busy.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::string line;
+        char b[96];
+        int n = 0, res_busy = 0, res_all = 0;
+        for (const auto& [d, tid] : busy) {
+            const char* nm = ThreadName(tid);
+            const bool core = std::strncmp(nm, "Core.Res", 8) == 0;
+            res_all += core;
+            res_busy += core && d > 0;
+            if (n < 6 || (core && n < 14)) {
+                std::snprintf(b, sizeof b, "%s%s %u %.0f ms", n ? ", " : "", nm, unsigned(tid), double(d) / 1e4);
+                line += b;
+                ++n;
+            }
+        }
+        std::printf("Load trace: STALL #%d: threads (cpu since the screen came up): %s; resource threads %d, busy %d, of %zu threads\n",
+                    dump_no, line.c_str(), res_all, res_busy, cpu.size());
+    }
+    char workers[640];
+    BbLoadSpeed::DescribeWorkers(workers, sizeof workers);
+    if (workers[0]) std::printf("Load trace: STALL #%d: %s\n", dump_no, workers);
+    // the newest game files opened
+    {
+        static char paths[256][120];
+        static u64 ages[256];
+        const std::size_t n = runtime_file_recent_opens(paths, ages, 256);
+        std::unordered_map<std::string, int> count;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (ages[i] <= 15000) ++count[paths[i]];
+        }
+        std::vector<std::pair<int, std::string>> rep;
+        for (const auto& [path, c] : count) {
+            if (c >= 3) rep.emplace_back(c, path);
+        }
+        std::sort(rep.begin(), rep.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::string line;
+        char b[160];
+        for (std::size_t i = 0; i < rep.size() && i < 6; ++i) {
+            std::snprintf(b, sizeof b, "%s%dx %s", i ? ", " : "", rep[i].first, rep[i].second.c_str());
+            line += b;
+        }
+        std::printf("Load trace: STALL #%d: files opened again and again in the last 15 s: %s\n", dump_no,
+                    line.empty() ? "none" : line.c_str());
+        line.clear();
+        for (std::size_t i = 0; i < n && i < 8; ++i) {
+            std::snprintf(b, sizeof b, "%s%s (%llu ms ago)", i ? ", " : "", paths[i], ull(ages[i]));
+            line += b;
+        }
+        std::printf("Load trace: STALL #%d: the newest opens: %s\n", dump_no, line.empty() ? "none" : line.c_str());
+    }
+    // the world: every block / area / map part / object / chr / collision state now (the profile's probes, forced)
+    {
+        std::printf("Load trace: STALL #%d: world state now (the lines below are states, not changes):\n", dump_no);
+        {
+            std::lock_guard<std::mutex> lk(g_probe_mu);
+            g_blocks.clear();
+            g_areas.clear();
+            g_coll_last.clear();
+            g_coll_at = 0;
+            g_mapins.clear();
+            g_objs.clear();
+            g_chr_last[0] = g_chr_last[1] = g_chr_last[2] = -1;
+        }
+        ProbeWorld(NowNs());
+    }
+    std::fflush(stdout);
+}
+
+void ScreenWatchdog() {
+    runtime_win_set_thread_name("bb:LoadWatch");
+    const double limit_s = bbport::loadpolicy::ParseWatchLimit(std::getenv("BB_LOAD_WATCH_S"));
+    bool up = false;
+    u64 up_ns = 0;
+    Counters at_up;
+    std::unordered_map<u32, u64> threads_up;
+    int dumps = 0;
+    for (;;) {
+        Sleep(250);
+        u8 requested = 0;
+        u64 helper = 0;
+        u8 f50 = 0, f51 = 0;
+        coop::SafeGet(coop::Guest(kNowLoadingRequested), &requested);
+        if (coop::SafeGet(coop::Guest(kNowLoadingHelper), &helper) && helper) {
+            coop::SafeGet(helper + 0x50, &f50);
+            coop::SafeGet(helper + 0x51, &f51);
+        }
+        const bool loading = requested && !(f50 || f51);
+        const u64 now = NowNs();
+        if (loading && !up) {
+            up = true;
+            up_ns = now;
+            at_up = Snapshot();
+            threads_up = ThreadCpu();
+            dumps = 0;
+        } else if (!loading && up) {
+            up = false;
+        }
+        if (up && dumps < 3 && Ms(up_ns, now) / 1e3 >= bbport::loadpolicy::WatchDumpAt(limit_s, dumps + 1)) {
+            ReportScreenStall(Ms(up_ns, now) / 1e3, at_up, threads_up, ++dumps);
         }
     }
 }
@@ -1035,6 +1194,7 @@ void Install() {
 #ifdef _WIN32
     if (a && g_threads && (!g_profile || g_profile_samples)) std::thread(SamplerMain).detach();
     if (a && g_profile) std::thread(ScreenPoller).detach();
+    if (a) std::thread(ScreenWatchdog).detach();
 #endif
     std::printf("Load trace: %s (%s): MoveMapStep update %s, InGameStep 2/4/6/8 %d%d%d%d%s%s%s\n",
                 a ? "on" : "OFF (the MoveMapStep update's prologue differs)", g_profile ? "BB_LOAD_PROFILE" : "BB_LOAD_TRACE",

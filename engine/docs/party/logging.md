@@ -116,3 +116,19 @@ IPv6 addresses become `<ip-N>` / `<lan-ip-N>` / `<ip6-N>` (the same address keep
 every file; loopback and 0.0.0.0 stay); `C:\Users\<name>` becomes `C:\Users\<user>`; e-mail
 addresses. Never included: saves (`user\`), `eboot.bin` and game files, shader / pipeline caches.
 Logs over 40 MB keep their last 40 MB.
+
+## Sending a report (opt-in)
+
+There is no default address and nothing is sent on its own. Put `"report_upload_url": "https://..."` in
+`launcher_settings.json`; after a support bundle is written the launcher asks "Send the report?" each time. Only https
+(or this machine). The question shows the address and says what is in the bundle: the logs still hold the names of the players in
+your parties and your character names, and `info.txt` your hardware and Windows version; passwords, party codes, IP addresses
+and your Windows user name are removed, saves and game files are never in it. There is no menu entry for the address: it is an
+advanced option for a team that runs its own receiver.
+
+`scripts/report_receiver.py` is a small receiver to run behind an https web server. Behind a proxy every request comes
+from the proxy, so start it with `--trusted-proxy 127.0.0.1` (repeatable) to count the limit of 20 reports an hour under
+the address the proxy put last in `X-Forwarded-For`; without the option that header is ignored. A stored report is an
+untrusted zip: the receiver checks that it is a readable zip with at most 2000 entries, 500 MB declared unpacked size,
+no absolute or `..` names and no encrypted entries, and never unpacks it. Unpack it in a fresh folder with a tool that
+refuses unsafe names and do not trust the declared sizes.

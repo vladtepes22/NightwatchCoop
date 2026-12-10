@@ -45,7 +45,7 @@ using i32 = std::int32_t;
 namespace cp = BbCompileProgress;
 
 constexpr u64 kLampWarp = 0x13cdf30;      // void (u32 ReturnPointParam id): lamp / headstone warp
-constexpr u64 kFlipperUpdate = 0x2034770; // main-thread tick (as party_director / lamp travel)
+constexpr u64 kFlipperUpdate = coop::sites::kWorldWarperMainThreadTick.off; // main-thread tick (as party_director / lamp travel)
 constexpr u64 kForceDead = 0x13320c0;     // Lua ForceDead(ctx unused, entity id)
 constexpr u64 kChrDeath = 0x18bf9a0;      // the death path on a chr (what ForceDead calls)
 constexpr u32 kPadCross = 0x4000;
@@ -1348,10 +1348,7 @@ void Install(unsigned char* image, std::uint64_t size) {
         break;
     }
     if (!lamptravel::OwnsTick()) {
-        HookPrologue(kFlipperUpdate,
-                     {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec,
-                      0x38},
-                     &OwnTickEntry, "world warper main-thread tick");
+        HookPrologue(coop::sites::kWorldWarperMainThreadTick, &OwnTickEntry);
     }
     g.on = true;
     g_active = true;

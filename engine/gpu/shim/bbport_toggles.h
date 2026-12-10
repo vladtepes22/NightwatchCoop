@@ -114,6 +114,8 @@ inline std::atomic<unsigned long> drawrec_tid{0}; ///< and of the draw pipe's re
 inline std::atomic<unsigned long> recorder_tid{0}; ///< and of the first Vulkan recorder thread (bb:VkRecorder)
 inline std::atomic<unsigned long> copy_tid{0}; ///< and of the first guest copy thread (bb:Copy0)
 inline std::atomic<std::uint64_t> draws{0}, dispatches{0}, submissions{0}, flips{0};
+/// Draws not recorded: nothing to draw into, no effect (BB_SKIP_EMPTY_DRAWS).
+inline std::atomic<std::uint64_t> empty_draws{0};
 /// Frames the GPU command thread has started (display pass), for per-frame diagnostics.
 inline std::atomic<std::uint64_t> gpu_frames{0};
 inline std::atomic<std::uint64_t> t_resident{0}, t_protect{0}, t_image_create{0}, t_refresh{0},
@@ -161,6 +163,10 @@ inline std::atomic<std::uint64_t> vram_idle_bytes{0}, vram_unmapped_bytes{0}, vr
 /// (QueuePromotions), and "left" the blocks demoted when idle or evacuated (ProcessDemotions).
 inline std::atomic<std::uint64_t> vram_evicted_bytes{0}, vram_restored_bytes{0};
 inline std::atomic<std::uint64_t> residency_chunk_count{0}, evacuations{0}, evac_kept_gpu{0}, evac_kept_other{0};
+/// vram083: images made when the budget was full: after unused textures were freed / past the budget
+/// (the driver may keep them in system memory); MiB freed for them.
+inline std::atomic<std::uint64_t> vram_img_reclaimed{0}, vram_img_over{0}, vram_img_reclaimed_mib{0};
+/// Images the collector passed over (GPU-written, not evictable without memory pressure).
 inline std::atomic<std::uint64_t> gc_kept_images{0};
 /// The collector's work since the start (BB_FRAME_LOG: per frame): bytes of the images it freed,
 /// GPU-written images it wrote back (a GPU wait each), wall time it took (ns), its last level

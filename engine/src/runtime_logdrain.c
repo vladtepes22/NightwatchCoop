@@ -47,6 +47,7 @@ static int ini_log_async(void) { return ini_flag("BB_LOG_ASYNC", "log_async", 1)
  * needs the real addresses). A console is not drained, so a run from a console prints them as they are. */
 static int mask_ips_on;
 #define CARRY_MAX (32u << 10)
+#define TAIL_WAIT_MS 30
 static char carry[CARRY_MAX];
 static size_t carry_len;
 static char work[sizeof carry + 64 * 1024];
@@ -106,7 +107,13 @@ static DWORD WINAPI drain_thread(LPVOID arg) {
                 DWORD w = 0;
                 if (len > 0) WriteFile(real_out, msg, (DWORD)len, &w, NULL);
             }
-            if (carry_len) emit("", 0, 1, &dead); /* a last line without its newline */
+            /* A last line without its newline goes out once no more bytes came for TAIL_WAIT_MS: a line printed in
+             * pieces could otherwise be masked in halves ("10." then "8.0.2"), and its address would go out whole.
+             * Until then the drain is not idle, so runtime_logdrain_flush waits for it. */
+            if (carry_len) {
+                if (now_ms() - last_data < TAIL_WAIT_MS) { Sleep(2); continue; }
+                emit("", 0, 1, &dead);
+            }
             InterlockedExchange(&idle, 1);
             Sleep(now_ms() - last_data >= 100 ? 10 : 2);
             continue;

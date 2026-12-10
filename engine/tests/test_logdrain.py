@@ -31,9 +31,11 @@ class LogDrainTests(unittest.TestCase):
     N = 20000  # about 2 MiB, under the drain pipe, over the 4 KiB OS pipe
 
     def test_printing_does_not_wait_for_the_reader(self):
-        code, data, ms = run(self.N, 3, True)
+        # A blocked writer would wait out the whole stall; a loaded PC (games, builds) only slows the printing
+        # itself (2.9 s for these 2 MiB seen at 100 % CPU), so the limit sits well under the stall, not at 2 s.
+        code, data, ms = run(self.N, 7, True)
         self.assertEqual(code, 0)
-        self.assertLess(ms, 2000)
+        self.assertLess(ms, 5500)
         self.assertEqual(data.count(b'\n'), self.N)
         self.assertTrue(data.startswith(b'line 000000 '))
         self.assertIn(b'line %06d ' % (self.N - 1), data)

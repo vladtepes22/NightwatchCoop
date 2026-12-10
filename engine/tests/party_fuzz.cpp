@@ -37,6 +37,11 @@
 //   party-security-test.exe                                                (regressions + a short run)
 // Built with -fsanitize=undefined -fsanitize-undefined-trap-on-error -D_GLIBCXX_ASSERTIONS as
 // party-fuzz-ubsan (MinGW GCC has no ASan): UB and container bounds become a trap.
+//
+// With clang, -DBB_PARTY_LIBFUZZER=ON adds one coverage-guided libFuzzer binary per target,
+// party-lf-<target>, with AddressSanitizer and UBSan (docs/party/fuzzing.md). linkhost and
+// linkguest drive real sockets and threads and stay here. A crashing input belongs in
+// tests/fuzz/regressions/<target>/: party-fuzz and party-security-test replay that tree.
 #include "bbnet_internal.h"
 #include "from_api.h"
 #include "json.h"
@@ -45,6 +50,7 @@
 #include "party_udp.h"
 #include "party_util.h"
 #include "party_sign_blob.h"
+#include "party/party_b2_ops.h"
 #include "party/party_balance_rules.h"
 #include "party/party_chalice.h"
 #include "party/party_gestures.h"
@@ -77,6 +83,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -135,12 +142,14 @@ void counted_free(void* p) {
 
 }  // namespace
 
+#ifndef BB_PARTY_LIBFUZZER  // ASan owns the allocator there; libFuzzer caps memory itself
 void* operator new(std::size_t n) { return counted_alloc(n); }
 void* operator new[](std::size_t n) { return counted_alloc(n); }
 void operator delete(void* p) noexcept { counted_free(p); }
 void operator delete[](void* p) noexcept { counted_free(p); }
 void operator delete(void* p, std::size_t) noexcept { counted_free(p); }
 void operator delete[](void* p, std::size_t) noexcept { counted_free(p); }
+#endif
 
 namespace {
 
@@ -174,7 +183,11 @@ void save_input(const char* why) {
 [[noreturn]] void die(const char* why) {
     save_input(why);
     std::fflush(stderr);
+#ifdef BB_PARTY_LIBFUZZER
+    __builtin_trap();  // a crash, so libFuzzer keeps the input
+#else
     std::_Exit(3);
+#endif
 }
 
 #if defined(_WIN32)
@@ -224,11 +237,42 @@ int g_fail = 0, g_checks = 0;
 // ---------------------------------------------------------------------------------------------
 // mutation
 
+// Random numbers for a target. Built from a fuzz input, the input drives them:
+//   [n][n bytes: choices][payload]
+// next() / below() read the choices (the generator, seeded from them, once they run out) and the
+// target's first next_input() returns the payload as it is, so a coverage-guided fuzzer controls
+// both the decoder's bytes and the target's decisions, and a saved input replays.
 struct Rng {
     std::mt19937_64 g;
+    const std::uint8_t* choice = nullptr;
+    std::size_t choices = 0;
+    const std::uint8_t* payload = nullptr;
+    std::size_t payload_size = 0;
+    bool payload_pending = false;
     explicit Rng(std::uint64_t seed) : g(seed) {}
-    std::uint64_t next() { return g(); }
-    std::size_t below(std::size_t n) { return n ? static_cast<std::size_t>(g() % n) : 0; }
+    Rng(const std::uint8_t* d, std::size_t n) : g(0) {
+        if (!n) return;
+        choices = std::min<std::size_t>(d[0], n - 1);
+        choice = d + 1;
+        payload = choice + choices;
+        payload_size = n - 1 - choices;
+        payload_pending = true;
+        std::uint64_t h = 1469598103934665603ull;  // FNV-1a of the choices
+        for (std::size_t i = 0; i < choices; ++i) h = (h ^ choice[i]) * 1099511628211ull;
+        g.seed(h);
+    }
+    std::uint64_t take(int bytes) {
+        std::uint64_t v = 0;
+        for (int i = 0; i < bytes && choices; ++i, --choices) v |= static_cast<std::uint64_t>(*choice++) << (8 * i);
+        return v;
+    }
+    std::uint64_t next() { return choices ? take(8) : g(); }
+    std::size_t below(std::size_t n) {
+        if (!n) return 0;
+        if (!choices) return static_cast<std::size_t>(g() % n);
+        const int bytes = n <= 0x100 ? 1 : n <= 0x10000 ? 2 : 4;
+        return static_cast<std::size_t>(take(bytes) % n);
+    }
     bool chance(int one_in) { return below(static_cast<std::size_t>(one_in)) == 0; }
 };
 
@@ -379,6 +423,10 @@ struct Corpus {
 
 // One input: a seed, mutated as bytes or (when it parses) as JSON, or plain random bytes.
 Bytes next_input(Rng& r, const Corpus& c, bool json_aware) {
+    if (r.payload_pending) {
+        r.payload_pending = false;
+        return Bytes(r.payload, r.payload + r.payload_size);
+    }
     if (c.seeds.empty() || r.chance(16)) {
         Bytes b(r.below(256));
         for (auto& x : b) x = static_cast<u8>(r.next());
@@ -2453,8 +2501,166 @@ void regress_auth_throttle() {
     }
 }
 
+// binary seeds: STUN, relay frames, vport headers, party codes, identity files
+Corpus binary_corpus(const Corpus& jc) {
+    Corpus bin;
+    u8 req[net::stun::kMaxRequest], txid[net::stun::kTxid], resp[net::stun::kMaxResponse];
+    std::size_t n = net::stun::build_binding_request(req, txid, true, nullptr);
+    bin.add(Bytes(req, req + n));
+    n = net::stun::build_binding_request(req, txid, false, nullptr);
+    bin.add(Bytes(req, req + n));
+    net::stun::Relay rel;
+    rel.present = true;
+    rel.vport = 50002;
+    n = net::stun::build_binding_response(resp, txid, 0x0100007f, 3658, &rel);
+    bin.add(Bytes(resp, resp + n));
+    bin.add(Bytes{0xfb, 'R', 1, 2, 3, 4, 5, 6, 7, 8, 0xc3, 0x52, 0xff, 0xc3, 30, 40, 'g'});
+    bin.add(Bytes{0xfb, 'r', 0xc3, 0x52, 0xff, 0xc3, 30, 40, 'g'});
+    bin.add(Bytes{0xff, 0xc3, 30, 40, 'h', 'i'});
+    bin.add(Bytes{0xff, 0x83, 0, 30, 0, 40, 'h'});
+    bin.add(Bytes(std::begin(bbnet::udp::kProbe), std::end(bbnet::udp::kProbe)));
+    std::array<u8, 8> secret = {1, 2, 3, 4, 5, 6, 7, 8};
+    bin.add(party::make_party_code({203, 0, 113, 7}, 9307, secret, party::kCodeFlagPasswordRequired));
+    bin.add(std::string("bbp1-0000 0000"));
+    bin.add(std::string("example.com:9307"));
+    bin.add(std::string("hash " + std::string(64, 'a') + "\npatch a.patch\n# x\n"));
+    for (const auto& s : jc.seeds) bin.add(s);
+    return bin;
+}
+
+// B2 peer events: any body is classified, and a body that may come from a guest is never a host-only op.
+void run_b2ops(Rng& r, const Corpus& c) {
+    namespace b2 = coop::b2ops;
+    const Bytes in = next_input(r, c, true);
+    const std::string s = text_of(in);
+    set_input("b2ops", s);
+    for (const bool direct : {false, true}) {
+        const b2::Op op = b2::ClassifyOp(s, direct);
+        INVARIANT(b2::OpName(op) != nullptr);
+        const bool from_host = b2::MayCome(op, b2::kHostSlot), from_guest = b2::MayCome(op, 1);
+        INVARIANT(from_host || from_guest);  // every op has a side that may send it
+        for (int slot = 2; slot < 8; ++slot) INVARIANT(b2::MayCome(op, slot) == from_guest);  // every guest alike
+    }
+}
+
+struct Named {
+    const char* name;
+    Target fn;
+    const Corpus* corpus;
+    double share;  // of the time budget
+};
+
+std::vector<Named> target_table(const Corpus& jc, const Corpus& bin) {
+    return {
+        {"json", run_json, &jc, 1}, {"b2ops", run_b2ops, &jc, 0.3},       {"code", run_code, &bin, 0.5}, {"lan", run_lan, &bin, 0.5}, {"addr", run_addr, &bin, 0.5}, {"rules", run_rules, &bin, 0.5}, {"rdv", run_rdv, &bin, 0.5},     {"stun", run_stun, &bin, 0.5},
+        {"udp", run_udp, &bin, 0.7},      {"travel", run_travel, &jc, 1},    {"story", run_story, &jc, 1},
+        {"items", run_items, &jc, 1},     {"phantom", run_phantom, &jc, 0.5}, {"lamp", run_lamp, &jc, 0.3}, {"peerev", run_peerev, &jc, 0.5}, {"balance", run_balance, &jc, 0.2}, {"progress", run_progress, &jc, 1},
+        {"hostsvc", run_hostsvc, &jc, 1.5}, {"linkhost", run_linkhost, &jc, 2}, {"linkguest", run_linkguest, &jc, 2},
+    };
+}
+
+bool run_one(const Named& t, const u8* d, std::size_t n) {
+    static u8 none = 0;
+    Rng r(n ? d : &none, n);
+    try {
+        t.fn(r, *t.corpus);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "exception: %s\n", e.what());
+        die("an exception escaped");
+    } catch (...) {
+        die("a non-std exception escaped");
+    }
+    return true;
+}
+
+// Inputs that once failed: tests/fuzz/regressions/<target>/<any name>.
+void replay_regressions(const std::vector<Named>& targets, const std::vector<std::string>& only) {
+#ifdef PARTY_FUZZ_REGRESSIONS
+    namespace fs = std::filesystem;
+    int files = 0;
+    for (const Named& t : targets) {
+        if (!only.empty() && std::find(only.begin(), only.end(), t.name) == only.end()) continue;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(fs::path(PARTY_FUZZ_REGRESSIONS) / t.name, ec)) {
+            if (!e.is_regular_file()) continue;
+            Bytes in;
+            if (FILE* f = std::fopen(e.path().string().c_str(), "rb")) {
+                u8 buf[4096];
+                for (std::size_t got; (got = std::fread(buf, 1, sizeof buf, f)) > 0;) in.insert(in.end(), buf, buf + got);
+                std::fclose(f);
+            }
+            std::printf("  replay %s/%s\n", t.name, e.path().filename().string().c_str());
+            std::fflush(stdout);
+            run_one(t, in.data(), in.size());
+            ++files;
+        }
+    }
+    std::printf("  %d saved inputs replayed\n", files);
+#else
+    (void)targets;
+    (void)only;
+#endif
+}
+
 }  // namespace
 
+#ifdef BB_PARTY_LIBFUZZER
+// One target per binary: party_lf_target comes from the binary's own stub (gpu/CMakeLists.txt).
+extern "C" const char* const party_lf_target;
+
+namespace {
+const Corpus& lf_json() {
+    static const Corpus* c = new Corpus(json_corpus());
+    return *c;
+}
+const Corpus& lf_bin() {
+    static const Corpus* c = new Corpus(binary_corpus(lf_json()));
+    return *c;
+}
+const Named& lf_target() {
+    static const Named* t = [] {
+        for (const Named& n : target_table(lf_json(), lf_bin()))
+            if (std::strcmp(n.name, party_lf_target) == 0) return new Named(n);
+        std::fprintf(stderr, "unknown target %s\n", party_lf_target);
+        std::abort();
+    }();
+    return *t;
+}
+}  // namespace
+
+// -seeds=<dir> writes the target's seed corpus (the unit tests' shapes) and exits.
+extern "C" int LLVMFuzzerInitialize(int* argc, char*** argv) {
+    coop::gamedata::InstallFromEnv();
+#if defined(_WIN32)
+    _putenv("BB_PARTY_LOOPBACK=1");
+#else
+    setenv("BB_PARTY_LOOPBACK", "1", 1);
+#endif
+    party::sock::startup();
+    for (int i = 1; i < *argc; ++i) {
+        if (std::strncmp((*argv)[i], "-seeds=", 7) != 0) continue;
+        const std::filesystem::path dir = (*argv)[i] + 7;
+        std::filesystem::create_directories(dir);
+        int k = 0;
+        for (const Bytes& seed : lf_target().corpus->seeds) {
+            const std::string path = (dir / ("seed-" + std::to_string(k++))).string();
+            if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                std::fputc(0, f);  // no choice bytes: the payload is the seed
+                std::fwrite(seed.data(), 1, seed.size(), f);
+                std::fclose(f);
+            }
+        }
+        std::printf("%d seeds written to %s\n", k, dir.string().c_str());
+        std::exit(0);
+    }
+    return 0;
+}
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* d, std::size_t n) {
+    run_one(lf_target(), d, n);
+    return 0;
+}
+#else
 int main(int argc, char** argv) {
     coop::gamedata::InstallFromEnv();  // optional: the id-table regressions skip without it
 #if defined(_WIN32)
@@ -2495,42 +2701,9 @@ int main(int argc, char** argv) {
         std::printf("  %d checks, %d failures\n", g_checks, g_fail);
     }
     const Corpus jc = json_corpus();
-    Corpus bin;  // binary seeds: STUN, relay frames, vport headers, party codes, identity files
-    {
-        u8 req[net::stun::kMaxRequest], txid[net::stun::kTxid], resp[net::stun::kMaxResponse];
-        std::size_t n = net::stun::build_binding_request(req, txid, true, nullptr);
-        bin.add(Bytes(req, req + n));
-        n = net::stun::build_binding_request(req, txid, false, nullptr);
-        bin.add(Bytes(req, req + n));
-        net::stun::Relay rel;
-        rel.present = true;
-        rel.vport = 50002;
-        n = net::stun::build_binding_response(resp, txid, 0x0100007f, 3658, &rel);
-        bin.add(Bytes(resp, resp + n));
-        bin.add(Bytes{0xfb, 'R', 1, 2, 3, 4, 5, 6, 7, 8, 0xc3, 0x52, 0xff, 0xc3, 30, 40, 'g'});
-        bin.add(Bytes{0xfb, 'r', 0xc3, 0x52, 0xff, 0xc3, 30, 40, 'g'});
-        bin.add(Bytes{0xff, 0xc3, 30, 40, 'h', 'i'});
-        bin.add(Bytes{0xff, 0x83, 0, 30, 0, 40, 'h'});
-        bin.add(Bytes(std::begin(bbnet::udp::kProbe), std::end(bbnet::udp::kProbe)));
-        std::array<u8, 8> secret = {1, 2, 3, 4, 5, 6, 7, 8};
-        bin.add(party::make_party_code({203, 0, 113, 7}, 9307, secret, party::kCodeFlagPasswordRequired));
-        bin.add(std::string("bbp1-0000 0000"));
-        bin.add(std::string("example.com:9307"));
-        bin.add(std::string("hash " + std::string(64, 'a') + "\npatch a.patch\n# x\n"));
-        for (const auto& s : jc.seeds) bin.add(s);
-    }
-    struct Named {
-        const char* name;
-        Target fn;
-        const Corpus* corpus;
-        double share;  // of the time budget
-    };
-    std::vector<Named> targets = {
-        {"json", run_json, &jc, 1},       {"code", run_code, &bin, 0.5}, {"lan", run_lan, &bin, 0.5}, {"addr", run_addr, &bin, 0.5}, {"rules", run_rules, &bin, 0.5}, {"rdv", run_rdv, &bin, 0.5},     {"stun", run_stun, &bin, 0.5},
-        {"udp", run_udp, &bin, 0.7},      {"travel", run_travel, &jc, 1},    {"story", run_story, &jc, 1},
-        {"items", run_items, &jc, 1},     {"phantom", run_phantom, &jc, 0.5}, {"lamp", run_lamp, &jc, 0.3}, {"peerev", run_peerev, &jc, 0.5}, {"balance", run_balance, &jc, 0.2}, {"progress", run_progress, &jc, 1},
-        {"hostsvc", run_hostsvc, &jc, 1.5}, {"linkhost", run_linkhost, &jc, 2}, {"linkguest", run_linkguest, &jc, 2},
-    };
+    const Corpus bin = binary_corpus(jc);
+    const std::vector<Named> targets = target_table(jc, bin);
+    if (regress) replay_regressions(targets, only);
     double total_share = 0;
     for (const Named& t : targets)
         if (only.empty() || std::find(only.begin(), only.end(), t.name) != only.end()) total_share += t.share;
@@ -2566,3 +2739,4 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     std::_Exit(g_fail ? 1 : 0);  // the rigs' threads stay up: no teardown
 }
+#endif

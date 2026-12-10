@@ -44,6 +44,10 @@ struct Obs {
     /// The lethal hit came from a chr that is no player (an NPC's gatling, another enemy): that death
     /// is this game's own world's business, not the party's (NW-c18f60b). Only meaningful when !alive.
     bool npc_kill = false;
+    /// A player's lethal hit was logged for this death (the kill log hook). Only meaningful when !alive and
+    /// KillRecord::SetPlayerOnly(true): any other death here (a fall, a burn, a script, a despawn) is this
+    /// game's own world's business (killrec083, NW-c18f60b).
+    bool player_kill = false;
 };
 
 /// Put `chr` to death; `silent`: no echoes, no drop (an enemy already killed and paid for).
@@ -78,6 +82,8 @@ public:
             e.present_at_remote = false;
         }
     }
+    /// killrec083: spread only deaths a player's hit caused (BB_PARTY_KILL_RECORD_PLAYER_ONLY, default on).
+    void SetPlayerOnly(bool on) { player_only_ = on; }
     std::uint64_t epoch() const { return epoch_; }
     std::vector<std::uint32_t> Entities() const {
         std::vector<std::uint32_t> out;
@@ -107,7 +113,8 @@ public:
     /// This game's loaded enemies now. Returns what to put to death; `died` gets the deaths seen
     /// here that are new to the record (for the party).
     std::vector<Action> Update(const std::vector<Obs>& list, double now, std::vector<std::uint32_t>* died,
-                               std::vector<std::uint32_t>* ignored = nullptr) {
+                               std::vector<std::uint32_t>* ignored = nullptr,
+                               std::vector<std::uint32_t>* unattributed = nullptr) {
         std::vector<Action> out;
         // Several chrs of one entity id (rare): left alone.
         std::map<std::uint32_t, int> count;
@@ -130,6 +137,10 @@ public:
                         // runs its own copy of such fights, so that death must not spread (NW-c18f60b:
                         // 124 deaths from the guests' own Old Yharnam copies, Djura among them).
                         if (ignored) ignored->push_back(id);
+                    } else if (alive_.count(id) && player_only_ && !o->player_kill) {
+                        // No player's hit logged (a fall, a burn, a script, a despawn on this game's own copy):
+                        // not a kill of the party's world (NW-c18f60b: Djura and 124 Old Yharnam enemies).
+                        if (unattributed) unattributed->push_back(id);
                     } else if (alive_.count(id)) {
                         E& e = m_[id];
                         e.seen_dead = true;
@@ -184,6 +195,7 @@ private:
         std::uint64_t acted_chr = 0;  // put to death by the party: not again
     };
     std::uint64_t epoch_ = 0;
+    bool player_only_ = false;
     double hold_until_ = 0;
     std::map<std::uint32_t, E> m_;
     std::map<std::uint32_t, std::uint64_t> alive_;  // seen alive in the last update

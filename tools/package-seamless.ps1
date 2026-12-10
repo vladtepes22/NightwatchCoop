@@ -262,7 +262,7 @@ if ($Release) {
 $baseInfo = Get-Content -LiteralPath (Join-Path $base 'package.json') -Raw | ConvertFrom-Json
 Write-Json ([ordered]@{
     version = $Version; engine = $engineId; source = (git -C $repo rev-parse HEAD)
-    seamless = 'visy v0.8.2+168c45ef7'
+    seamless = 'visy v0.8.3+bd16fe3f4'
     runtime_sha256 = (Get-FileHash -LiteralPath (Join-Path $out 'bb-probe.exe')).Hash.ToLowerInvariant()
 }) (Join-Path $destinationRoot 'package.json')
 # The world generator ships as source (tools\randomizer's modules, no tests) and runs on seamless\python.

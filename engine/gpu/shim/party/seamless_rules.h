@@ -60,6 +60,10 @@ bool EnsureEmevdFilter();
 /// A11: a boss health bar is up (EMEVD 2003[11] seen with "on" and not yet "off"; a load resets
 /// it): the host is in a boss fight.
 bool BossBarShown();
+/// Seconds since the boss bar was hidden by an EMEVD 2003[11] "off" (a phase change, not a defeat or a load): huge
+/// when its last change was anything else. A boss that changes phase hides its first bar and shows the second
+/// seconds later (Ludwig's second-phase scene).
+double BossBarHiddenAgeSeconds();
 /// The boss health bars stacked on screen (0 while none is up; 1 + the highest bar slot shown since
 /// the bar came up): the party HUD keeps clear of them.
 int BossBarRows();
