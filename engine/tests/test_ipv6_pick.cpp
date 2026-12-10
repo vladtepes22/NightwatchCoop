@@ -23,13 +23,14 @@ static Ip ip(std::uint8_t a0, std::uint8_t a1, std::uint8_t tail) {
     return b;
 }
 
-static Candidate cand(Ip a, std::uint32_t pref, std::uint32_t valid, bool mac, const char* adapter = "Ethernet") {
+static Candidate cand(Ip a, std::uint32_t pref, std::uint32_t valid, bool mac, bool routed = true) {
     Candidate c;
     c.ip = a;
     c.preferred_lifetime = pref;
     c.valid_lifetime = valid;
     c.mac_based = mac;
-    c.adapter = adapter;
+    c.adapter = "Ethernet";
+    c.routed = routed;
     return c;
 }
 
@@ -40,30 +41,53 @@ int main() {
         auto p = ipv6pick::pick(c, temp);
         CHECK(p.chosen && p.chosen->ip == temp && p.from_os);
     }
-    {   // no OS answer (no IPv6 route): never the MAC-based address while a temporary one exists, even on a tie
+    const Ip vpn = ip(0x2a, 0x02, 9);  // what Windows sends from when a virtual adapter owns the default route
+    {   // Windows sends from a virtual adapter's address (skipped by the scan): never the MAC-based address while a
+        // temporary one exists, even on a tie
         std::vector<Candidate> c{cand(mac, 1063, 7027, true), cand(temp, 1063, 7027, false)};
-        auto p = ipv6pick::pick(c, std::nullopt);
-        CHECK(p.chosen && p.chosen->ip == temp && !p.from_os);
+        auto p = ipv6pick::pick(c, vpn);
+        CHECK(p.chosen && p.chosen->ip == temp && !p.from_os && !p.no_route);
         std::vector<Candidate> d{cand(mac, 10, 20, true), cand(temp, 5000, 9000, false)};  // shorter-lived MAC one
-        p = ipv6pick::pick(d, std::nullopt);
+        p = ipv6pick::pick(d, vpn);
         CHECK(p.chosen && p.chosen->ip == temp);
     }
     {   // only a MAC-based address: it is still the PC's address
         std::vector<Candidate> c{cand(mac, 1063, 7027, true)};
-        auto p = ipv6pick::pick(c, std::nullopt);
+        auto p = ipv6pick::pick(c, vpn);
         CHECK(p.chosen && p.chosen->ip == mac);
     }
     {   // several temporary addresses: the OS choice wins over the shortest-lived one
         std::vector<Candidate> c{cand(temp, 100, 200, false), cand(temp2, 900, 1000, false)};
         auto p = ipv6pick::pick(c, temp2);
         CHECK(p.chosen && p.chosen->ip == temp2 && p.from_os);
-        p = ipv6pick::pick(c, std::nullopt);
+        p = ipv6pick::pick(c, vpn);
         CHECK(p.chosen && p.chosen->ip == temp);
     }
-    {   // the OS answer is not one of ours (a virtual adapter's, skipped by the scan): fall back
-        std::vector<Candidate> c{cand(temp, 100, 200, false)};
-        auto p = ipv6pick::pick(c, ip(0x2a, 0x02, 9));
-        CHECK(p.chosen && p.chosen->ip == temp && !p.from_os);
+    {   // an adapter with a global address but no IPv6 route (a prefix without a default router): no address at all,
+        // whatever the lifetimes say; the codes then carry no IPv6 address
+        std::vector<Candidate> c{cand(mac, 1063, 7027, true, false), cand(temp, 1063, 7027, false, false)};
+        auto p = ipv6pick::pick(c, std::nullopt);
+        CHECK(!p.chosen && p.no_route);
+        std::vector<Candidate> one{cand(temp, 100, 200, false, false)};
+        p = ipv6pick::pick(one, std::nullopt);
+        CHECK(!p.chosen && p.no_route);
+    }
+    {   // the route is back: the same address is taken again
+        std::vector<Candidate> c{cand(mac, 1063, 7027, true), cand(temp, 1063, 7027, false)};
+        auto p = ipv6pick::pick(c, temp);
+        CHECK(p.chosen && p.chosen->ip == temp && p.from_os && !p.no_route);
+    }
+    {   // two adapters, Windows sends from a virtual one: only the adapter with a route counts, MAC-based or not
+        std::vector<Candidate> c{cand(temp, 100, 200, false, false), cand(mac, 900, 1000, true, true)};
+        auto p = ipv6pick::pick(c, vpn);
+        CHECK(p.chosen && p.chosen->ip == mac && !p.from_os && !p.no_route);
+        c[1].routed = false;
+        p = ipv6pick::pick(c, vpn);
+        CHECK(!p.chosen && p.no_route);
+    }
+    {   // no address at all is not "no route"
+        auto p = ipv6pick::pick({}, std::nullopt);
+        CHECK(!p.chosen && !p.no_route);
     }
     {   // Teredo, 6to4, link-local and ULA are never advertised; nor a deprecated address
         Ip teredo{}; teredo[0] = 0x20; teredo[1] = 0x01; teredo[15] = 1;

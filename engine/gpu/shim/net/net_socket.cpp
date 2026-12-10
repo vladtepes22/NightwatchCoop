@@ -3193,6 +3193,39 @@ void p2p_punch6(const char* label, const udp::Ep6& e6) {
     }).detach();
 }
 
+#if defined(_WIN32)
+namespace {
+// Whether Windows has a route to the IPv6 Internet from `from` (nullptr: from whichever address it picks, returned in
+// *source): a UDP socket, bound to `from` first, connected to a public address. Nothing is sent. Windows looks the
+// route up among the interfaces that own the bound address, so an address on an adapter without a default router fails.
+bool ipv6_internet_route(const std::array<std::uint8_t, 16>* from, std::array<std::uint8_t, 16>* source) {
+    const SOCKET s6 = ::socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    if (s6 == INVALID_SOCKET) return false;
+    bool ok = true;
+    if (from) {
+        sockaddr_in6 me{};
+        me.sin6_family = AF_INET6;
+        std::memcpy(&me.sin6_addr, from->data(), 16);
+        ok = ::bind(s6, reinterpret_cast<sockaddr*>(&me), sizeof(me)) == 0;
+    }
+    sockaddr_in6 to{};
+    to.sin6_family = AF_INET6;
+    to.sin6_port = htons(53);
+    static const std::uint8_t kPublic[16] = {0x20, 0x01, 0x48, 0x60, 0x48, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0x88, 0x88};
+    std::memcpy(&to.sin6_addr, kPublic, 16);
+    ok = ok && ::connect(s6, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0;
+    if (ok && source) {
+        sockaddr_in6 me{};
+        int len = sizeof(me);
+        ok = ::getsockname(s6, reinterpret_cast<sockaddr*>(&me), &len) == 0 && me.sin6_family == AF_INET6;
+        if (ok) std::memcpy(source->data(), &me.sin6_addr, 16);
+    }
+    ::closesocket(s6);
+    return ok;
+}
+}  // namespace
+#endif
+
 bool local_ipv6(udp::Ip6* out, std::string* how) {
     if (const char* forced = std::getenv("BB_PARTY_IPV6_ADDR"); forced && *forced) {
         if (udp::parse_ip6(forced, out) && !udp::ip6_zero(*out)) {
@@ -3235,32 +3268,20 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
             cands.push_back(std::move(c));
         }
     }
-    // The source address Windows would use towards the IPv6 Internet: connect a UDP socket (sends nothing) to a public
-    // address and read its local end. That is the address our [::]-bound party socket really sends from.
+    // The source address Windows would use towards the IPv6 Internet: the address our [::]-bound party socket really
+    // sends from. Without one (no IPv6 route at all) no address is advertised.
     std::optional<std::array<std::uint8_t, 16>> os_source;
-    if (SOCKET s6 = ::socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP); s6 != INVALID_SOCKET) {
-        sockaddr_in6 to{};
-        to.sin6_family = AF_INET6;
-        to.sin6_port = htons(53);
-        static const std::uint8_t kPublic[16] = {0x20, 0x01, 0x48, 0x60, 0x48, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0x88, 0x88};
-        std::memcpy(&to.sin6_addr, kPublic, 16);
-        if (::connect(s6, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0) {
-            sockaddr_in6 me{};
-            int len = sizeof(me);
-            if (::getsockname(s6, reinterpret_cast<sockaddr*>(&me), &len) == 0 && me.sin6_family == AF_INET6) {
-                std::array<std::uint8_t, 16> b{};
-                std::memcpy(b.data(), &me.sin6_addr, 16);
-                os_source = b;
-            }
-        }
-        ::closesocket(s6);
-    }
+    if (std::array<std::uint8_t, 16> b{}; ipv6_internet_route(nullptr, &b)) os_source = b;
+    for (ipv6pick::Candidate& c : cands)
+        c.routed = os_source && (c.ip == *os_source || (ipv6pick::eligible(c.ip) && ipv6_internet_route(&c.ip, nullptr)));
     const ipv6pick::Pick p = ipv6pick::pick(cands, os_source);
     const bool found = p.chosen != nullptr;
     if (found) std::memcpy(out->b.data(), p.chosen->ip.data(), 16);
     if (found && how)
-        *how = "adapter " + p.chosen->adapter + (p.from_os ? " (the address Windows sends from)" : " (no IPv6 route; by lifetime)");
-    if (!found && how) *how = "no global IPv6 address on an adapter";
+        *how = "adapter " + p.chosen->adapter +
+               (p.from_os ? " (the address Windows sends from)" : " (Windows sends from another adapter's address; by lifetime)");
+    if (!found && how)
+        *how = p.no_route ? "Windows has no IPv6 route to the Internet for this PC's address" : "no global IPv6 address on an adapter";
     return found;
 #else
     if (how) *how = "not implemented here";
