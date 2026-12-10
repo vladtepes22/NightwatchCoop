@@ -7,19 +7,21 @@ using Wpf.Ui.Controls;
 
 namespace BloodborneLauncher.Views;
 
-/// <summary>Play page, friends (friends.md D): the Host tab's "Friends can see and join my party" and "New party code", and
-/// Join from the friends column or an invite, which goes the same way as a pasted code (PendingJoin), with the host's
-/// Nocturne or randomized world set up first as the Join lists do it.</summary>
+/// <summary>Play page, friends (friends.md D): VPN / LAN's "Friends can see and join my party" and "New party code" (an Online
+/// party is always open to friends and has no code on screen: user, 10 Dec 2026), and Join from the friends column or an
+/// invite, which goes the same way as a pasted code (PendingJoin), with the host's Nocturne or randomized world set up first
+/// as the Join lists do it. A friend's passworded party asks the password through the lobby gate first; an invite skips it.</summary>
 public sealed partial class PlayPage
 {
-    /// <summary>Host tab, under the invasion and mod rows: added only while the friends features are there.</summary>
+    /// <summary>Host tab, under the invasion and mod rows, VPN / LAN only: added only while the friends features are there.
+    /// A remove or block still renews the party secret without this button (FriendsController.RenewPartyCode).</summary>
     private void AddFriendsRows(Panel host)
     {
         if (!FriendsController.Available) return;
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        host.Children.Add(grid);
+        Rows(m => Hosting(m) && IsLan, host).Children.Add(grid);
         var left = new StackPanel();
         var right = new StackPanel();
         Grid.SetColumn(right, 1);
@@ -45,10 +47,19 @@ public sealed partial class PlayPage
     /// sent to it (OnlineService.ExpectHost; friends-security.md 4 D).</summary>
     public async Task JoinFriendAsync(string name, FriendStatus party, JoinVerdict verdict, bool confirmed = false, string? hostKeyId = null)
     {
-        if (!verdict.CanJoin || verdict.Code is not { } code) return;
+        if (!verdict.CanJoin) return;
         if (verdict.Kind == FriendJoin.JoinAnyway && !confirmed &&
             !Prompt.Confirm(L.T("Join anyway"), (verdict.Why ?? "") + "\n" + L.T("The game checks again when you join and may refuse it."), L.T("Join anyway")))
             return;
+        string code, password;
+        var expect = FriendCrypto.KeyIdOf(hostKeyId);
+        if (verdict.Code is { } given) (code, password) = (given, party.Password);
+        // the password through the friend's lobby row: the launcher answering the released code must be that row's host
+        // (review S4), which OfHost matched to the friend's key
+        else if (verdict.Password && await FriendLobbyCodeAsync(name, hostKeyId) is { } released) (code, password, expect) = released;
+        else return;
+        // Guests who come along (below) get the party as this join has it: with the released code and password.
+        party = party with { Code = code, Password = password, Locked = false };
         if (Ws.Game.Running)
         {
             var status = SeamlessSession.Read(S);
@@ -79,8 +90,8 @@ public sealed partial class PlayPage
         }
         async void Start()
         {
-            Core.Online.OnlineService.ExpectHost(code, FriendCrypto.KeyIdOf(hostKeyId));
-            SeamlessSettings.PendingJoin = (code, party.Password);
+            Core.Online.OnlineService.ExpectHost(code, expect);
+            SeamlessSettings.PendingJoin = (code, password);
             Core.Online.Move.MoveEnv.PendingHostName = name;  // the title's VPN question names the host (friends.md F)
             var hostOptions = new Dictionary<string, string>();
             if (PartyDiscovery.PartySize(party.Max) is { } size) hostOptions["BB_PARTY_MAX"] = size;

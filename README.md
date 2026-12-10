@@ -134,15 +134,18 @@ have no map.
    - **Mode:** Host
    - **Your name:** any name (1-16 letters, numbers, `_` or `-`)
    - **Player limit:** how many players.
-   - **Password (optional):** it keeps strangers out. Without one, anyone who sees the party can join;
-     with **Show my party in the lobby browser** off, only people with your code can.
+   - **Party type:** **Online** (over the internet) or **VPN / LAN** (your own VPN or a local network).
+   - **Password (optional):** an Online party is always listed in the lobby. Without a password it is open to
+     everyone there; with one it shows a lock and everyone types it, friends too. Players you invite join without
+     it. As in any P2P game, players in your party can see your IP address. Under **VPN / LAN**, **Show my party
+     in the lobby browser** lists it on your VPN / local network; off, only people with your code can join.
    - UPnP is always on: it asks your router to open the party port (9307) for you, if you play over the internet
      instead of Nightwatch VPN. **Easier connection** (on by default) tries other routes when that fails.
 2. Press **Host** on the Play page. Allow the Windows Firewall prompt the first time.
    If friends still cannot connect, press **Fix firewall issues** on the Play page.
 3. Load a save, or start one, as usual.
-4. Copy your code: **Copy Internet code** on the launcher's Play page, or in the game
-   **System → Party → Copy Internet code** if playing over Internet, and send it to your friends.
+4. Online: friends find your party in the Join page's lobby, or you **Invite** them from the friends list.
+   VPN / LAN: copy the **LAN / VPN code** on the Play page and send it to your friends.
 
 The code stays the same in later sessions.
 
@@ -167,8 +170,9 @@ With **Online features** on (Play > Advanced networking; on by default):
   (`NWF-...`), add a friend by theirs, and see who is online or hosting. **Join** a hosting friend in one
   click, or **Invite** friends while you host (also in game: System > Party Settings > Party: friends, requests). Choose
   **Appear offline** to hide. Removing or blocking someone gives your party a new code.
-- **Public lobby:** hosting parties appear in the Join page's public list. A passworded party asks for the
-  password before you get its code.
+- **Lobby:** every Online party appears in the Join page's lobby list, with the VPN parties (marked "VPN").
+  A passworded party shows a lock and asks everyone for the password, friends too; an invite skips it. As in any
+  P2P game, players in your party can see your IP address.
 - **Automatic codes:** guests no longer paste their guest code to the host, and a guest who can't reach the
   host can be helped by another member automatically.
 - **When a join fails:** the game asks in game whether to move the party to the Nightwatch VPN. Every player

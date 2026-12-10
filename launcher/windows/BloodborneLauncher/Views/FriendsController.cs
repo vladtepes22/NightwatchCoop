@@ -127,7 +127,7 @@ public sealed class FriendsController : IFriendsColumnHost
     {
         var error = !SelfHosting || _state == null
             ? L.T("Host a party first: invites carry your party code.")
-            : await Service.InviteAsync(friend.KeyId, OwnStatus.Build(_state with { OpenToFriends = true }));
+            : await Service.InviteAsync(friend.KeyId, OwnStatus.BuildInvite(_state));
         if (error == null) Ws.Log(string.Format(L.T("Invite sent to {0}."), friend.Name), LogLevel.Good);
         else if (fromGame) Ws.Log(error, LogLevel.Warn);
         else Prompt.Tell(L.T("Invite"), error);
@@ -222,7 +222,7 @@ public sealed class FriendsController : IFriendsColumnHost
         var internet = hosting && !vpn ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Internet : "";
         var max = int.TryParse(PartyDiscovery.PartySize(int.TryParse(S.Str("party_max"), out var m) ? m : 0) ?? "3", out var size) ? size : 3;
         return OwnStateReader.From(new OwnInputs(running, status, internet, vpn, _tunnelIp, port, SeamlessSettings.Password(S),
-            SeamlessSettings.Flag(S, OpenKey), max, OwnPrefix, _modsLabel, SeamlessSettings.Name(S)));
+            CoopHostMode.FriendsOpen(S), max, OwnPrefix, _modsLabel, SeamlessSettings.Name(S)));
     }
 
     // ---------------------------------------------------------------- invites

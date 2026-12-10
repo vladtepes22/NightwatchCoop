@@ -959,6 +959,7 @@ OnlineClientTests.Run();
 OnlineFuzzTests.Run();
 HostCheckTests.Run();
 HostTypeTests.Run();
+OnlineHostTests.Run();
 ProfileNameTests.Run();
 LobbyTests.Run();
 MoveTests.Run();

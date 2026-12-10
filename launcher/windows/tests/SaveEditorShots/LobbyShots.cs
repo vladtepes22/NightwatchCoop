@@ -11,11 +11,11 @@ using BloodborneLauncher.Core.Online.Lobby;
 using BloodborneLauncher.Views;
 using TextBlock = System.Windows.Controls.TextBlock;
 
-/// <summary>"--lobby": the public lobby on the Join page (friends.md G) from the demo's twelve invented parties
+/// <summary>"--lobby": the one lobby list on the Join page (friends.md G, review 10 Dec) from the demo's twelve invented parties
 /// (BB_LOBBY_DEMO), drawn off-screen in Classic and Eldritch: the Join card with the list as it shows, every row, the join
 /// states (asking, wrong password with tries left, gate closed, host left, full, connecting), the password prompt (first and
 /// after a wrong password) and the host's line on the Host tab. A VPN lobby game that the public list also has (Grove_Watch)
-/// shows once, in the VPN lobby's rows. Nothing here starts a game, a window or a network call.</summary>
+/// shows once, in the VPN lobby's rows; those say "VPN". Nothing here starts a game, a window or a network call.</summary>
 internal static class LobbyShots
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -41,11 +41,11 @@ internal static class LobbyShots
             settings.Set("party_mode", "join");
 
             var page = JoinPage();
-            Crop(output, $"{look}-1-join-page.png", shade, page, "Lobbies available to me, through Nightwatch Online / VPN / LAN", 980);
+            Crop(output, $"{look}-1-join-page.png", shade, page, "Lobby", 980);
             shots++;
 
             page = JoinPage(allRows: true);
-            Crop(output, $"{look}-2-all-rows.png", shade, page, "Public lobby", 2400);
+            Crop(output, $"{look}-2-all-rows.png", shade, page, "Lobby", 2400);
             shots++;
 
             page = JoinPage(allRows: true);
@@ -59,7 +59,7 @@ internal static class LobbyShots
             page.SetPublicState(Named("Nocturne_Night").Key, LobbyText.Refusal(LobbyJoinResult.Refused(LobbyRefusal.Full)), bad: true);
             page.SetPublicState(Named("Rando_Run").Key, LobbyText.Refusal(LobbyJoinResult.Refused(LobbyRefusal.TooManyTries, 0, 600)), bad: true);
             page.SetPublicState(Named("RandoLocked").Key, L("Connecting…"));
-            Crop(output, $"{look}-3-join-states.png", shade, page, "Public lobby", 2400);
+            Crop(output, $"{look}-3-join-states.png", shade, page, "Lobby", 2400);
             shots++;
 
             PromptShot(output, $"{look}-4-password.png", shade, "Moonside", null);
@@ -98,12 +98,11 @@ internal static class LobbyShots
         var shown = ((StackPanel)typeof(PlayPage).GetField("_publicList", Private)!.GetValue(page)!).Children.Count;
         if (shown != 11) throw new InvalidOperationException("public rows shown: " + shown + " (12 demo rows, one shown in the VPN lobby's list)");
         if (allRows)
-            foreach (var name in new[] { "_publicScroll", "_lobbyScroll" })
-                ((ScrollViewer)typeof(PlayPage).GetField(name, Private)!.GetValue(page)!).MaxHeight = double.PositiveInfinity;
+            ((ScrollViewer)typeof(PlayPage).GetField("_lobbyScroll", Private)!.GetValue(page)!).MaxHeight = double.PositiveInfinity;
         return page;
     }
 
-    /// <summary>The page laid out whole, cut from the row titled <paramref name="from"/> down to the end of the public list.</summary>
+    /// <summary>The page laid out whole, cut from the row titled <paramref name="from"/> down to the end of the lobby list.</summary>
     private static void Crop(string output, string name, Color shade, PlayPage page, string from, int maxHeight)
     {
         typeof(LauncherPage).GetMethod("Sectionize", Private)!.Invoke(page, null);
@@ -119,7 +118,7 @@ internal static class LobbyShots
         root.UpdateLayout();
         var start = Logical(content).OfType<FrameworkElement>().First(e => e is SettingRow row && row.Title == L(from) ||
                                                                          e is TextBlock t && t.Text == L(from));
-        var box = (FrameworkElement)typeof(PlayPage).GetField("_publicBox", Private)!.GetValue(page)!;
+        var box = (FrameworkElement)typeof(PlayPage).GetField("_lobbyScroll", Private)!.GetValue(page)!;
         var top = (int)Math.Max(0, start.TransformToAncestor(root).Transform(new Point(0, 0)).Y - 8);
         var bottom = (int)Math.Min(height, box.TransformToAncestor(root).Transform(new Point(0, box.ActualHeight)).Y + 12);
         bottom = Math.Min(bottom, top + maxHeight);
@@ -158,7 +157,7 @@ internal static class LobbyShots
         prompt.Close();
     }
 
-    /// <summary>The Host tab's line under "Show my party in the lobby browser": a real LobbyHost on the demo's in-memory lobby,
+    /// <summary>The Host tab's lobby line beside Player limit: a real LobbyHost on the demo's in-memory lobby,
     /// listed, three asks (two codes given, one wrong password).</summary>
     private static void HostLine(string output, string name, Color shade, LauncherSettings settings)
     {
@@ -187,7 +186,7 @@ internal static class LobbyShots
         var line = (TextBlock)typeof(PlayPage).GetField("_lobbyHostLine", Private)!.GetValue(page)!;
         if (line.Visibility != Visibility.Visible || !line.Text.Contains('3')) throw new InvalidOperationException("host line: " + line.Text);
         typeof(LauncherPage).GetMethod("Sectionize", Private)!.Invoke(page, null);
-        Crop(output, name, shade, page, "Player limit", 260, line);
+        Crop(output, name, shade, page, "Player limit", 260, (FrameworkElement)((FrameworkElement)line.Parent).Parent);  // its row: Player limit and the line
         typeof(LobbyHostFeed).GetField("_host", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
         Task.Run(() => host.UpdateAsync(null)).GetAwaiter().GetResult();  // the next look's list is the demo's twelve again
         host.Dispose();

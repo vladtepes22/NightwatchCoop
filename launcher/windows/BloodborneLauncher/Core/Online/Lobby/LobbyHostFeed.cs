@@ -70,7 +70,7 @@ public static class LobbyHostFeed
         // review S4: while someone else holds this party code's mailbox (slot_taken) the row is not posted: a guest from the
         // lobby would reach the squatter's hello (it fails the row's key check, but the row would only waste their time)
         var slotTaken = OnlineService.Current?.HostState == HostHelloState.SlotTaken;
-        var route = LobbyHostRules.RouteFor(s.Str("party_mode") == "host", ws.Game.Running, onlineOn: true, ini.Get("party_discovery", "1") == "1",
+        var route = LobbyHostRules.RouteFor(s.Str("party_mode") == "host", ws.Game.Running, onlineOn: true, CoopHostMode.Listed(s),
             nightwatchType, tunnel != null, ownVpnOrLan, kind, record?.FailedNow(DateTime.UtcNow) == true, slotTaken);
         if (route is not { } r) return null;
         var password = s.PartyPassword;
