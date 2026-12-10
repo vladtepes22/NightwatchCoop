@@ -62,7 +62,15 @@ public sealed class FriendsController : IFriendsColumnHost
     {
         _window = window;
         Demo = demo;
-        Service = new FriendsService(transport) { RouteNow = RouteNow };
+        // "Appear offline" is kept across restarts (the demo keeps nothing).
+        Service = new FriendsService(transport, hidden: !demo && CoopHostMode.AppearOffline(S)) { RouteNow = RouteNow };
+        Service.HiddenChanged += hidden =>
+        {
+            if (demo) return;
+            S.Set(CoopHostMode.AppearOfflineKey, hidden ? "1" : "0");
+            Ws.SaveSoon();
+            Core.Online.Lobby.LobbyHostFeed.Tick(Ws);  // the lobby row goes, or comes back, now
+        };
         Column = new FriendsColumn(Service, this);
         Popup = new InvitePopup();
         Service.Changed += () => { Column.Refresh(); window.FriendsChanged(); };

@@ -129,24 +129,49 @@ public static class LobbyText
 
 /// <summary>When a hosting launcher lists its party, and on which route (friends.md G; review 10 Dec):
 /// <list type="bullet">
-/// <item>only while hosting with the game running and online features on (a transport); an Online party always (user,
-/// 10 Dec), a VPN / LAN party with its "Show my party in the lobby browser" (<see cref="CoopHostMode.Listed"/>);</item>
-/// <item>the Nightwatch VPN party type: a VPN row while the tunnel is up;</item>
-/// <item>the Internet type: an Internet row, except when the Host check found UDP certainly blocked or this network is
-/// marked as failed (<see cref="NetworkMemory"/>), or the party runs over a LAN or the player's own VPN (pinned VPN adapter,
-/// a VPN of the player's up): those are in the local discovery list.</item>
+/// <item>only while the game hosts (<see cref="GameRole"/>) and online features are on (a transport); an Online party always
+/// (user, 10 Dec), a VPN / LAN party with its "Show my party in the lobby browser" (<see cref="CoopHostMode.Listed"/>);
+/// never while the player appears offline (<see cref="CoopHostMode.AppearOffline"/>: only invited players join);</item>
+/// <item>an Online party on the Nightwatch VPN route: a VPN row while the tunnel is up;</item>
+/// <item>an Online party hosting directly: an Internet row, except when UDP is certainly blocked or this network is marked
+/// as failed (<see cref="NetworkMemory"/>). Only the party type counts: the VPN adapters of the PC say nothing about an
+/// Online party (Windows reports a Radmin adapter as up while its app is not connected);</item>
+/// <item>a VPN / LAN party is never in the Internet lobby: it is in the local discovery list.</item>
 /// </list>
 /// Whatever the route, a row is posted only with a code the route's rules accept (<see cref="EndpointRules.AcceptPartyCode"/>).</summary>
 public static class LobbyHostRules
 {
     public static LobbyRoute? RouteFor(bool hosting, bool gameRunning, bool onlineOn, bool showInLobby, bool nightwatchType, bool tunnelUp,
-        bool ownVpnOrLan, NatKind? lastCheck, bool failedHere, bool mailboxSlotTaken = false)
+        bool lanType, NatKind? lastCheck, bool failedHere, bool mailboxSlotTaken = false, bool appearOffline = false)
     {
-        if (!hosting || !gameRunning || !onlineOn || !showInLobby) return null;
+        if (!hosting || !gameRunning || !onlineOn || !showInLobby || appearOffline) return null;
         if (nightwatchType) return tunnelUp ? LobbyRoute.Vpn : null;
         // an Internet row while another identity holds the party code's mailbox (slot_taken): not listed (review S4)
-        if (ownVpnOrLan || lastCheck == NatKind.Blocked || failedHere || mailboxSlotTaken) return null;
+        if (lanType || lastCheck == NatKind.Blocked || failedHere || mailboxSlotTaken) return null;
         return LobbyRoute.Internet;
+    }
+
+    /// <summary>What the running game is in a party: "host", "guest" or "" (no party, or not known yet). The game's own word
+    /// (party_status.json role) counts first; before its first status, the mode the game was started in
+    /// (<paramref name="startMode"/>: "host", "join" or null). The Host tab's setting says nothing about a running game: a
+    /// guest who opens the Host tab is still a guest.</summary>
+    public static string GameRole(string? startMode, string? statusRole) =>
+        statusRole is "host" or "guest" ? statusRole : startMode == "host" ? "host" : startMode == "join" ? "guest" : "";
+
+    /// <summary>The Host tab's line about the lobby (beside Player limit), or null for no line. A game that runs as a guest
+    /// is in someone else's party: the line names that host when the game told its name, else says nothing.</summary>
+    public static string? HostLine(bool gameRunning, string gameRole, string guestOf, bool appearOffline, bool listed, string? rowError,
+        LobbyRoute? route, int asks, int released, bool gateClosed)
+    {
+        if (gameRunning && gameRole == "guest") return guestOf.Length > 0 ? string.Format(L.T("You're in {0}'s party."), guestOf) : null;
+        if (appearOffline) return L.T("You appear offline: your party is not in the lobby, and only players you invite can join.");
+        if (!listed)
+            return rowError != null ? L.F($"Not in the lobby: the lobby server refused the row ({rowError}).")
+                : gameRunning && gameRole == "host" ? L.T("Not in the lobby right now (your connection does not list it).")
+                : L.T("Listed in the lobby while your game hosts.");
+        var text = (route == LobbyRoute.Vpn ? L.T("Listed in the lobby (VPN).") : L.T("Listed in the lobby.")) + " " +
+                   string.Format(L.T("{0} asked to join, {1} were let in."), asks, released);
+        return gateClosed ? text + "\n" + L.T("Too many wrong passwords: your party takes none for 15 minutes.") : text;
     }
 
     /// <summary>The code to release for a route, or null when there is none the route allows.</summary>

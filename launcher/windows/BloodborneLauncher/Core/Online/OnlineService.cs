@@ -100,6 +100,9 @@ public sealed class OnlineService : IAsyncDisposable
     /// <summary>GameRunner: the environment of a game start (the run this launcher watches).</summary>
     public static void NoteStart(IDictionary<string, string?> env) => _lastRun = PartyRun.From(env);
 
+    /// <summary>The party mode of the last game start ("host" or "join"); null when it was no party run, or no start was seen.</summary>
+    public static string? StartMode => _lastRun?.Mode;
+
     private sealed record ExpectedHost(string Code, byte[] KeyId);
     private static volatile ExpectedHost? _expectedHost;
 

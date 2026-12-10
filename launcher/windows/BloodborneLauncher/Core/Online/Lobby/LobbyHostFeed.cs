@@ -62,16 +62,21 @@ public static class LobbyHostFeed
         var s = ws.Settings;
         var ini = ws.Ini;
         var nightwatchType = HostTypes.OnVpnRoute(s);  // PlayPage.IsPublic: an Online party on the Nightwatch VPN route
-        var adapters = NetworkRoute.Enumerate();
-        var tunnel = VpnLobby.TunnelIp(adapters);
-        var ownVpnOrLan = HostTypes.IsLan(s) || NetworkRoute.HostOverOf(ini.Get("party_vpn", "auto")) == HostOver.Vpn || NetworkRoute.VpnLabels(adapters).Count > 0;
+        // the tunnel is the only adapter that counts, and only for the VPN route: an Online party is listed whatever other
+        // VPN adapters the PC has (LobbyHostRules)
+        var tunnel = nightwatchType ? VpnLobby.TunnelIp(NetworkRoute.Enumerate()) : null;
+        var status = SeamlessSession.Read(s);
+        // the game hosts: its own word, or the mode it was started in before its first status (a guest's game with the Host
+        // tab open posts nothing)
+        var hosting = s.Str("party_mode") == "host" && LobbyHostRules.GameRole(OnlineService.StartMode, status?.role) == "host";
+        NetworkMemory.NoteGame(status, DateTime.UtcNow);
         var (_, record) = NetworkMemory.Current();
-        NatKind? kind = record != null && Enum.TryParse<NatKind>(record.Kind, out var k) ? k : null;
+        var kind = HostCheck.Effective(record, DateTime.UtcNow);
         // review S4: while someone else holds this party code's mailbox (slot_taken) the row is not posted: a guest from the
         // lobby would reach the squatter's hello (it fails the row's key check, but the row would only waste their time)
         var slotTaken = OnlineService.Current?.HostState == HostHelloState.SlotTaken;
-        var route = LobbyHostRules.RouteFor(s.Str("party_mode") == "host", ws.Game.Running, onlineOn: true, CoopHostMode.Listed(s),
-            nightwatchType, tunnel != null, ownVpnOrLan, kind, record?.FailedNow(DateTime.UtcNow) == true, slotTaken);
+        var route = LobbyHostRules.RouteFor(hosting, ws.Game.Running, onlineOn: true, CoopHostMode.Listed(s),
+            nightwatchType, tunnel != null, HostTypes.IsLan(s), kind, record?.FailedNow(DateTime.UtcNow) == true, slotTaken, CoopHostMode.AppearOffline(s));
         if (route is not { } r) return null;
         var password = s.PartyPassword;
         if (!LobbyPayloads.ValidPassword(password)) return null;
@@ -82,7 +87,6 @@ public static class LobbyHostFeed
             : PartyCodes.ReadFile(user).Internet;
         if (LobbyHostRules.CodeFor(r, code) is not { } released) return null;
         var max = int.Parse(PartyDiscovery.PartySize(int.TryParse(s.Str("party_max"), out var m) ? m : 0) ?? "3");
-        var status = SeamlessSession.Read(s);
         var players = Math.Clamp(status?.members?.Count(x => x.connected || x.local) ?? 1, 1, max);
         var modsDir = GameEnvironment.ModsDir(s);
         var hostLabel = CuratedMods.HostLabel(s, modsDir) ??

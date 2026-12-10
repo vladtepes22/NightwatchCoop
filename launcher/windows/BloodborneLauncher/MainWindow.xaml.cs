@@ -1093,7 +1093,8 @@ namespace BloodborneLauncher
             var s = ws.Settings;
             var ini = ws.Ini;
             if (s.Str("party_mode") == "host" &&
-                CoopHostMode.Repair(HostTypes.OnVpnRoute(s), CoopHostMode.Listed(s), (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v)))
+                CoopHostMode.Repair(HostTypes.OnVpnRoute(s), CoopHostMode.Listed(s), (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v),
+                    vpnLobby: !CoopHostMode.HiddenHost(s)))
                 ini.Save();
             if (SeamlessSettings.Validate(s) is { } partyProblem)
             {

@@ -12,6 +12,14 @@ public static class CoopHostMode
     /// which an Online party now always sets on, so the VPN / LAN choice is kept here (settings_rev 8, <see cref="MigrateLanListed"/>).</summary>
     public const string LanListedKey = "party_lan_listed";
     public const string FriendsOpenKey = "friends_open";
+    /// <summary>"Appear offline" on the profile card ("1"), kept across restarts: friends see this player offline, the party
+    /// has no lobby row, and only players it invites can join (an invite carries the code and the password).</summary>
+    public const string AppearOfflineKey = "friends_appear_offline";
+
+    public static bool AppearOffline(LauncherSettings s) => s.Bool(AppearOfflineKey);
+
+    /// <summary>A host that appears offline while online features are on: its party is in no public list.</summary>
+    public static bool HiddenHost(LauncherSettings s) => AppearOffline(s) && s.Bool(Online.OnlineService.SettingKey);
 
     /// <summary>Is the party listed? Online: always. VPN / LAN: its switch.</summary>
     public static bool Listed(LauncherSettings s) => !HostTypes.IsLan(s) || LanListed(s);
@@ -31,9 +39,11 @@ public static class CoopHostMode
         return true;
     }
 
-    public static void Apply(bool isPublic, bool show, string currentVpnPref, Action<string, string> setIni)
+    /// <param name="vpnLobby">false for a host that appears offline: the game does not post the party to the Nightwatch
+    /// VPN's lobby either (the game reads this at its start).</param>
+    public static void Apply(bool isPublic, bool show, string currentVpnPref, Action<string, string> setIni, bool vpnLobby = true)
     {
-        setIni("party_vpn_lobby", isPublic && show ? "1" : "0");
+        setIni("party_vpn_lobby", isPublic && show && vpnLobby ? "1" : "0");
         setIni("party_discovery", show ? "1" : "0");
         setIni("party_open", show ? "1" : "0");
         setIni("party_vpn", isPublic || string.IsNullOrEmpty(currentVpnPref) || currentVpnPref == "off" ? "auto" : currentVpnPref);
@@ -47,13 +57,13 @@ public static class CoopHostMode
 
     /// <summary>At a host's game start: the install's ini made to say what <paramref name="show"/> (<see cref="Listed"/>)
     /// says, with open and the VPN lobby flag following it. party_invaders is never touched (the in-game menu sets it).</summary>
-    public static bool Repair(bool isPublic, bool show, Func<string, string, string> get, Action<string, string> setIni)
+    public static bool Repair(bool isPublic, bool show, Func<string, string, string> get, Action<string, string> setIni, bool vpnLobby = true)
     {
         var want = show ? "1" : "0";
         // The lobby flag follows Show too (its own switch is gone, user 4 Nov): an old off left the party out of the list.
-        var lobby = isPublic && show ? "1" : "0";
+        var lobby = isPublic && show && vpnLobby ? "1" : "0";
         if (get("party_discovery", "1") == want && get("party_open", "0") == want && get("party_vpn_lobby", "0") == lobby) return false;
-        Apply(isPublic, show, get("party_vpn", "auto"), setIni);
+        Apply(isPublic, show, get("party_vpn", "auto"), setIni, vpnLobby);
         return true;
     }
 

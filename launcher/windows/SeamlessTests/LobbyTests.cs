@@ -307,7 +307,34 @@ internal static class LobbyTests
         Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, null, false) == LobbyRoute.Internet, "unchecked host listed");
         Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Blocked, false) == null, "UDP blocked: not listed");
         Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Cone, true) == null, "failed network: not listed");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, true, NatKind.Cone, false) == null, "LAN / own VPN: not listed");
+        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, true, NatKind.Cone, false) == null, "the VPN / LAN party type: not listed");
+        // Appear offline (user, 10 Dec): no row on either route; back online, the row is posted again.
+        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Cone, false, appearOffline: true) == null &&
+              LobbyHostRules.RouteFor(true, true, true, true, true, true, false, null, false, appearOffline: true) == null,
+            "appear offline: no lobby row, Internet or VPN");
+        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Cone, false, appearOffline: false) == LobbyRoute.Internet,
+            "online again: listed again");
+        // What the running game is: its own word first, then the mode it was started in; the Host tab's setting never.
+        Check(LobbyHostRules.GameRole("host", null) == "host" && LobbyHostRules.GameRole("join", null) == "guest" && LobbyHostRules.GameRole(null, null) == "" &&
+              LobbyHostRules.GameRole("join", "guest") == "guest" && LobbyHostRules.GameRole("host", "guest") == "guest" &&
+              LobbyHostRules.GameRole(null, "host") == "host" && LobbyHostRules.GameRole("join", "") == "guest" && LobbyHostRules.GameRole("host", "solo") == "host",
+            "the game's role: its status, else its start mode");
+        // The Host tab's lobby line.
+        string? Line(bool running, string role, string guestOf = "", bool offline = false, bool listed = false, string? error = null,
+            LobbyRoute? route = null, bool gate = false) => LobbyHostRules.HostLine(running, role, guestOf, offline, listed, error, route, 3, 2, gate);
+        Check(Line(true, "guest", "Ashwyn") == "You're in Ashwyn's party.", "a guest's game: the host tab names the host: " + Line(true, "guest", "Ashwyn"));
+        Check(Line(true, "guest") == null && Line(true, "guest", listed: true, route: LobbyRoute.Internet) == null && Line(true, "guest", offline: true) == null,
+            "a guest's game with no host name yet: no line at all");
+        Check(Line(true, "host") == "Not in the lobby right now (your connection does not list it).", "a host that is not listed");
+        Check(Line(false, "") == "Listed in the lobby while your game hosts." && Line(true, "") == "Listed in the lobby while your game hosts.",
+            "no game, or a game outside a party");
+        Check(Line(false, "guest", "Ashwyn") == "Listed in the lobby while your game hosts.", "a closed game is nobody's guest");
+        Check(Line(true, "host", listed: true, route: LobbyRoute.Internet) == "Listed in the lobby. 3 asked to join, 2 were let in." &&
+              Line(true, "host", listed: true, route: LobbyRoute.Vpn)!.StartsWith("Listed in the lobby (VPN).") &&
+              Line(true, "host", listed: true, route: LobbyRoute.Internet, gate: true)!.Contains("\n"), "a listed host with its counts");
+        Check(Line(true, "host", error: "row_limit")!.Contains("row_limit"), "a refused row says why");
+        Check(Line(true, "host", offline: true) == Line(false, "", offline: true) && Line(true, "host", offline: true)!.StartsWith("You appear offline"),
+            "appear offline: the line says only invited players join");
         Check(LobbyHostRules.RouteFor(true, true, true, true, true, true, false, NatKind.Blocked, true) == LobbyRoute.Vpn, "VPN type: a VPN row");
         Check(LobbyHostRules.RouteFor(true, true, true, true, true, false, false, null, false) == null, "VPN type with the tunnel down");
         Check(LobbyHostRules.RouteFor(true, true, false, true, false, false, false, NatKind.Cone, false) == null, "master switch off");

@@ -81,8 +81,11 @@ public sealed class FriendsService : IDisposable
     private FriendStatus? _wanted;
     private bool _hiddenSent;
 
-    public FriendsService(IFriendsTransport transport, Func<DateTimeOffset>? clock = null)
+    /// <param name="hidden">"Appear offline" as it was saved: the first thing this service publishes is then the hidden
+    /// state, never a status.</param>
+    public FriendsService(IFriendsTransport transport, Func<DateTimeOffset>? clock = null, bool hidden = false)
     {
+        Hidden = hidden;
         _transport = transport;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _context = SynchronizationContext.Current;
@@ -104,8 +107,12 @@ public sealed class FriendsService : IDisposable
     public IReadOnlyList<FriendIdentity> Outgoing { get; private set; } = Array.Empty<FriendIdentity>();
     public IReadOnlyList<string> Blocked { get; private set; } = Array.Empty<string>();
     public InviteBook Invites { get; } = new();
-    /// <summary>"Appear offline": friends see me offline and no invite reaches me.</summary>
+    /// <summary>"Appear offline": friends see me offline and no invite reaches me. My own invites still go out (with the party
+    /// code and password), so a hidden host is joined by the players it invites and by nobody else: its party is in no
+    /// lobby (Lobby.LobbyHostRules).</summary>
     public bool Hidden { get; private set; }
+    /// <summary>The player switched "Appear offline" (the new value): the launcher saves it.</summary>
+    public event Action<bool>? HiddenChanged;
     /// <summary>Where a new invite goes now (the UI sets it: game running, launcher visible / minimized / hidden).</summary>
     public Func<InviteRoute> RouteNow { get; set; } = () => InviteRoute.Popup;
 
@@ -314,6 +321,7 @@ public sealed class FriendsService : IDisposable
         _hiddenSent = false;
         _lastPublished = null;
         if (hidden && Invites.Current is { } c) { Invites.Dismiss(c); InviteGone?.Invoke(c); }
+        HiddenChanged?.Invoke(hidden);
         await PublishAsync(force: true);
         Changed?.Invoke();
     }
