@@ -112,6 +112,17 @@ public static class PartyCodes
         return secret;
     }
 
+    /// <summary>A new host secret in party_secret.txt (friends: remove / block, "New party code" while the game is not
+    /// hosting): the next Host start uses it, so whoever held the old code can no longer reach the party.</summary>
+    public static void RenewSecret(string userDir, bool password)
+    {
+        var hex = Convert.ToHexString(FitSecret(null, password)).ToLowerInvariant();
+        Directory.CreateDirectory(userDir);
+        var path = Path.Combine(userDir, "party_secret.txt");
+        File.WriteAllText(path + ".tmp", hex + "\n");
+        File.Move(path + ".tmp", path, true);
+    }
+
     /// <summary>The code lines of the engine's party_code.txt ("internet=...", "lan=...") while hosting; "" for a missing one.</summary>
     public static (string Internet, string Lan) ReadFile(string userDir)
     {

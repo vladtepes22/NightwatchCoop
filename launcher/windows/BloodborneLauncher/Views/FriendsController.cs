@@ -1,0 +1,325 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using BloodborneLauncher.Core;
+using BloodborneLauncher.Core.Online;
+using BloodborneLauncher.Core.Online.Friends;
+
+namespace BloodborneLauncher.Views;
+
+/// <summary>
+/// The friends features in the launcher window (friends.md D): makes the service over the client session's transport (or
+/// the demo), feeds it this player's state every couple of seconds (sent only on change), keeps the game's Friends page file
+/// and reads its requests while the game runs, routes invites (in game / pop-up / Windows notification, one route per
+/// invite), joins and invites, and renews the party code on remove / block with the privacy notice.
+/// </summary>
+public sealed class FriendsController : IFriendsColumnHost
+{
+    /// <summary>The launcher setting of the Host tab's "Friends can see and join my party" (default on, "Open" 1).</summary>
+    public const string OpenKey = "friends_open";
+
+    /// <summary>The online client session sets this when it starts (its <see cref="IFriendsTransport"/> over OnlineService).
+    /// Without it the friends features are absent unless BB_FRIENDS_DEMO=1.</summary>
+    public static Func<IFriendsTransport?>? TransportFactory { get; set; }
+
+    public static bool Available => DemoFriendsTransport.Enabled || TransportFactory != null;
+
+    public static FriendsController? Current { get; private set; }
+
+    private readonly MainWindow _window;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private GameBridge? _bridge;
+    private string? _bridgeDir;
+    private bool _gameWasRunning;
+    private PendingInvite? _inGame;
+    private int _ticks;
+    private OwnState? _state;
+    private string _modsLabel = "";
+    private bool _modsBusy;
+    private string? _tunnelIp;
+    private long _tunnelAt = long.MinValue;
+    private LocalMods? _local;
+    private long _localAt = long.MinValue;
+
+    public FriendsService Service { get; }
+    public FriendsColumn Column { get; }
+    public InvitePopup Popup { get; }
+    public bool Demo { get; }
+
+    private static Workspace Ws => Workspace.Current;
+    private static LauncherSettings S => Ws.Settings;
+
+    /// <summary>The controller for this window, or null when there are no friends features.</summary>
+    public static FriendsController? Create(MainWindow window)
+    {
+        var demo = DemoFriendsTransport.Enabled;
+        var transport = demo ? new DemoFriendsTransport(OwnPrefix) : TransportFactory?.Invoke();
+        if (transport == null) return null;
+        return Current = new FriendsController(window, transport, demo);
+    }
+
+    private FriendsController(MainWindow window, IFriendsTransport transport, bool demo)
+    {
+        _window = window;
+        Demo = demo;
+        Service = new FriendsService(transport) { RouteNow = RouteNow };
+        Column = new FriendsColumn(Service, this);
+        Popup = new InvitePopup();
+        Service.Changed += () => { Column.Refresh(); window.FriendsChanged(); };
+        Service.InviteArrived += Arrived;
+        Service.InviteGone += Gone;
+        Service.SecretRenewalNeeded += () => RenewPartyCode(privacy: true);
+        Popup.JoinClicked += (invite, verdict) => { Service.Take(invite); _ = JoinAsync(invite.FromName, invite.Invite.Party, verdict, confirmed: false); };
+        Popup.IgnoreClicked += invite => Service.Ignore(invite);
+        InviteNotice.Opened += invite =>
+        {
+            window.BringToFront();
+            if (Service.Invites.Current == invite) Popup.Show(invite, Verdict(invite.Invite.Party));
+        };
+        _timer.Tick += (_, _) => Tick();
+        _timer.Start();
+        Service.Start();
+    }
+
+    private static string OwnPrefix => PartyDiscovery.BuildPrefix(Updater.ReleaseVersion());
+
+    // ---------------------------------------------------------------- IFriendsColumnHost
+
+    public string OwnName => SeamlessSettings.Name(S);
+    public string OwnBuildPrefix => OwnPrefix;
+    public bool SelfHosting => _state is { GameRunning: true, Role: "host" };
+
+    public string? ModsDoubt(FriendStatus status)
+    {
+        if (status.Mods.Length == 0 || _local is not { } local) return null;
+        var advice = CuratedMods.JoinAdvice(status.Mods, local);
+        if (advice.PatchesDiffer) return L.T("The host's game patches differ from yours.");
+        return advice.Kind switch
+        {
+            JoinKind.Join or JoinKind.GetNocturne or JoinKind.BuildWorld => null,
+            JoinKind.NocturneNotAvailable => string.Format(L.T("The host plays Nocturne {0}, which this launcher can't fetch."), advice.Version),
+            JoinKind.Modded or JoinKind.ModdedUnchecked or JoinKind.MismatchJoinAnyway => L.T("The host's mods may differ from yours."),
+            _ => CuratedMods.WorldProblemText(advice) ?? L.T("The host's mods may differ from yours."),
+        };
+    }
+
+    public void Join(Friend friend, JoinVerdict verdict)
+    {
+        if (friend.Status is { } party) _ = JoinAsync(friend.Name, party, verdict, confirmed: false);
+    }
+
+    public void Invite(Friend friend) => _ = InviteAsync(friend, fromGame: false);
+
+    /// <summary>An invite to a friend; from the game's Friends page the outcome goes to the activity log only (no launcher
+    /// dialog over the game).</summary>
+    private async Task InviteAsync(Friend friend, bool fromGame)
+    {
+        var error = !SelfHosting || _state == null
+            ? L.T("Host a party first: invites carry your party code.")
+            : await Service.InviteAsync(friend.KeyId, OwnStatus.Build(_state with { OpenToFriends = true }));
+        if (error == null) Ws.Log(string.Format(L.T("Invite sent to {0}."), friend.Name), LogLevel.Good);
+        else if (fromGame) Ws.Log(error, LogLevel.Warn);
+        else Prompt.Tell(L.T("Invite"), error);
+    }
+
+    public void Copy(string text)
+    {
+        if (ClipboardText.Set(text, out var holder)) Ws.Log(L.T("Friend code copied."), LogLevel.Good);
+        else Prompt.Tell(L.T("Friends"), ClipboardText.Busy(holder));
+    }
+
+    public void Close() => _window.ShowFriends(false);
+
+    // ---------------------------------------------------------------- the tick
+
+    private void Tick()
+    {
+        var now = DateTimeOffset.UtcNow;
+        Service.Tick();
+        Popup.TimeLeft(now);
+        var running = Ws.Game.Running;
+        if (running != _gameWasRunning) GameChanged(running);
+        if (_ticks++ % 2 == 0) _ = Service.UpdateOwnAsync(_state = ReadOwnState(running));
+        if (running && _bridge != null)
+        {
+            _bridge.WriteFriends(GameBridge.Rows(Service.Friends, SelfHosting));
+            foreach (var request in _bridge.ReadNewRequests()) GameRequest(request);
+            _bridge.Pump();
+        }
+        RefreshCaches();
+    }
+
+    private void GameChanged(bool running)
+    {
+        _gameWasRunning = running;
+        var dir = GameEnvironment.UserDir(S);
+        if (running)
+        {
+            if (_bridge == null || _bridgeDir != dir) { _bridge = new GameBridge(dir); _bridgeDir = dir; }
+            _bridge.SkipExisting();
+            _modsLabel = "";
+            return;
+        }
+        _bridge?.GameStopped();
+        // The question in game went with the game: the invite, if still valid, is answered in the launcher instead.
+        if (_inGame is { } asked && Service.Invites.Current == asked)
+        {
+            _inGame = null;
+            Popup.Show(asked, Verdict(asked.Invite.Party), focus: _window.IsActive);
+        }
+    }
+
+    /// <summary>The slower facts, refreshed in the background: the mods label while hosting, the VPN tunnel address, the
+    /// local mods for the Join gate's doubts.</summary>
+    private void RefreshCaches()
+    {
+        var now = Environment.TickCount64;
+        if (_state is { GameRunning: true, Role: "host" } && _modsLabel.Length == 0 && !_modsBusy)
+        {
+            _modsBusy = true;
+            _ = Task.Run(() => CuratedMods.HostLabel(S, GameEnvironment.ModsDir(S)) ?? "-").ContinueWith(t =>
+            {
+                _modsLabel = t.IsCompletedSuccessfully ? t.Result : "-";
+                _modsBusy = false;
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+        if (now - _tunnelAt > 10_000)
+        {
+            _tunnelAt = now;
+            _ = Task.Run(() => VpnLobby.TunnelIp(NetworkRoute.Enumerate())).ContinueWith(t => _tunnelIp = t.IsCompletedSuccessfully ? t.Result : null,
+                TaskScheduler.FromCurrentSynchronizationContext());
+        }
+        if (now - _localAt > 15_000)
+        {
+            _localAt = now;
+            _ = Task.Run(() => CuratedMods.Local(S, GameEnvironment.ModsDir(S), null)).ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully) { _local = t.Result; Column.Refresh(); }
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+    }
+
+    /// <summary>This player's state for the status: role, area and players from party_status.json, the party code of its
+    /// route (the Internet code, or the tunnel address on the Nightwatch VPN), the password, the mods label and world code.</summary>
+    private OwnState ReadOwnState(bool running)
+    {
+        var status = running ? SeamlessSession.Read(S) : null;
+        var role = status?.role ?? "";
+        var dir = GameEnvironment.UserDir(S);
+        var vpn = NightwatchVpn.Shipped != null && S.Str("party_host_public") != "0";
+        var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
+        var code = role != "host" ? "" : vpn ? (_tunnelIp is { } ip ? NetworkRoute.HostAddress(ip, port) : "") : PartyCodes.ReadFile(dir).Internet;
+        var mods = _modsLabel == "-" ? "" : _modsLabel;
+        var world = CuratedMods.WorldOf(mods, out _) is { } w && WorldCode.Decode(w.Code) is { Kind: WorldCodeKind.Ok, Canonical: { } canonical } ? canonical : "";
+        var max = int.TryParse(PartyDiscovery.PartySize(int.TryParse(S.Str("party_max"), out var m) ? m : 0) ?? "3", out var size) ? size : 3;
+        var members = status?.members ?? Array.Empty<SeamlessSession.Member>();
+        return new OwnState(running, role, members.FirstOrDefault(x => x is { local: true })?.area ?? "", Math.Max(1, members.Count(x => x is { connected: true } or { local: true })),
+            max, -1, OwnPrefix, mods, world, vpn ? PartyRoute.Vpn : PartyRoute.Direct, code, SeamlessSettings.Password(S),
+            SeamlessSettings.Flag(S, OpenKey), WorldRejoin.HostName(status), SeamlessSettings.Name(S));
+    }
+
+    // ---------------------------------------------------------------- invites
+
+    private InviteRoute RouteNow() =>
+        InviteRouting.Route(Ws.Game.Running, !_window.IsVisible ? LauncherView.Hidden : _window.WindowState == WindowState.Minimized ? LauncherView.Minimized : LauncherView.Visible);
+
+    private JoinVerdict Verdict(FriendStatus party) => JoinGate.Decide(party, OwnPrefix, ModsDoubt);
+
+    private void Arrived(PendingInvite invite)
+    {
+        switch (invite.Route)
+        {
+            case InviteRoute.InGame when _bridge != null:
+                _inGame = invite;
+                if (_state is { Role: "host", Players: > 1 } host)
+                    _bridge.Ask(invite.AskId, "invite_host", invite.FromName, count: Math.Min(8, host.Players - 1));
+                else
+                    _bridge.Ask(invite.AskId, "invite", invite.FromName, _state is { Role: "guest" } guest ? guest.HostName : "");
+                break;
+            case InviteRoute.Notification:
+                InviteNotice.Announce(invite, _window);
+                break;
+            default:
+                Popup.Show(invite, Verdict(invite.Invite.Party), focus: _window.IsActive);
+                if (!_window.IsActive) InviteNotice.Announce(invite, _window);  // behind other windows: a notice too, the same prompt
+                break;
+        }
+    }
+
+    private void Gone(PendingInvite invite)
+    {
+        Popup.Hide(invite);
+        InviteNotice.Withdraw(invite);
+        if (_inGame == invite)
+        {
+            _bridge?.CancelAsk(invite.AskId);
+            _inGame = null;
+        }
+    }
+
+    /// <summary>What the game wrote: an answer to an invite question, or an Invite pressed on its Friends page.</summary>
+    private void GameRequest(GameRequest request)
+    {
+        if (request.Type == "invite")
+        {
+            if (Service.Find(request.To) is { } friend) _ = InviteAsync(friend, fromGame: true);
+            return;
+        }
+        if (_inGame is not { } asked || request.Id != asked.AskId) return;
+        _inGame = null;
+        switch (request.Answer)
+        {
+            case "yes":
+                Service.Take(asked);
+                _ = JoinAsync(asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true);
+                break;
+            case "no": Service.Ignore(asked); break;
+            default: Service.Dismiss(asked); break;
+        }
+    }
+
+    private async Task JoinAsync(string name, FriendStatus party, JoinVerdict verdict, bool confirmed)
+    {
+        if (!verdict.CanJoin)
+        {
+            if (verdict.Why != null) Prompt.Tell(L.T("Join ") + name, verdict.Why);
+            return;
+        }
+        if (Demo)
+        {
+            Prompt.Tell(L.T("Friends demo"), string.Format(L.T("Here the game would start and join {0}'s party ({1})."), name, FriendRows.Line(party)) +
+                (verdict.Vpn ? " " + L.T("The Nightwatch VPN would connect first.") : ""));
+            return;
+        }
+        _window.ShowFriends(false);
+        await _window.FriendsPlayPage().JoinFriendAsync(name, party, verdict, confirmed);
+    }
+
+    // ---------------------------------------------------------------- party code
+
+    /// <summary>A new party secret: at once while the game hosts (the game's new_code), else in party_secret.txt for the next
+    /// Host start. <paramref name="privacy"/>: after a remove / block, with the privacy notice (user, 10 Dec).</summary>
+    public static void RenewPartyCode(bool privacy)
+    {
+        var dir = GameEnvironment.UserDir(S);
+        try
+        {
+            var hosting = Ws.Game.Running && SeamlessSession.Read(S)?.role == "host";
+            if (hosting)
+            {
+                if (Current?._bridge is { } bridge) bridge.Command(PartyAction.NewCode);
+                else PartyCommandWriter.NewCode(dir);
+            }
+            else PartyCodes.RenewSecret(dir, S.PartyPassword.Length > 0);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Prompt.Tell(L.T("Party code"), L.F($"The party code could not be renewed: {e.Message}"));
+            return;
+        }
+        Current?._window.FriendsPlayPageIfMade()?.RefreshPartyCode();
+        Prompt.Tell(L.T("Party code"), privacy
+            ? L.T("To ensure your privacy, your code has been refreshed to keep this person from reaching your lobby.")
+            : L.T("Your party code is new. Anyone who had the old one needs the new code; friends get it through the friends list."));
+    }
+}

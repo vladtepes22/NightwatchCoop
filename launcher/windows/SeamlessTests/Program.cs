@@ -909,6 +909,7 @@ VpnTests.Run();
 ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
 OnlineTests.Run();
+FriendsTests.Run();
 HostCheckTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).

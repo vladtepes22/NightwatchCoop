@@ -350,6 +350,21 @@
                 </StackPanel>
             </Border>
 
+            <!-- Friends (friends.md D): the toggle of the friends column, at the right end of the tab strip's row, so no
+                 existing control moves; shown only with the friends features (FriendsController.Available). -->
+            <Button x:Name="FriendsToggle" Grid.Column="1" Grid.Row="0" Style="{StaticResource TitleIcon}" HorizontalAlignment="Right"
+                    VerticalAlignment="Center" Margin="0,12,14,4" Height="32" Visibility="Collapsed" Click="FriendsToggle_Click"
+                    ToolTip="{loc:Tr &#x27;Friends (Ctrl+Shift+F)&#x27;}" BorderBrush="{DynamicResource GlassPaneStrokeBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal">
+                    <ui:SymbolIcon Symbol="People24" FontSize="16"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    <TextBlock x:Name="FriendsCount" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <Ellipse x:Name="FriendsInviteDot" Width="6" Height="6" Margin="5,0,0,0" VerticalAlignment="Center"
+                             Fill="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed" />
+                </StackPanel>
+            </Button>
+
             <Frame x:Name="PageFrame" Grid.Column="1" Grid.Row="1" NavigationUIVisibility="Hidden"
                    JournalOwnership="OwnsJournal" Focusable="False" Background="Transparent"
                    Navigated="PageFrame_Navigated" />
@@ -442,6 +457,14 @@
                 </StackPanel>
             </Grid>
         </Border>
+
+        <!-- ==================== Friends column and invite pop-up (over the page; FriendsController) ==================== -->
+        <Border x:Name="FriendsHost" Grid.Row="1" HorizontalAlignment="Right" Visibility="Collapsed" Panel.ZIndex="8">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="FriendsSlide" />
+            </Border.RenderTransform>
+        </Border>
+        <Grid x:Name="InviteLayer" Grid.Row="1" Panel.ZIndex="9" />
 
         <!-- ==================== Settings search results (over everything, under the search box) ==================== -->
         <Border x:Name="SearchResults" Grid.Row="1" Grid.RowSpan="3" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,2,0,0"
