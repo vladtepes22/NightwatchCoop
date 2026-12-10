@@ -9,6 +9,12 @@ if ((args.Length == 2 || args.Length == 3) && args[0] == "--render-ui")
     UiRender.Check(args[1]);
     return;
 }
+// --lobby: the public lobby's tests alone (LobbyTests), for quick runs while working on it.
+if (args.Length == 1 && args[0] == "--lobby")
+{
+    LobbyTests.Run();
+    return;
+}
 // --online-vectors <file>: writes the launcher's shared crypto vectors (tools/online-worker/test/vectors/cs.json).
 if (args.Length == 2 && args[0] == "--online-vectors")
 {
@@ -910,6 +916,7 @@ ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
 OnlineTests.Run();
 HostCheckTests.Run();
+LobbyTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).
     var tmp = Path.Combine(Path.GetTempPath(), "nw-import-" + Guid.NewGuid().ToString("N"));
