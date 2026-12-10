@@ -722,6 +722,17 @@ internal static class OnlineTests
             PartyCommandWriter.AddGuestCode(dir, guest);
             Check(File.ReadAllText(Path.Combine(dir, PartyCommandWriter.FileName)) == "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A\"}" &&
                   !File.Exists(Path.Combine(dir, PartyCommandWriter.FileName + ".tmp")), "guest code command file (canonical code, no temp left)");
+            var six = GuestCodes.DecodeGuest6("BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20")!;
+            PartyCommandWriter.AddGuestCodes(dir, new[] { guest, six, guest });
+            Check(File.ReadAllText(Path.Combine(dir, PartyCommandWriter.FileName)) ==
+                  "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A,BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20\"}", "several guest codes in one command");
+            threw = false;
+            try
+            {
+                PartyCommandWriter.AddGuestCodes(dir, Enumerable.Range(1, 33).Select(i => GuestCodes.DecodeGuest4(GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.8." + i), 9307))!));
+            }
+            catch (ArgumentException) { threw = true; }
+            Check(threw, "more than 32 guest codes in one command");
             PartyCommandWriter.AddRelayCode(dir, guest);
             Check(File.ReadAllText(Path.Combine(dir, PartyCommandWriter.FileName)) == "{\"action\":\"add_relay_code\",\"name\":\"BBG1-0208-0G29-RG4A\"}", "relay command file");
             threw = false;

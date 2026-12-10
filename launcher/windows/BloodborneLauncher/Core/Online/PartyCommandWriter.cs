@@ -58,6 +58,25 @@ public static class PartyCommandWriter
         Write(userDir, PartyAction.AddGuestCode, guest.Code);
     }
 
+    /// <summary>Host: several checked guest codes in one command (the game splits the value at commas,
+    /// party_runtime.cpp add_guest_code_text), so codes that arrive together are not lost to the one-file slot: the game
+    /// reads the file at most every 500 ms and a second write before that replaces the first. Duplicates are dropped; at
+    /// most <see cref="MaxCodesPerCommand"/> codes.</summary>
+    public static void AddGuestCodes(string userDir, IEnumerable<GuestEndpoint> guests)
+    {
+        var codes = new List<string>();
+        foreach (var guest in guests)
+        {
+            if (guest.Kind is not (CodeKind.Guest4 or CodeKind.Guest6)) throw new ArgumentException("not a guest code");
+            if (!codes.Contains(guest.Code)) codes.Add(guest.Code);
+        }
+        if (codes.Count == 0) return;
+        if (codes.Count > MaxCodesPerCommand) throw new ArgumentException("too many guest codes for one command");
+        Write(userDir, PartyAction.AddGuestCode, string.Join(",", codes));
+    }
+
+    public const int MaxCodesPerCommand = 32;
+
     /// <summary>Guest: a member's relay code that came from the network, already checked (<see cref="EndpointRules.AcceptRelayCode"/>).</summary>
     public static void AddRelayCode(string userDir, GuestEndpoint member)
     {
