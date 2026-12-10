@@ -23,8 +23,8 @@ public interface IMoveActions
     /// <summary>Install (the player said yes in game; Windows asks for permission), enroll and connect. Never asks again in the launcher.</summary>
     Task<VpnOutcome> ConnectVpnAsync();
     /// <summary>Starts the game as a guest of <paramref name="joinCode"/> (the code it joined before, for the start's checks)
-    /// that takes its code from <paramref name="codeFile"/> (MoveEnv.Restart). True when the game runs.</summary>
-    Task<bool> StartGuestAsync(string joinCode, string password, string codeFile);
+    /// with <paramref name="env"/> (MoveEnv.Restart: it takes its code from the code file). True when the game runs.</summary>
+    Task<bool> StartGuestAsync(string joinCode, string password, IReadOnlyDictionary<string, string> env);
     /// <summary>Starts the game hosting on the VPN route with Continue on the same save (MoveEnv.HostRestart). True when it runs.</summary>
     Task<bool> StartHostAsync();
     /// <summary>The friends join path for a party's status (come along).</summary>
@@ -136,6 +136,8 @@ public sealed class PartyMoves : IAsyncDisposable
             _commands.Clear();
             // a question the game took with it counts as closed (the engine may not get to write that answer)
             if (_follow is { Phase: FollowPhase.Asked } asked) Apply(Owner.Follow, asked.Answer("closed", now));
+            // the player closed a game whose request still waits: it ends quietly (a close of ours is in phase Closing)
+            else if (_follow != null) Apply(Owner.Follow, _follow.GameGone(now));
             if (_come is { Phase: ComePhase.Asked } come) Apply(Owner.Come, come.Answer("closed", now));
         }
         _wasRunning = running;
@@ -231,13 +233,19 @@ public sealed class PartyMoves : IAsyncDisposable
         return (null, Owner.Follow, null);
     }
 
-    /// <summary>The game's answers: the title's "unreachable" for this join, and the questions this class asked.</summary>
+    /// <summary>The game's answers: the title's "unreachable" for this join, a restarted game's code wait that ended without a
+    /// code ("code_wait": it plays alone), and the questions / notices this class asked.</summary>
     private void GameAnswer(GameRequest r, PartyRun? run, long now)
     {
         if (r.Type != "answer") return;
         if (r.Kind == "unreachable")
         {
             if (run is { Mode: "join" } && r.Id == run.JoinId && r.Answer == "yes") StartGuestMove(run, now);
+            return;
+        }
+        if (r.Kind == "code_wait")
+        {
+            if (_follow is { } waiting && r.Id == waiting.WaitId) Apply(Owner.Follow, waiting.GameAlone(now));
             return;
         }
         if (!_asks.Remove(r.Id, out var owner)) return;
@@ -350,9 +358,10 @@ public sealed class PartyMoves : IAsyncDisposable
                 });
                 break;
             case StartGuestGame when _ctx is { } ctx && flow is FollowFlow follow:
+                var env = MoveEnv.Restart(ctx.CodeFile, follow.WaitId, follow.CodeWaitS);
                 Background(flow, owner, async () =>
                 {
-                    var ok = await _actions.StartGuestAsync(ctx.JoinCode, ctx.Password, ctx.CodeFile).ConfigureAwait(false);
+                    var ok = await _actions.StartGuestAsync(ctx.JoinCode, ctx.Password, env).ConfigureAwait(false);
                     return now => follow.GameStarted(ok, now);
                 });
                 break;
@@ -364,11 +373,10 @@ public sealed class PartyMoves : IAsyncDisposable
                 });
                 break;
             case WriteCodeFile w when _ctx is { } ctx:
-                WriteCode(ctx.CodeFile, w.Code);
+                WriteCode(ctx.CodeFile, MoveEnv.CodeFileText(w.Code));
                 break;
-            case QuitWaitingGame:
-                var waiting = _userDir;
-                _ = Task.Run(() => _actions.CloseGameAsync(waiting));
+            case PlayAlone when _ctx is { } ctx:
+                WriteCode(ctx.CodeFile, MoveEnv.AloneFileText);
                 break;
             case PostToHost p when _ctx is { } ctx:
                 _ = PostToHostAsync(ctx, p);
@@ -479,11 +487,11 @@ public sealed class PartyMoves : IAsyncDisposable
         return FriendStatus.AcceptJoinCode(internet, PartyRoute.Vpn);
     }
 
-    private static void WriteCode(string file, string code)
+    private static void WriteCode(string file, string text)
     {
         try
         {
-            File.WriteAllText(file + ".tmp", MoveEnv.CodeFileText(code));
+            File.WriteAllText(file + ".tmp", text);
             File.Move(file + ".tmp", file, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

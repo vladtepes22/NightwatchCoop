@@ -599,3 +599,12 @@ does not verify, unseen; the 1.4 age and id rules apply to the outer `t` / `id`.
 minute per party and asks its player at most once per 30 s (requests in between join that question); it posts the code
 again every 30 s for 10 minutes (a tag blob lives 120 s). Only the host learns a join request's J (it is sealed to the
 hosting session's key), so its answers reach that guest alone.
+
+The guest keeps its join request going until the host answers: the same `ref` (and J) is posted again into the same slot
+every 20 s while its restarted game waits on the title (60 s; then the game plays alone) and every 30 s while it plays
+alone, for as long as that game runs. A repost is a delivery retry, not a new request: the host drops a `ref` it has seen
+(before the rate count), so its player is asked once per request; a host that restarted its hosting session may ask again.
+`move` or `code` ends the reposts, and so does `stay`, the guest closing its game, or its launcher closing. A `code` that
+reaches a guest playing alone restarts its game into the join (after a notice in game); `stay` never quits the guest's
+game. Message kinds and keys are unchanged; the Worker sees only more `mbox/put` calls (at most 3 a minute per waiting
+guest, under the mailbox's 60 writes a minute).

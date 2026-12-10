@@ -164,50 +164,117 @@ internal static class MoveTests
         var req = R16();
         var flow = FollowFlow.Guest(req, "Host", vpnInstalled: false, t0, out var fx);
         Check(fx.Count == 3 && One<PostToHost>(fx).Type == ToHostType.Join && Has<NoteFailedJoin>(fx, n => n.Guest) && Has<CloseGame>(fx), "title yes: request, network note, clean close");
-        Check(flow.Phase == FollowPhase.Closing, "closing");
+        Check(flow.Phase == FollowPhase.Closing && flow.Posts == 1, "closing");
+        Check(flow.CodeWaitS == FollowFlow.TitleWaitS && flow.CodeWaitS == 60, "not answered yet: the restarted game waits 60 s on the title");
+        Check(PartyCommandWriter.ValidAskId(flow.WaitId) && PartyCommandWriter.ValidAskId(flow.NoticeId) && flow.WaitId != flow.NoticeId, "the wait and notice ids");
         Check(flow.Tick(t0 + 10_000).Count == 0, "nothing at 10 s");
-        Check(One<PostToHost>(flow.Tick(t0 + 20_000)).Type == ToHostType.Join, "the request is posted again every 20 s");
+        var again = One<PostToHost>(flow.Tick(t0 + 20_000));
+        Check(again.Type == ToHostType.Join && again.Ref.SequenceEqual(req) && flow.Posts == 2, "the request is posted again every 20 s, same request id");
         Check(flow.GameClosed(t0 + 21_000).Single() is ConnectVpn, "closed -> the VPN");
         Check(flow.GameClosed(t0 + 21_000).Count == 0, "closed twice: once");
         Check(flow.VpnDone(true, "", t0 + 30_000).Single() is StartGuestGame, "VPN up -> the waiting game");
         Check(flow.GameStarted(true, t0 + 40_000).Count == 0 && flow.Phase == FollowPhase.Waiting, "waiting for the code");
+        Check(One<PostToHost>(flow.Tick(t0 + 40_000)).Ref.SequenceEqual(req), "re-posted on the title");
         Check(flow.FromHost(new PartyMessage(PartyMessageType.Code, R16(), Code: "10.8.1.5:9307"), t0 + 41_000).Count == 0, "another reference is ignored");
         Check(One<Notice>(flow.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 45_000)).Kind == MoveNotice.Moving && flow.Accepted, "the host said yes");
         Check(flow.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 46_000).Count == 0, "told once");
-        Check(flow.Tick(t0 + 6 * 60_000).Count == 0, "accepted: no 5-minute end, no reposts");
+        Check(flow.CodeWaitS == FollowFlow.AcceptedWaitS, "accepted: a restart would wait 10 minutes");
+        Check(flow.Tick(t0 + 6 * 60_000).Count == 0, "accepted: no reposts");
         var code = flow.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 7 * 60_000);
-        Check(One<WriteCodeFile>(code).Code == "10.8.1.5:9307" && Has<Notice>(code, n => n.Kind == MoveNotice.CodeArrived) && flow.Phase == FollowPhase.Joined && flow.Done,
-            "the code goes to the code file");
+        Check(One<WriteCodeFile>(code).Code == "10.8.1.5:9307" && Has<Notice>(code, n => n.Kind == MoveNotice.CodeArrived) && !Has<AskInGame>(code) &&
+              flow.Phase == FollowPhase.Joined && flow.Done, "on the title: the code goes to the code file (joins directly)");
         Check(flow.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 7 * 60_000 + 30_000).Count == 0, "a repost is ignored");
         Check(flow.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 8 * 60_000).Count == 0, "stay after the code: ignored");
 
-        // Keep playing from the host, after the waiting game started: the message and the waiting game quits
-        var kept = FollowFlow.Guest(req, "Host", true, t0, out _);
-        kept.GameClosed(t0 + 1);
-        kept.VpnDone(true, "", t0 + 2);
-        kept.GameStarted(true, t0 + 3);
-        var stay = kept.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 60_000);
-        Check(One<Notice>(stay).Kind == MoveNotice.HostStaying && Has<QuitWaitingGame>(stay) && kept.Phase == FollowPhase.Stayed, "Keep playing -> staying on this connection");
-        // Keep playing before the game is up: nothing to quit, and the late steps do nothing
+        // 60 s on the title with no answer: the game plays alone (engine), the request goes on every 30 s while it runs
+        var alone = Restarted(req, t0);
+        Check(alone.GameAlone(t0 + 70_000).Count == 0 && alone.Phase == FollowPhase.Alone && !alone.Done, "the title's wait ended: playing alone, still asking");
+        var posts = alone.Posts;
+        long last = t0 + 40_000;  // Restarted's last post
+        for (var t = t0 + 70_000; t <= t0 + 70_000 + 30 * 60_000; t += 1_000)
+            if (alone.Tick(t).OfType<PostToHost>().Any(p => p.Type == ToHostType.Join && p.Ref.SequenceEqual(req)))
+            {
+                Check(t - last >= FollowFlow.AloneRepostMs, "in the world: re-posted no more often than every 30 s");
+                last = t;
+            }
+        Check(alone.Posts - posts >= 59 && alone.Phase == FollowPhase.Alone, "in the world: re-posted for as long as the game runs (30 min: ~60 posts), no 5-minute end");
+        // the host's yes and code while it plays alone: the in-game notice, then a clean close and the restart into the join
+        alone.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 40 * 60_000);
+        var inWorld = alone.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 40 * 60_000 + 5_000);
+        Check(One<AskInGame>(inWorld) is { Kind: "moved", Who: "Host" } notice && notice.Id == alone.NoticeId && One<WriteCodeFile>(inWorld).Code == "10.8.1.5:9307" &&
+              Has<Notice>(inWorld, n => n.Kind == MoveNotice.CodeArrived) && !Has<CloseGame>(inWorld) && alone.Phase == FollowPhase.Notifying,
+            "code in the world: the code file, the notice in game, no close yet");
+        var tn = t0 + 40 * 60_000 + 5_000;
+        Check(alone.Tick(tn + 1_000).Count == 0 && alone.Answer("yes", tn + 1_000).Count == 0, "the notice is shown");
+        Check(alone.Tick(tn + 1_000 + FollowFlow.NoticeReadMs - 1).Count == 0 && alone.Tick(tn + 1_000 + FollowFlow.NoticeReadMs).Single() is CloseGame &&
+              alone.Phase == FollowPhase.Closing, "a few seconds to read it, then the clean close");
+        Check(alone.GameClosed(tn + 8_000).Single() is ConnectVpn, "closed -> the VPN is checked again");
+        Check(alone.VpnDone(true, "", tn + 9_000).Single() is StartGuestGame, "-> the game starts again");
+        Check(alone.GameStarted(true, tn + 10_000).Count == 0 && alone.Phase == FollowPhase.Joined, "it joins with the code already in its file");
+        Check(alone.GameAlone(tn + 80_000).Count == 0 && alone.Phase == FollowPhase.Failed, "the code did not work after the restart either: left alone, no loop");
+        // the notice never answered (the game busy): closed after 10 s anyway
+        var mute = Restarted(req, t0);
+        mute.GameAlone(t0 + 70_000);
+        mute.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 80_000);
+        Check(mute.Tick(t0 + 80_000 + FollowFlow.NoticeWaitMs - 1).Count == 0 && mute.Tick(t0 + 80_000 + FollowFlow.NoticeWaitMs).Single() is CloseGame, "no answer to the notice: closed after 10 s");
+        Check(mute.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 95_000).Count == 0, "the code once");
+        // the code reached the file just after the game's last look: the game says it plays alone -> the same rejoin
+        var racy = Restarted(req, t0);
+        racy.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 99_000);
+        Check(racy.Phase == FollowPhase.Joined && One<AskInGame>(racy.GameAlone(t0 + 100_000)).Kind == "moved" && racy.Phase == FollowPhase.Notifying,
+            "a code the waiting game missed: notice, close, rejoin");
+        // the player quits during the notice: the restart into the join goes on
+        var quit = Restarted(req, t0);
+        quit.GameAlone(t0 + 70_000);
+        quit.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 80_000);
+        Check(quit.GameGone(t0 + 81_000).Single() is ConnectVpn && quit.Phase == FollowPhase.Vpn, "the game gone during the notice: on to the join");
+
+        // Keep playing while the restarted game waits on the title: the message, the title goes on alone, no quit
+        var kept = Restarted(req, t0);
+        var stay = kept.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 50_000);
+        Check(One<Notice>(stay).Kind == MoveNotice.HostStaying && Has<PlayAlone>(stay) && !Has<CloseGame>(stay) && kept.Phase == FollowPhase.Stayed,
+            "Keep playing on the title -> staying on this connection, the title plays alone (no quit)");
+        Check(kept.Tick(t0 + 10 * 60_000).Count == 0 && kept.GameAlone(t0 + 51_000).Count == 0, "and the request stops");
+        // Keep playing while it plays alone in the world: the message only, it keeps playing
+        var world = Restarted(req, t0);
+        world.GameAlone(t0 + 70_000);
+        var stayWorld = world.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 90_000);
+        Check(One<Notice>(stayWorld).Kind == MoveNotice.HostStaying && stayWorld.Count == 1 && world.Phase == FollowPhase.Stayed && world.Tick(t0 + 10 * 60_000).Count == 0,
+            "Keep playing in the world -> the message, it keeps playing, the request stops");
+        // Keep playing before the game came back: it still comes back, to play alone (no VPN step)
         var early = FollowFlow.Guest(req, "Host", true, t0, out _);
         var early1 = early.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 1000);
-        Check(One<Notice>(early1).Kind == MoveNotice.HostStaying && !Has<QuitWaitingGame>(early1), "Keep playing while closing");
-        Check(early.GameClosed(t0 + 2000).Count == 0 && early.VpnDone(true, "", t0 + 3000).Count == 0, "no VPN or restart after Keep playing");
-        // 5 minutes without an answer
-        var silent = FollowFlow.Guest(req, "Host", true, t0, out _);
-        silent.GameClosed(t0 + 1);
-        silent.VpnDone(true, "", t0 + 2);
-        silent.GameStarted(true, t0 + 3);
-        var end = silent.Tick(t0 + FollowFlow.NoAnswerMs);
-        Check(One<Notice>(end).Kind == MoveNotice.HostStaying && Has<QuitWaitingGame>(end), "5 minutes without an answer");
-        // the host said yes, then its move failed
-        var failed = FollowFlow.Guest(req, "Host", true, t0, out _);
-        failed.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 5000);
-        Check(One<Notice>(failed.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 90_000)).Kind == MoveNotice.HostMoveFailed, "stay after yes = the host's move failed");
+        Check(One<Notice>(early1).Kind == MoveNotice.HostStaying && Has<PlayAlone>(early1) && early.Phase == FollowPhase.Closing, "Keep playing while closing");
+        Check(early.GameClosed(t0 + 2000).Single() is StartGuestGame, "closed -> the game comes back without the VPN");
+        Check(early.GameStarted(true, t0 + 3000).Count == 0 && early.Phase == FollowPhase.Stayed && early.Tick(t0 + 60_000).Count == 0, "and plays alone; the request stopped");
+        var midVpn = FollowFlow.Guest(req, "Host", true, t0, out _);
+        midVpn.GameClosed(t0 + 1);
+        midVpn.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 2);
+        Check(midVpn.VpnDone(false, "x", t0 + 3).Single() is StartGuestGame, "Keep playing during the VPN step: the game comes back even if the VPN failed (no final message)");
+        // the player closes the game while the request waits: it ends quietly
+        var goneTitle = Restarted(req, t0);
+        Check(goneTitle.GameGone(t0 + 50_000).Count == 0 && goneTitle.Phase == FollowPhase.Stayed && goneTitle.Tick(t0 + 5 * 60_000).Count == 0,
+            "the game closed on the title: the request ends quietly");
+        var goneWorld = Restarted(req, t0);
+        goneWorld.GameAlone(t0 + 70_000);
+        Check(goneWorld.GameGone(t0 + 90_000).Count == 0 && goneWorld.Done && goneWorld.Tick(t0 + 5 * 60_000).Count == 0 &&
+              goneWorld.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 6 * 60_000).Count == 0,
+            "the game closed in the world: the request ends quietly, a late code is ignored");
+        Check(FollowFlow.Guest(req, "Host", true, t0, out _).GameGone(t0 + 1).Count == 0, "a close of ours (closing) is not the player's");
+        // the host said yes, then its move failed: the message, the waiting game plays alone
+        var failed = Restarted(req, t0);
+        failed.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 45_000);
+        var off = failed.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 90_000);
+        Check(One<Notice>(off).Kind == MoveNotice.HostMoveFailed && Has<PlayAlone>(off), "stay after yes = the host's move failed; the game plays alone");
         // the host said yes and never delivered
         var late = FollowFlow.Guest(req, "Host", true, t0, out _);
         late.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 5000);
         Check(late.Tick(t0 + FollowFlow.CodeWaitMs - 1).Count == 0 && One<Notice>(late.Tick(t0 + FollowFlow.CodeWaitMs)).Kind == MoveNotice.MoveTimedOut, "no code in the game's wait");
+        // a code without the "move" before it (lost): still the host's yes
+        var direct = Restarted(req, t0);
+        direct.GameAlone(t0 + 70_000);
+        direct.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 80_000);
+        Check(direct.Accepted && direct.Tick(t0 + 80_000 + FollowFlow.AloneRepostMs * 2).OfType<PostToHost>().Count() == 0, "a code ends the re-posts");
         // the code arrives before the game is up: written at once, joined when the game starts
         var quick = FollowFlow.Guest(req, "Host", true, t0, out _);
         quick.GameClosed(t0 + 1);
@@ -221,6 +288,18 @@ internal static class MoveTests
         var fail = vpn.VpnDone(false, "Setup was cancelled.", t0 + 2);
         Check(One<Notice>(fail) is { Kind: MoveNotice.VpnFailed, Detail: "Setup was cancelled." } && vpn.Phase == FollowPhase.Failed && !Has<StartGuestGame>(fail), "the VPN failed: the final message");
         Check(vpn.Tick(t0 + FollowFlow.CodeWaitMs).Count == 0, "a failed flow stays quiet");
+    }
+
+    /// <summary>A guest flow whose restarted game waits on the title (started at t0 + 40 s, last post at t0 + 40 s).</summary>
+    private static FollowFlow Restarted(byte[] req, long t0)
+    {
+        var f = FollowFlow.Guest(req, "Host", true, t0, out _);
+        f.Tick(t0 + 20_000);
+        f.GameClosed(t0 + 21_000);
+        f.VpnDone(true, "", t0 + 30_000);
+        f.GameStarted(true, t0 + 39_000);
+        f.Tick(t0 + 40_000);
+        return f;
     }
 
     private static void MemberFlow()
@@ -437,9 +516,16 @@ internal static class MoveTests
             "a LAN join: nothing");
         Check(MoveEnv.Join(true, "203.0.113.5:9307", "H", false, false, "0123456789abcdef").Count == 0, "an address without a mailbox: nothing");
         Check(MoveEnv.Join(true, internet, "H", false, false, "XYZ").Count == 0, "a bad id: nothing");
-        var restart = MoveEnv.Restart(@"C:\user\party_move_code.txt");
-        Check(restart["BB_PARTY_CODE"] == "" && restart["BB_PARTY_CODE_FILE"].EndsWith("party_move_code.txt") && restart["BB_PARTY_CODE_WAIT"] == "600" &&
-              restart["BB_ONLINE_HELP"] == "0", "a moved guest's restart waits 600 s for the code file");
+        var restart = MoveEnv.Restart(@"C:\user\party_move_code.txt", "0123456789abcdef", FollowFlow.TitleWaitS);
+        Check(restart["BB_PARTY_CODE"] == "" && restart["BB_PARTY_CODE_FILE"].EndsWith("party_move_code.txt") && restart["BB_PARTY_CODE_WAIT"] == "60" &&
+              restart["BB_PARTY_CODE_ALONE"] == "0123456789abcdef" && restart["BB_PARTY_LOGIN_WAIT"] == "90" && restart["BB_PARTY_AUTOCONTINUE"] == "1" &&
+              restart["BB_ONLINE_HELP"] == "0", "a guest's restart before the host answered: 60 s on the title (the login waits through it), then alone");
+        var accepted = MoveEnv.Restart(@"C:\user\party_move_code.txt", "0123456789abcdef", FollowFlow.AcceptedWaitS);
+        Check(accepted["BB_PARTY_CODE_WAIT"] == "600" && accepted["BB_PARTY_LOGIN_WAIT"] == "600", "after the host's yes (and for members): 10 minutes");
+        var threw = false;
+        try { MoveEnv.Restart("f", "XYZ", 60); } catch (ArgumentException) { threw = true; }
+        Check(threw, "a bad alone id is refused");
+        Check(MoveEnv.AloneFileText == "alone\n", "the code file's alone line (party_runtime.cpp guest_code)");
         Check(MoveEnv.HostRestart()["BB_PARTY_AUTOCONTINUE"] == "1", "the host's restart loads the same save");
         Check(MoveEnv.CodeFileText("10.8.1.5:9307") == "internet=10.8.1.5:9307\n", "the code file's form");
         var run = PartyRun.From(new Dictionary<string, string?>
