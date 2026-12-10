@@ -24,6 +24,7 @@
 #include "party_nw_direct_rules.h"
 #include "party_route.h"
 #include "party_udp.h"
+#include "party_game_admit.h"
 #include "party_vpnlobby.h"
 
 #if defined(_WIN32)
@@ -572,6 +573,36 @@ udp::PeerPaths& paths() {
     return *p;
 }
 udp::RelayServer g_relay_server;
+// Which sources reach the game's sockets (party_game_admit.h). Armed by the party runtime.
+udp::GameAdmit& game_admit() {
+    static udp::GameAdmit* a = [] {
+        auto* g = new udp::GameAdmit;
+        const char* v = std::getenv("BB_PARTY_GAME_ADMIT_JUDGE_LOOPBACK");  // test aid
+        if (v && v[0] == '1') {
+            g->set_judge_loopback(true);
+            log("p2p port: game-datagram gate judges loopback too (BB_PARTY_GAME_ADMIT_JUDGE_LOOPBACK, test aid)");
+        }
+        return g;
+    }();
+    return *a;
+}
+bool game_admit_on() {
+    static const bool on = [] {
+        const char* v = std::getenv("BB_PARTY_GAME_ADMIT");
+        return !(v && v[0] == '0');
+    }();
+    return on;
+}
+// The strangers refused since the last line, one line a minute (the counter is the sum since the process began).
+void game_admit_report(const P2pPort& port) {
+    for (const udp::GameAdmit::Refusal& r : game_admit().take_report(Clock::now())) {
+        char ip[32];
+        write_ipv4(ip, sizeof(ip), r.addr);
+        log("p2p port %u: game datagrams refused from %s (not in the party): %llu since the last line, %llu in all",
+            port.port, ip, static_cast<unsigned long long>(r.count),
+            static_cast<unsigned long long>(game_admit().refused()));
+    }
+}
 inline std::uint64_t source_key(std::uint32_t addr, std::uint16_t port_nbo) {
     return addr | (static_cast<std::uint64_t>(port_nbo) << 32);
 }
@@ -1044,6 +1075,17 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
                     port->stun_cv.notify_all();
                     continue;
                 }
+            }
+        }
+        // A game datagram (everything above was the link's, LAN discovery, a relay or a probe): only from a player let
+        // into the party. Judged by the peer it belongs to (after the relay unwrap and the alias), before it is
+        // "heard" or queued. BB_PARTY_GAME_ADMIT=0 turns it off (diagnosis only).
+        if (game_admit_on()) {
+            sockaddr_in judged = sa;
+            alias_in(judged);
+            if (!game_admit().allow(judged.sin_addr.s_addr, Clock::now())) {
+                game_admit_report(*port);
+                continue;
             }
         }
         {
@@ -2952,6 +2994,11 @@ bool p2p_relay_vport_for(std::uint32_t addr, std::uint16_t port_host, std::uint1
 }
 
 void p2p_set_relay_admit(std::function<bool(std::uint32_t addr)> admit) { g_relay_server.set_admit(std::move(admit)); }
+void p2p_set_game_admit(std::function<bool(std::uint32_t addr)> admit) {
+    if (admit) game_admit().arm(std::move(admit));
+    else game_admit().disarm();
+}
+std::uint64_t p2p_game_refused() { return game_admit().refused(); }
 
 void p2p_set_link_handler(std::function<void(std::uint32_t, std::uint16_t, const std::uint8_t*, std::size_t)> fn) {
     std::lock_guard<std::mutex> lk(g_link_handler_mu);
@@ -2982,6 +3029,7 @@ std::map<std::uint64_t, udp::Ep6> g_peer6;
 
 void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
     if (settings().host || !addr || !port_host) return;
+    game_admit().add_known(addr);  // a peer the game registered is a player of its session
     if (g_relay.is_server(addr, bswap16(port_host))) return;  // the host: its port is the relay
     std::uint16_t own = 0;
     g_relay.get(nullptr, &own);

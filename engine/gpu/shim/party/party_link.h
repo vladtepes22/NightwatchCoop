@@ -420,6 +420,10 @@ public:
     std::string observed_address() const;  // guest: "ip:port" the host saw us at
     // Host: the IPv4 (network byte order) member `slot` is connected from; 0 when not connected.
     std::uint32_t member_ip(int slot) const;
+    // Host: like member_ip, but a member whose connection is lost and whose slot is kept (an outage, a reconnect in
+    // progress) still answers with the address it last connected from: the game's datagrams from a kept member are
+    // not a stranger's (net/party_game_admit.h). 0 for an unknown slot or one that never connected.
+    std::uint32_t member_game_ip(int slot) const;
     // Host: the address and port (network order) member `slot` is connected from (its UDP stream's
     // endpoint for a link over UDP); false when not connected.
     bool member_endpoint(int slot, std::uint32_t* ip, std::uint16_t* port_nbo) const;

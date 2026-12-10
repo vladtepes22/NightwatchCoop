@@ -126,6 +126,11 @@ bool p2p_heard_port_for(std::uint32_t addr, std::uint16_t prefer_port_host, std:
 // Host side: which source addresses (network order) the party port answers STUN for and gives
 // relay ports to (the party runtime: its PartyLink members). Unset: everyone.
 void p2p_set_relay_admit(std::function<bool(std::uint32_t addr)> admit);
+// Which source addresses (network order) may send the game's sockets datagrams (party_game_admit.h): the party
+// runtime sets it (host: loopback and the roster's addresses; guest: the host's address); the peers the game registers
+// (p2p_add_peer) are added by themselves. An empty function disarms it. Unset: nothing is judged.
+void p2p_set_game_admit(std::function<bool(std::uint32_t addr)> admit);
+std::uint64_t p2p_game_refused();
 void p2p_punch(const char* label, std::uint32_t addr, std::uint16_t port, std::uint32_t local_addr,
                std::uint16_t local_port);
 // F2 (0.7.1, party_route.h): the party port's route table (IPv6, the member relay), which every

@@ -815,6 +815,7 @@ struct PartyLink::Impl {
         std::string name;
         Token token{};
         Conn* conn = nullptr;
+        std::array<std::uint8_t, 4> last_ip{};  // where its last connection came from (game admission of a kept member)
         Clock::time_point lost_at;
         MemberState state = MemberState::Joining;
         std::uint32_t map_id = 0;
@@ -1837,6 +1838,7 @@ struct PartyLink::Impl {
         }
         bool rejoined = m->conn == nullptr && (resumed || m->lost_at != Clock::time_point{});
         m->conn = c;
+        m->last_ip = c->peer_ip;
         m->state = MemberState::Joining;
         c->slot = m->slot;
         const Key& key = c->invader ? invader_key : c->password_only ? password_key : party_key;
@@ -2726,6 +2728,16 @@ std::uint32_t PartyLink::member_ip(int slot) const {
     if (it == impl_->members.end() || !it->second.conn) return 0;
     std::uint32_t ip = 0;
     std::memcpy(&ip, it->second.conn->peer_ip.data(), 4);
+    return ip;
+}
+
+std::uint32_t PartyLink::member_game_ip(int slot) const {
+    std::lock_guard<std::mutex> lk(impl_->mu);
+    if (!impl_->host) return 0;
+    auto it = impl_->members.find(slot);
+    if (it == impl_->members.end()) return 0;
+    std::uint32_t ip = 0;
+    std::memcpy(&ip, (it->second.conn ? it->second.conn->peer_ip : it->second.last_ip).data(), 4);
     return ip;
 }
 

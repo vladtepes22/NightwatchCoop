@@ -14,6 +14,17 @@ must do about NAT.
 So our own events are reliable and ordered by construction. The open question was whether the
 game's UDP session and our loopback-tuned timers survive real latency, loss and outages.
 
+Game datagrams (next release): once the party runtime is up, the party port queues a game datagram for the game's sockets
+only when its source (after the relay unwrap and the alias, so by the peer it belongs to) is loopback, a roster member
+(host), the host or a peer the game registered (guest). Anything else is dropped, counted (`refused`) and named once a
+minute in the port's log. By IP, not port. Link, LAN discovery, STUN, probes and relay frames are demuxed before the gate.
+An IPv6 member is judged by the IPv4 key the route table gives its address (the same key its link shows the host), so it is
+admitted like any member; a member whose link is lost but whose slot is kept stays admitted. Checked on loopback with
+`BB_PARTY_IPV6=1 BB_PARTY_IPV6_ADDR=::1` on both PCs, the host with `BB_NET_SIM=nat=port` (the link came up over
+`party link over UDP via IPv6`, the host saw the guest at a 241/8 key) and `BB_PARTY_GAME_ADMIT_JUDGE_LOOPBACK=1`: joined,
+no refusal line. `BB_PARTY_GAME_ADMIT=0` turns it off. A member that shows up in the refused line means a path the gate does not know
+(a second address, a changed public address): the line names the source so the log proves it.
+
 ## 2. Simulator (`BB_NET_SIM`, `gpu/shim/net/netsim.h`)
 
 `BB_NET_SIM="lat=80,jit=20,loss=2,dup=0.5,reorder=1,seed=7"` (or a preset `lan`, `wifi`, `dsl`,

@@ -624,6 +624,12 @@ target_compile_options(party-gamedata-test PRIVATE -UNDEBUG -Wall -Wextra -Werro
 target_include_directories(party-gamedata-test PRIVATE shim)
 set_target_properties(party-gamedata-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
+# The party port's game-datagram gate (shim/net/party_game_admit.h; CLS_AMG's packet admission #1, taken by hand).
+add_executable(party-game-admit-test EXCLUDE_FROM_ALL ../tests/test_game_admit.cpp)
+target_include_directories(party-game-admit-test PRIVATE shim)
+target_compile_options(party-game-admit-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-game-admit-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)
 foreach(target IN LISTS all_targets)
