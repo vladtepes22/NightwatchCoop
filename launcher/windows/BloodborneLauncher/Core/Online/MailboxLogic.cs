@@ -28,7 +28,7 @@ public enum BlobRefusal { Outer, NotSealedToUs, Json, Replay, Code, JoinKey }
 /// <summary>A guest code the host's launcher opened: the checked endpoint (BBG1, or BBG6 when the guest has no IPv4 code),
 /// its IPv6 code beside a BBG1 one if any, the guest's per-join key J and its tag, and whether the sender says it is a member
 /// already (a repost; never trusted: who is a member is the host's game's word, <see cref="MemberRules"/>, review S1).</summary>
-public sealed record GuestCodeMessage(GuestEndpoint Code, GuestEndpoint? Code6, byte[] JoinPub, byte[] Tag, bool Member)
+public sealed record GuestCodeMessage(GuestEndpoint Code, GuestEndpoint? Code6, byte[] JoinPub, byte[] Tag, bool Member, string Nat = "")
 {
     public IEnumerable<GuestEndpoint> All => Code6 == null ? new[] { Code } : new[] { Code, Code6 };
 }
@@ -38,9 +38,10 @@ public sealed record GuestCodeMessage(GuestEndpoint Code, GuestEndpoint? Code6, 
 /// <item>every blob: outer layer kind 1 under the mailbox key;</item>
 /// <item>host hello: the 1.9 JSON, verified against the slot owner's key;</item>
 /// <item>guest code (guest -> "host"): Seal(hello.sess_pub, kind 2, mbox, zeros, {"t","id","guest_code","j"[,"guest_code6"]
-/// [,"member":true]}) where "guest_code" is the game's BBG1 code (or its BBG6 one when it has no BBG1), "guest_code6" its
-/// BBG6 code beside a BBG1 one (the game's guest_code "BBG1-..., BBG6-..."), "j" the guest's per-join ECDH key J (65 B
-/// b64u) and "member" marks a member's repost;</item>
+/// [,"member":true][,"nat"]}) where "guest_code" is the game's BBG1 code (or its BBG6 one when it has no BBG1), "guest_code6"
+/// its BBG6 code beside a BBG1 one (the game's guest_code "BBG1-..., BBG6-..."), "j" the guest's per-join ECDH key J (65 B
+/// b64u), "member" marks a member's repost and "nat" is the guest's NAT as its game measured it (<see cref="NatWords"/>: the
+/// game's party_status "reach"), so the host's game can say why a punch towards it failed;</item>
 /// <item>relay candidates (host -> the guest's tag): Seal(J, kind 3, mbox, tag, {"t","id","relay":[BBG1 codes, 1-4]}). Only
 /// the host learns J (it travels sealed to the hosting session's key), so a kind-3 blob that opens under J came from
 /// the host.</item>
@@ -75,13 +76,17 @@ public static class MailboxCrypto
 
     // ---------------------------------------------------------------- guest code (kind 2)
 
+    /// <summary>The NAT words a guest code may carry (the game's party_status "reach", engine online_verdict_rules.h).</summary>
+    public static readonly string[] NatWords = { "open", "cone", "hard", "blocked" };
+
     public static byte[] GuestCodeBlob(MailboxKeys box, byte[] sessPub, GuestEndpoint code, GuestEndpoint? code6, byte[] joinPub, bool member,
-        long nowMs)
+        long nowMs, string? nat = null)
     {
         if (code6 != null && (code.Kind != CodeKind.Guest4 || code6.Kind != CodeKind.Guest6)) throw new ArgumentException("BBG1 then BBG6");
         var fields = new JsonObject { ["guest_code"] = code.Code, ["j"] = B64u.Encode(joinPub) };
         if (code6 != null) fields["guest_code6"] = code6.Code;
         if (member) fields["member"] = true;
+        if (nat != null && NatWords.Contains(nat)) fields["nat"] = nat;
         var sealed_ = OnlineCrypto.Seal(sessPub, AeadKind.GuestCode, box.Id, Zeros, OnlineEnvelope.Wrap(fields, nowMs));
         return Outer(box, sealed_);
     }
@@ -101,7 +106,13 @@ public static class MailboxCrypto
         why = BlobRefusal.Json;
         var json = StrictJson.Parse(plain, 1024);
         if (json == null || !json.Has("t") || !json.Has("id") || !json.Has("guest_code") || !json.Has("j") ||
-            json.Names.Any(n => n is not ("t" or "id" or "guest_code" or "j" or "guest_code6" or "member"))) return null;
+            json.Names.Any(n => n is not ("t" or "id" or "guest_code" or "j" or "guest_code6" or "member" or "nat"))) return null;
+        var nat = "";
+        if (json.Has("nat"))
+        {
+            if (json.Str("nat") is not { } word || !NatWords.Contains(word)) return null;
+            nat = word;
+        }
         var member = false;
         if (json.Has("member"))
         {
@@ -117,7 +128,7 @@ public static class MailboxCrypto
                                         !accept(code6 = six))) return null;
         why = BlobRefusal.Replay;
         if (!guard.Accept(json, nowMs)) return null;
-        return new GuestCodeMessage(code, code6, joinPub, OnlineCrypto.Tag(joinPub), member);
+        return new GuestCodeMessage(code, code6, joinPub, OnlineCrypto.Tag(joinPub), member, nat);
     }
 
     /// <summary>The game's guest_code field ("BBG1-...", "BBG6-..." or "BBG1-..., BBG6-...") as the codes to post: the first

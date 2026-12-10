@@ -653,6 +653,11 @@ add_executable(party-online-commands-test EXCLUDE_FROM_ALL ../tests/test_online_
 target_include_directories(party-online-commands-test PRIVATE shim)
 target_compile_options(party-online-commands-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-commands-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The verdict of a failed direct join (shim/party/online_verdict_rules.h, header only) and the in-game question gate.
+add_executable(party-online-verdict-test EXCLUDE_FROM_ALL ../tests/test_online_verdict.cpp)
+target_include_directories(party-online-verdict-test PRIVATE shim)
+target_compile_options(party-online-verdict-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-verdict-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)

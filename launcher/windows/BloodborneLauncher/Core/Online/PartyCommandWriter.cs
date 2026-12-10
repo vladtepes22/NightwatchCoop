@@ -55,14 +55,19 @@ public static class PartyCommandWriter
 
     /// <summary>Host: several checked guest codes in one command (the game splits the value at commas,
     /// party_runtime.cpp add_guest_code_text): codes that arrive together go as one command. Duplicates are dropped; at
-    /// most <see cref="MaxCodesPerCommand"/> codes.</summary>
-    public static void AddGuestCodes(string userDir, IEnumerable<GuestEndpoint> guests)
+    /// most <see cref="MaxCodesPerCommand"/> codes. <paramref name="natOf"/>: the guest's NAT word for a code (from its
+    /// mailbox message, <see cref="MailboxCrypto.NatWords"/>), sent as "&lt;code&gt;@&lt;word&gt;" (engine online_verdict_rules.h
+    /// GuestTag); anything else sends the bare code.</summary>
+    public static void AddGuestCodes(string userDir, IEnumerable<GuestEndpoint> guests, Func<GuestEndpoint, string?>? natOf = null)
     {
         var codes = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var guest in guests)
         {
             if (guest.Kind is not (CodeKind.Guest4 or CodeKind.Guest6)) throw new ArgumentException("not a guest code");
-            if (!codes.Contains(guest.Code)) codes.Add(guest.Code);
+            if (!seen.Add(guest.Code)) continue;
+            var nat = natOf?.Invoke(guest);
+            codes.Add(nat != null && MailboxCrypto.NatWords.Contains(nat) ? guest.Code + "@" + nat : guest.Code);
         }
         if (codes.Count == 0) return;
         if (codes.Count > MaxCodesPerCommand) throw new ArgumentException("too many guest codes for one command");
