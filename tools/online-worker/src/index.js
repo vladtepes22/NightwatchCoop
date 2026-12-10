@@ -1,7 +1,7 @@
 // The thin stateless Worker: route table, caps, schemas, rate limits and signatures before any Durable Object call.
 // Logs carry route + error code only (never URLs, bodies, IPs or ids).
 
-import { b64uEncode, b64uExact, utf8 } from "./bytes.js";
+import { b64uEncode, b64uExact } from "./bytes.js";
 import { keyId, verifySig, httpSigMessage, dhSigMessage, mboxOwnMessage } from "./nwcrypto.js";
 import { T, opt, Invalid, parseChecked } from "./validate.js";
 import * as L from "./limits.js";
@@ -159,7 +159,13 @@ async function handle(route, name, url, request, env, ctx) {
   const ctype = (request.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
   if (ctype !== "application/json") throw new HttpError(415, "bad_content_type");
   const raw = await readCapped(request, route.cap ?? L.BODY_CAP);
-  const body = parseChecked(new TextDecoder("utf-8", { fatal: true }).decode(raw), route.schema);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  } catch {
+    throw new Invalid("bad_json");
+  }
+  const body = parseChecked(text, route.schema);
 
   if (route.auth === "sig") {
     const who = await verifyHttpSig(request, url.pathname, raw);
@@ -249,5 +255,3 @@ async function cached(key, seconds, ctx, produce) {
   ctx.waitUntil(cache.put(key, res.clone()));
   return res;
 }
-
-export const _test = { utf8 };

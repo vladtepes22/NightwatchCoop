@@ -28,7 +28,7 @@ export class Mailbox extends DurableObject {
     this.clock = 0;
     this.blobs = new Map(); // id -> { to, blob, exp, slot }
     this.slots = new Map(); // slot -> id
-    this.hello = null; // { owner, blob, exp }
+    this.helloSlot = null; // the host hello: { owner, blob, exp }
     this.writes = new Window();
     this.nonces = new Map();
     this.bySid = new Map();
@@ -65,7 +65,7 @@ export class Mailbox extends DurableObject {
       this.blobs.delete(id);
       if (b.slot && this.slots.get(b.slot) === id) this.slots.delete(b.slot);
     }
-    if (this.hello && this.hello.exp <= now) this.hello = null;
+    if (this.helloSlot && this.helloSlot.exp <= now) this.helloSlot = null;
   }
 
   authed() {
@@ -80,7 +80,7 @@ export class Mailbox extends DurableObject {
   // The slot owner: the key of the live hello, else the key of an open owner socket.
   owner(now) {
     this.purge(now);
-    if (this.hello) return this.hello.owner;
+    if (this.helloSlot) return this.helloSlot.owner;
     for (const { a } of this.authed()) if (a.ow) return a.p;
     return null;
   }
@@ -103,7 +103,7 @@ export class Mailbox extends DurableObject {
     const owner = this.owner(now);
     if (owner && owner !== ownerPub) return err(409, "slot_taken");
     if (!this.write(now)) return err(429, "mbox_rate");
-    this.hello = { owner: ownerPub, blob: blobB64, exp: now + L.MBOX_TTL_MS };
+    this.helloSlot = { owner: ownerPub, blob: blobB64, exp: now + L.MBOX_TTL_MS };
     for (const { ws, a } of this.authed()) {
       if (a.p === ownerPub && !a.ow) {
         a.ow = true;
@@ -156,20 +156,23 @@ export class Mailbox extends DurableObject {
   // ---------------- HTTP (RPC from the Worker, inputs already checked) ----------------
 
   put({ body }) {
+    this.wake();
     return this.doPut(body.to, b64uEncode(body.blob), body.slot ? b64uEncode(body.slot) : undefined, this.now());
   }
 
   fetchTag({ body }) {
+    this.wake();
     const now = this.now();
     this.purge(now);
     const tag = b64uEncode(body.tag);
     const blobs = [];
     for (const [id, b] of this.blobs) if (b.to === tag) blobs.push({ id, blob: b.blob });
-    const hello = this.hello ? { owner_pub: this.hello.owner, blob: this.hello.blob } : null;
+    const hello = this.helloSlot ? { owner_pub: this.helloSlot.owner, blob: this.helloSlot.blob } : null;
     return ok({ hello, blobs });
   }
 
   hello({ body }) {
+    this.wake();
     const now = this.now();
     const owner = b64uEncode(body.owner_pub);
     if (!this.checkNonce(owner, b64uEncode(body.nonce), now)) return err(409, "replay");
@@ -177,6 +180,7 @@ export class Mailbox extends DurableObject {
   }
 
   take({ body }) {
+    this.wake();
     const now = this.now();
     const owner = b64uEncode(body.owner_pub);
     if (!this.checkNonce(owner, b64uEncode(body.nonce), now)) return err(409, "replay");
@@ -279,7 +283,7 @@ export class Mailbox extends DurableObject {
     a.ow = this.owner(now) === a.p;
     ws.serializeAttachment(a);
     send(ws, { type: "ready", owner: a.ow, server_ms: now });
-    if (this.hello && !a.ow) send(ws, { type: "hello", owner_pub: this.hello.owner, blob: this.hello.blob });
+    if (this.helloSlot && !a.ow) send(ws, { type: "hello", owner_pub: this.helloSlot.owner, blob: this.helloSlot.blob });
     // Waiting blobs: host blobs go to the owner (and count as taken), tagged ones to their tag.
     for (const [id, b] of this.blobs) {
       if (b.to === "host" ? a.ow : b.to === a.tag) {
@@ -307,7 +311,7 @@ export class Mailbox extends DurableObject {
     if (this.env.NW_TEST !== "1") throw new Error("test hooks off");
     if (op === "clock") this.clock = arg;
     else if (op === "sweep") this.sweep();
-    else if (op === "state") return { blobs: this.blobs.size, hello: !!this.hello, sockets: this.ctx.getWebSockets().length };
+    else if (op === "state") return { blobs: this.blobs.size, hello: !!this.helloSlot, sockets: this.ctx.getWebSockets().length };
     return null;
   }
 }
