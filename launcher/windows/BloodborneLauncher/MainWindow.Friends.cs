@@ -20,6 +20,9 @@ namespace BloodborneLauncher
             FriendsToggle.Visibility = Visibility.Visible;
             FriendsChanged();
             Closed += (_, _) => _friends.Service.Dispose();
+            // Test aid for windowed looks: BB_FRIENDS_OPEN=1 opens the column once the window is up.
+            if (Environment.GetEnvironmentVariable("BB_FRIENDS_OPEN") == "1")
+                ContentRendered += (_, _) => ShowFriends(true);
         }
 
         private void FriendsToggle_Click(object sender, RoutedEventArgs e) => ShowFriends(FriendsHost.Visibility != Visibility.Visible);
@@ -31,10 +34,12 @@ namespace BloodborneLauncher
             if (!open)
             {
                 FriendsHost.Visibility = Visibility.Collapsed;
+                InviteLayer.Margin = new Thickness(0);
                 return;
             }
             _friends.Column.Refresh();
             FriendsHost.Visibility = Visibility.Visible;
+            InviteLayer.Margin = new Thickness(0, 0, FriendsColumn.ColumnWidth, 0);  // the invite pop-up beside the column, not over it
             var slide = new DoubleAnimation(FriendsColumn.ColumnWidth, 0, TimeSpan.FromMilliseconds(160))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
