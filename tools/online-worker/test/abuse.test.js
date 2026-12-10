@@ -414,3 +414,82 @@ describe("identity expiry", () => {
     }
   });
 });
+
+// Second pass P4: nonces only for registered keys, and a hard cap that refuses rather than forgets.
+describe("replay memory (review P4)", () => {
+  const nonces = async () => (await hub().testHook("state")).nonces;
+  const regBody = (id) => ({ dh_pub: b64uEncode(id.dh.pub), dh_sig: b64uEncode(id.dhSig) });
+  const signedRoutes = (k) => [
+    ["/v1/id/lookup", { code: "NWF-0000-0000-0000-0000" }],
+    ["/v1/friends/list", {}],
+    ["/v1/friends/request", { to: k, note: note() }],
+    ["/v1/friends/accept", { from: k, note: note() }],
+    ["/v1/friends/decline", { from: k }],
+    ["/v1/friends/remove", { key_id: k }],
+    ["/v1/friends/block", { key_id: k }],
+    ["/v1/friends/unblock", { key_id: k }],
+  ];
+
+  it("a signed flood from unregistered keys records no nonce", async () => {
+    const target = await registered();
+    const before = await nonces();
+    for (let i = 0; i < 12; i++) {
+      const stranger = await newIdentity();
+      for (const [path, body] of signedRoutes(target.key)) {
+        const r = await call(stranger, path, body);
+        expect([path, r.status, r.json.error]).toEqual([path, 403, "not_registered"]);
+      }
+    }
+    // a refused registration records nothing either
+    await hub().testHook("regCount", 2000);
+    try {
+      const late = await newIdentity();
+      expect((await call(late, "/v1/id/register", regBody(late))).json.error).toBe("register_limit");
+    } finally {
+      await hub().testHook("regCount", null);
+    }
+    expect(await nonces()).toBe(before);
+  });
+
+  it("registered traffic records its nonces and a replay is refused", async () => {
+    const a = await registered();
+    const b = await registered();
+    const before = await nonces();
+    const nonce = b64uEncode(randomBytes(16));
+    const ts = Date.now();
+    expect((await call(a, "/v1/friends/list", {}, { nonce, ts })).status).toBe(200);
+    expect((await call(a, "/v1/id/lookup", { code: b.code })).status).toBe(200);
+    expect((await call(a, "/v1/friends/request", { to: b.key, note: note() })).status).toBe(200);
+    expect(await nonces()).toBe(before + 3);
+    expect((await call(a, "/v1/friends/list", {}, { nonce, ts })).json.error).toBe("replay");
+    // registering an existing key again is answered, and its nonce kept
+    const rn = b64uEncode(randomBytes(16));
+    expect((await call(a, "/v1/id/register", regBody(a), { nonce: rn, ts })).json.existing).toBe(true);
+    expect((await call(a, "/v1/id/register", regBody(a), { nonce: rn, ts })).json.error).toBe("replay");
+  });
+
+  it("at the cap: new calls get a retryable 429, a replay is still refused, nothing is evicted", async () => {
+    const a = await registered();
+    const fresh = await newIdentity();
+    const nonce = b64uEncode(randomBytes(16));
+    const ts = Date.now();
+    expect((await call(a, "/v1/friends/list", {}, { nonce, ts })).status).toBe(200);
+    const full = await nonces();
+    await hub().testHook("nonceCap", full);
+    try {
+      const r = await call(a, "/v1/friends/list", {});
+      expect([r.status, r.json.error]).toEqual([429, "rate_limited"]);
+      expect((await call(a, "/v1/friends/list", {}, { nonce, ts })).json.error).toBe("replay");
+      expect((await call(fresh, "/v1/id/register", regBody(fresh))).json.error).toBe("rate_limited");
+      expect((await call(await newIdentity(), "/v1/friends/list", {})).json.error).toBe("not_registered");
+      expect(await nonces()).toBe(full);
+      // the expiry sweep frees the memory: calls go through again
+      await hub().testHook("clock", 241_000);
+      expect((await call(a, "/v1/friends/list", {})).status).toBe(200);
+      expect(await nonces()).toBeLessThan(full); // earlier tests ran the clock ahead: a few stay live
+    } finally {
+      await hub().testHook("clock", 0);
+      await hub().testHook("nonceCap", null);
+    }
+  });
+});

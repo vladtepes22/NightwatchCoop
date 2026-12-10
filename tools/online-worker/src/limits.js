@@ -9,6 +9,9 @@ export const BODY_CAP_LARGE = 8192; // friends routes
 export const MAX_DEPTH = 4;
 export const SIG_WINDOW_MS = 120_000;
 export const NONCE_TTL_MS = 240_000;
+// Hub replay memory, live entries (registered keys only). A busy minute of ~1000 daily players is a few thousand;
+// one key can hold at most 240 (60 calls / 60 s x 240 s). At the cap new signed calls get 429 `rate_limited`.
+export const NONCE_CAP = 50_000;
 
 // blobs (decoded bytes)
 export const BLOB_MIN = 28; // AEAD nonce + tag
