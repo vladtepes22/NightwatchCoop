@@ -350,8 +350,8 @@
                 </StackPanel>
             </Border>
 
-            <!-- The profile chip (user, 10 Dec 2026; work/renders/profile/): the avatar with the status dot, the name, the friends
-                 online. At the right end of the tab strip's row, where the friends toggle was; it opens the friends column with
+            <!-- The profile chip (user, 10 Dec 2026; work/renders/profile/): the status dot, the name, the friends online (no
+                 picture). At the right end of the tab strip's row, where the friends toggle was; it opens the friends column with
                  the player's card at its top, or the card alone while the online features are off (MainWindow.Profile.cs). -->
             <views:ProfileChip x:Name="Profile" Grid.Column="1" Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center"
                                Margin="0,12,14,4" Click="Profile_Click" />

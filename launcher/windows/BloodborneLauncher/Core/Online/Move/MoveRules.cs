@@ -23,7 +23,7 @@ public sealed record ConnectVpn : MoveEffect;
 /// <summary>The game starts again as a guest that waits for its code file (MoveEnv.Restart with the flow's wait).</summary>
 public sealed record StartGuestGame : MoveEffect;
 
-/// <summary>The game starts hosting on the VPN route (the Nightwatch Online host mode) and loads the same save.</summary>
+/// <summary>The game starts hosting on the VPN route (an Online party on the Nightwatch VPN) and loads the same save.</summary>
 public sealed record StartHostGame : MoveEffect;
 
 /// <summary>The checked VPN code goes into the waiting game's code file.</summary>
@@ -802,8 +802,9 @@ public enum SignalAction { None, GuestMove, ReportToHost }
 
 /// <summary>
 /// F2 rows 9 / 10 / 11 on the guest's side. The game asks the player itself (row 9 "no_traffic": the link is up but none of
-/// the game's data gets through; row 11 "drops": the connection keeps dropping after a working session); YES is the title's
-/// "unreachable" YES: the join request to the host, the guest follows the move. Row 10 "peer_lost" (a guest in the host's
+/// the game's data gets through; row 11 "drops": the connection keeps dropping after a working session); YES posts the same
+/// join request to the host as the title's "unreachable" YES, but the game keeps playing until the host's yes
+/// (<see cref="FollowFlow.InWorld"/>, friends-review T6). Row 10 "peer_lost" (a guest in the host's
 /// world with this one is heard on no path) asks nobody here: the host is asked to move the party and every member, this one
 /// included, is asked by the host's move (the request goes out under this member's own join key, so the host's "move" for
 /// it reaches the member session that is listening). Only during a join run, once per run, and never while a move runs.

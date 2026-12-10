@@ -179,7 +179,8 @@ public static class MailboxCrypto
 
 /// <summary>Host side: which opened guest codes go to the game (security 4 A). Each distinct code once per hosting session
 /// (the game also keeps every code it was given), at most max players + 4 distinct codes in any 60 s; the rest is dropped
-/// (a guest re-posts every ~20 s, so a real one is not lost to a burst). Codes wait here until the command file is free.</summary>
+/// (a guest re-posts every ~20 s, so a real one is not lost to a burst). Codes wait here for the host's next hand-over
+/// (one batch per command into the game's command queue; held while a move runs).</summary>
 public sealed class GuestCodeIntake
 {
     public const long WindowMs = 60_000;
@@ -299,9 +300,6 @@ public sealed class RelayPlanner
         MemberRules.Match(_byTag.Where(e => nowMs - e.Value.Seen <= MemberLifeMs).Select(e => (e.Key, e.Value.Keys, e.Value.FirstSeen)), _game);
 
     public int Members(long nowMs) => MemberSet(nowMs).Count;
-
-    /// <summary>The tags (b64u) of the members heard within 15 minutes.</summary>
-    public List<string> MemberTags(long nowMs) => MemberSet(nowMs).ToList();
 
     public bool IsMember(byte[] tag, long nowMs) => MemberSet(nowMs).Contains(B64u.Encode(tag));
 

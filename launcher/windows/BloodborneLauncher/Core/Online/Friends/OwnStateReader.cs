@@ -11,8 +11,8 @@ public sealed record OwnInputs(bool Running, SeamlessSession.Status? Game, strin
 /// serves its party (party_status role "host" in a hosting state), in a party only while the guest's link is up, else
 /// playing alone; the party code of the route (the Internet code, or the tunnel address "10.8.x.y:port" on the Nightwatch
 /// VPN), the randomized world's code from the mods label, the players and area from the members, the NG cycle from the game
-/// (party_status.json "ng", -1 unknown). Whether the code and
-/// password go out is <see cref="OwnStatus.Build"/>'s rule ("Friends can see and join my party").</summary>
+/// (party_status.json "ng", -1 unknown). Whether the code (or, with a password, only the lock) goes out is
+/// <see cref="OwnStatus.Build"/>'s rule (always under Online; VPN / LAN's "Friends can see and join my party").</summary>
 public static class OwnStateReader
 {
     public static OwnState From(OwnInputs i)

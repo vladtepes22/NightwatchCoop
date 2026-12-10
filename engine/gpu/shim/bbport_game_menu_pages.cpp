@@ -866,7 +866,8 @@ void DefineAll() {
                    "Уведомление с решением, когда брандмауэр, роутер или адрес мешают группе"),
            toggle, Kind::Toggle, [] { return member_rows + 1 <= int(RowsPerPage); });
 
-    // ---- Online features: invite friends (party/online_friends.h; the launcher sends the invite) ----
+    // ---- Online features: friends to invite and a guest's move request (party/online_friends.h, party/online_ask.h;
+    // the launcher sends the invite) ----
     AddPage("Party: friends, requests", "Группа: друзья, запросы",
             "Your friends from the launcher (the host invites them) and a guest's request to move the party (bbport)",
             "Друзья из лаунчера (хост приглашает их) и запрос гостя на перенос группы (bbport)");
@@ -927,8 +928,8 @@ void DefineAll() {
     // The host's two opt-ins; a guest has no say in them, so its page is one line. ----
     AddPage("Party access", "Доступ к группе", "Host: open party without a password, invaders (bbport)",
             "Хост: открытая группа без пароля, вторжения (bbport)");
-    // bbport: no Nightwatch VPN lobby row (visy 0.7.7 had one): the launcher's "Show my party in the lobby browser" is the
-    // one switch for being listed (it writes party_vpn_lobby; user, 4 Nov).
+    // bbport: no Nightwatch VPN lobby row (visy 0.7.7 had one): the launcher decides the listing and writes party_vpn_lobby
+    // (an Online party is always listed; VPN / LAN by its "Show my party in the lobby browser"; user, 4 Nov / 10 Dec).
     // 0.7.8: the open party (party/party_open_rules.h): no password, plain address joins from this PC's LAN or VPN subnets.
     // Live: the host reads it on every join. Only meaningful without a password (the password decides otherwise).
     AddRow(Flag(&Values::party_open), AddText("Open party (no password)", "Открытая группа"),

@@ -1,16 +1,15 @@
 using System.IO;
 using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 
 namespace BloodborneLauncher.Core;
 
 /// <summary>The host's party codes before the game starts: the same BBP3 codes the engine writes to party_code.txt
 /// (engine/gpu/shim/party/party_code.cpp: encode_v3, fit_secret_to_code), from the saved secret (party_secret.txt, the
-/// file the engine reads at every launch), the party port, whether a password is set and an address: this PC's public IPv4
-/// (STUN, or the Host public address) for the Internet code, the local network / VPN address for the LAN code. While the game
-/// hosts, the engine's own file wins (it also knows UPnP and adds the IPv6 tail when
-/// party_ipv6 is on).</summary>
+/// file the engine reads at every launch), the party port, whether a password is set and an address: the local network /
+/// VPN address for the LAN code, the Nightwatch VPN tunnel address for a lobby row on the VPN route. The Internet code
+/// comes only from the engine's party_code.txt while it hosts (it also knows UPnP and adds the IPv6 tail when party_ipv6
+/// is on); the launcher shows no Internet code of its own (an Online party has none on the Host tab).</summary>
 public static class PartyCodes
 {
     public const string DefaultStun = "stun.l.google.com:19302";
@@ -139,64 +138,6 @@ public static class PartyCodes
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         return (internet, lan);
-    }
-
-    /// <summary>The public IPv4 for the Internet code: the Host public address when it is an IPv4 address or a name that
-    /// resolves to one, else the address a STUN server sees (the same lookups the engine makes). Null when neither answers
-    /// or STUN is off.</summary>
-    public static async Task<string?> PublicAddressAsync(string overrideAddress, string stunServer, CancellationToken cancel = default)
-    {
-        overrideAddress = overrideAddress.Trim();
-        if (overrideAddress.Length > 0)
-        {
-            var host = overrideAddress.Contains(':') ? overrideAddress[..overrideAddress.LastIndexOf(':')] : overrideAddress;
-            if (await ResolveAsync(host) is { } resolved) return resolved;
-        }
-        stunServer = stunServer.Trim();
-        if (stunServer is "off" or "0") return null;
-        if (stunServer.Length == 0) stunServer = DefaultStun;
-        var port = 19302;
-        var name = stunServer;
-        if (stunServer.LastIndexOf(':') is var colon and > 0 && int.TryParse(stunServer[(colon + 1)..], out var parsed))
-        {
-            name = stunServer[..colon];
-            port = parsed;
-        }
-        if (port is < 1 or > 65535 || await ResolveAsync(name) is not { } server) return null;
-        for (var attempt = 0; attempt < 3 && !cancel.IsCancellationRequested; attempt++)
-        {
-            var found = await StunOnceAsync(IPAddress.Parse(server), port, TimeSpan.FromSeconds(2));
-            if (found != null) return found;
-        }
-        return null;
-    }
-
-    private static async Task<string?> ResolveAsync(string host)
-    {
-        if (IPAddress.TryParse(host, out var literal)) return literal.AddressFamily == AddressFamily.InterNetwork ? literal.ToString() : null;
-        try
-        {
-            var all = await Dns.GetHostAddressesAsync(host);
-            return all.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)?.ToString();
-        }
-        catch (SocketException) { return null; }
-    }
-
-    private static async Task<string?> StunOnceAsync(IPAddress server, int port, TimeSpan timeout)
-    {
-        try
-        {
-            using var udp = new UdpClient(AddressFamily.InterNetwork);
-            var request = new byte[20];
-            request[1] = 1;  // Binding request, no attributes
-            request[4] = 0x21; request[5] = 0x12; request[6] = 0xA4; request[7] = 0x42;  // magic cookie
-            RandomNumberGenerator.Fill(request.AsSpan(8, 12));
-            await udp.SendAsync(request, new IPEndPoint(server, port));
-            using var timer = new CancellationTokenSource(timeout);
-            var reply = await udp.ReceiveAsync(timer.Token);
-            return ParseBindingResponse(reply.Buffer, request.AsSpan(8, 12));
-        }
-        catch (Exception e) when (e is SocketException or OperationCanceledException or ObjectDisposedException) { return null; }
     }
 
     /// <summary>The IPv4 address in a STUN Binding success response to the request with this transaction id
