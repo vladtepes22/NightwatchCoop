@@ -123,6 +123,24 @@ public sealed class DemoFriendsTransport : IFriendsTransport
         }, token);
     }
 
+    /// <summary>The renders: connected and every status delivered at once, on the calling thread.</summary>
+    internal void Replay()
+    {
+        Connected = true;
+        ConnectionChanged?.Invoke(true);
+        foreach (var (id, status) in _statuses) StatusReceived?.Invoke(id, status);
+    }
+
+    /// <summary>The renders: the scripted invite now.</summary>
+    internal Invite InviteNow(string name, Func<FriendStatus, FriendStatus>? change = null)
+    {
+        var who = _friends.First(f => f.Name == name);
+        var party = _statuses[who.KeyId];
+        var invite = Invite.Create(change?.Invoke(party) ?? party, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        InviteReceived?.Invoke(who.KeyId, invite);
+        return invite;
+    }
+
     public void Stop()
     {
         _run?.Cancel();

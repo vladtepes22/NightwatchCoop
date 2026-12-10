@@ -95,6 +95,7 @@ namespace BloodborneLauncher
             vpnIdle.Tick += (_, _) => _ = VpnIdleNow(VpnIdleTrigger.Tick);
             vpnIdle.Start();
             ApplyIcon();
+            InitFriends();  // friends.md D: the friends column and invites (only with the friends features)
 
             var version = typeof(MainWindow).Assembly.GetName().Version;
             VersionText.Text = version == null ? "" : Updater.CurrentLabel;
@@ -722,6 +723,12 @@ namespace BloodborneLauncher
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             // Bubbling, so a key the page took first (the Controls page listening for a binding) stays its own.
+            if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && _friends != null)
+            {
+                ShowFriends(FriendsHost.Visibility != Visibility.Visible);
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 SearchBox.Focus();

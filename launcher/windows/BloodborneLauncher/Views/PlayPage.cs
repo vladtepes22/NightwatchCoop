@@ -128,6 +128,7 @@ public sealed partial class PlayPage : LauncherPage
             SmallButton(L.T("Change"), SymbolRegular.Open24, (_, _) => OpenModsPage()), out _gameModeHint), modRows);
         ShowGameMode();
         ModsPage.SwitchChanged += ShowGameMode; // the choice while it downloads, then the result
+        AddFriendsRows(host);  // friends.md D: "Friends can see and join my party", "New party code" (only with the friends features)
         _privateCodes = Rows(m => Hosting(m) && !IsPublic);
         // Each code on its own line beside its Copy button, as text that can be clicked (copies it) or selected.
         var codes = new StackPanel();

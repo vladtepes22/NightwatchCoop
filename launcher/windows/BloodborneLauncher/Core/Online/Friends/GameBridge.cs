@@ -171,6 +171,9 @@ public sealed class GameBridge
 
     public void CancelAsk(string id) => _commands.Enqueue(PartyCommandWriter.SerializeCancelAsk(id));
 
+    /// <summary>Queues another command for the same slot (e.g. new_code), so it never overwrites a question not read yet.</summary>
+    public void Command(PartyAction action) => _commands.Enqueue(PartyCommandWriter.Serialize(action, ""));
+
     public int Queued => _commands.Count;
 
     /// <summary>Writes the next queued command when the game has taken the last one (the file is gone). True when it wrote.</summary>
