@@ -176,7 +176,10 @@ With **Online features** on (Play > Advanced networking; on by default):
 
 What the server sees: Cloudflare sees your PC's IP address while online features are on (as any website
 does). The server stores only public keys, friend codes and who is friends with whom (no names). Codes,
-passwords, friends' names and statuses travel end-to-end encrypted, held in memory only, never logged. A
+passwords, friends' names and statuses travel end-to-end encrypted, held in memory only, never logged. It
+counts players per day and per week without keeping who: each launcher is counted as a salted hash, the salt is
+new for every day and week and is deleted with the hashes when that day or week ends, so only the numbers stay.
+These statistics (players, peak online, how joins connected) are private, not published. A
 party in the public lobby shows its party name to everyone. Turn **Online
 features** off for no contact at all; codes by hand, LAN and VPN work as before.
 
