@@ -249,6 +249,10 @@ internal static class LobbyTests
         Check(kept.Contains(vpn), "an ambiguous match merged");
         Check(LobbyList.WithoutVpnLobby(new[] { vpn }, new[] { Game("Grove", 3, false, build) }).Contains(vpn), "another player limit merged");
         Check(LobbyList.WithoutVpnLobby(new[] { vpn }, new[] { Game("Grove", 4, false, "nightwatch-coop-0.0.1-x") }).Contains(vpn), "another version merged");
+        var grove = Row(Offer(LobbyRoute.Vpn, name: "Grove_Watch", max: 3, build: Prefix + "demo"));
+        var lamp = Row(Offer(LobbyRoute.Vpn, password: "x", name: "Lamplighter", build: Prefix + "demo"));
+        Check(!LobbyList.WithoutVpnLobby(new[] { grove, lamp }, new[] { Game("Grove_Watch", 3, false, Prefix + "fixture"), Game("TunnelOnly", 4, true, Prefix + "fixture") })
+            .Contains(grove), "the demo's VPN party in both lists shows once");
     }
 
     private static void Filters()
@@ -669,6 +673,8 @@ internal static class LobbyTests
         Check(rows.Any(r => r.Route == LobbyRoute.Vpn) && rows.Any(r => r.Route == LobbyRoute.Internet) && rows.Any(r => r.Password) &&
               rows.Any(r => r.Full) && rows.Any(r => r.Randomized) && rows.Any(r => r.Mods.StartsWith("nocturne@", StringComparison.Ordinal)) &&
               rows.Any(r => !LobbyList.SameVersion(r.Build, Prefix)) && rows.Select(r => r.Ng).Distinct().Count() >= 4, "the demo covers every kind");
+        var fixture = new[] { Game("Grove_Watch", 3, false, Prefix + "fixture") };
+        Check(LobbyList.WithoutVpnLobby(rows, fixture).Count == 11, "the demo's VPN party in both lists shows once");
         var guest = new LobbyGuest(demo, demo.Guest);
         var locked = rows.First(r => r.Password && !r.Full);
         Check((await guest.RequestAsync(locked, DemoLobbyTransport.Password)).Release != null, "the demo's password gate releases");

@@ -46,7 +46,10 @@ public sealed class LobbyHost : IDisposable
     public string? RowError { get; private set; }
     public bool Listed => _session?.Posted != null;
     public LobbyRoute? Route => _session?.Offer.Route;
-    public bool GateClosed => _session?.Gate.IsClosed(_clock.NowMs) == true;
+    public bool GateClosed
+    {
+        get { lock (_lock) return _session?.Gate.IsClosed(_clock.NowMs) == true; }
+    }
     public byte[]? RowId => _session?.RowId;
 
     /// <summary>Any count or state above changed (raised on the transport's thread).</summary>
@@ -189,20 +192,21 @@ public sealed class LobbyHost : IDisposable
             await _transport.SendAsync(LobbyPayloads.AskEnd(ask), CancellationToken.None);
             return;
         }
-        Asks++;
         var guestKey = B64u.Encode(guest);
         var pending = new Pending(ask, guest, replyPub, RandomNumberGenerator.GetBytes(32), now);
         JsonObject answer;
         var end = true;
-        if (s.Gate.AdmitAsk(guestKey, now) != LobbyGate.AskVerdict.Ok) answer = LobbyPayloads.Refuse(LobbyRefusal.Busy);
-        else if (s.Offer.Players >= s.Offer.Max) answer = LobbyPayloads.Refuse(LobbyRefusal.Full);
-        else if (s.GateKey == null) answer = LobbyPayloads.Release(s.Offer.Code, s.Offer.Password, s.Offer.World);
-        else if (s.Gate.IsClosed(now)) answer = LobbyPayloads.Refuse(LobbyRefusal.GateClosed, wait: s.Gate.ClosedWaitSeconds(now));
-        else if (s.Gate.TriesLeft(guestKey, now) == 0)
-            answer = LobbyPayloads.Refuse(LobbyRefusal.TooManyTries, 0, s.Gate.GuestWaitSeconds(guestKey, now));
-        else
+        // One lock for every count: answers of several asks may finish their second at once on other threads.
+        lock (_lock)
         {
-            lock (_lock)
+            Asks++;
+            if (s.Gate.AdmitAsk(guestKey, now) != LobbyGate.AskVerdict.Ok) answer = LobbyPayloads.Refuse(LobbyRefusal.Busy);
+            else if (s.Offer.Players >= s.Offer.Max) answer = LobbyPayloads.Refuse(LobbyRefusal.Full);
+            else if (s.GateKey == null) answer = LobbyPayloads.Release(s.Offer.Code, s.Offer.Password, s.Offer.World);
+            else if (s.Gate.IsClosed(now)) answer = LobbyPayloads.Refuse(LobbyRefusal.GateClosed, wait: s.Gate.ClosedWaitSeconds(now));
+            else if (s.Gate.TriesLeft(guestKey, now) == 0)
+                answer = LobbyPayloads.Refuse(LobbyRefusal.TooManyTries, 0, s.Gate.GuestWaitSeconds(guestKey, now));
+            else
             {
                 foreach (var old in s.Pending.Where(p => p.Value.Since + AskLifeMs < now).Select(p => p.Key).ToList()) s.Pending.Remove(old);
                 if (s.Pending.Count >= MaxPending) answer = LobbyPayloads.Refuse(LobbyRefusal.Busy);
@@ -213,9 +217,9 @@ public sealed class LobbyHost : IDisposable
                     end = false;
                 }
             }
+            if (answer.ContainsKey("code")) Released++;
+            else if (end) Refused++;
         }
-        if (answer.ContainsKey("code")) Released++;
-        else if (end) Refused++;
         await Reply(s, pending, answer, end, now);
         Changed?.Invoke();
     }
@@ -246,22 +250,25 @@ public sealed class LobbyHost : IDisposable
         }
         var guestKey = B64u.Encode(pending.Guest);
         JsonObject answer;
-        if (s.Gate.IsClosed(now)) answer = LobbyPayloads.Refuse(LobbyRefusal.GateClosed, wait: s.Gate.ClosedWaitSeconds(now));
-        else if (s.Gate.TriesLeft(guestKey, now) == 0)
-            answer = LobbyPayloads.Refuse(LobbyRefusal.TooManyTries, 0, s.Gate.GuestWaitSeconds(guestKey, now));
-        else if (right && s.Offer.Players < s.Offer.Max)
+        lock (_lock)
         {
-            answer = LobbyPayloads.Release(s.Offer.Code, s.Offer.Password, s.Offer.World);
-            Released++;
+            if (s.Gate.IsClosed(now)) answer = LobbyPayloads.Refuse(LobbyRefusal.GateClosed, wait: s.Gate.ClosedWaitSeconds(now));
+            else if (s.Gate.TriesLeft(guestKey, now) == 0)
+                answer = LobbyPayloads.Refuse(LobbyRefusal.TooManyTries, 0, s.Gate.GuestWaitSeconds(guestKey, now));
+            else if (right && s.Offer.Players < s.Offer.Max)
+            {
+                answer = LobbyPayloads.Release(s.Offer.Code, s.Offer.Password, s.Offer.World);
+                Released++;
+            }
+            else if (right) answer = LobbyPayloads.Refuse(LobbyRefusal.Full);
+            else
+            {
+                WrongAnswers++;
+                var left = s.Gate.RecordWrong(guestKey, now);
+                answer = LobbyPayloads.Refuse(LobbyRefusal.WrongPassword, left, left == 0 ? s.Gate.GuestWaitSeconds(guestKey, now) : null);
+            }
+            if (!answer.ContainsKey("code")) Refused++;
         }
-        else if (right) answer = LobbyPayloads.Refuse(LobbyRefusal.Full);
-        else
-        {
-            WrongAnswers++;
-            var left = s.Gate.RecordWrong(guestKey, now);
-            answer = LobbyPayloads.Refuse(LobbyRefusal.WrongPassword, left, left == 0 ? s.Gate.GuestWaitSeconds(guestKey, now) : null);
-        }
-        if (!answer.ContainsKey("code")) Refused++;
         await Reply(s, pending, answer, end: true, now);
         Changed?.Invoke();
     }
