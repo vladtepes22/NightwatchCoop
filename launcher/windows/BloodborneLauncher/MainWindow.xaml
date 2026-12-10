@@ -350,20 +350,11 @@
                 </StackPanel>
             </Border>
 
-            <!-- Friends (friends.md D): the toggle of the friends column, at the right end of the tab strip's row, so no
-                 existing control moves; shown only with the friends features (FriendsController.Available). -->
-            <Button x:Name="FriendsToggle" Grid.Column="1" Grid.Row="0" Style="{StaticResource TitleIcon}" HorizontalAlignment="Right"
-                    VerticalAlignment="Center" Margin="0,12,14,4" Height="32" Visibility="Collapsed" Click="FriendsToggle_Click"
-                    ToolTip="{loc:Tr &#x27;Friends (Ctrl+Shift+F)&#x27;}" BorderBrush="{DynamicResource GlassPaneStrokeBrush}" BorderThickness="1">
-                <StackPanel Orientation="Horizontal">
-                    <ui:SymbolIcon Symbol="People24" FontSize="16"
-                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                    <TextBlock x:Name="FriendsCount" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <Ellipse x:Name="FriendsInviteDot" Width="6" Height="6" Margin="5,0,0,0" VerticalAlignment="Center"
-                             Fill="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed" />
-                </StackPanel>
-            </Button>
+            <!-- The profile chip (user, 10 Dec 2026; work/renders/profile/): the avatar with the status dot, the name, the friends
+                 online. At the right end of the tab strip's row, where the friends toggle was; it opens the friends column with
+                 the player's card at its top, or the card alone while the online features are off (MainWindow.Profile.cs). -->
+            <views:ProfileChip x:Name="Profile" Grid.Column="1" Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Margin="0,12,14,4" Click="Profile_Click" />
 
             <Frame x:Name="PageFrame" Grid.Column="1" Grid.Row="1" NavigationUIVisibility="Hidden"
                    JournalOwnership="OwnsJournal" Focusable="False" Background="Transparent"
@@ -465,6 +456,8 @@
             </Border.RenderTransform>
         </Border>
         <Grid x:Name="InviteLayer" Grid.Row="1" Panel.ZIndex="9" />
+        <!-- The profile chip's hint and its card without the online features (MainWindow.Profile.cs). -->
+        <Grid x:Name="ProfileLayer" Grid.Row="1" Panel.ZIndex="9" />
 
         <!-- ==================== Settings search results (over everything, under the search box) ==================== -->
         <Border x:Name="SearchResults" Grid.Row="1" Grid.RowSpan="3" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,2,0,0"

@@ -533,5 +533,43 @@
         "Online: drops [0-9a-f]{16}: yes"
       ]
     ]
+  },
+  "peerlost": {
+    "about": "Online features, F2 row 10: a host and two guests; the second guest (C) drops every datagram that comes from the first guest (B) on every path, direct or through the host relay (BB_NET_SIM drop_member=GuestSmoke on C only), while the host and its link stay untouched. Both guests reach the host's world; C never hears B and after 30 s together raises the peer_lost signal (party_requests.json) that makes the launcher ask the host to move the party to the VPN.",
+    "seconds": 300,
+    "guests": 2,
+    "host": "",
+    "guest": "",
+    "guest2_env": {
+      "BB_NET_SIM": "drop_member=GuestSmoke",
+      "BB_ONLINE_HELP": "1",
+      "BB_ONLINE_JOIN_ID": "0123456789abcdef",
+      "BB_ONLINE_HOST_NAME": "Host",
+      "BB_ONLINE_SIGNAL_LOG": "1"
+    },
+    "expect": [
+      [
+        "host",
+        "cooperators 0 -> 1"
+      ],
+      [
+        "host",
+        "cooperators 1 -> 2"
+      ],
+      [
+        "guest2",
+        "net sim: drop_member: everything from GuestSmoke is dropped"
+      ],
+      [
+        "guest2",
+        "Online: row 10: GuestSmoke, in the host's world with us, was not heard on any path"
+      ]
+    ],
+    "forbid": [
+      [
+        "guest",
+        "Online: row 10"
+      ]
+    ]
   }
 }

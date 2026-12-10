@@ -114,6 +114,10 @@ const udp::RelayClient& p2p_relay_client();
 // port) and its relay port on the host (0 = none). Its game traffic then goes direct while
 // the peer answers probes, through the relay otherwise (party_udp.h PeerPaths).
 void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port);
+// Tests: p2p_add_peer on any side (the test program is a host) and for our own relay port (a round trip to ourselves).
+void p2p_add_peer_for_tests(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port);
+// BB_NET_SIM drop_member=<name> (netsim.h): datagrams dropped so far as that member's.
+std::uint64_t p2p_member_drops();
 // "addr:port direct|relay|probing, ..." for the status line.
 std::string p2p_paths_status();
 // Host side: the relay port the host's relay gave the client seen at addr (network order) :

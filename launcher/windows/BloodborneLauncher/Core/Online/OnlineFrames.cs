@@ -109,8 +109,8 @@ public static partial class ServerFrames
             foreach (var p in item.EnumerateObject())
             {
                 if (p.Value.ValueKind != JsonValueKind.String) continue;
-                if (p.Name == "id") id = B64u.Decode(p.Value.GetString(), 16);
-                else if (p.Name == "blob") blob = B64u.Decode(p.Value.GetString());
+                if (p.Name == "id") id = B64u.Decode(StrictJson.ElementStr(p.Value), 16);
+                else if (p.Name == "blob") blob = B64u.Decode(StrictJson.ElementStr(p.Value));
             }
             if (id == null || !IsBlob(blob)) return null;
             blobs.Add(new MailboxBlob(id, blob!));
@@ -129,8 +129,8 @@ public static partial class ServerFrames
         foreach (var p in h.EnumerateObject())
         {
             if (p.Value.ValueKind != JsonValueKind.String) continue;
-            if (p.Name == "owner_pub") owner = B64u.Decode(p.Value.GetString(), P256.PublicLength);
-            else if (p.Name == "blob") blob = B64u.Decode(p.Value.GetString());
+            if (p.Name == "owner_pub") owner = B64u.Decode(StrictJson.ElementStr(p.Value), P256.PublicLength);
+            else if (p.Name == "blob") blob = B64u.Decode(StrictJson.ElementStr(p.Value));
         }
         if (owner == null || !IsBlob(blob)) { ok = false; return null; }
         return (owner, blob!);

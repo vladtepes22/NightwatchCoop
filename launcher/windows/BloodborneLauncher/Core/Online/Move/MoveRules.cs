@@ -47,7 +47,8 @@ public sealed record NoteFailedJoin(bool Guest) : MoveEffect;
 public sealed record Notice(MoveNotice Kind, string Name = "", string Detail = "", int Count = 0) : MoveEffect;
 
 /// <summary>Join another party through the friends join path (come along).</summary>
-public sealed record JoinParty(string HostName, FriendStatus Party) : MoveEffect;
+/// <param name="HostKey">The party host's key id the join expects (come along's target_key; null: none known).</param>
+public sealed record JoinParty(string HostName, FriendStatus Party, byte[]? HostKey = null) : MoveEffect;
 
 public enum MoveNotice
 {
@@ -728,7 +729,7 @@ public sealed class ComeAlongFlow
     {
         if (Phase != ComePhase.Closing) return new();
         Phase = ComePhase.Done;
-        return new() { new JoinParty(Message.Target, Message.Party!) };
+        return new() { new JoinParty(Message.Target, Message.Party!, Message.TargetKey) };
     }
 }
 
@@ -752,13 +753,15 @@ public static class ComeAlongPlan
     public static bool BringOnJoin(string? role, int reachableGuests, bool confirmedInGame, bool movesOn) =>
         role == "host" && reachableGuests > 0 && !confirmedInGame && movesOn;
 
+    /// <param name="targetKey">The target host's key id (this host's friend), sent along so each member's join pins it (review S4).</param>
     public static List<MoveEffect> Effects(IReadOnlyList<(byte[] Tag, byte[] JoinPub)> members, string ownName, string targetName, FriendStatus party,
-        Func<byte[]> newRef)
+        Func<byte[]> newRef, byte[]? targetKey = null)
     {
         var (come, noRoom) = Split(members, party);
         var effects = new List<MoveEffect>();
         foreach (var (tag, joinPub) in come)
-            effects.Add(new SendParty(tag, joinPub, new PartyMessage(PartyMessageType.ComeAlong, newRef(), ownName, Target: targetName, Party: party)));
+            effects.Add(new SendParty(tag, joinPub, new PartyMessage(PartyMessageType.ComeAlong, newRef(), ownName, Target: targetName, Party: party,
+                TargetKey: targetKey)));
         foreach (var (tag, joinPub) in noRoom)
             effects.Add(new SendParty(tag, joinPub, new PartyMessage(PartyMessageType.NoRoom, newRef(), ownName, Target: targetName)));
         effects.Add(new Notice(MoveNotice.BroughtGuests, targetName, noRoom.Count.ToString(), come.Count));

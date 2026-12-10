@@ -18,12 +18,14 @@ describe("hello slot and take (PROTOCOL 1.9)", () => {
     expect((await post("/v1/mbox/hello", await ownerBody(host, mbox, { blob: blob() }))).status).toBe(200);
   });
 
-  it("the slot frees after 120 s without a refresh", async () => {
+  it("the slot frees for another key 120 s + 10 min after the last refresh (grace period)", async () => {
     const host = await newIdentity();
     const other = await newIdentity();
     const mbox = newMbox();
     await post("/v1/mbox/hello", await ownerBody(host, mbox, { blob: blob() }));
     await mboxStub(mbox).testHook("clock", 121_000);
+    expect((await post("/v1/mbox/hello", await ownerBody(other, mbox, { blob: blob() }))).json.error).toBe("slot_taken");
+    await mboxStub(mbox).testHook("clock", 121_000 + 600_000);
     expect((await post("/v1/mbox/hello", await ownerBody(other, mbox, { blob: blob() }))).status).toBe(200);
   });
 
@@ -72,22 +74,40 @@ describe("blobs", () => {
     expect(r.json.blobs.map((b) => b.blob)).toEqual([forGuest]);
   });
 
-  it("the 33rd live blob is refused; a slot replaces its blob without counting", async () => {
+  it("the 65th live blob is refused; a slot replaces its blob without counting", async () => {
     const mbox = newMbox();
     const slot = b64uEncode(randomBytes(16));
-    for (let i = 0; i < 3; i++) expect((await put(mbox, { slot })).status).toBe(200);
-    for (let i = 0; i < 31; i++) expect((await put(mbox, {}, freshIp())).status).toBe(200);
+    const ip = freshIp();
+    for (let i = 0; i < 3; i++) expect((await put(mbox, { slot }, ip)).status).toBe(200);
+    for (let i = 0; i < 63; i++) {
+      if (i === 50) await mboxStub(mbox).testHook("clock", 61_000); // a new minute of writes (blobs live 120 s)
+      expect((await put(mbox, {}, freshIp())).status).toBe(200);
+    }
     const r = await put(mbox, {}, freshIp());
     expect(r.status).toBe(429);
     expect(r.json.error).toBe("mbox_full");
   });
 
-  it("the 61st write in a minute is refused", async () => {
+  it("guest writes: 60 a minute, then only sources under 4, up to 120", async () => {
     const mbox = newMbox();
     const slot = b64uEncode(randomBytes(16));
-    for (let i = 0; i < 60; i++) expect((await put(mbox, { slot }, freshIp())).status).toBe(200);
+    // the owner's socket takes every host blob at once, so only the write budget counts here
+    const host = await newIdentity();
+    await post("/v1/mbox/hello", await ownerBody(host, mbox, { blob: blob() }));
+    const sh = await mboxSocket(host, mbox);
+    const busy = [];
+    for (let k = 0; k < 15; k++) {
+      const ip = freshIp();
+      busy.push(ip);
+      for (let i = 0; i < 4; i++) expect((await put(mbox, { slot }, ip)).status).toBe(200);
+    }
+    expect((await put(mbox, { slot }, busy[0])).json.error).toBe("mbox_rate");
+    let ok = 0;
+    for (let i = 0; i < 61; i++) if ((await put(mbox, { slot }, freshIp())).status === 200) ok++;
+    expect(ok).toBe(59); // the host's first hello (a claim) + 60 + 59 = the hard 120
     const r = await put(mbox, { slot }, freshIp());
     expect(r.json.error).toBe("mbox_rate");
+    sh.close();
   });
 
   it("blobs expire after 120 s", async () => {
@@ -155,16 +175,16 @@ describe("mailbox sockets", () => {
     sh.close();
   });
 
-  it("refuses a 17th socket", async () => {
+  it("refuses a 19th socket at the door (16 places + 2 for the owner)", async () => {
     const mbox = newMbox();
     const socks = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 18; i++) {
       const s = await Sock.open("/v1/ws/mbox", freshIp(), { "NW-Mbox": b64uEncode(mbox) });
       expect(s.status).toBe(101);
       socks.push(s);
     }
-    const s17 = await Sock.open("/v1/ws/mbox", freshIp(), { "NW-Mbox": b64uEncode(mbox) });
-    expect(s17.status).toBe(429);
+    const s19 = await Sock.open("/v1/ws/mbox", freshIp(), { "NW-Mbox": b64uEncode(mbox) });
+    expect(s19.status).toBe(429);
     for (const s of socks) s.close();
   });
 

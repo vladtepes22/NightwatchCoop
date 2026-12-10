@@ -26,8 +26,8 @@ public sealed record MailboxKeys(byte[] Id, byte[] Key)
 public enum BlobRefusal { Outer, NotSealedToUs, Json, Replay, Code, JoinKey }
 
 /// <summary>A guest code the host's launcher opened: the checked endpoint (BBG1, or BBG6 when the guest has no IPv4 code),
-/// its IPv6 code beside a BBG1 one if any, the guest's per-join key J and its tag, and whether the sender is already a member
-/// (then it is only a relay candidate, PROTOCOL.md 1.4, friends.md B).</summary>
+/// its IPv6 code beside a BBG1 one if any, the guest's per-join key J and its tag, and whether the sender says it is a member
+/// already (a repost; never trusted: who is a member is the host's game's word, <see cref="MemberRules"/>, review S1).</summary>
 public sealed record GuestCodeMessage(GuestEndpoint Code, GuestEndpoint? Code6, byte[] JoinPub, byte[] Tag, bool Member)
 {
     public IEnumerable<GuestEndpoint> All => Code6 == null ? new[] { Code } : new[] { Code, Code6 };
@@ -170,7 +170,7 @@ public static class MailboxCrypto
         foreach (var item in list.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.String) return null;
-            if (GuestCodes.DecodeGuest4(item.GetString()) is { } code && accept(code) && !codes.Contains(code)) codes.Add(code);
+            if (GuestCodes.DecodeGuest4(StrictJson.ElementStr(item)) is { } code && accept(code) && !codes.Contains(code)) codes.Add(code);
         }
         if (!guard.Accept(json, nowMs)) return null;
         return codes;
@@ -218,42 +218,120 @@ public sealed class GuestCodeIntake
     public void Return(List<GuestEndpoint> batch) => _queue.InsertRange(0, batch);
 }
 
-/// <summary>Host side of piece B (friends.md B, security 4 B): the latest code of every member that posted one, and which
-/// of them a new guest gets as relay candidates. Candidates are members only (a sender that marked itself a member), BBG1
-/// codes, heard within 15 minutes, newest first, never the guest itself, at most 4. A guest gets an answer when its
-/// candidates differ from the last answer it got, and at most 3 answers per guest per 10 minutes.</summary>
+/// <summary>Who of the mailbox's senders is in the party (review S1): decided by the host's game, never by the sender. The
+/// host's game lists the members it has connected with the address each connection comes from (party_status.json
+/// members[].addr, host side); a sender is a member when one of its guest codes is at such an address (IPv4 exactly, IPv6 by
+/// its /64, so a privacy address that rotated still matches). Each connected member counts once: when more senders claim
+/// one address than the game has members there, the senders heard first win (a member posts its code while it joins, before
+/// it is in; another code holder can learn a member's code only later, from a relay answer, so it cannot take the place).
+/// A sender the game does not have gets nothing member-only: no come-along or move message, no VPN code, and it is never
+/// given to other guests as a relay candidate.</summary>
+public static class MemberRules
+{
+    /// <summary>The key a member's address is matched by: "4:a.b.c.d", or "6:" and the /64 prefix (an IPv4-mapped IPv6 address
+    /// reads as IPv4). Null for none.</summary>
+    public static string? Key(IPAddress? address)
+    {
+        if (address == null) return null;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) return "4:" + address;
+        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return null;
+        return "6:" + Convert.ToHexString(address.GetAddressBytes(), 0, 8);
+    }
+
+    public static string? Key(string? text) =>
+        !string.IsNullOrEmpty(text) && text.Length <= 64 && IPAddress.TryParse(text, out var a) ? Key(a) : null;
+
+    /// <summary>The address keys of the members the host's game has connected now (not itself, not a lost slot), one per
+    /// member; empty for a status that is not a host's.</summary>
+    public static List<string> GameKeys(SeamlessSession.Status? status)
+    {
+        var keys = new List<string>();
+        if (status?.role != "host" || status.members == null) return keys;
+        foreach (var m in status.members.Take(16))
+            if (m != null && m.connected && !m.local && Key(m.addr) is { } key) keys.Add(key);
+        return keys;
+    }
+
+    /// <summary>The senders (tags) that are members: in the order they were first heard, each takes one unclaimed member of
+    /// the game at one of its addresses.</summary>
+    public static HashSet<string> Match(IEnumerable<(string Tag, IReadOnlyList<string> Keys, long FirstSeen)> senders, IReadOnlyList<string> gameKeys)
+    {
+        var free = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var key in gameKeys) free[key] = free.GetValueOrDefault(key) + 1;
+        var members = new HashSet<string>(StringComparer.Ordinal);
+        if (free.Count == 0) return members;
+        foreach (var sender in senders.OrderBy(s => s.FirstSeen).ThenBy(s => s.Tag, StringComparer.Ordinal))
+            foreach (var key in sender.Keys)
+            {
+                if (free.GetValueOrDefault(key) <= 0) continue;
+                free[key]--;
+                members.Add(sender.Tag);
+                break;
+            }
+        return members;
+    }
+}
+
+/// <summary>Host side of piece B (friends.md B, security 4 B): the latest code and join key of every sender heard, and which
+/// of them a new guest gets as relay candidates. Members are decided by the game (<see cref="MemberRules"/>, fed by
+/// <see cref="SetGame"/>); candidates are members only, BBG1 codes, heard within 15 minutes, newest first, never the guest
+/// itself, at most 4. A guest gets an answer when its candidates differ from the last answer it got, and at most 3 answers
+/// per guest per 10 minutes. At most 64 senders are kept; making room never drops a member.</summary>
 public sealed class RelayPlanner
 {
     public const long MemberLifeMs = 15 * 60_000, AnswerWindowMs = 10 * 60_000;
-    public const int AnswersPerWindow = 3;
+    public const int AnswersPerWindow = 3, MaxSenders = 64;
 
-    private sealed record Entry(GuestEndpoint Code, bool Member, long Seen);
+    private sealed record Entry(GuestEndpoint Code, GuestEndpoint? Code6, byte[]? JoinPub, long FirstSeen, long Seen)
+    {
+        public IReadOnlyList<string> Keys => new[] { MemberRules.Key(Code.Address), Code6 == null ? null : MemberRules.Key(Code6.Address) }
+            .OfType<string>().Distinct().ToList();
+    }
     private readonly Dictionary<string, Entry> _byTag = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (List<long> Times, string Last)> _answers = new(StringComparer.Ordinal);
+    private IReadOnlyList<string> _game = Array.Empty<string>();
 
-    public int Members(long nowMs) => _byTag.Values.Count(e => e.Member && nowMs - e.Seen <= MemberLifeMs);
+    /// <summary>The game's party now: <see cref="MemberRules.GameKeys"/> of the host's latest party_status.json.</summary>
+    public void SetGame(IReadOnlyList<string> gameKeys) => _game = gameKeys.ToList();
+
+    private HashSet<string> MemberSet(long nowMs) =>
+        MemberRules.Match(_byTag.Where(e => nowMs - e.Value.Seen <= MemberLifeMs).Select(e => (e.Key, e.Value.Keys, e.Value.FirstSeen)), _game);
+
+    public int Members(long nowMs) => MemberSet(nowMs).Count;
 
     /// <summary>The tags (b64u) of the members heard within 15 minutes.</summary>
-    public List<string> MemberTags(long nowMs) => _byTag.Where(e => e.Value.Member && nowMs - e.Value.Seen <= MemberLifeMs).Select(e => e.Key).ToList();
+    public List<string> MemberTags(long nowMs) => MemberSet(nowMs).ToList();
 
-    public void Note(byte[] tag, GuestEndpoint code, bool member, long nowMs)
+    public bool IsMember(byte[] tag, long nowMs) => MemberSet(nowMs).Contains(B64u.Encode(tag));
+
+    /// <summary>The members with their per-join key J (for host-signed messages).</summary>
+    public List<(byte[] Tag, byte[] JoinPub)> MemberKeys(long nowMs) =>
+        MemberSet(nowMs).Where(t => _byTag[t].JoinPub != null).Select(t => (B64u.Decode(t, 16)!, _byTag[t].JoinPub!)).ToList();
+
+    public void Note(byte[] tag, GuestEndpoint code, GuestEndpoint? code6, byte[]? joinPub, long nowMs)
     {
         foreach (var old in _byTag.Where(e => nowMs - e.Value.Seen > MemberLifeMs).Select(e => e.Key).ToList()) _byTag.Remove(old);
-        if (_byTag.Count >= 64 && !_byTag.ContainsKey(B64u.Encode(tag)))
+        var key = B64u.Encode(tag);
+        if (_byTag.Count >= MaxSenders && !_byTag.ContainsKey(key))
         {
-            var oldest = _byTag.MinBy(e => e.Value.Seen).Key;
+            var members = MemberSet(nowMs);
+            var oldest = _byTag.Where(e => !members.Contains(e.Key)).OrderBy(e => e.Value.Seen).Select(e => e.Key).FirstOrDefault();
+            if (oldest == null) return;
             _byTag.Remove(oldest);
         }
-        _byTag[B64u.Encode(tag)] = new Entry(code, member, nowMs);
+        var first = _byTag.TryGetValue(key, out var known) ? known.FirstSeen : nowMs;
+        _byTag[key] = new Entry(code, code6, joinPub ?? known?.JoinPub, first, nowMs);
     }
 
     /// <summary>The candidates to send a guest now, or null (a member, nothing new, no candidates, or over the cap).</summary>
     public List<GuestEndpoint>? AnswerFor(byte[] tag, long nowMs)
     {
         var key = B64u.Encode(tag);
-        if (!_byTag.TryGetValue(key, out var self) || self.Member) return null;
-        var candidates = _byTag.Where(e => e.Key != key && e.Value.Member && e.Value.Code.Kind == CodeKind.Guest4 &&
-                                           nowMs - e.Value.Seen <= MemberLifeMs && e.Value.Code.Code != self.Code.Code)
+        var members = MemberSet(nowMs);
+        if (!_byTag.TryGetValue(key, out var self) || members.Contains(key)) return null;
+        var candidates = _byTag.Where(e => e.Key != key && members.Contains(e.Key) && e.Value.Code.Kind == CodeKind.Guest4 &&
+                                           e.Value.Code.Code != self.Code.Code)
             .OrderByDescending(e => e.Value.Seen).Select(e => e.Value.Code).DistinctBy(c => c.Code)
             .Take(MailboxCrypto.MaxRelayCandidates).ToList();
         if (candidates.Count == 0) return null;
@@ -427,10 +505,10 @@ public sealed class HostPins
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return all;
             foreach (var p in doc.RootElement.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() == 2 &&
-                    p.Value[0].GetString() is { } key && B64u.Decode(key, 16) != null && p.Value[1].TryGetInt64(out var at))
+                    StrictJson.ElementStr(p.Value[0]) is { } key && B64u.Decode(key, 16) != null && p.Value[1].TryGetInt64(out var at))
                     all[p.Name] = (key, at);
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { }
+        catch (Exception) { }  // a damaged pin file reads as no pins, never a throw
         return all;
     }
 

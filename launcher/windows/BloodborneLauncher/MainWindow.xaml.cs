@@ -724,14 +724,15 @@ namespace BloodborneLauncher
                 else
                     yield return new SettingSearch.Place(name, made, Open);
             }
+            yield return NamePlace();  // the name is edited at the profile chip, on no page
         }
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             // Bubbling, so a key the page took first (the Controls page listening for a binding) stays its own.
-            if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && _friends != null)
+            if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
-                ShowFriends(FriendsHost.Visibility != Visibility.Visible);
+                ToggleProfile();  // the chip's click: the friends column, or the card alone without the online features
                 e.Handled = true;
                 return;
             }
@@ -896,10 +897,11 @@ namespace BloodborneLauncher
             SearchBox.Clear();
             SearchResults.Visibility = Visibility.Collapsed;
             hit.Place.Show();
+            if (hit.Place.Page == null) return;  // shows itself (the profile chip's name editor)
             // A page shown for the first time is navigated to, loaded and grouped into its boxes first.
             Dispatcher.BeginInvoke(() =>
             {
-                if (!hit.Place.Page.Reveal(hit.Row))
+                if (!hit.Place.Page!.Reveal(hit.Row))
                     Keyboard.Focus(this);
             }, System.Windows.Threading.DispatcherPriority.ContextIdle);
         }

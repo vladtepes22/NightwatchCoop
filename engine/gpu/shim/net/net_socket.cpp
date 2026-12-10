@@ -612,6 +612,49 @@ inline std::uint64_t source_key(std::uint32_t addr, std::uint16_t port_nbo) {
     return addr | (static_cast<std::uint64_t>(port_nbo) << 32);
 }
 
+// BB_NET_SIM drop_member=<name> (online features, F2 row 10 test aid, netsim.h): the direct key (address, network-order
+// port) and the host relay port (host order) of each peer p2p_add_peer labelled with that name. The party port's reader
+// drops what comes from them (after the relay unwrap, on the IPv4 key an IPv6 or member-relay source maps to, and on
+// the LAN alias's primary) before it is heard. The host is never labelled, so its link and its traffic pass.
+std::atomic<bool> g_drop_member_on{false};
+std::atomic<std::uint64_t> g_member_drops{0};
+std::mutex g_drop_member_mu;
+std::set<std::uint64_t> g_drop_member_keys;
+std::set<std::uint16_t> g_drop_member_relay_ports;
+std::string g_drop_member_name;
+
+// Records an address (and relay port) of a peer when its label names the drop_member; false otherwise.
+bool drop_member_note(const char* label, std::uint32_t addr, std::uint16_t port_nbo, std::uint16_t relay_port_host) {
+    if (!label || !netsim::enabled() || !netsim::drops_member(netsim::config(), label)) return false;
+    {
+        std::lock_guard<std::mutex> lk(g_drop_member_mu);
+        if (addr && port_nbo) g_drop_member_keys.insert(source_key(addr, port_nbo));
+        if (relay_port_host) g_drop_member_relay_ports.insert(relay_port_host);
+        g_drop_member_name = std::string(label).substr(0, 32);
+    }
+    g_drop_member_on.store(true);
+    return true;
+}
+
+bool member_dropped(const sockaddr_in& sa, std::uint16_t relayed_from_nbo) {
+    if (!g_drop_member_on.load(std::memory_order_relaxed)) return false;
+    if (g_relay.is_server(sa.sin_addr.s_addr, sa.sin_port)) return false;  // the host itself: never (naming it does nothing)
+    sockaddr_in primary = sa;
+    alias_in(primary);
+    std::string name;
+    {
+        std::lock_guard<std::mutex> lk(g_drop_member_mu);
+        if (!g_drop_member_keys.count(source_key(sa.sin_addr.s_addr, sa.sin_port)) &&
+            !g_drop_member_keys.count(source_key(primary.sin_addr.s_addr, primary.sin_port)) &&
+            !(relayed_from_nbo && g_drop_member_relay_ports.count(bswap16(relayed_from_nbo))))
+            return false;
+        name = g_drop_member_name;
+    }
+    if (g_member_drops.fetch_add(1, std::memory_order_relaxed) == 0)
+        log("net sim: drop_member: the first datagram from %s dropped (every path; never heard)", name.c_str());
+    return true;
+}
+
 // F2 (0.7.1): the party port's route table (party_route.h): IPv6 and the member relay.
 udp::Router& router() {
     static udp::Router* r = new udp::Router;
@@ -1002,6 +1045,9 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
                 sa.sin_port = dp;
             }
         }
+        // BB_NET_SIM drop_member=<name>: nothing from that member on any path, before it counts as heard (its game
+        // datagrams, probes and acks, STUN requests). The relay requests the host forwards and the link went above.
+        if (member_dropped(sa, relayed_from)) continue;
         std::uint16_t src = 0, dst = 0;
         const std::size_t hdr = p2p_header(buf, static_cast<std::size_t>(n), &src, &dst);
         std::shared_ptr<SockQueue> q;
@@ -3033,13 +3079,13 @@ const udp::RelayClient& p2p_relay_client() { return g_relay; }
 std::mutex g_peer6_mu;
 std::map<std::uint64_t, udp::Ep6> g_peer6;
 
-void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
-    if (settings().host || !addr || !port_host) return;
+namespace {
+void add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port, bool self_check) {
     game_admit().add_known(addr);  // a peer the game registered is a player of its session
     if (g_relay.is_server(addr, bswap16(port_host))) return;  // the host: its port is the relay
     std::uint16_t own = 0;
     g_relay.get(nullptr, &own);
-    if (relay_port && relay_port == own) return;  // ourselves
+    if (self_check && relay_port && relay_port == own) return;  // ourselves
     if (relay_port) g_relay.add_relay_port(relay_port);
     paths().add(addr, bswap16(port_host), relay_port, Clock::now());
     if (label && *label) {
@@ -3047,6 +3093,9 @@ void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host
         if (g_peer_labels.size() < 64 || g_peer_labels.count(source_key(addr, bswap16(port_host))))
             g_peer_labels[source_key(addr, bswap16(port_host))] = std::string(label).substr(0, 32);
     }
+    if (drop_member_note(label, addr, bswap16(port_host), relay_port))
+        log("net sim: drop_member: everything from %s is dropped on receipt (direct, LAN, IPv6, relay port %u)", label,
+            relay_port);
     {
         std::lock_guard<std::mutex> lk(g_peer6_mu);
         if (g_peer6.count(source_key(addr, bswap16(port_host))))
@@ -3054,6 +3103,16 @@ void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host
     }
     if (party_trace()) log("paths: %s relay port %u", label ? label : "peer", relay_port);
 }
+}  // namespace
+
+void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
+    if (settings().host || !addr || !port_host) return;
+    add_peer(label, addr, port_host, relay_port, true);
+}
+void p2p_add_peer_for_tests(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
+    if (addr && port_host) add_peer(label, addr, port_host, relay_port, false);
+}
+std::uint64_t p2p_member_drops() { return g_member_drops.load(std::memory_order_relaxed); }
 
 udp::Router& p2p_router() { return router(); }
 
@@ -3215,6 +3274,9 @@ void p2p_punch(const char* label, std::uint32_t addr, std::uint16_t port_host, s
         if (it != g_p2p_ports.end()) port = it->second;
     }
     if (!port || !addr || !port_host) return;
+    // BB_NET_SIM drop_member: its LAN candidate is its address too (heard there before any alias is set).
+    drop_member_note(label, addr, bswap16(port_host), 0);
+    drop_member_note(label, local_addr, bswap16(local_port), 0);
     {
         std::uint8_t hdr[kRelayHeader];
         std::uint32_t sa_addr = 0;

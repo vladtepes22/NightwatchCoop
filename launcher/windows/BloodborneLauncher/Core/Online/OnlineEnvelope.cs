@@ -4,8 +4,11 @@ using System.Text.Json.Nodes;
 
 namespace BloodborneLauncher.Core.Online;
 
-/// <summary>A JSON object read strictly: UTF-8 without a byte-order mark, an object at the top, no property twice, a size cap,
-/// shallow nesting. Fields are read with typed getters that return null for a missing field or a wrong type.</summary>
+/// <summary>A JSON object read strictly: UTF-8 without a byte-order mark, an object at the top, no property twice at any
+/// depth, every string and property name valid UTF-16 (no lone surrogate escape such as "\ud800"), a size cap, shallow
+/// nesting. Parsing never throws: anything else is null. Fields are read with typed getters that return null for a missing
+/// field or a wrong type, and never throw (review T4: one hostile message must not stop a loop). An element taken with
+/// <see cref="Raw"/> is checked the same way, so reading its strings and properties does not throw either.</summary>
 public sealed class StrictJson
 {
     private readonly Dictionary<string, JsonElement> _fields;
@@ -16,27 +19,78 @@ public sealed class StrictJson
     public IEnumerable<string> Names => _fields.Keys;
     public bool Has(string name) => _fields.ContainsKey(name);
 
-    public static StrictJson? Parse(string text, int maxBytes) =>
-        text.Length > maxBytes ? null : Parse(Encoding.UTF8.GetBytes(text), maxBytes);
+    public static StrictJson? Parse(string text, int maxBytes)
+    {
+        if (text == null || text.Length > maxBytes) return null;
+        byte[] bytes;
+        try { bytes = new UTF8Encoding(false, true).GetBytes(text); }  // a lone surrogate in the text itself
+        catch (Exception) { return null; }
+        return Parse(bytes, maxBytes);
+    }
 
-    public static StrictJson? Parse(ReadOnlySpan<byte> utf8, int maxBytes)
+    public static StrictJson? Parse(ReadOnlySpan<byte> utf8, int maxBytes, int maxDepth = 8)
     {
         if (utf8.Length == 0 || utf8.Length > maxBytes) return null;
         if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF) return null;
         try
         {
             new UTF8Encoding(false, true).GetCharCount(utf8);  // invalid UTF-8 refused
-            using var document = JsonDocument.Parse(utf8.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });
-            if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+            using var document = JsonDocument.Parse(utf8.ToArray(), new JsonDocumentOptions { MaxDepth = maxDepth });
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !Valid(document.RootElement)) return null;
             var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var property in document.RootElement.EnumerateObject())
                 if (!fields.TryAdd(property.Name, property.Value.Clone())) return null;
             return new StrictJson(fields);
         }
-        catch (Exception e) when (e is JsonException or DecoderFallbackException or ArgumentException) { return null; }
+        catch (Exception) { return null; }  // never a throw for any input
     }
 
-    public string? Str(string name) => _fields.TryGetValue(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    /// <summary>The value has no property twice in any object and every string and name reads as UTF-16. May throw on
+    /// what it refuses; the caller catches.</summary>
+    private static bool Valid(JsonElement e)
+    {
+        switch (e.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var p in e.EnumerateObject())
+                    if (!names.Add(p.Name) || !Valid(p.Value)) return false;
+                return true;
+            case JsonValueKind.Array:
+                foreach (var item in e.EnumerateArray())
+                    if (!Valid(item)) return false;
+                return true;
+            case JsonValueKind.String:
+                return e.GetString() != null;
+            default:
+                return true;
+        }
+    }
+
+    /// <summary>The object in <paramref name="utf8"/> as a <see cref="JsonObject"/> after the same checks as
+    /// <see cref="Parse(ReadOnlySpan{byte}, int, int)"/> (so reading it does not throw); null for anything else.</summary>
+    public static JsonObject? ParseNode(ReadOnlySpan<byte> utf8, int maxBytes, int maxDepth = 8)
+    {
+        if (Parse(utf8, maxBytes, maxDepth) == null) return null;
+        try { return JsonNode.Parse(utf8.ToArray(), documentOptions: new JsonDocumentOptions { MaxDepth = maxDepth }) as JsonObject; }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>A string node's value, or null (another kind, or a value that does not read).</summary>
+    public static string? NodeStr(JsonNode? node)
+    {
+        try { return node is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null; }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>A string element's value, or null (another kind, or a value that does not read).</summary>
+    public static string? ElementStr(JsonElement e)
+    {
+        try { return e.ValueKind == JsonValueKind.String ? e.GetString() : null; }
+        catch (Exception) { return null; }
+    }
+
+    public string? Str(string name) => _fields.TryGetValue(name, out var v) ? ElementStr(v) : null;
 
     /// <summary>An integer that JSON writes without a fraction or exponent, in the long range.</summary>
     public long? Int(string name)
@@ -57,6 +111,56 @@ public sealed class StrictJson
 
     /// <summary>True when the object has exactly these fields (no more, no fewer).</summary>
     public bool HasExactly(params string[] names) => _fields.Count == names.Length && names.All(_fields.ContainsKey);
+}
+
+/// <summary>Faults the online pieces caught instead of stopping (review T4): a background loop pass, a socket event handler or
+/// one message that threw. Counted and raised as <see cref="Faulted"/> (the launcher log): where it happened and the
+/// exception's type only, never its message or the data (no keys, codes or addresses reach a log).</summary>
+public static class OnlineFaults
+{
+    private static int _count;
+    private static readonly Dictionary<string, long> LastRaised = new(StringComparer.Ordinal);
+
+    public static int Count => Volatile.Read(ref _count);
+    /// <summary>(where, exception type name), raised on the thread that caught it, at most once a minute per place (a fault
+    /// that repeats does not fill the log).</summary>
+    public static event Action<string, string>? Faulted;
+
+    public static void Note(string where, Exception e)
+    {
+        Interlocked.Increment(ref _count);
+        var now = Environment.TickCount64;
+        lock (LastRaised)
+        {
+            if (LastRaised.TryGetValue(where, out var last) && now - last < 60_000) return;
+            if (LastRaised.Count > 256) LastRaised.Clear();
+            LastRaised[where] = now;
+        }
+        try { Faulted?.Invoke(where, e.GetType().Name); }
+        catch (Exception) { }  // reporting a fault never throws
+    }
+
+    /// <summary>Runs <paramref name="action"/>; a throw is noted, not passed on.</summary>
+    public static void Guard(string where, Action action)
+    {
+        try { action(); }
+        catch (Exception e) { Note(where, e); }
+    }
+
+    /// <summary>Raises an event one handler at a time: a handler that throws is noted and the others still run.</summary>
+    public static void Raise<T>(string where, Action<T>? handlers, T arg)
+    {
+        if (handlers == null) return;
+        foreach (var handler in handlers.GetInvocationList())
+        {
+            try { ((Action<T>)handler)(arg); }
+            catch (Exception e) { Note(where, e); }
+        }
+    }
+
+    /// <summary>A pause after a faulted loop pass (1 s, doubling to 30 s while passes keep faulting) so a fault that repeats
+    /// does not spin.</summary>
+    public static TimeSpan Backoff(int faultsInARow) => TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Clamp(faultsInARow - 1, 0, 5)));
 }
 
 /// <summary>PROTOCOL.md 1.4's plaintext rule: every encrypted plaintext is a UTF-8 JSON object with "t" (creation time, Unix

@@ -15,8 +15,12 @@ namespace BloodborneLauncher.Views
     /// </summary>
     public static class SettingSearch
     {
-        /// <summary>A page to look through: its name in the results and how to bring it up.</summary>
-        public sealed record Place(string Name, LauncherPage Page, Action Show);
+        /// <summary>A page to look through: its name in the results and how to bring it up. A place on no page (Page null:
+        /// the profile chip's name) lists its own Rows, and Show brings the setting up by itself.</summary>
+        public sealed record Place(string Name, LauncherPage? Page, Action Show, IReadOnlyList<SettingRow>? Rows = null)
+        {
+            public IEnumerable<SettingRow> SearchRows() => Rows ?? Page?.SearchRows() ?? Enumerable.Empty<SettingRow>();
+        }
 
         /// <summary>A setting found. Snippet: the text that matched when it is not the title.</summary>
         public sealed record Hit(SettingRow Row, Place Place, string? Snippet, int Score);
@@ -30,7 +34,7 @@ namespace BloodborneLauncher.Views
             var hits = new List<Hit>();
             if (words.Length == 0) return hits;
             foreach (var place in places)
-                foreach (var row in place.Page.SearchRows())
+                foreach (var row in place.SearchRows())
                     if (Match(row, place, query, words) is { } hit)
                         hits.Add(hit);
             // OrderByDescending keeps the page order among equal scores.

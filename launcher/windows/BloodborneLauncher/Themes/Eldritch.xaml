@@ -58,5 +58,7 @@
     <SolidColorBrush x:Key="WarningTextBrush" Color="#FFC99B43" />
     <SolidColorBrush x:Key="DangerTextBrush" Color="#FFD9604F" />
     <SolidColorBrush x:Key="GoodTextBrush" Color="#FF9DB08A" />
+    <!-- Presence dots (friends column, profile chip and card): Online, Hosting, In a party. A clear green in every theme. -->
+    <SolidColorBrush x:Key="PresenceOnlineBrush" Color="#FF5DBB63" />
 
 </ResourceDictionary>

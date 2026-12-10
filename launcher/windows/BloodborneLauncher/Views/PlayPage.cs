@@ -49,27 +49,7 @@ public sealed partial class PlayPage : LauncherPage
         foreach (var tab in _tabPages) Body.Children.Add(tab);
         Target = _tabPages[0];
         _byMode.Add((Group(L.T("Party")), InParty));
-        var party = Rows(InParty);
-        var nameBox = TextRow(SymbolRegular.Person24, L.T("Your name"),
-            L.T("1–16 letters, numbers, underscores or hyphens.") + " " + L.T("The lobby browser lists your party under this name."), L.T("Hunter"),
-            () => SeamlessSettings.Name(S), v => S.Set("party_name", SeamlessSettings.SanitizeName(v)), party);
-        nameBox.MaxLength = 16;
-        nameBox.TextChanged += (_, _) =>
-        {
-            var clean = SeamlessSettings.SanitizeName(nameBox.Text);
-            if (clean == nameBox.Text) return;
-            var caret = nameBox.CaretIndex;
-            nameBox.Text = clean;
-            nameBox.CaretIndex = Math.Min(caret, clean.Length);
-        };
-        nameBox.LostFocus += (_, _) =>
-        {
-            if (nameBox.Text.Length == 0 || SeamlessSettings.HasLatin(nameBox.Text)) return;
-            var name = SeamlessSettings.HunterName();
-            nameBox.Text = name;
-            S.Set("party_name", name);
-            Prompt.Tell(L.T("Your name"), L.F($"A name needs at least one letter (A–Z) or digit. It is now {name}; change it here whenever you like."));
-        };
+        // "Your name" moved to the profile chip's card at the top right (user, 10 Dec 2026; Views/ProfileCard.cs).
         _checkBanner = CheckBanner();
         _checkPanel.Children.Add(_checkBanner);
         var host = Rows(Hosting);
@@ -180,7 +160,7 @@ public sealed partial class PlayPage : LauncherPage
 
         var network = Fold(L.T("Advanced networking and troubleshooting"), InParty);
         // The master switch of the online features (friends.md Principles): off = no contact with the online server at all.
-        var onlineInfo = L.T("Guests' connection codes reach the host's launcher by themselves; later also friends and the lobby browser. While this is on, Cloudflare (which runs the server) sees this PC's IP address, and the server knows which players are friends with each other (never names). It counts how many players are online per day and week without keeping who (salted per day and week, deleted when that ends); these counts are private. Off: no contact with the server at all; pasted codes, LAN and VPN work as before.");
+        var onlineInfo = L.T("Guests' connection codes reach the host's launcher by themselves; later also friends and the lobby browser. While this is on, Cloudflare (which runs the server) sees this PC's IP address. The server stores this launcher's public keys and friend code, the day it registered and the month it was last online (unused for a year: deleted), who is friends with whom, pending friend requests (30 days) and blocks; never names. It counts players per day and week in a keyed sketch with no list of who, deleted when that day or week ends; these counts are private. A party listed in the public lobby without a password gives your IP address to anyone who presses Join. Off: no contact with the server at all; pasted codes, LAN and VPN work as before.");
         var online = SettingToggle(SymbolRegular.Globe24, L.T("Online features (friends, lobby browser, ...)"), onlineInfo,
             Core.Online.OnlineService.SettingKey, Rows(InParty, network), () => MainWindow.Instance?.SyncOnlineFeatures());
         online.ToolTip = onlineInfo;
@@ -204,7 +184,7 @@ public sealed partial class PlayPage : LauncherPage
             L.T("Used only when friends can't reach you directly and you say yes to it, or when you press Connect. Installed at first use; removed here."),
             Row(_vpnRowConnect, _vpnRowUninstall), out _vpnRowHint),
             Rows(m => Hosting(m) && !IsLan && (NightwatchVpn.Shipped != null || _previewPublic != null), network));
-        party = Rows(InParty, network);
+        var party = Rows(InParty, network);
         TextRow(SymbolRegular.Router24, L.T("Party port"), L.T("TCP and UDP. Default: 9307."), "9307", () => S.Str("party_port"), v => S.Set("party_port", v), party, width: 120);
         // The router's port is the Online type's (VPN / LAN has no UPnP row).
         ToggleRow(SymbolRegular.Router24, L.T("UPnP"), L.T("Map the host's port automatically."), () => SeamlessSettings.Flag(S, "party_upnp"), v => S.Set("party_upnp", v), Rows(m => Hosting(m) && !IsLan, network));
@@ -214,7 +194,7 @@ public sealed partial class PlayPage : LauncherPage
         ToggleRow(SymbolRegular.People24, L.T("Relay for party members"), L.T("A member that cannot reach the host joins through you (party members only, capped upload)."),
             () => Ini.Get("party_member_relay", "1") == "1", v => Ini.Set("party_member_relay", v ? "1" : "0"), party);
         ToggleRow(SymbolRegular.Globe24, L.T("IPv6"), L.T("Try IPv6 when both PCs have it. A host without an open port then puts its IPv6 address into the party code."),
-            () => Ini.Get("party_ipv6", "0") == "1", v => Ini.Set("party_ipv6", v ? "1" : "0"), party);
+            () => Ini.Get("party_ipv6", "1") == "1", v => Ini.Set("party_ipv6", v ? "1" : "0"), party);  // on by default (settings_rev 8)
         TextRow(SymbolRegular.Server24, L.T("STUN server"), L.T("Empty uses stun.l.google.com:19302. Use off to disable."), L.T("Default"),
             () => S.Str("party_stun"), v => S.Set("party_stun", v), party);
         ComboRow(SymbolRegular.Document24, L.T("Party log detail"), L.T("Verbose and trace logging add overhead."),

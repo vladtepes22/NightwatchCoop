@@ -145,8 +145,9 @@ namespace BloodborneLauncher.Core
         /// 5 (0.3.2): ll_pacing=0 once, low-latency pacing became off by default (NW-69aae50).
         /// 6 (0.3.2, visy 0.8.2): party_settled_drop=1 once, Hold the screen until smooth became on by default.
         /// 7 (0.3.4 beta 4): rebirth=0 once for everyone, Rebirth at the Doll became off by default (user, 7 Dec 2026).
-        /// 8 (launcher only, user 10 Dec 2026): nothing in this file; the Host tab's party types "Online" and "VPN / LAN"
-        /// replaced "Nightwatch Online" and "UPnP/VPN/LAN" in the launcher's settings (Workspace, <see cref="HostTypes.MigrateSettings"/>).
+        /// 8 (launcher only, user 10 Dec 2026): party_ipv6=1 once (IPv6 on by default, friends.md C; DECISIONS 10 Dec), also
+        /// written into a new file; and the Host tab's party types "Online" and "VPN / LAN" replaced "Nightwatch Online" and
+        /// "UPnP/VPN/LAN" in the launcher's settings (Workspace, <see cref="HostTypes.MigrateSettings"/>).
         /// The engine reads a higher rev than its own as is: its next rev of its own is 9.</summary>
         public const int SettingsRev = 8;
 
@@ -177,12 +178,17 @@ namespace BloodborneLauncher.Core
                 if (rev < 5) Set("ll_pacing", "0");
                 if (rev < 6) Set("party_settled_drop", "1");
                 if (rev < 7) Set("rebirth", "0");
-                // rev < 8: the party types, in the launcher's settings (Workspace).
+                // rev < 8: IPv6 on once (a player can switch it off again); the party types, in the launcher's settings (Workspace).
+                if (rev < 8) Set("party_ipv6", "1");
                 Set("settings_rev", SettingsRev.ToString());
                 Save();
             }
             else
+            {
+                // a new file: the engine's own default for party_ipv6 is still off (headless tests), so the launcher writes it
+                Set("party_ipv6", "1");
                 Set("settings_rev", SettingsRev.ToString());
+            }
             return rev;
         }
 

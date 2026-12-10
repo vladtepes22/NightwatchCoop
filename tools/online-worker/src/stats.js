@@ -1,17 +1,32 @@
-// Player statistics of the Hub (PROTOCOL.md 2.3 stats, 7): unique players per UTC day and per ISO week without
-// keeping who played. A "player" is an identity whose presence socket authenticated. Each open period (the current
-// day, the current week) has its own random salt; a player is the row HMAC-SHA256(salt, key id)[0..16] in that
-// period's set. When the period ends (checked on the next socket event or stats read, no timers) only the count goes
-// into the totals and the period's hashes and salt are deleted. Totals hold counts only: no ids, addresses or names.
+// Player statistics of the Hub (PROTOCOL.md 2.3 stats, 7): unique players per UTC day and per ISO week without a
+// per-player row and without a stored key. A "player" is an identity whose presence socket authenticated.
+//
+// Each open period (the current day, the current week) is a HyperLogLog sketch: 16,384 one-byte registers in one row
+// of `period_sketch`. A player sets register idx to max(register, rank), where idx and rank come from
+// HMAC-SHA256(period key, key id) and the period key is HMAC-SHA256(Worker secret STATS_SALT_KEY, "nw-stats-v1|" ||
+// period): derived in memory, never stored. When the period ends (checked on the next socket event or stats read, no
+// timers) only its estimate goes into the totals and its sketch row is deleted. Without the secret STATS_SALT_KEY
+// (at least 32 characters) no player is counted and GET /v1/stats is off.
+//
+// Trade-off against the earlier salted-hash rows: a count is an estimate (standard error ~0.8 %; with few players
+// usually exact), and storage holds no row per player. A reader of the storage alone learns only the counts; a reader
+// who also has the secret can test a known key id against a sketch it can read (the open periods, and closed ones for
+// 30 days through point-in-time recovery) and learn "certainly not counted" or "maybe counted" (at 1000 players about
+// 6 % of the registers are set, so the test is not proof).
 
-import { b64uEncode, b64uExact, randomBytes } from "./bytes.js";
+import { b64uExact } from "./bytes.js";
+import { utf8 } from "./bytes.js";
 import * as L from "./limits.js";
 
 const DAY = 86_400_000;
+const P = 14;
+const M = 1 << P;
+const ALPHA = 0.7213 / (1 + 1.079 / M);
 
 export const STATS_SCHEMA = `
-CREATE TABLE IF NOT EXISTS period_salts (period TEXT PRIMARY KEY, salt TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS period_seen (period TEXT NOT NULL, h TEXT NOT NULL, PRIMARY KEY (period, h)) WITHOUT ROWID;
+DROP TABLE IF EXISTS period_salts;
+DROP TABLE IF EXISTS period_seen;
+CREATE TABLE IF NOT EXISTS period_sketch (period TEXT PRIMARY KEY, regs BLOB NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS daystats (day TEXT PRIMARY KEY, players INTEGER NOT NULL DEFAULT 0,
   peak_online INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS weekstats (week TEXT PRIMARY KEY, players INTEGER NOT NULL);
@@ -34,18 +49,55 @@ export function isoWeek(ms) {
 const dayPeriod = (ms) => `d:${isoDay(ms)}`;
 const weekPeriod = (ms) => `w:${isoWeek(ms)}`;
 
+export const statsSecretOk = (s) => typeof s === "string" && s.length >= L.STATS_SALT_KEY_MIN;
+
+// Register and rank of a 32-byte HMAC: the first 14 bits pick the register; the rank is 1 + the leading zero bits of
+// the next 64 bits (bytes 4-11).
+export function hllPos(mac) {
+  const b = new Uint8Array(mac);
+  const idx = ((b[0] << 8) | b[1]) >> (16 - P);
+  let zeros = 0;
+  for (let i = 4; i < 12; i++) {
+    if (b[i] === 0) {
+      zeros += 8;
+      continue;
+    }
+    zeros += Math.clz32(b[i]) - 24;
+    break;
+  }
+  return { idx, rank: zeros + 1 };
+}
+
+// HyperLogLog estimate with the small-range (linear counting) correction; 64-bit ranks need no large-range one.
+export function hllEstimate(regs) {
+  let sum = 0;
+  let empty = 0;
+  for (let i = 0; i < M; i++) {
+    sum += 2 ** -regs[i];
+    if (regs[i] === 0) empty++;
+  }
+  if (empty === M) return 0;
+  const e = (ALPHA * M * M) / sum;
+  if (e <= 2.5 * M && empty > 0) return Math.round(M * Math.log(M / empty));
+  return Math.round(e);
+}
+
 export class PlayerStats {
-  // now(): the Hub's clock; byKey(): the Hub's map of key ids with an authenticated presence socket (each once).
-  constructor(ctx, sql, now, byKey) {
+  // now(): the Hub's clock; byKey(): the Hub's map of key ids with an authenticated presence socket (each once);
+  // secret: the Worker secret STATS_SALT_KEY (players are not counted without it).
+  constructor(ctx, sql, now, byKey, secret) {
     this.ctx = ctx;
     this.sql = sql;
     this.now = now;
     this.byKey = byKey;
+    this.secret = statsSecretOk(secret) ? secret : null;
+    this.root = null; // Promise<CryptoKey> of the secret
     this.dayNo = null; // UTC day the periods were last checked for (memory)
-    this.salts = new Map(); // period -> Promise<CryptoKey>
-    this.counted = new Map(); // key id -> day period it was counted for (memory: skips repeat writes)
+    this.keys = new Map(); // period -> Promise<CryptoKey> (memory only)
+    this.sketches = new Map(); // period -> Uint8Array(M) (memory copy of the row)
+    this.counted = new Map(); // key id -> day period it was counted for (memory: skips repeat work)
     this.peak = null; // { day, n }
-    this.inserts = 0; // insert statements into the sets (dev counter)
+    this.writes = 0; // sketch write statements (dev counter)
     this.rows = 0; // rows they wrote (dev counter)
   }
 
@@ -55,31 +107,32 @@ export class PlayerStats {
 
   // Runs on every socket open, frame and stats read; costs a number compare unless the UTC day changed (or the
   // object restarted). A changed day closes the ended periods and counts the identities still online for the new
-  // day and week (a player online across midnight plays on both days).
+  // day and week (a player online across midnight plays on both days). Returns true when the day changed.
   async tick() {
     const now = this.now();
     const dn = Math.floor(now / DAY);
-    if (dn === this.dayNo) return;
+    if (dn === this.dayNo) return false;
     const known = this.dayNo ?? this.sql.exec("SELECT v FROM stats_meta WHERE k = 'day'").toArray()[0]?.v;
     this.dayNo = dn;
-    if (known === dn) return; // a restart within the same day: nothing ended
+    if (known === dn) return false; // a restart within the same day: nothing ended
     this.close(now, dn);
     this.counted.clear();
     this.notePeak(now);
     for (const key of [...this.byKey().keys()]) await this.count(key, now);
+    return true;
   }
 
-  // Every period that is not the current day or week: count into the totals, then delete its hashes and its salt.
+  // Every period that is not the current day or week: its estimate into the totals, then its sketch is deleted.
   close(now, dn) {
     const open = new Set([dayPeriod(now), weekPeriod(now)]);
     const ended = this.sql
-      .exec("SELECT period FROM period_salts")
+      .exec("SELECT period FROM period_sketch")
       .toArray()
       .map((r) => r.period)
       .filter((p) => !open.has(p));
     this.ctx.storage.transactionSync(() => {
       for (const p of ended) {
-        const n = this.sql.exec("SELECT COUNT(*) AS n FROM period_seen WHERE period = ?", p).one().n;
+        const n = hllEstimate(this.sketch(p));
         if (p.startsWith("d:")) {
           this.sql.exec(
             "INSERT INTO daystats (day, players) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET players = excluded.players",
@@ -91,33 +144,45 @@ export class PlayerStats {
             p.slice(2), n,
           );
         }
-        this.sql.exec("DELETE FROM period_seen WHERE period = ?", p);
-        this.sql.exec("DELETE FROM period_salts WHERE period = ?", p);
+        this.sql.exec("DELETE FROM period_sketch WHERE period = ?", p);
       }
       this.sql.exec("INSERT INTO stats_meta (k, v) VALUES ('day', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", dn);
     });
-    for (const p of ended) this.salts.delete(p);
+    for (const p of ended) {
+      this.sketches.delete(p);
+      this.keys.delete(p);
+    }
   }
 
-  // The period's HMAC key; its random salt is made (and stored for the period only) at the period's first player.
-  salt(period) {
-    let k = this.salts.get(period);
+  // The period's registers (from its row, or empty; the row is written at the first change).
+  sketch(period) {
+    let s = this.sketches.get(period);
+    if (!s) {
+      const row = this.sql.exec("SELECT regs FROM period_sketch WHERE period = ?", period).toArray()[0];
+      s = new Uint8Array(M);
+      if (row && row.regs && row.regs.byteLength === M) s.set(new Uint8Array(row.regs));
+      this.sketches.set(period, s);
+    }
+    return s;
+  }
+
+  // The period's HMAC key, derived from the secret in memory.
+  periodKey(period) {
+    let k = this.keys.get(period);
     if (!k) {
-      const row = this.sql.exec("SELECT salt FROM period_salts WHERE period = ?", period).toArray()[0];
-      let raw = row ? b64uExact(row.salt, 32) : null;
-      if (!raw) {
-        raw = randomBytes(32);
-        this.sql.exec("INSERT OR REPLACE INTO period_salts (period, salt) VALUES (?, ?)", period, b64uEncode(raw));
-      }
-      k = crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-      this.salts.set(period, k);
+      this.root ??= crypto.subtle.importKey("raw", utf8(this.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      k = this.root
+        .then((root) => crypto.subtle.sign("HMAC", root, utf8(`nw-stats-v1|${period}`)))
+        .then((raw) => crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]));
+      this.keys.set(period, k);
     }
     return k;
   }
 
-  // One authenticated identity: into the current day's and week's sets. A key already counted today (memory) costs
-  // nothing; otherwise one statement, which writes a day row once per player-day and a week row once per player-week.
+  // One authenticated identity: into the current day's and week's sketches. A key already counted today (memory) costs
+  // nothing; otherwise two HMACs and, when a register rises, one statement writing the changed sketch rows.
   async count(key, now) {
+    if (!this.secret) return;
     const d = dayPeriod(now);
     const w = weekPeriod(now);
     if (this.counted.get(key) === d) return;
@@ -125,15 +190,28 @@ export class PlayerStats {
     this.counted.set(key, d);
     const id = b64uExact(key, 16);
     if (!id) return;
-    const [kd, kw] = await Promise.all([this.salt(d), this.salt(w)]);
+    const [kd, kw] = await Promise.all([this.periodKey(d), this.periodKey(w)]);
     const [hd, hw] = await Promise.all([crypto.subtle.sign("HMAC", kd, id), crypto.subtle.sign("HMAC", kw, id)]);
     // The day ended while hashing: the closing tick counts the identities still online for the new day instead.
-    if (dayPeriod(this.now()) !== d || !this.salts.has(d)) return;
-    const c = this.sql.exec(
-      "INSERT OR IGNORE INTO period_seen (period, h) VALUES (?, ?), (?, ?)",
-      d, b64uEncode(new Uint8Array(hd, 0, 16)), w, b64uEncode(new Uint8Array(hw, 0, 16)),
-    );
-    this.inserts++;
+    if (dayPeriod(this.now()) !== d) return;
+    const changed = [];
+    for (const [p, mac] of [
+      [d, hd],
+      [w, hw],
+    ]) {
+      const s = this.sketch(p);
+      const { idx, rank } = hllPos(mac);
+      if (rank > s[idx]) {
+        s[idx] = rank;
+        changed.push(p);
+      }
+    }
+    if (!changed.length) return;
+    const sqlText = `INSERT INTO period_sketch (period, regs) VALUES ${changed.map(() => "(?, ?)").join(", ")}
+      ON CONFLICT (period) DO UPDATE SET regs = excluded.regs`;
+    const args = changed.flatMap((p) => [p, this.sketch(p)]);
+    const c = this.sql.exec(sqlText, ...args);
+    this.writes++;
     this.rows += c.rowsWritten;
   }
 
@@ -159,9 +237,8 @@ export class PlayerStats {
     const online = this.online();
     const today = isoDay(now);
     const thisWeek = isoWeek(now);
-    const running = (p) => this.sql.exec("SELECT COUNT(*) AS n FROM period_seen WHERE period = ?", p).one().n;
-    const dayPlayers = running(`d:${today}`);
-    const weekPlayers = running(`w:${thisWeek}`);
+    const dayPlayers = hllEstimate(this.sketch(`d:${today}`));
+    const weekPlayers = hllEstimate(this.sketch(`w:${thisWeek}`));
 
     const from = isoDay(now - (L.STATS_DAYS - 1) * DAY);
     const dayRows = new Map();

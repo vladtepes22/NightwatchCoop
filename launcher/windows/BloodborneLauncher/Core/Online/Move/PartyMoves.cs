@@ -28,7 +28,9 @@ public interface IMoveActions
     /// <summary>Starts the game hosting on the VPN route with Continue on the same save (MoveEnv.HostRestart). True when it runs.</summary>
     Task<bool> StartHostAsync();
     /// <summary>The friends join path for a party's status (come along).</summary>
-    Task JoinPartyAsync(string hostName, FriendStatus party);
+    /// <summary>Join <paramref name="party"/> (come along); <paramref name="hostKeyId"/>: the key id its host must answer with
+    /// (null: none known, the pasted-code rules apply).</summary>
+    Task JoinPartyAsync(string hostName, FriendStatus party, byte[]? hostKeyId);
     /// <summary>A message for the player; <paramref name="final"/>: the VPN failed too (F2 row 13, with the report action).</summary>
     void Notice(Notice notice, string text, bool final);
     /// <summary>A guest failed with this host here (the network mark from two hosts on). Called off the UI thread.</summary>
@@ -214,8 +216,10 @@ public sealed class PartyMoves : IAsyncDisposable
         if (m.Type is not (ToHostType.Join or ToHostType.Lost)) return _hostFlow.MemberAnswer(m, now);
         // S2: only a guest the host's game knows lately (its guest code came through this mailbox); a report about a member
         // only names one the game has in the party
-        var seen = host.SeenRecently(m.Tag, now, SeenWindowMs) &&
-                   (m.Type != ToHostType.Lost || _lastStatus?.members?.Any(x => !x.local && x.connected && x.name == m.Name) == true);
+        // (S1: a report comes only from a member by the game's word, about a member the game has connected)
+        var seen = m.Type == ToHostType.Lost
+            ? host.IsMember(m.Tag, now) && _lastStatus?.members?.Any(x => !x.local && x.connected && x.name == m.Name) == true
+            : host.SeenRecently(m.Tag, now, SeenWindowMs);
         return _hostFlow.Request(m, now, seen);
     }
 
@@ -478,7 +482,7 @@ public sealed class PartyMoves : IAsyncDisposable
                 _actions.Notice(notice, MoveTexts.Text(notice), notice.Kind == MoveNotice.VpnFailed);
                 break;
             case JoinParty j:
-                _ = Task.Run(() => _actions.JoinPartyAsync(j.HostName, j.Party));
+                _ = Task.Run(() => _actions.JoinPartyAsync(j.HostName, j.Party, j.HostKey));
                 break;
         }
     }
@@ -589,20 +593,13 @@ public sealed class PartyMoves : IAsyncDisposable
 
     private static readonly object CommandLock = new();
 
-    /// <summary>The next question for the game, once it has taken the last command (the file is one slot).</summary>
+    /// <summary>The questions for the running game, into its command queue (<see cref="GameCommandQueue"/>: numbered,
+    /// acknowledged, sent again until the game has them).</summary>
     private void Pump()
     {
-        if (_commands.Count == 0) return;
+        if (_commands.Count == 0 || _userDir.Length == 0) return;
         lock (CommandLock)
-        {
-            try
-            {
-                if (File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
-                PartyCommandWriter.WriteBytes(_userDir, _commands.Peek());
-                _commands.Dequeue();
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
+            while (_commands.TryDequeue(out var bytes)) PartyCommandWriter.WriteBytes(_userDir, bytes, this);
     }
 
     private async Task EndHostAsync()
@@ -621,12 +618,13 @@ public sealed class PartyMoves : IAsyncDisposable
     /// <summary>The members of this player's hosted party its mailbox can reach (come along goes to these).</summary>
     public int ReachableGuests => _service.Host?.Members().Count ?? 0;
 
-    public async Task<int> BringGuestsAsync(string targetName, FriendStatus party)
+    public async Task<int> BringGuestsAsync(string targetName, FriendStatus party, byte[]? targetKeyId = null)
     {
         if (_service.Host is not { } box || _service.Client == null) return 0;
-        var members = box.Members();
+        var members = box.Members();  // the members the host's game has in its party (review S1), never a sender's own word
         if (members.Count == 0) return 0;
-        var effects = ComeAlongPlan.Effects(members, _actions.OwnName, NameRules.Clean(targetName), party, () => RandomNumberGenerator.GetBytes(16));
+        var effects = ComeAlongPlan.Effects(members, _actions.OwnName, NameRules.Clean(targetName), party, () => RandomNumberGenerator.GetBytes(16),
+            targetKeyId is { Length: OnlineCrypto.KeyIdLength } ? targetKeyId : null);
         var sends = effects.OfType<SendParty>().Select(s => SendAsync(box, s)).ToList();
         await Task.WhenAny(Task.WhenAll(sends), Task.Delay(8000)).ConfigureAwait(false);
         foreach (var notice in effects.OfType<Notice>()) _actions.Notice(notice, MoveTexts.Text(notice), false);
