@@ -108,16 +108,18 @@ public sealed class FriendsController : IFriendsColumnHost
         if (friend.Status is { } party) _ = JoinAsync(friend.Name, party, verdict, confirmed: false);
     }
 
-    public async void Invite(Friend friend)
+    public void Invite(Friend friend) => _ = InviteAsync(friend, fromGame: false);
+
+    /// <summary>An invite to a friend; from the game's Friends page the outcome goes to the activity log only (no launcher
+    /// dialog over the game).</summary>
+    private async Task InviteAsync(Friend friend, bool fromGame)
     {
-        if (!SelfHosting || _state == null)
-        {
-            Prompt.Tell(L.T("Invite"), L.T("Host a party first: invites carry your party code."));
-            return;
-        }
-        var hosting = OwnStatus.Build(_state with { OpenToFriends = true });
-        if (await Service.InviteAsync(friend.KeyId, hosting) is { } error) Prompt.Tell(L.T("Invite"), error);
-        else Ws.Log(string.Format(L.T("Invite sent to {0}."), friend.Name), LogLevel.Good);
+        var error = !SelfHosting || _state == null
+            ? L.T("Host a party first: invites carry your party code.")
+            : await Service.InviteAsync(friend.KeyId, OwnStatus.Build(_state with { OpenToFriends = true }));
+        if (error == null) Ws.Log(string.Format(L.T("Invite sent to {0}."), friend.Name), LogLevel.Good);
+        else if (fromGame) Ws.Log(error, LogLevel.Warn);
+        else Prompt.Tell(L.T("Invite"), error);
     }
 
     public void Copy(string text)
@@ -260,7 +262,7 @@ public sealed class FriendsController : IFriendsColumnHost
     {
         if (request.Type == "invite")
         {
-            if (Service.Find(request.To) is { } friend) Invite(friend);
+            if (Service.Find(request.To) is { } friend) _ = InviteAsync(friend, fromGame: true);
             return;
         }
         if (_inGame is not { } asked || request.Id != asked.AskId) return;

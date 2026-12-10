@@ -20,7 +20,10 @@ public sealed class FriendsException(string code) : Exception(code)
 /// the presence socket) and by <see cref="DemoFriendsTransport"/> (BB_FRIENDS_DEMO=1). The friends logic
 /// (<see cref="FriendsService"/>) sees only checked, decrypted values; the implementation does the crypto with
 /// <see cref="FriendCrypto"/> (status seal / open, invite seal / open, notes, key checks) and the retries of PROTOCOL 2.2.
-/// Events may be raised on any thread; the service moves them to its own.
+/// Events may be raised on any thread; the service moves them to its own. Calls fail only with
+/// <see cref="FriendsException"/>: a Worker error by its code, a network failure as "offline" (the service shows the text
+/// and never sees transport exceptions). After a "resync" the implementation re-sends the last status frame itself;
+/// <see cref="ConnectionChanged"/>(true) after each "ready" makes the service publish again too.
 /// </summary>
 public interface IFriendsTransport : IDisposable
 {

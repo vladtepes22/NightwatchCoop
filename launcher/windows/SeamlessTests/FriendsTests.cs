@@ -359,6 +359,8 @@ internal static class FriendsTests
         // Remove / block renew the party secret.
         var renewals = 0;
         s.SecretRenewalNeeded += () => renewals++;
+        await s.RemoveAsync(DemoFriendsTransport.Fake("Dovemere").KeyId);
+        Check(renewals == 0, "cancelling my own request renews nothing");
         t.List = t.List with { Friends = t.List.Friends.Where(f => f.KeyId != sefa.KeyId).ToList() };
         await s.RemoveAsync(sefa.KeyId);
         Check(renewals == 1 && s.Find(sefa.KeyId) == null, "remove: gone, secret renewed");

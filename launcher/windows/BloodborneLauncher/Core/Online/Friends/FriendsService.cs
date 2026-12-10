@@ -235,13 +235,15 @@ public sealed class FriendsService : IDisposable
         await RefreshAsync();
     }
 
-    /// <summary>Remove a friend: both edges go; the party secret is renewed (the removed player may hold the code).</summary>
+    /// <summary>Remove a friend (both edges go; the party secret is renewed: the removed player may hold the code), or
+    /// cancel my pending request to someone (the same Worker call; no renewal, it never was a friend).</summary>
     public async Task<string?> RemoveAsync(string keyId)
     {
         try { await _transport.RemoveAsync(keyId); }
         catch (FriendsException e) { return FriendErrors.Text(e.Code); }
+        var wasFriend = _friends.ContainsKey(keyId);
         Drop(keyId);
-        SecretRenewalNeeded?.Invoke();
+        if (wasFriend) SecretRenewalNeeded?.Invoke();
         await RefreshAsync();
         return null;
     }
