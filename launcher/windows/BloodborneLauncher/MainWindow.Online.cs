@@ -1,0 +1,97 @@
+using System.Windows.Threading;
+using BloodborneLauncher.Core;
+using BloodborneLauncher.Core.Online;
+using BloodborneLauncher.Views;
+
+namespace BloodborneLauncher
+{
+    /// <summary>The online features' hooks in the window (friends.md step 3): start / stop the service with the master switch,
+    /// hand it the game's view once a second, and show its notices. Network work never runs on this thread.</summary>
+    public partial class MainWindow
+    {
+        private DispatcherTimer? _onlineTimer;
+        private bool _slotNoticeShown;
+
+        /// <summary>Starts or stops the online service to match the "Online features" switch (also called when it changes).</summary>
+        internal void SyncOnlineFeatures()
+        {
+            var ws = Workspace.Current;
+            OnlineService.Sync(ws.Settings.Bool(OnlineService.SettingKey), MakeService);
+            if (_onlineTimer == null)
+            {
+                _onlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                _onlineTimer.Tick += (_, _) =>
+                {
+                    if (OnlineService.Current is { } current)
+                        current.Update(new GameView(ws.Game.Running, GameEnvironment.UserDir(ws.Settings)));
+                };
+                _onlineTimer.Start();
+            }
+        }
+
+        private OnlineService MakeService()
+        {
+            var ws = Workspace.Current;
+            var service = new OnlineService(OnlineOptions.ForLauncher(ws.Settings.Str(OnlineService.ServerSettingKey)));
+            service.IdentityLoaded += how => Ui(() => OnIdentityLoaded(how));
+            service.Unsupported += () => Ui(() => ws.Log(L.T("Online features need a launcher update: the server no longer answers this version."), LogLevel.Warn));
+            service.HostStateChanged += state => Ui(() => OnHostState(service, state));
+            service.GuestStateChanged += state => Ui(() => OnGuestState(service, state));
+            service.GuestCodesHanded += n => Ui(() => ws.Log(n == 1
+                ? L.T("Online: a guest's connection code arrived and was passed to the game.")
+                : L.F($"Online: {n} guests' connection codes arrived and were passed to the game."), LogLevel.Info));
+            return service;
+        }
+
+        private void Ui(Action action) => Dispatcher.BeginInvoke(action);
+
+        private void OnIdentityLoaded(IdentityLoad how)
+        {
+            if (how == IdentityLoad.Recreated)
+                Prompt.Tell(L.T("Online features"), L.T("This PC's online identity could not be read and a new one was made. Friends who added you before need to add your new friend code."));
+            else if (how == IdentityLoad.NotSaved)
+                Workspace.Current.Log(L.T("Online features: this PC's identity could not be saved; it lasts until the launcher closes."), LogLevel.Warn);
+        }
+
+        private void OnHostState(OnlineService service, HostHelloState state)
+        {
+            if (state != HostHelloState.SlotTaken || _slotNoticeShown) return;
+            _slotNoticeShown = true;
+            var ws = Workspace.Current;
+            if (!Prompt.Confirm(L.T("Someone else is using your party code"),
+                    L.T("Another launcher answers for your party code, so guests' connection codes cannot reach you automatically. A new party code fixes this; give guests the new code."),
+                    L.T("New party code")))
+                return;
+            try
+            {
+                service.NewPartyCode(GameEnvironment.UserDir(ws.Settings), ws.Game.Running, ws.Settings.PartyPassword.Length > 0);
+                ws.Log(L.T("A new party code was made; share the new code with your guests."), LogLevel.Good);
+                _slotNoticeShown = false;
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+            {
+                ws.Log(L.T("Could not make a new party code: ") + e.Message, LogLevel.Warn);
+            }
+        }
+
+        private void OnGuestState(OnlineService service, GuestJoinState state)
+        {
+            var ws = Workspace.Current;
+            switch (state)
+            {
+                case GuestJoinState.Sent:
+                    ws.Log(L.T("Online: your connection code was sent to the host's launcher."), LogLevel.Info);
+                    break;
+                case GuestJoinState.WrongHost:
+                    ws.Log(L.T("Online: the launcher answering for this party is not the one expected; your connection code was not sent."), LogLevel.Warn);
+                    break;
+                case GuestJoinState.HostChanged:
+                    if (Prompt.Confirm(L.T("The host's launcher changed"),
+                            L.T("A different launcher than last time answers for this party code. If the host reinstalled or moved PCs, send your connection code anyway; if you are not sure, ask the host for a new party code."),
+                            L.T("Send anyway")))
+                        service.TrustHost();
+                    break;
+            }
+        }
+    }
+}

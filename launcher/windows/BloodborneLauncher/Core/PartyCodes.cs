@@ -112,15 +112,16 @@ public static class PartyCodes
         return secret;
     }
 
-    /// <summary>A new host secret in party_secret.txt (friends: remove / block, "New party code" while the game is not
-    /// hosting): the next Host start uses it, so whoever held the old code can no longer reach the party.</summary>
-    public static void RenewSecret(string userDir, bool password)
+    /// <summary>A new random secret in the profile's party_secret.txt (the game is not hosting; while it hosts, its own
+    /// "new_code" command does this): the next Host start has a new party code and so a new mailbox.</summary>
+    public static byte[] RenewSecret(string userDir, bool password)
     {
-        var hex = Convert.ToHexString(FitSecret(null, password)).ToLowerInvariant();
+        var secret = FitSecret(null, password);
         Directory.CreateDirectory(userDir);
         var path = Path.Combine(userDir, "party_secret.txt");
-        File.WriteAllText(path + ".tmp", hex + "\n");
+        File.WriteAllText(path + ".tmp", Convert.ToHexString(secret).ToLowerInvariant() + "\n");
         File.Move(path + ".tmp", path, true);
+        return secret;
     }
 
     /// <summary>The code lines of the engine's party_code.txt ("internet=...", "lan=...") while hosting; "" for a missing one.</summary>

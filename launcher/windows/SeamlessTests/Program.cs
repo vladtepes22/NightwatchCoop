@@ -16,6 +16,19 @@ if (args.Length == 2 && args[0] == "--online-vectors")
     Console.WriteLine("wrote " + Path.GetFileName(args[1]));
     return;
 }
+// --online-e2e <http://127.0.0.1:port>: the online client (step 3) end to end against a local Worker (npm run dev), no game.
+if (args.Length == 2 && args[0] == "--online-e2e")
+{
+    Environment.Exit(await OnlineE2E.Run(args[1]));
+    return;
+}
+// --online-watch <http://127.0.0.1:port> host|join <user> <config> <code file> <seconds>: the online service beside a headless
+// game (tools/smoke-coop.py rows with "online": true).
+if (args.Length == 7 && args[0] == "--online-watch")
+{
+    Environment.Exit(await OnlineWatch.Run(args));
+    return;
+}
 // --vpn enroll|renew|ready|connect|disconnect|lobby <host:port> <pin> <folder>: the launcher's VPN client against a service
 // and OpenVPN GUI; prints only the outcome, never the host, an address or a key.
 if (args.Length == 5 && args[0] == "--vpn")
@@ -910,6 +923,7 @@ ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
 OnlineTests.Run();
 FriendsTests.Run();
+OnlineClientTests.Run();
 HostCheckTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).

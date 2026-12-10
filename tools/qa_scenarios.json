@@ -417,5 +417,33 @@
         "anywhere"
       ]
     ]
+  },
+  "mailbox": {
+    "about": "Online features step 3 (friends.md A): the guest's connection code reaches the host only through the mailbox of a local Worker, sealed to the host's hello, with no paste: both games behind the simulated NAT (BB_NET_SIM nat=1: no TCP listener on the host, unsolicited UDP dropped; the DHT is off), the launchers' online services beside the games (smoke-coop.py \"online\" rows start wrangler dev and SeamlessTests --online-watch per game; their logs are <seed>-online.log). Needs npm ci in tools/online-worker and a built SeamlessTests.",
+    "seconds": 240,
+    "online": true,
+    "host": "",
+    "guest": "",
+    "env": {
+      "BB_NET_SIM": "nat=1"
+    },
+    "expect": [
+      [
+        "host",
+        "link: punching towards a guest at 127\\.0\\.0\\.1"
+      ],
+      [
+        "host",
+        "link: a guest connects over UDP from 127\\.0\\.0\\.1"
+      ],
+      [
+        "guest",
+        "network path: party link over UDP"
+      ],
+      [
+        "host",
+        "cooperators 0 -> 1"
+      ]
+    ]
   }
 }

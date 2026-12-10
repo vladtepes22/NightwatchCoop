@@ -126,6 +126,21 @@ public static class PartyCommandWriter
         File.Move(temp, path, true);
     }
 
+    /// <summary>Guest: several checked relay codes in one command (the game splits the value at commas,
+    /// party_netroute.cpp AddRelayText). Duplicates dropped; BBG1 only; at most <see cref="MaxCodesPerCommand"/>.</summary>
+    public static void AddRelayCodes(string userDir, IEnumerable<GuestEndpoint> members)
+    {
+        var codes = new List<string>();
+        foreach (var member in members)
+        {
+            if (member.Kind != CodeKind.Guest4) throw new ArgumentException("a relay code is a BBG1 code");
+            if (!codes.Contains(member.Code)) codes.Add(member.Code);
+        }
+        if (codes.Count == 0) return;
+        if (codes.Count > MaxCodesPerCommand) throw new ArgumentException("too many relay codes for one command");
+        Write(userDir, PartyAction.AddRelayCode, string.Join(",", codes));
+    }
+
     // property order and names are the file format: action first, then name
     private sealed record Command(string action, string name);
     private sealed record AskCommand(string action, string id, string kind, string who, string target, int count, bool install);

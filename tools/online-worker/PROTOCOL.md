@@ -138,7 +138,9 @@ nothing else is accepted before it.
 ### 2.1 General rules
 
 - Base URL: `https://api.nightwatchlauncher.com` (built-in default; the update check may name another `https://`
-  base; `BB_ONLINE_SERVER` for tests). Local: `npm run dev` serves `http://127.0.0.1:<port>`.
+  base: a line `<!-- nw-online-server: https://host -->` in the GitHub release notes, used from the launcher's next
+  start; `BB_ONLINE_SERVER` for tests, where `http://` is allowed for a loopback host only). Local: `npm run dev` serves
+  `http://127.0.0.1:<port>`.
 - Every route sits under `/v1/`. A URL with a query string, an unknown path, or a known path with another method
   answers **404** `{"error":"not_found"}` (no Durable Object is called).
 - POST bodies: `Content-Type: application/json` (a `; charset=...` suffix is allowed), one UTF-8 JSON object, at most
@@ -564,3 +566,22 @@ What could cost more: a sustained flood. The Worker rejects it cheaply but every
 request: 100 requests / s for a month is ~259 M requests, ~$75. A flood against one mailbox from many addresses
 also reaches the Mailbox object (~$39 more at 100 / s). Guards: the zone's WAF rate rule (blocked before the
 Worker), the billing notifications, and these counters.
+
+## 10. Launcher payloads (inside the sealed blobs; the Worker never sees them)
+
+The launchers' side of the mailbox (`Core/Online/MailboxLogic.cs`, `MailboxSessions.cs`). Every plaintext has exactly
+the keys named (plus `t` and `id`, 1.4); a receiver refuses any other key, a missing key or a wrong type.
+
+| Blob | From -> to | Seal | Plaintext |
+|---|---|---|---|
+| host hello | host -> mailbox (`hello` frame on its socket, or `mbox/hello`) | outer only | 1.9; posted again every 60 s and after `ready` / `resync` |
+| guest code | guest / member -> `"host"` (`mbox/put` with one `slot` per join) | kind 2 to the hello's `sess_pub` | `guest_code` (the game's BBG1 code, or its BBG6 one when it has none), `j` (65 B: the per-join key J), optional `guest_code6` (a BBG6 code beside a BBG1 one), optional `member: true` (sent once on entering the party, then on a change or every 5 min) |
+| relay candidates | host -> the guest's tag (`mbox/put` with a slot per guest) | kind 3 to J, recipient = tag | `relay`: 1-4 BBG1 codes of members (newest first; at most 3 answers per guest per 10 min, only when the set changed) |
+
+Only the host learns J (it travels inside the kind-2 seal), so a kind-3 blob that opens under J came from the host. The
+host hands each distinct guest code to its game once per hosting session (`add_guest_code`, comma-joined batch, written
+only after the game has read the previous command), at most max players + 4 distinct codes per 60 s; a member's repost
+(`member: true`) only updates its relay candidate. The guest polls `mbox/fetch` every 2 s while its link is not up and
+holds a mailbox socket with its tag once in the party. A member that relays does not need the guest's code from its own
+launcher: the host's game forwards every code it was given to the members over the party link (`kRelayPunchEvent`,
+`party_netroute.cpp` HostPunched), and they punch towards it.

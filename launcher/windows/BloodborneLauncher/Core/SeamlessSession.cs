@@ -7,17 +7,24 @@ namespace BloodborneLauncher.Core;
 public static class SeamlessSession
 {
     public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area);
-    public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members);
+    /// <summary>party_status.json as the game writes it every 500 ms (seamless_launcher.cpp); reach: the host's hosting check
+    /// (open / cone / hard / blocked, "" unknown).</summary>
+    public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members,
+        string reach = "");
 
-    public static Status? Read(LauncherSettings settings)
+    public static Status? Read(LauncherSettings settings) => Read(GameEnvironment.UserDir(settings));
+
+    /// <summary>The game's status in a user folder; null when there is none, it is older than 5 s, over 64 KiB or unreadable.</summary>
+    public static Status? Read(string userDir)
     {
-        var path = Path.Combine(GameEnvironment.UserDir(settings), "party_status.json");
+        var path = Path.Combine(userDir, "party_status.json");
         try
         {
-            if (!File.Exists(path) || DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromSeconds(5)) return null;
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length > 64 * 1024 || DateTime.UtcNow - info.LastWriteTimeUtc > TimeSpan.FromSeconds(5)) return null;
             return JsonSerializer.Deserialize<Status>(File.ReadAllText(path));
         }
-        catch (Exception e) when (e is IOException or JsonException) { return null; }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     public static void Command(LauncherSettings settings, string action, string name = "")
