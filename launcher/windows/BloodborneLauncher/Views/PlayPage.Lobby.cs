@@ -1,52 +1,52 @@
 using System.Windows;
 using System.Windows.Controls;
 using BloodborneLauncher.Core;
+using System.IO;
+using BloodborneLauncher.Core.Online.Friends;
 using BloodborneLauncher.Core.Online.Lobby;
 using Wpf.Ui.Controls;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace BloodborneLauncher.Views;
 
-/// <summary>Join: the public lobby (friends.md G), under the Nightwatch VPN lobby's rows and above the parties heard on the
-/// local network. Shown only while online features are on (<see cref="LobbyService.Transport"/>); without them the Join page
-/// is as before. The list is fetched only while this page shows Join (about every 15 s); a party the VPN lobby lists too
-/// shows once (there). Join asks the host for its code (the password first for a passworded party), then starts the game as
-/// a pasted code would; a VPN row connects the Nightwatch VPN first, after asking.</summary>
+/// <summary>Join: the public lobby (friends.md G). Its rows (Internet and VPN) and the Nightwatch VPN lobby's games are one
+/// list (review 10 Dec), above the parties heard on the local network; the public rows only while online features are on
+/// (<see cref="LobbyService.Transport"/>). The list is fetched only while this page shows Join (about every 15 s); a party
+/// the VPN lobby lists too shows once (there). Join asks the host for its code (the password first for a passworded party),
+/// then starts the game as a pasted code would; a VPN row connects the Nightwatch VPN first, after asking. A friend's
+/// passworded party is joined the same way from the friends column (<see cref="FriendLobbyCodeAsync"/>).</summary>
 public sealed partial class PlayPage
 {
     private readonly LobbyBrowser _publicBrowser = new(() => LobbyService.Transport);
-    private readonly StackPanel _publicBox = new() { Visibility = Visibility.Collapsed };
-    private readonly TextBlock _publicTitle = Text("", "StatLabel");
-    private readonly TextBlock _publicHint = Text("", "Faint");
-    private readonly TextBlock _publicCount = Text("", "Faint");
-    private readonly StackPanel _publicList = new() { Margin = new Thickness(0, 0, 14, 0) };
-    private readonly ScrollViewer _publicScroll;
+    private readonly StackPanel _publicList = new();
     private string _publicSignature = "\0";
+    /// <summary>The two halves of the one lobby list, for its status and count lines (<see cref="ShowLobbyLines"/>): every
+    /// row (the own one aside), the rows the filters hide, and the rows drawn.</summary>
+    private (int Total, int Hidden, int Shown) _netRows, _vpnRows;
     /// <summary>A row's join state (by row key): the line under it, and whether it is a refusal (red).</summary>
     private readonly Dictionary<string, (string Text, bool Bad)> _publicStates = new(StringComparer.Ordinal);
     private bool _publicJoining;
     private TextBlock? _lobbyHostLine;
 
-    /// <summary>Adds the public list to the Join rows (called once, right after the VPN lobby's list).</summary>
-    private ScrollViewer BuildPublicLobby(Panel found)
+    /// <summary>The one list's status line and count (both halves): loading, unreachable, nothing, or what the filters hide.</summary>
+    private void ShowLobbyLines()
     {
-        var scroll = new ScrollViewer { Content = _publicList, MaxHeight = 324,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        // The pane captions' inset on the left, as the lobby's own lines.
-        _publicTitle.Text = L.T("Public lobby");
-        _publicTitle.Margin = new Thickness(14, 10, 0, 2);
-        _publicHint.Margin = new Thickness(14, 0, 28, 2);
-        _publicCount.Margin = new Thickness(14, 0, 28, 4);
-        _publicBox.Children.Add(_publicTitle);
-        _publicBox.Children.Add(_publicHint);
-        _publicBox.Children.Add(_publicCount);
-        _publicBox.Children.Add(scroll);
-        found.Children.Add(_publicBox);
-        return scroll;
+        var online = LobbyService.Transport != null;
+        var up = VpnLobby.TestTarget() != null || VpnLobby.TunnelIp(_adapters) != null;
+        var total = _netRows.Total + _vpnRows.Total;
+        var searching = _searchBox.Text.Trim().Length > 0;
+        SetHint(_lobbyHint, _netRows.Shown + _vpnRows.Shown > 0 ? null
+            : online && !_publicBrowser.Answered ? (_publicBrowser.Failed ? L.T("The lobby could not be reached. It is tried again in a moment.") : L.T("Loading the lobby…"))
+            : searching ? L.T("No matching parties.")
+            : total > 0 ? null
+            : !online && !up ? L.T("Connect to the Nightwatch VPN to see its games.")
+            : !online && _lobby?.Answered != true ? L.T("Waiting for the lobby…")
+            : L.T("No parties in the lobby right now."));
+        SetHint(_lobbyCount, total > 0 ? string.Format(L.T("{0} parties, {1} hidden"), total, _netRows.Hidden + _vpnRows.Hidden) : null);
     }
 
-    /// <summary>The Host tab's line about the public lobby (under "Show my party in the lobby browser"): listed or not, and how
-    /// many asked for the code. Only while online features are on.</summary>
+    /// <summary>The Host tab's line about the lobby (beside Player limit): listed or not, and how many asked to join. Only
+    /// while online features are on, for an Online party (VPN / LAN parties are never in the Internet lobby).</summary>
     private void BuildLobbyHostLine(Panel showRows)
     {
         _lobbyHostLine = Text("", "Faint");
@@ -59,18 +59,18 @@ public sealed partial class PlayPage
     {
         if (_lobbyHostLine == null) return;
         var host = LobbyHostFeed.Host;
-        if (host == null || LobbyService.Transport == null || S.Str("party_mode") != "host")
+        if (host == null || LobbyService.Transport == null || S.Str("party_mode") != "host" || IsLan)
         {
             SetHint(_lobbyHostLine, null);
             return;
         }
         string text;
-        if (!host.Listed) text = host.RowError != null ? L.F($"Not in the public lobby: the lobby server refused the row ({host.RowError}).")
-            : Ws.Game.Running ? L.T("Not in the public lobby (the party type or your connection does not list it).") : L.T("Listed in the public lobby while your game hosts.");
+        if (!host.Listed) text = host.RowError != null ? L.F($"Not in the lobby: the lobby server refused the row ({host.RowError}).")
+            : Ws.Game.Running ? L.T("Not in the lobby right now (your connection does not list it).") : L.T("Listed in the lobby while your game hosts.");
         else
         {
-            text = (host.Route == LobbyRoute.Vpn ? L.T("Listed in the public lobby (VPN).") : L.T("Listed in the public lobby.")) + " " +
-                   string.Format(L.T("{0} asked for your code, {1} got it."), host.Asks, host.Released);
+            text = (host.Route == LobbyRoute.Vpn ? L.T("Listed in the lobby (VPN).") : L.T("Listed in the lobby.")) + " " +
+                   string.Format(L.T("{0} asked to join, {1} were let in."), host.Asks, host.Released);
             if (host.GateClosed) text += "\n" + L.T("Too many wrong passwords: your party takes none for 15 minutes.");
         }
         SetHint(_lobbyHostLine, text);
@@ -85,10 +85,12 @@ public sealed partial class PlayPage
     {
         UpdateLobbyHostLine();
         var on = LobbyService.Transport != null && S.Str("party_mode") == "join";
-        _publicBox.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (!on)
         {
             if (_publicBrowser.Answered) _publicBrowser.Forget();
+            if (_publicList.Children.Count > 0) { _publicList.Children.Clear(); _publicSignature = "\0"; }
+            _netRows = default;
+            ShowLobbyLines();
             return;
         }
         _publicBrowser.Tick(PublicListVisible());
@@ -117,13 +119,11 @@ public sealed partial class PlayPage
                         tunnelUp + "|" + _publicJoining + "|" + local + "|" + (offered == null ? "-" : string.Join(",", offered)) + "|" +
                         string.Join(";", result.Rows.Select(r => $"{r.Key}/{r.Players}/{r.Max}/{r.Build}/{r.Mods}/{r.Ng}/{r.Phase}/{r.Area}")) + "|" +
                         string.Join(";", _publicStates.Select(p => p.Key + "=" + p.Value.Text));
+        _netRows = _publicBrowser.Answered ? (result.Total, result.Hidden, result.Rows.Count) : default;
+        ShowLobbyLines();
         if (!force && signature == _publicSignature) return;
         _publicSignature = signature;
-        SetHint(_publicHint, !_publicBrowser.Answered ? (_publicBrowser.Failed ? L.T("The public lobby could not be reached. It is tried again in a moment.") : L.T("Loading the public lobby…"))
-            : result.Total == 0 ? L.T("No public parties right now.")
-            : result.Rows.Count == 0 ? (_searchBox.Text.Trim().Length > 0 ? L.T("No matching parties.") : "") : "");
-        SetHint(_publicCount, _publicBrowser.Answered && result.Total > 0 ? string.Format(L.T("{0} parties, {1} hidden"), result.Total, result.Hidden) : null);
-        var offset = _publicScroll.VerticalOffset;
+        var offset = _lobbyScroll.VerticalOffset;
         _publicList.Children.Clear();
         foreach (var row in result.Rows)
         {
@@ -164,8 +164,8 @@ public sealed partial class PlayPage
             }
             _publicList.Children.Add(card);
         }
-        _publicScroll.UpdateLayout();
-        _publicScroll.ScrollToVerticalOffset(offset);
+        _lobbyScroll.UpdateLayout();
+        _lobbyScroll.ScrollToVerticalOffset(offset);
     }
 
     /// <summary>The line under a row (null clears it); redraws.</summary>
@@ -245,6 +245,41 @@ public sealed partial class PlayPage
             reason = LobbyText.Refusal(result);
             SetPublicState(row.Key, reason, bad: true);
             if (result.Refusal != LobbyRefusal.WrongPassword || result.TriesLeft is not > 0) return;
+        }
+    }
+
+    /// <summary>A friend's passworded party (friends column Join, user 10 Dec: friends type the password too; only an invite
+    /// skips it): the friend's own lobby row is fetched, the password asked (again after a wrong one while tries are left)
+    /// and the code released through the host's gate, as for any guest. Null when there is no row, or it was cancelled or
+    /// refused (the player is told).</summary>
+    internal async Task<(string Code, string Password)?> FriendLobbyCodeAsync(string name, string? hostKeyId)
+    {
+        if (LobbyService.Transport is not { } transport || LobbyService.Identity is not { } identity)
+        {
+            Prompt.Tell(L.T("Join ") + name, L.T("Turn on Online features under Advanced networking and troubleshooting to join a party with a password."));
+            return null;
+        }
+        LobbyRow? row = null;
+        try { row = LobbyList.OfHost(LobbyRows.ParseList(await transport.FetchListAsync(CancellationToken.None))?.Rows ?? new List<LobbyRow>(), FriendCrypto.KeyIdOf(hostKeyId)); }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or InvalidOperationException or IOException) { }
+        if (row == null)
+        {
+            Prompt.Tell(L.T("Join ") + name, string.Format(L.T("{0}'s party has a password and is not in the lobby right now. Ask {0} for an invite: invited players join without the password."), name));
+            return null;
+        }
+        string? reason = null;
+        using var guest = new LobbyGuest(transport, identity);
+        while (true)
+        {
+            if (AskLobbyPassword(name, reason) is not { } password) return null;
+            var result = await guest.RequestAsync(row, password);
+            if (result.Release is { } release) return (release.Code, release.Password);
+            reason = LobbyText.Refusal(result);
+            if (result.Refusal != LobbyRefusal.WrongPassword || result.TriesLeft is not > 0)
+            {
+                Prompt.Tell(L.T("Join ") + name, reason);
+                return null;
+            }
         }
     }
 

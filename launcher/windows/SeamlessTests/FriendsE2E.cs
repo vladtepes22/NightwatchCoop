@@ -170,15 +170,21 @@ internal static class FriendsE2E
             var code = PartyCodes.Encode(false, true, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(4));
             var hosting = new OwnState(true, "host", "Old Town", 1, 4, -1, build, "", "", PartyRoute.Direct, code, "hunter", true, "", "Birch");
             await fb.UpdateOwnAsync(hosting);
-            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Password: "hunter" } s && s.Code == code, 15),
-                "Birch's hosting status arrives decrypted with the party code and password");
+            // A password (user, 10 Dec): friends type it too, so the status carries only the lock.
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Locked: true, Code: "", Password: "" }, 15),
+                "Birch's passworded party: the status arrives with the lock, no code and no password");
             var verdict = JoinGate.Decide(fa.Find(tb.OwnKeyId)?.Status, prefix);
-            Report(verdict.CanJoin && verdict.Code == code, "Join is offered with the code");
+            Report(verdict is { CanJoin: true, Code: null, Password: true }, "Join is offered and asks the password (through Birch's lobby row)");
+            var openCode = PartyCodes.Encode(false, false, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
+            await fb.UpdateOwnAsync(hosting with { Code = openCode, Password = "" });
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Locked: false, Password: "" } s && s.Code == openCode, 15),
+                "no password: the status carries the code");
+            Report(JoinGate.Decide(fa.Find(tb.OwnKeyId)?.Status, prefix) is { CanJoin: true, Password: false } openVerdict && openVerdict.Code == openCode, "Join at once with the code");
             await fb.UpdateOwnAsync(hosting with { OpenToFriends = false });
-            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Code: "", Password: "" }, 15),
-                "\"Friends can see and join my party\" off: hosting without the code");
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Code: "", Password: "", Locked: false }, 15),
+                "VPN / LAN's \"Friends can see and join my party\" off: hosting without code or lock");
             await fb.UpdateOwnAsync(hosting);
-            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status?.Code == code, 15), "on again: the code is back");
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status?.Locked == true, 15), "on again: the lock is back");
 
             // ---- appear offline
             await fb.SetHiddenAsync(true);
@@ -189,9 +195,11 @@ internal static class FriendsE2E
             // ---- an invite
             PendingInvite? invite = null;
             fa.InviteArrived += p => invite = p;
-            var inviteError = await fb.InviteAsync(ta.OwnKeyId, OwnStatus.Build(hosting));
+            var inviteError = await fb.InviteAsync(ta.OwnKeyId, OwnStatus.BuildInvite(hosting));
             Report(inviteError == null && await Until(() => invite != null, 15) && invite!.From == tb.OwnKeyId && invite.Invite.Party.Code == code &&
-                   invite.Invite.Party.Password == "hunter", "Birch's invite reaches Alder with the code");
+                   invite.Invite.Party.Password == "hunter", "Birch's invite reaches Alder with the code and the password");
+            Report(JoinGate.Decide(invite?.Invite.Party, prefix) is { CanJoin: true, Password: false } invited && invited.Code == code,
+                "the invite joins at once: its code, no password asked");
 
             // ---- a join from the friends list expects the friend's key as the host
             var hostGame = new OnlineE2E.FakeGame(root, "birch") { Role = "host", State = "hosting" };
@@ -278,6 +286,35 @@ internal static class FriendsE2E
                 Report(wrong.Release == null && wrong.Refusal == LobbyRefusal.WrongPassword && host.WrongAnswers == 1, "lobby: a wrong password is refused");
                 var right = await guest.RequestAsync(row2, "lantern");
                 Report(right.Release is { Password: "lantern" } r && r.Code == locked.Code, "lobby: the right password releases the code and password");
+            }
+            // A friend's passworded party (friends column Join): the friend's own row, found by its key id, and the same gate.
+            var rows = LobbyRows.ParseList(await la.FetchListAsync(CancellationToken.None))?.Rows ?? new List<LobbyRow>();
+            var friendRow = LobbyList.OfHost(rows, FriendCrypto.KeyIdOf(tb.OwnKeyId));
+            Report(friendRow is { Password: true } && row2 != null && OnlineCrypto.Same(friendRow.RowId, row2.RowId), "friend join: Birch's row is found by Birch's friend key");
+            if (friendRow != null)
+            {
+                var wrong = await guest.RequestAsync(friendRow, "hunted");
+                Report(wrong.Release == null && wrong.Refusal == LobbyRefusal.WrongPassword, "friend join: a wrong password is refused, as for a stranger");
+                var right = await guest.RequestAsync(friendRow, "lantern");
+                Report(right.Release is { Password: "lantern" } r && r.Code == locked.Code, "friend join: the right password joins");
+            }
+            // A stranger (no friend of Birch) meets the same gate.
+            var c = OnlineE2E.Launcher(server, root, "cedar");
+            services.Add(c);
+            c.Start();
+            Report(await Until(() => c.Client?.Registered == true, 30), "a stranger's identity is registered");
+            var lc = new OnlineLobbyTransport(c);
+            lobbies.Add(lc);
+            lc.Start();
+            Report(await Until(() => lc.Connected, 15), "the stranger's lobby transport is ready");
+            var stranger = new LobbyGuest(lc, c.Identity!);
+            lobbies.Add(stranger);
+            if (row2 != null)
+            {
+                var none = await stranger.RequestAsync(row2, "");
+                Report(none.Release == null, "a stranger without the password gets no code");
+                var right = await stranger.RequestAsync(row2, "lantern");
+                Report(right.Release is { } r && r.Code == locked.Code, "a stranger with the password joins");
             }
             await host.UpdateAsync(open);
             awake.Cancel();

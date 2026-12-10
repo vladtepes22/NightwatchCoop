@@ -146,7 +146,9 @@ namespace BloodborneLauncher.Core
         /// 6 (0.3.2, visy 0.8.2): party_settled_drop=1 once, Hold the screen until smooth became on by default.
         /// 7 (0.3.4 beta 4): rebirth=0 once for everyone, Rebirth at the Doll became off by default (user, 7 Dec 2026).
         /// 8 (launcher only, user 10 Dec 2026): nothing in this file; the Host tab's party types "Online" and "VPN / LAN"
-        /// replaced "Nightwatch Online" and "UPnP/VPN/LAN" in the launcher's settings (Workspace, <see cref="HostTypes.MigrateSettings"/>).
+        /// replaced "Nightwatch Online" and "UPnP/VPN/LAN" in the launcher's settings (Workspace, <see cref="HostTypes.MigrateSettings"/>);
+        /// VPN / LAN's "Show my party in the lobby browser" moved from party_discovery to the settings, as an Online party is
+        /// always listed (<see cref="CoopHostMode.MigrateLanListed"/>).
         /// The engine reads a higher rev than its own as is: its next rev of its own is 9.</summary>
         public const int SettingsRev = 8;
 

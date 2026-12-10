@@ -12,6 +12,15 @@ public static class LobbyList
     public static bool SameVersion(string build, string prefix) =>
         build + "-" == prefix || PartyDiscovery.BuildMatches(build, prefix);
 
+    /// <summary>A friend's own row (its host key id): where a friend's passworded party is joined, with the password typed as
+    /// any guest types it (user, 10 Dec: only an invite skips it). Null when the friend has no row, or more than one.</summary>
+    public static LobbyRow? OfHost(IEnumerable<LobbyRow> rows, byte[]? hostKeyId)
+    {
+        if (hostKeyId == null) return null;
+        var mine = rows.Where(r => OnlineCrypto.Same(r.Host, hostKeyId)).Take(2).ToList();
+        return mine.Count == 1 ? mine[0] : null;
+    }
+
     /// <summary>The public rows minus the parties the VPN lobby (visy's, on the tunnel) already lists, so a party in both lists
     /// shows once (review 10 Dec). The VPN lobby's row stays: it joins straight over the tunnel without asking the host. A
     /// public row matches a VPN lobby game when it is on the VPN route and has the same name, player limit, password flag and
@@ -120,8 +129,8 @@ public static class LobbyText
 
 /// <summary>When a hosting launcher lists its party, and on which route (friends.md G; review 10 Dec):
 /// <list type="bullet">
-/// <item>only while hosting with the game running, online features on (a transport), and "Show my party in the lobby
-/// browser" on;</item>
+/// <item>only while hosting with the game running and online features on (a transport); an Online party always (user,
+/// 10 Dec), a VPN / LAN party with its "Show my party in the lobby browser" (<see cref="CoopHostMode.Listed"/>);</item>
 /// <item>the Nightwatch VPN party type: a VPN row while the tunnel is up;</item>
 /// <item>the Internet type: an Internet row, except when the Host check found UDP certainly blocked or this network is
 /// marked as failed (<see cref="NetworkMemory"/>), or the party runs over a LAN or the player's own VPN (pinned VPN adapter,

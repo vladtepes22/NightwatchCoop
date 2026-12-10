@@ -18,11 +18,13 @@ public enum PartyRoute { Direct, Vpn }
 /// <code>
 /// {"v":1,"t":ms,"id":"b64u 16 B","seq":n,"state":"launcher|alone|hosting|in_party","name":"...",
 ///  "area":"...","players":n,"max":n,"ng":n,"build":"...","mods":"...","world":"...","route":"direct|vpn",
-///  "code":"...","password":"...","host":"..."}
+///  "code":"...","password":"...","lock":true,"host":"..."}
 /// </code>
-/// "t", "id", "seq", "state" are always there. Hosting adds area / players / max / ng / build / mods / world / route, and
-/// the party code + password only while "Friends can see and join my party" is on (<see cref="Open"/>); a randomized party
-/// adds its world code. In a party adds "host" (the host's name). Unknown keys are ignored (a newer launcher may add some);
+/// "t", "id", "seq", "state" are always there. Hosting adds area / players / max / ng / build / mods / world / route; a
+/// party open to friends (<see cref="Open"/>: always under Online, the switch under VPN / LAN) adds its party code when it
+/// has no password, else "lock" (friends type the password through the lobby gate like anyone: user, 10 Dec). The password
+/// itself travels only in an invite's party (<see cref="OwnStatus.BuildInvite"/>), which joins without typing it. A
+/// randomized party adds its world code. In a party adds "host" (the host's name). Unknown keys are ignored (a newer launcher may add some);
 /// a known key of the wrong type or out of range is dropped, never guessed. The status is never logged or written to disk.
 ///
 /// Freshness (PROTOCOL 1.4, kinds 5 and 6): a receiver keeps a status only when its (seq, t) is newer than the last one it
@@ -54,12 +56,15 @@ public sealed record FriendStatus
     public PartyRoute Route { get; init; } = PartyRoute.Direct;
     /// <summary>The party code (or the VPN address on the VPN route); "" when the host does not open its party to friends.</summary>
     public string Code { get; init; } = "";
+    /// <summary>The password: only in an invite's party ("" in a status).</summary>
     public string Password { get; init; } = "";
+    /// <summary>Open to friends with a password: no code; Join asks the password through the host's lobby row.</summary>
+    public bool Locked { get; init; }
     /// <summary>In a party: the host's name (cleaned).</summary>
     public string Host { get; init; } = "";
 
-    /// <summary>The host lets friends join: the status carries a code.</summary>
-    public bool Open => State == FriendState.Hosting && Code.Length > 0;
+    /// <summary>The host lets friends join: the status carries a code, or the lock of a passworded party.</summary>
+    public bool Open => State == FriendState.Hosting && (Code.Length > 0 || Locked);
 
     public static string StateName(FriendState state) => state switch
     {
@@ -104,8 +109,9 @@ public sealed record FriendStatus
             if (Code.Length > 0)
             {
                 o["code"] = Code;
-                o["password"] = Password;
+                if (Password.Length > 0) o["password"] = Password;
             }
+            else if (Locked) o["lock"] = true;
         }
         else if (State == FriendState.Alone && Area.Length > 0) o["area"] = Area;
         else if (State == FriendState.InParty && Host.Length > 0) o["host"] = Host;
@@ -154,6 +160,7 @@ public sealed record FriendStatus
             Route = hosting && Str(o, "route") == "vpn" ? PartyRoute.Vpn : PartyRoute.Direct,
             Code = code,
             Password = password,
+            Locked = hosting && code.Length == 0 && o["lock"] is JsonValue lv && lv.GetValueKind() == JsonValueKind.True,
             Host = state == FriendState.InParty && Str(o, "host") is { } host ? NameRules.Clean(host) : "",
         };
     }
