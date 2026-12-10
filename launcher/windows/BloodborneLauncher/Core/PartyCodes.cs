@@ -189,27 +189,45 @@ public static class PartyCodes
 
     /// <summary>The IPv4 address in a STUN Binding success response to the request with this transaction id
     /// (XOR-MAPPED-ADDRESS, or the old MAPPED-ADDRESS). Null for anything else.</summary>
-    public static string? ParseBindingResponse(ReadOnlySpan<byte> data, ReadOnlySpan<byte> transaction)
+    public static string? ParseBindingResponse(ReadOnlySpan<byte> data, ReadOnlySpan<byte> transaction) =>
+        ParseBindingEndpoint(data, transaction)?.Address.ToString();
+
+    private static readonly byte[] MagicCookie = { 0x21, 0x12, 0xA4, 0x42 };
+
+    /// <summary>The IPv4 address and port in a STUN Binding success response (RFC 5389) to the request with this 12-byte
+    /// transaction id: XOR-MAPPED-ADDRESS, else the old MAPPED-ADDRESS. The packet comes from the network, so everything is
+    /// checked before it is read: the header, the magic cookie, the transaction id, the message length (a multiple of 4
+    /// inside the packet) and every attribute's length (inside the message; an address attribute of IPv4 is exactly 8
+    /// bytes). A malformed packet gives null, never an exception; IPv6 answers are skipped.</summary>
+    public static IPEndPoint? ParseBindingEndpoint(ReadOnlySpan<byte> data, ReadOnlySpan<byte> transaction)
     {
-        if (data.Length < 20 || data[0] != 0x01 || data[1] != 0x01 || !data.Slice(8, 12).SequenceEqual(transaction)) return null;
-        var end = Math.Min(data.Length, 20 + (data[2] << 8 | data[3]));
-        string? plain = null;
-        for (var at = 20; at + 4 <= end;)
+        if (transaction.Length != 12 || data.Length < 20 || data[0] != 0x01 || data[1] != 0x01
+            || !data.Slice(4, 4).SequenceEqual(MagicCookie) || !data.Slice(8, 12).SequenceEqual(transaction)) return null;
+        var length = data[2] << 8 | data[3];
+        if ((length & 3) != 0 || length > data.Length - 20) return null;
+        var end = 20 + length;
+        IPEndPoint? plain = null;
+        for (var at = 20; at < end;)
         {
+            if (end - at < 4) return null;
             var type = data[at] << 8 | data[at + 1];
-            var length = data[at + 2] << 8 | data[at + 3];
+            var size = data[at + 2] << 8 | data[at + 3];
             var value = at + 4;
-            if (value + length > end) break;
-            if ((type == 0x0020 || type == 0x0001) && length >= 8 && data[value + 1] == 1)
+            if (size > end - value) return null;
+            if ((type == 0x0020 || type == 0x0001) && size >= 4 && data[value + 1] == 1)
             {
-                var cookie = new byte[] { 0x21, 0x12, 0xA4, 0x42 };
+                if (size != 8) return null;
+                var xor = type == 0x0020;
+                var port = (data[value + 2] << 8 | data[value + 3]) ^ (xor ? 0x2112 : 0);
                 var ip = new byte[4];
-                for (var i = 0; i < 4; i++) ip[i] = (byte)(data[value + 4 + i] ^ (type == 0x0020 ? cookie[i] : 0));
-                var text = new IPAddress(ip).ToString();
-                if (type == 0x0020) return text;
-                plain = text;
+                for (var i = 0; i < 4; i++) ip[i] = (byte)(data[value + 4 + i] ^ (xor ? MagicCookie[i] : 0));
+                var found = new IPEndPoint(new IPAddress(ip), port);
+                if (xor) return found;
+                plain ??= found;
             }
-            at = value + (length + 3 & ~3);
+            var padded = size + 3 & ~3;
+            if (padded > end - value) break;  // the last attribute's padding may be missing
+            at = value + padded;
         }
         return plain;
     }

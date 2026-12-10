@@ -181,9 +181,11 @@ public sealed partial class PlayPage : LauncherPage
             Ini.Set("party_vpn", label); Ws.SaveSoon(); UpdateRoute();
         };
         _vpnPickRow = Add(Card(SymbolRegular.Router24, L.T("VPN"), L.T("More than one VPN is up: the one friends are in."), _vpnPick, out _), Rows(Hosting, network));
+        Wpf.Ui.Controls.Button checkMine = null!;
+        checkMine = SmallButton(L.T("Check my connection"), SymbolRegular.Globe24, (_, _) => CheckMyConnection(checkMine));
         Add(Card(SymbolRegular.Info24, L.T("Last session and firewall"), null,
             Row(SmallButton(L.T("Check"), SymbolRegular.Info24, (_, _) => CheckConnection()),
-                SmallButton(L.T("Fix firewall"), SymbolRegular.Wrench24, (_, _) => FixFirewall())), out _), network);
+                SmallButton(L.T("Fix firewall"), SymbolRegular.Wrench24, (_, _) => FixFirewall()), checkMine), out _), network);
         party = Rows(InParty, network);
         TextRow(SymbolRegular.Router24, L.T("Party port"), L.T("TCP and UDP. Default: 9307."), "9307", () => S.Str("party_port"), v => S.Set("party_port", v), party, width: 120);
         ToggleRow(SymbolRegular.Router24, L.T("UPnP"), L.T("Map the host's port automatically."), () => SeamlessSettings.Flag(S, "party_upnp"), v => S.Set("party_upnp", v), Rows(Hosting, network));
@@ -711,6 +713,77 @@ public sealed partial class PlayPage : LauncherPage
         if (pick != 1) return false;
         await ToggleVpn();
         return VpnLobby.TunnelIp(_adapters) != null;
+    }
+
+    /// <summary>The Host connection check before the game starts (friends.md E), for a host of the Internet party type: a
+    /// recent result for this network or a new STUN check (~1.5 s). The Nightwatch VPN is offered only when UDP is certainly
+    /// blocked or a join failed on this network before; an unclear result hosts directly. True when the game may start
+    /// now (No hosts directly); false leaves the player on this page.</summary>
+    public async Task<bool> CheckBeforeHosting()
+    {
+        if (!HostCheck.Applies(S.Str("party_mode") == "host", IsPublic, Ini.Get("party_vpn", "auto"), S.Str("party_public_addr"),
+                NetworkRoute.VpnLabels(_adapters).Count, NightwatchVpn.Shipped != null))
+            return true;
+        var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
+        var stun = S.Str("party_stun");
+        var running = Ws.Game.Running;
+        var (failedHere, kind) = await Task.Run(async () =>
+        {
+            var (_, record) = NetworkMemory.Current();
+            if (HostCheck.Cached(record, DateTime.UtcNow) is { } cached) return (record?.FailedJoin == true, cached);
+            var nat = await NatCheck.RunAsync(port, stun, tryPartyPort: !running);
+            if (nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, null);
+            return (record?.FailedJoin == true, nat.Kind);
+        });
+        if (HostCheck.Question(kind, failedHere, ConnectionCheck.LocalProblem(_problems)) is not { } question) return true;
+        var pick = Prompt.Choose(question.Title, question.Text, question.No, question.Yes);
+        if (pick == 0) return true;
+        if (pick != 1) return false;
+        return await SwitchToNightwatchVpn();
+    }
+
+    /// <summary>Yes to a fallback question: today's switch to the Nightwatch VPN host mode (install on first use, connect,
+    /// then the Nightwatch Online party type). The type changes only once the tunnel is up; a failure leaves the player here
+    /// with the reason.</summary>
+    private async Task<bool> SwitchToNightwatchVpn()
+    {
+        while (_vpn.Busy || _vpnSetup) await Task.Delay(500);
+        _adapters = await Task.Run(NetworkRoute.Enumerate);
+        if (VpnLobby.TunnelIp(_adapters) == null) await ToggleVpn();
+        if (VpnLobby.TunnelIp(_adapters) == null)
+        {
+            if (_vpnNote.Length > 0) Prompt.Tell(L.T("Nightwatch VPN"), _vpnNote);
+            return false;
+        }
+        SetHostType(true);
+        return true;
+    }
+
+    /// <summary>"Check my connection": the STUN check, UPnP (a temporary mapping, removed again) and what this network's
+    /// record says, in a message without addresses. The result is remembered for this network.</summary>
+    private async void CheckMyConnection(Wpf.Ui.Controls.Button button)
+    {
+        button.IsEnabled = false;
+        try
+        {
+            var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
+            var stun = S.Str("party_stun");
+            var running = Ws.Game.Running;
+            var local = NetworkRoute.SelectLan(_adapters)?.IpText ?? "";
+            var lines = await Task.Run(async () =>
+            {
+                var natTask = NatCheck.RunAsync(port, stun, tryPartyPort: !running);
+                // While the game runs it holds the port and its own mapping: never touched.
+                var upnp = running ? new UpnpReport(UpnpState.Skipped, "") : await UpnpCheck.RunAsync(port, local, TimeSpan.FromSeconds(8));
+                var nat = await natTask;
+                var outside = NatCheck.ClassifyOutside(upnp.ExternalIp, nat.Public?.Address.ToString() ?? "");
+                if (nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, upnp.State);
+                var (known, record) = NetworkMemory.Current();
+                return HostCheck.Lines(nat, upnp, outside, known, record?.FailedJoin == true);
+            });
+            Prompt.Tell(L.T("Check my connection"), string.Join("\n", lines));
+        }
+        finally { button.IsEnabled = true; }
     }
 
     /// <summary>True when the host's party type is Nightwatch Online and the VPN it needs is not installed.</summary>

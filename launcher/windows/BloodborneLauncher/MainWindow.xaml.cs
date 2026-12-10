@@ -1257,11 +1257,21 @@ namespace BloodborneLauncher
             // bounded, then the game starts anyway (the Co-op tab says if the connection did not come up).
             if (s.Str("party_mode") is "host" or "join")
                 await Task.WhenAny(VpnIdleNow(VpnIdleTrigger.Play), Task.Delay(VpnIdle.PlayWait));
+            // The Host connection check (friends.md E): the Nightwatch VPN is offered only when UDP is certainly blocked
+            // or a join failed on this network before; everything else hosts directly.
+            if (s.Str("party_mode") == "host" && PageOf(typeof(Views.PlayPage)) is Views.PlayPage checking && !await checking.CheckBeforeHosting())
+            {
+                Show("seamless");
+                return;
+            }
             if (Views.PlayPage.HostsOnline(s) && PageOf(typeof(Views.PlayPage)) is Views.PlayPage coop && !await coop.ReadyToHostOnline())
             {
                 Show("seamless");
                 return;
             }
+            // A check's socket or UPnP mapping of the party port is gone before the game binds and maps it.
+            await NatCheck.WaitIdleAsync(TimeSpan.FromSeconds(5));
+            await UpnpCheck.WaitIdleAsync(TimeSpan.FromSeconds(10));
             var error = ws.StartGame();
             if (error != null)
             {
