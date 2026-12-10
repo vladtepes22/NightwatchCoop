@@ -19,7 +19,9 @@
 // address, IPv6 and the host relay's deliveries of its traffic. Dropped on receipt (net_socket.cpp, the party port's
 // reader) before the datagram counts as heard, so p2p_peer_heard() never sees it. The host and the other members pass
 // untouched; it applies on every address (it names one player, no `any=1` needed). On the host, or naming the host,
-// it does nothing. A name with a comma cannot be given (the comma separates keys).
+// it does nothing. A name with a comma cannot be given (the comma separates keys). drop_member=<name>,after=<ms> starts
+// the drop `after` ms after this instance first learnt that member (the game added it as a peer): both can join the
+// host's world first and are then cut off from each other.
 // Only loopback destinations / peers (127.0.0.0/8) are simulated unless `any=1`: a test setting
 // that leaks into a real game never slows a real internet session.
 // Both transports: every UDP datagram the game sends (Queue, sender side) and the party link's TCP
@@ -75,9 +77,13 @@ struct Config {
     std::size_t mtu = 0;        // 0.7.8: > 0 drops datagrams with a larger UDP payload
     bool udp_off = false;       // udp=0: every UDP datagram dropped, TCP untouched (F2 row 9)
     std::string drop_member;    // drop_member=<name>: everything received from that member dropped (F2 row 10)
+    double drop_member_after_ms = 0;  // after=<ms>: the drop starts this long after the member was first learnt
 };
 // True when `label` (a peer's online id, net_socket.cpp p2p_add_peer) is the config's drop_member.
 bool drops_member(const Config& c, const std::string& label);
+// True when the config's drop_member is dropped at `now`: `after` ms have passed since `learnt` (when this instance
+// first got that member as a peer); at once without `after`.
+bool member_drop_started(const Config& c, Clock::time_point learnt, Clock::time_point now);
 // True when a datagram to `port_nbo` sent at `now` falls in the config's per-peer block window.
 bool blocked_at(const Config& c, Clock::time_point epoch, Clock::time_point now, std::uint16_t port_nbo);
 

@@ -132,10 +132,15 @@ bool parse(const char* spec, Config* out, std::string* error) {
         else if (key == "block_every") out->block_every_ms = v;
         else if (key == "mtu") out->mtu = static_cast<std::size_t>(v);
         else if (key == "udp") out->udp_off = v == 0;
+        else if (key == "after") out->drop_member_after_ms = v;
         else {
             if (error) *error = "netsim: unknown key '" + key + "'";
             return false;
         }
+    }
+    if (out->drop_member_after_ms > 0 && out->drop_member.empty()) {
+        if (error) *error = "netsim: after needs drop_member=<player name>";
+        return false;
     }
     out->enabled = true;
     return true;
@@ -168,6 +173,10 @@ std::string describe(const Config& c) {
     if (c.mtu > 0) s += ",mtu=" + std::to_string(c.mtu);
     if (c.udp_off) s += ",udp=0";
     if (!c.drop_member.empty()) s += ",drop_member=" + c.drop_member;
+    if (c.drop_member_after_ms > 0) {
+        std::snprintf(buf, sizeof(buf), ",after=%g", c.drop_member_after_ms);
+        s += buf;
+    }
     if (c.any_addr) s += ",any=1";
     if (c.nat) s += c.nat_kind == NatKind::PortRestricted ? std::string(",nat=1") : std::string(",nat=") + nat_kind_name(c.nat_kind);
     return s;
@@ -256,6 +265,11 @@ bool drops_member(const Config& c, const std::string& label) {
         if (std::tolower(static_cast<unsigned char>(want[i])) != std::tolower(static_cast<unsigned char>(have[i])))
             return false;
     return true;
+}
+
+bool member_drop_started(const Config& c, Clock::time_point learnt, Clock::time_point now) {
+    if (!c.enabled || c.drop_member.empty()) return false;
+    return std::chrono::duration<double, std::milli>(now - learnt).count() >= c.drop_member_after_ms;
 }
 
 StreamDelay::StreamDelay(const Config& c, Clock::time_point epoch, std::uint64_t salt)

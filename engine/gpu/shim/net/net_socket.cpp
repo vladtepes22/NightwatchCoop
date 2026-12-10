@@ -615,22 +615,26 @@ inline std::uint64_t source_key(std::uint32_t addr, std::uint16_t port_nbo) {
 // BB_NET_SIM drop_member=<name> (online features, F2 row 10 test aid, netsim.h): the direct key (address, network-order
 // port) and the host relay port (host order) of each peer p2p_add_peer labelled with that name. The party port's reader
 // drops what comes from them (after the relay unwrap, on the IPv4 key an IPv6 or member-relay source maps to, and on
-// the LAN alias's primary) before it is heard. The host is never labelled, so its link and its traffic pass.
+// the LAN alias's primary) before it is heard. The host is never labelled, so its link and its traffic pass. With
+// after=<ms> the drop starts that long after the member was first recorded here (until then it is heard as usual).
 std::atomic<bool> g_drop_member_on{false};
 std::atomic<std::uint64_t> g_member_drops{0};
 std::mutex g_drop_member_mu;
 std::set<std::uint64_t> g_drop_member_keys;
 std::set<std::uint16_t> g_drop_member_relay_ports;
 std::string g_drop_member_name;
+Clock::time_point g_drop_member_learnt;  // the first record of the member (after= counts from here)
 
 // Records an address (and relay port) of a peer when its label names the drop_member; false otherwise.
 bool drop_member_note(const char* label, std::uint32_t addr, std::uint16_t port_nbo, std::uint16_t relay_port_host) {
     if (!label || !netsim::enabled() || !netsim::drops_member(netsim::config(), label)) return false;
     {
         std::lock_guard<std::mutex> lk(g_drop_member_mu);
+        const std::string name = std::string(label).substr(0, 32);
+        if (g_drop_member_name != name) g_drop_member_learnt = Clock::now();
         if (addr && port_nbo) g_drop_member_keys.insert(source_key(addr, port_nbo));
         if (relay_port_host) g_drop_member_relay_ports.insert(relay_port_host);
-        g_drop_member_name = std::string(label).substr(0, 32);
+        g_drop_member_name = name;
     }
     g_drop_member_on.store(true);
     return true;
@@ -642,16 +646,23 @@ bool member_dropped(const sockaddr_in& sa, std::uint16_t relayed_from_nbo) {
     sockaddr_in primary = sa;
     alias_in(primary);
     std::string name;
+    const netsim::Config cfg = netsim::config();
     {
         std::lock_guard<std::mutex> lk(g_drop_member_mu);
         if (!g_drop_member_keys.count(source_key(sa.sin_addr.s_addr, sa.sin_port)) &&
             !g_drop_member_keys.count(source_key(primary.sin_addr.s_addr, primary.sin_port)) &&
             !(relayed_from_nbo && g_drop_member_relay_ports.count(bswap16(relayed_from_nbo))))
             return false;
+        if (!netsim::member_drop_started(cfg, g_drop_member_learnt, Clock::now())) return false;
         name = g_drop_member_name;
     }
-    if (g_member_drops.fetch_add(1, std::memory_order_relaxed) == 0)
-        log("net sim: drop_member: the first datagram from %s dropped (every path; never heard)", name.c_str());
+    if (g_member_drops.fetch_add(1, std::memory_order_relaxed) == 0) {
+        if (cfg.drop_member_after_ms > 0)
+            log("net sim: drop_member: the first datagram from %s dropped (every path; heard until now, %g s after it "
+                "was first seen)", name.c_str(), cfg.drop_member_after_ms / 1000.0);
+        else
+            log("net sim: drop_member: the first datagram from %s dropped (every path; never heard)", name.c_str());
+    }
     return true;
 }
 
@@ -3093,9 +3104,14 @@ void add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, st
         if (g_peer_labels.size() < 64 || g_peer_labels.count(source_key(addr, bswap16(port_host))))
             g_peer_labels[source_key(addr, bswap16(port_host))] = std::string(label).substr(0, 32);
     }
-    if (drop_member_note(label, addr, bswap16(port_host), relay_port))
-        log("net sim: drop_member: everything from %s is dropped on receipt (direct, LAN, IPv6, relay port %u)", label,
-            relay_port);
+    if (drop_member_note(label, addr, bswap16(port_host), relay_port)) {
+        if (const double after = netsim::config().drop_member_after_ms; after > 0)
+            log("net sim: drop_member: everything from %s is dropped on receipt (direct, LAN, IPv6, relay port %u), "
+                "starting %g s after it was first seen here", label, relay_port, after / 1000.0);
+        else
+            log("net sim: drop_member: everything from %s is dropped on receipt (direct, LAN, IPv6, relay port %u)", label,
+                relay_port);
+    }
     {
         std::lock_guard<std::mutex> lk(g_peer6_mu);
         if (g_peer6.count(source_key(addr, bswap16(port_host))))
