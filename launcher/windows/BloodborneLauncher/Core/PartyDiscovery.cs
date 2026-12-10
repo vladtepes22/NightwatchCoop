@@ -281,14 +281,16 @@ public static class PartyDiscovery
         private readonly Func<IReadOnlyList<NetAdapter>> _adapters;
         private readonly int _port;
         private readonly bool _anySource;
+        private readonly IPAddress _bind;  // Any in the launcher; tests pass loopback so no firewall prompt
         private readonly Thread _thread;
         private volatile bool _stop;
         /// <summary>Why listening failed (the port taken without sharing, a firewall), empty while it works.</summary>
         public volatile string Error = "";
 
-        public Listener(Book book, Func<IReadOnlyList<NetAdapter>> adapters, int port = Port, bool anySource = false)
+        public Listener(Book book, Func<IReadOnlyList<NetAdapter>> adapters, int port = Port, bool anySource = false, IPAddress? bind = null)
         {
             _anySource = anySource;
+            _bind = bind ?? IPAddress.Any;
             _book = book;
             _adapters = adapters;
             _port = port;
@@ -303,7 +305,7 @@ public static class PartyDiscovery
             {
                 socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                 socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                socket.Bind(new IPEndPoint(IPAddress.Any, _port));
+                socket.Bind(new IPEndPoint(_bind, _port));
                 socket.ReceiveTimeout = 500;
             }
             catch (SocketException e) { Error = e.Message; return; }
