@@ -159,6 +159,27 @@ by itself; until then a joining player shows as "joining" or "Prologue".
    - **Otherwise:** paste the host's code or address under **Join by code or address**.
 3. Continue an old save, or create a new character (and finish the prologue)
 
+## Friends, public lobby and automatic codes (online features)
+
+With **Online features** on (Play > Advanced networking; on by default):
+
+- **Friends:** the people button at the top right opens your friends list. Share **My friend code**
+  (`NWF-...`), add a friend by theirs, and see who is online or hosting. **Join** a hosting friend in one
+  click, or **Invite** friends while you host (also in game: System > Party: invite friends). Choose
+  **Appear offline** to hide. Removing or blocking someone gives your party a new code.
+- **Public lobby:** hosting parties appear in the Join page's public list. A passworded party asks for the
+  password before you get its code.
+- **Automatic codes:** guests no longer paste their guest code to the host, and a guest who can't reach the
+  host can be helped by another member automatically.
+- **When a join fails:** the game asks in game whether to move the party to the Nightwatch VPN. Every player
+  is asked first; nothing switches on its own.
+
+What the server sees: Cloudflare sees your PC's IP address while online features are on (as any website
+does). The server stores only public keys, friend codes and who is friends with whom (no names). Codes,
+passwords, friends' names and statuses travel end-to-end encrypted, held in memory only, never logged. A
+party in the public lobby shows its party name to everyone. Turn **Online
+features** off for no contact at all; codes by hand, LAN and VPN work as before.
+
 ## If friends can't connect
 
 Only the **host** needs a reachable port; guests never do. Try these in order:
