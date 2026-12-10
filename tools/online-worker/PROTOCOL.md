@@ -166,8 +166,8 @@ caller's); the Hub then refuses, before any write, work for another day or with 
 moment. A call without `pow` costs what every other signed call from an unknown key costs (two signature checks and
 one Hub read) and stores nothing.
 
-What it does and does not do: the cost is per identity and unnoticed at the floor (measured: a median of 13 ms on a
-2020s desktop, about 0.2 s on one slow core at 1 M hashes / s; the last places of a busy day cost a slow PC minutes,
+What it does and does not do: the cost is per identity and unnoticed at the floor (measured over 50 runs on a 16-thread desktop: median 30 ms with 8 threads,
+54 ms with one, worst 349 ms; about 0.2 s expected, 0.8 s at the tail, on one slow core at 1.5 M hashes / s; the last places of a busy day cost a slow PC minutes,
 in the background). A flood pays the same per identity: filling a day (2000) is about 10^11 hashes, some CPU-hours on
 a desktop where it was free before. SHA-256 is cheap on graphics cards (billions a second), so this does not stop a
 determined attacker with one; it stops scripts and makes the day's last places the dearest. The day number is

@@ -48,9 +48,18 @@ namespace BloodborneLauncher
                 OnlineFaults.Faulted += (where, type) => Ui(() => Workspace.Current?.Log(
                     L.F($"Online features: an error was caught in {where} ({type}); they keep running."), LogLevel.Warn));
             }
+            // A saved server address outside the project's domain (an older launcher took any https host from the release
+            // notes) is never used: said once, then forgotten.
+            if (OnlineOptions.SavedServerRefused(ws.Settings.Str(OnlineService.ServerSettingKey)))
+            {
+                ws.Settings.Set(OnlineService.ServerSettingKey, "");
+                ws.SaveSoon();
+                ws.Log(L.F($"Online features: the saved server address is outside {OnlineOptions.ProjectDomain}; it was removed and the built-in one is used."), LogLevel.Warn);
+            }
             var service = new OnlineService(OnlineOptions.ForLauncher(ws.Settings.Str(OnlineService.ServerSettingKey))) { MoveActions = new MoveActions() };
             service.IdentityLoaded += how => Ui(() => { OnIdentityLoaded(how); SyncLobby(OnlineService.Current); });
             service.Unsupported += () => Ui(() => ws.Log(L.T("Online features need a launcher update: the server no longer answers this version."), LogLevel.Warn));
+            service.ClockRefused += () => Ui(() => ws.Log(L.T("Online features: this PC's date and time are more than two days off. Set them right (Windows Settings, Time & language), then restart the launcher."), LogLevel.Warn));
             service.HostStateChanged += state => Ui(() => OnHostState(service, state));
             service.GuestStateChanged += state => Ui(() => OnGuestState(service, state));
             service.GuestCodesHanded += n => Ui(() => ws.Log(n == 1

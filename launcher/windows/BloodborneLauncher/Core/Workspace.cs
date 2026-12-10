@@ -184,6 +184,8 @@ namespace BloodborneLauncher.Core
         public DateTime? CheckedAt { get; private set; }
         public event Action? UpdateStateChanged;
 
+        private bool _serverLineRefused;
+
         public async Task CheckForUpdatesAsync(bool quiet)
         {
             try
@@ -191,11 +193,21 @@ namespace BloodborneLauncher.Core
                 var beta = Updater.BetaChannel(Settings);
                 Latest = await Updater.LatestAsync(beta);
                 CheckedAt = DateTime.Now;
-                // The online server a release names (optional): used from the next start.
-                if (Updater.OnlineServerFrom(Latest?.Notes) is { } online && online != Settings.Str(Online.OnlineService.ServerSettingKey))
+                // The online server a release names (optional, only inside the project's domain): used from the next
+                // start. Anything else is refused and said once per run; the address in use stays.
+                if (Updater.OnlineServerFrom(Latest?.Notes, out var refused) is { } online)
                 {
-                    Settings.Set(Online.OnlineService.ServerSettingKey, online);
-                    SaveSoon();
+                    if (online != Settings.Str(Online.OnlineService.ServerSettingKey))
+                    {
+                        Settings.Set(Online.OnlineService.ServerSettingKey, online);
+                        SaveSoon();
+                        Log(L.F($"Online features: the server address changed to {online} (from the release notes); it is used from the next start."));
+                    }
+                }
+                else if (refused && !_serverLineRefused)
+                {
+                    _serverLineRefused = true;
+                    Log(L.F($"Online features: the release notes name a server outside {Online.OnlineOptions.ProjectDomain}; it was ignored."), LogLevel.Warn);
                 }
                 // On stable with a beta installed, the latest stable release is offered even when it is
                 // older: that is the way back.

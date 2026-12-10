@@ -364,16 +364,47 @@ internal static class OnlineClientTests
     private static void Server()
     {
         Check(OnlineOptions.ResolveServer(null, null) == (new Uri("https://api.nightwatchlauncher.com"), false), "default server");
-        Check(OnlineOptions.ResolveServer(null, "https://api2.example.org") == (new Uri("https://api2.example.org"), false), "update server not used");
-        Check(OnlineOptions.ResolveServer(null, "http://api2.example.org").Server.Host == "api.nightwatchlauncher.com", "http update server used");
-        Check(OnlineOptions.ResolveServer("http://127.0.0.1:8787", "https://api2.example.org") == (new Uri("http://127.0.0.1:8787"), true), "local test server");
+        Check(OnlineOptions.ResolveServer(null, "https://api2.nightwatchlauncher.com") == (new Uri("https://api2.nightwatchlauncher.com"), false), "update server not used");
+        Check(OnlineOptions.ResolveServer(null, "http://api2.nightwatchlauncher.com").Server.Host == "api.nightwatchlauncher.com", "http update server used");
+        Check(OnlineOptions.ResolveServer("http://127.0.0.1:8787", "https://api2.nightwatchlauncher.com") == (new Uri("http://127.0.0.1:8787"), true), "local test server");
+        // the developer's switch is the environment only: an https host of the developer's choice, or http on loopback
+        Check(OnlineOptions.ResolveServer("https://staging.example.org", null) == (new Uri("https://staging.example.org"), false), "environment server");
         Check(OnlineOptions.ResolveServer("http://localhost:8787", null).Test, "localhost test server");
         Check(OnlineOptions.ResolveServer("http://example.org", null).Server.Host == "api.nightwatchlauncher.com", "remote http server used");
         foreach (var bad in new[] { "https://example.org/x", "https://u:p@example.org", "https://example.org/?a=1", "https://example.org/#x", "ftp://example.org", "example.org", "" })
             Check(OnlineOptions.ParseServer(bad, true) == null, "server accepted: " + bad);
-        Check(Updater.OnlineServerFrom("Notes\n<!-- nw-online-server: https://api2.example.org -->\nmore") == "https://api2.example.org", "release server line");
-        Check(Updater.OnlineServerFrom("<!-- nw-online-server: http://api2.example.org -->") == null &&
-              Updater.OnlineServerFrom("nw-online-server: https://api2.example.org") == null && Updater.OnlineServerFrom(null) == null, "bad release server line used");
+        Check(Updater.OnlineServerFrom("Notes\n<!-- nw-online-server: https://api2.nightwatchlauncher.com -->\nmore", out var refusedLine) == "https://api2.nightwatchlauncher.com" &&
+              !refusedLine, "release server line");
+        Check(Updater.OnlineServerFrom("<!-- nw-online-server: http://api2.nightwatchlauncher.com -->") == null &&
+              Updater.OnlineServerFrom("nw-online-server: https://api2.nightwatchlauncher.com") == null && Updater.OnlineServerFrom(null) == null, "bad release server line used");
+        Check(Updater.OnlineServerFrom("Notes without a line", out refusedLine) == null && !refusedLine, "notes without a line count as refused");
+        // The address is pinned to the project's domain (review, second pass P6): its own name or a name under it, https,
+        // no port. Nothing else from the release notes or from the saved setting is used; the default stays.
+        foreach (var good in new[] { "https://nightwatchlauncher.com", "https://api.nightwatchlauncher.com", "https://API2.NightwatchLauncher.com", "https://a.b.nightwatchlauncher.com/" })
+        {
+            Check(OnlineOptions.ParsePinnedServer(good) is { } pinned && pinned.Host.EndsWith("nightwatchlauncher.com", StringComparison.Ordinal), "refused: " + good);
+            Check(!OnlineOptions.SavedServerRefused(good) && OnlineOptions.ResolveServer(null, good).Server.Host == new Uri(good).Host, "saved address not used: " + good);
+        }
+        foreach (var bad in new[]
+                 {
+                     "https://api2.example.org", "https://example.org", "https://nightwatchlauncher.com.example.org", "https://evilnightwatchlauncher.com",
+                     "https://nightwatchlauncher.co", "https://nightwatchlauncher.com.", "https://api.nightwatchlauncher.com:8443", "https://api.nightwatchlauncher.com:80",
+                     "http://api.nightwatchlauncher.com", "http://127.0.0.1:8787", "http://localhost:8787", "https://127.0.0.1", "https://[::1]", "https://localhost",
+                     "https://nightwatchlauncher.com@example.org", "https://example.org/nightwatchlauncher.com", "https://example.org?nightwatchlauncher.com",
+                     "https://example.org#.nightwatchlauncher.com", "https://nightwatchlauncher.com\\@example.org", "https://nightwatchlauncher.com%2eexample.org",
+                     "https://n\u0456ghtwatchlauncher.com", "https://api.n\u0456ghtwatchlauncher.com", "wss://api.nightwatchlauncher.com", "//api.nightwatchlauncher.com",
+                     "api.nightwatchlauncher.com", " ",
+                 })
+        {
+            Check(OnlineOptions.ParsePinnedServer(bad) == null, "pinned server accepted: " + bad);
+            Check(Updater.OnlineServerFrom("<!-- nw-online-server: " + bad + " -->", out var refused) == null && refused, "release line taken or not refused: " + bad);
+            Check(OnlineOptions.ResolveServer(null, bad) == (new Uri(OnlineOptions.DefaultServer), false), "saved address used: " + bad);
+            Check(OnlineOptions.SavedServerRefused(bad) == (bad.Trim().Length > 0), "saved address not marked: " + bad);
+        }
+        Check(!OnlineOptions.SavedServerRefused("") && !OnlineOptions.SavedServerRefused(null), "an empty setting counts as refused");
+        // a local test server is reachable through the environment only, never through the notes or the setting
+        Check(OnlineOptions.ResolveServer("http://127.0.0.1:8810", "https://example.org") == (new Uri("http://127.0.0.1:8810"), true) &&
+              OnlineOptions.ResolveServer(null, "http://127.0.0.1:8810") == (new Uri(OnlineOptions.DefaultServer), false), "the local test path");
         Check(OnlineClient.PathAllowed("/v1/mbox/put") && !OnlineClient.PathAllowed("/v1/mbox/put?x=1") && !OnlineClient.PathAllowed("/v2/x") &&
               !OnlineClient.PathAllowed("/v1/../x"), "path rule");
     }

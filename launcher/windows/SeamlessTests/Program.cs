@@ -28,6 +28,13 @@ if (args.Length == 2 && args[0] == "--online-vectors")
     Console.WriteLine("wrote " + Path.GetFileName(args[1]));
     return;
 }
+// --work-bench [bits] [runs] [threads]: how long this PC takes over the registration work (PROTOCOL.md 1.13): hashes a
+// second, then the median and the worst of the runs. Defaults: 18 bits (the server's floor), 50 runs, the launcher's threads.
+if (args.Length is >= 1 and <= 4 && args[0] == "--work-bench")
+{
+    RegisterWorkTests.Bench(args.Length > 1 ? int.Parse(args[1]) : 18, args.Length > 2 ? int.Parse(args[2]) : 50, args.Length > 3 ? int.Parse(args[3]) : 0);
+    return;
+}
 // --online-e2e <http://127.0.0.1:port>: the online client (step 3) end to end against a local Worker (npm run dev), no game.
 if (args.Length == 2 && args[0] == "--online-e2e")
 {
@@ -956,6 +963,7 @@ OnlineTests.Run();
 FriendsTests.Run();
 FriendsLiveTests.Run();
 OnlineClientTests.Run();
+RegisterWorkTests.Run();
 OnlineFuzzTests.Run();
 HostCheckTests.Run();
 HostTypeTests.Run();

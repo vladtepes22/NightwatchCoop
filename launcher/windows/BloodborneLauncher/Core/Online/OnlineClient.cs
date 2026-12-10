@@ -30,6 +30,27 @@ public sealed class OnlineClient : IDisposable
     private readonly HttpClient _http;
     private long _offsetMs;  // server clock minus ours, learnt from a "stale" answer
 
+    /// <summary>The largest clock difference taken from the server: two days cover a wrong time zone and a date one day off.
+    /// A PC further off keeps its own clock, its calls stay "stale", and <see cref="ClockRefused"/> says so once.</summary>
+    public const long MaxClockOffsetMs = 48L * 3600 * 1000;
+
+    /// <summary>The server's clock is further from this PC's than <see cref="MaxClockOffsetMs"/> (raised once per client).</summary>
+    public event Action? ClockRefused;
+    private int _clockRefused;
+
+    /// <summary>Takes the server's clock from a "stale" answer if it is within the bound; false (and nothing changes) otherwise.</summary>
+    internal bool AdoptServerClock(long serverMs)
+    {
+        var offset = serverMs - OnlineEnvelope.NowMs();
+        if (Math.Abs(offset) > MaxClockOffsetMs)
+        {
+            if (Interlocked.Exchange(ref _clockRefused, 1) == 0) ClockRefused?.Invoke();
+            return false;
+        }
+        Interlocked.Exchange(ref _offsetMs, offset);
+        return true;
+    }
+
     public Uri Server { get; }
     public OnlineIdentity Identity { get; }
 
@@ -95,8 +116,8 @@ public sealed class OnlineClient : IDisposable
             if (answer.Status == 401 && error == "stale" && !staleTried && answer.Body!.Int("server_ms") is { } server and > 0)
             {
                 staleTried = true;
-                Interlocked.Exchange(ref _offsetMs, server - OnlineEnvelope.NowMs());
-                continue;
+                if (AdoptServerClock(server)) continue;
+                return answer;
             }
             if (answer.Status == 409 && error == "replay" && !replayTried) { replayTried = true; continue; }
             if (answer.Status == 403 && error == "not_registered" && !registerTried)
@@ -135,8 +156,8 @@ public sealed class OnlineClient : IDisposable
             answer = await PostAsync(path, body, cancel).ConfigureAwait(false);
             if (attempt == 0 && answer.Status == 401 && answer.Error == "stale" && answer.Body?.Int("server_ms") is { } server and > 0)
             {
-                Interlocked.Exchange(ref _offsetMs, server - OnlineEnvelope.NowMs());
-                continue;
+                if (AdoptServerClock(server)) continue;
+                break;
             }
             if (attempt == 0 && answer.Status == 409 && answer.Error == "replay") continue;
             break;
@@ -144,18 +165,57 @@ public sealed class OnlineClient : IDisposable
         return answer;
     }
 
+    private readonly SemaphoreSlim _registering = new(1, 1);
+    private RegisterWork.Found? _work;  // the last work found: sent again if a call was lost on the way
+
+    /// <summary>Tests: how many times work was searched, and the threads a search uses (0: the default).</summary>
+    internal int WorkSearches { get; private set; }
+    internal int WorkThreads { get; init; }
+
     /// <summary>POST /v1/id/register: safe to repeat (the same keys answer existing: true). Checks that the answer names this
-    /// identity's key id and friend code.</summary>
+    /// identity's key id and friend code. A new identity is first refused with "pow_required" and what to bring (PROTOCOL.md
+    /// 1.13): the work is searched on background threads and the call repeated with it; the server may ask more on a busy
+    /// day, so that happens up to three times. One registration at a time: a second caller waits and takes its result.</summary>
     public async Task<RegisterResult> RegisterAsync(CancellationToken cancel)
     {
-        var answer = await SignedAsync("/v1/id/register",
-            new JsonObject { ["dh_pub"] = B64u.Encode(Identity.DhPub), ["dh_sig"] = B64u.Encode(Identity.DhSig) }, cancel).ConfigureAwait(false);
+        await _registering.WaitAsync(cancel).ConfigureAwait(false);
+        try
+        {
+            if (Registered) return RegisterResult.Registered;
+            return await RegisterOnceAsync(cancel).ConfigureAwait(false);
+        }
+        finally { _registering.Release(); }
+    }
+
+    private async Task<RegisterResult> RegisterOnceAsync(CancellationToken cancel)
+    {
+        OnlineAnswer answer;
+        RegisterWork.Found? sent = null;
+        for (var round = 0; ; round++)
+        {
+            var request = new JsonObject { ["dh_pub"] = B64u.Encode(Identity.DhPub), ["dh_sig"] = B64u.Encode(Identity.DhSig) };
+            if (sent != null) request["pow"] = new JsonObject { ["day"] = sent.Day, ["n"] = B64u.Encode(sent.Counter) };
+            answer = await SignedAsync("/v1/id/register", request, cancel).ConfigureAwait(false);
+            if (answer.Status != 428 || answer.Error != "pow_required" || round == 3) break;
+            if (RegisterWork.Read(answer.Body) is not { } asked) return RegisterResult.Failed;  // more than this launcher does
+            var kept = _work;
+            if (kept != null && !ReferenceEquals(kept, sent) && kept.Day == asked.Day && kept.Bits >= asked.Bits) sent = kept;
+            else
+            {
+                WorkSearches++;
+                sent = await RegisterWork.SolveAsync(Identity.KeyId, asked.Day, asked.Bits, cancel, WorkThreads).ConfigureAwait(false);
+                cancel.ThrowIfCancellationRequested();
+                if (sent == null) return RegisterResult.Failed;
+                _work = sent;
+            }
+        }
         var error = answer.Body?.Str("error");
         if (answer.Status is 200 or 201 && answer.Body is { } body)
         {
             var mine = body.Bytes("key_id", OnlineCrypto.KeyIdLength) is { } id && OnlineCrypto.Same(id, Identity.KeyId) &&
                        OnlineCrypto.ParseFriendCode(body.Str("code")) is { } code && code == OnlineCrypto.ParseFriendCode(Identity.FriendCode);
             Registered = mine;
+            if (mine) _work = null;
             return mine ? RegisterResult.Registered : RegisterResult.Failed;
         }
         return (answer.Status, error) switch

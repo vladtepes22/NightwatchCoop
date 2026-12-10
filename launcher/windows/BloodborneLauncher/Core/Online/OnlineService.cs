@@ -29,12 +29,29 @@ public sealed record OnlineOptions(Uri Server, bool TestMode, bool AllowLoopback
         return allowLocalHttp && uri.Scheme == Uri.UriSchemeHttp && loopback ? uri : null;
     }
 
-    /// <summary>BB_ONLINE_SERVER (https, or http on loopback for tests) wins; then the https address the update check
-    /// delivered; then the built-in default.</summary>
+    /// <summary>The project's domain: the only place an address from the update check, or one kept in settings, may point.</summary>
+    public const string ProjectDomain = "nightwatchlauncher.com";
+
+    /// <summary>An address the release notes may name and the settings may hold: https on the default port, the host
+    /// <see cref="ProjectDomain"/> or a name under it. Null for anything else (another domain, a look-alike that merely
+    /// contains the name, an IP address, a port, http).</summary>
+    public static Uri? ParsePinnedServer(string? text)
+    {
+        if (ParseServer(text, allowLocalHttp: false) is not { } uri || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort) return null;
+        var host = uri.IdnHost;  // ASCII: a look-alike in another script reads "xn--..."
+        return host.Equals(ProjectDomain, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + ProjectDomain, StringComparison.OrdinalIgnoreCase) ? uri : null;
+    }
+
+    /// <summary>A saved address that <see cref="ResolveServer"/> will not use (the launcher says so once and forgets it).</summary>
+    public static bool SavedServerRefused(string? fromUpdate) => !string.IsNullOrWhiteSpace(fromUpdate) && ParsePinnedServer(fromUpdate) == null;
+
+    /// <summary>BB_ONLINE_SERVER, the developer's switch, wins (https, or http on loopback for tests); then the address
+    /// the update check delivered, only inside the project's domain (<see cref="ParsePinnedServer"/>); then the built-in
+    /// default.</summary>
     public static (Uri Server, bool Test) ResolveServer(string? environment, string? fromUpdate)
     {
         if (ParseServer(environment, allowLocalHttp: true) is { } env) return (env, env.Scheme == Uri.UriSchemeHttp);
-        if (ParseServer(fromUpdate, allowLocalHttp: false) is { } update) return (update, false);
+        if (ParsePinnedServer(fromUpdate) is { } update) return (update, false);
         return (new Uri(DefaultServer), false);
     }
 
@@ -130,6 +147,8 @@ public sealed class OnlineService : IAsyncDisposable
     public event Action<IdentityLoad>? IdentityLoaded;
     /// <summary>The Worker does not answer protocol version 1: online features need a launcher update.</summary>
     public event Action? Unsupported;
+    /// <summary>This PC's clock is more than two days from the server's: signed calls fail until it is set right.</summary>
+    public event Action? ClockRefused;
     /// <summary>The presence socket is ready / ended.</summary>
     public event Action? Connected, Disconnected;
     public event Action<ServerFrame>? PresenceFrame;
@@ -142,6 +161,7 @@ public sealed class OnlineService : IAsyncDisposable
     private readonly SemaphoreSlim _sessionLock = new(1, 1);
     private readonly Dictionary<string, MailboxKeys> _keys = new(StringComparer.Ordinal);
     private Task? _loop;
+    private Task? _registering;  // the start-up registration, which may outlast start-up
     private volatile GameView? _view;
     private PartyRun? _run;
     private MailboxHost? _host;
@@ -205,13 +225,18 @@ public sealed class OnlineService : IAsyncDisposable
             Identity = await Task.Run(() => OnlineIdentity.LoadOrCreate(Options.IdentityPrimary, Options.IdentityBackup)).ConfigureAwait(false);
             IdentityLoaded?.Invoke(Identity.How);
             Client = new OnlineClient(Options.Server, Identity) { DevAddress = Options.TestClientAddress };
+            Client.ClockRefused += () => ClockRefused?.Invoke();
             _pins = new HostPins(Path.Combine(Options.ConfigDir, "online-pins.json"));
             if (await Client.SupportsAsync(_stop.Token).ConfigureAwait(false) == false)
             {
                 Unsupported?.Invoke();
                 return;
             }
-            await EnsureRegisteredAsync().ConfigureAwait(false);
+            // A new identity's registration is quick, but the server asks for more work on a busy day (PROTOCOL.md 1.13):
+            // past a few seconds it goes on in the background and the game watch starts without it.
+            _registering = EnsureRegisteredAsync();
+            await Task.WhenAny(_registering, Task.Delay(RegisterWait, _stop.Token)).ConfigureAwait(false);
+            _stop.Token.ThrowIfCancellationRequested();
             if (MoveActions != null) Moves = new Move.PartyMoves(this, MoveActions);
             var faults = 0;
             while (!_stop.IsCancellationRequested)
@@ -236,6 +261,9 @@ public sealed class OnlineService : IAsyncDisposable
     }
 
     // ---------------------------------------------------------------- registration
+
+    /// <summary>How long start-up waits for the registration before going on without it.</summary>
+    public static TimeSpan RegisterWait { get; set; } = TimeSpan.FromSeconds(10);
 
     private string RegisteredFile => Path.Combine(Options.ConfigDir, "online-registered.txt");
 
@@ -441,6 +469,7 @@ public sealed class OnlineService : IAsyncDisposable
             catch (Exception e) { OnlineFaults.Note("online service end: " + what, e); }
         }
         await Step("loop", async () => { if (_loop != null) await _loop.ConfigureAwait(false); }).ConfigureAwait(false);
+        await Step("registration", async () => { if (_registering != null) await _registering.ConfigureAwait(false); }).ConfigureAwait(false);
         await Step("run", EndRunAsync).ConfigureAwait(false);
         await Step("moves", async () => { if (Moves != null) await Moves.DisposeAsync().ConfigureAwait(false); }).ConfigureAwait(false);
         await Step("presence", async () => { if (_presence != null) await _presence.DisposeAsync().ConfigureAwait(false); }).ConfigureAwait(false);
