@@ -2,6 +2,7 @@
 // The party runtime (party_runtime.h): wires PartyLink (A4) to the host service / transport (A3)
 // and the network library (A1/A2) inside the game process.
 #include "party_runtime.h"
+#include "online_signals.h"
 #include "party_async_io.h"
 #include "party_chalice.h"
 #include "party_gestures.h"
@@ -1093,6 +1094,7 @@ void on_state(LinkState s, const std::string& detail) {
             plog("back in the party after %.1f s%s", std::chrono::duration<double>(Clock::now() - lost_at).count(),
                  resumed ? " (session resumed)" : " (the host restarted: a new session)");
             if (!resumed) {
+                party::online::signals::NoteHostRestart();  // F2 row 11: a host restart is not a network drop
                 if (bbnet::party::RemoteGuest* rg = bbnet::party::remote_guest()) rg->reset_event_cursor();
                 // It no longer knows our NP context or relay registration either.
                 bbnet::session::host_session_reset();

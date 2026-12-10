@@ -447,7 +447,7 @@
     ]
   },
   "nogametraffic": {
-    "about": "Online features, F2 row 9: the party link comes up over TCP but every UDP datagram is dropped on both games (BB_NET_SIM udp=0), so none of the game's data gets through and the join never reaches the host's world. The guest (started as the launcher starts a join with online features: BB_ONLINE_HELP=1) is asked in game about the Nightwatch VPN after 30 s of sending without an answer; the test aid answers YES and the answer goes to party_requests.json (kind no_traffic), which the launcher reads as the title's unreachable YES (SeamlessTests --move-e2e covers that half).",
+    "about": "Online features, F2 row 9: the party link comes up over TCP but every UDP datagram is dropped on both games (BB_NET_SIM udp=0), so none of the game's data gets through and the join never reaches the host's world. The guest (started as the launcher starts a join with online features: BB_ONLINE_HELP=1) is asked in game about the Nightwatch VPN after 30 s of sending without an answer while the host's UDP port answers no probe either; the test aid answers YES and the answer goes to party_requests.json (kind no_traffic), which the launcher reads as the title's unreachable YES (SeamlessTests --move-e2e covers that half).",
     "seconds": 300,
     "no_join": true,
     "host": "",
@@ -469,11 +469,11 @@
       ],
       [
         "guest",
-        "Online: row 9: the party link is up but no game data came back"
+        "Online: row 9: the party link is up but no game data came back .* and the host's UDP port answered no probe"
       ],
       [
         "guest",
-        "Online: no_traffic [0-9a-f]{16}: question open"
+        "Online: no_traffic [0-9a-f]{16}: question open \\(NO first\\)"
       ],
       [
         "guest",
@@ -482,10 +482,14 @@
     ]
   },
   "dropping": {
-    "about": "Online features, F2 row 11: the guest joins, then its network goes silent for 12 s every 45 s (BB_NET_SIM outage on the guest only: its received link bytes held, its UDP dropped), so its link drops and comes back again and again. After the third lost link within 10 minutes of a working session the guest (BB_ONLINE_HELP=1) is asked \"The connection keeps dropping. Move to the Nightwatch VPN?\"; the test aid answers YES and the answer goes to party_requests.json (kind drops).",
+    "about": "Online features, F2 row 11: the guest joins, then its network goes silent for 12 s every 45 s (BB_NET_SIM outage on the guest only: its received link bytes held, its UDP dropped), so its link drops and comes back again and again. After the third lost link within 10 minutes of a working session the guest (BB_ONLINE_HELP=1) is asked \"The connection keeps dropping. Move to the Nightwatch VPN?\"; the test aid answers YES and the answer goes to party_requests.json (kind drops). The guest's question has NO first (the test aid presses Right, then Cross for YES). The host (BB_ONLINE_TEST_ASK=move_host) asks itself the host's move question as the launcher would: it parks as a banner (no dialog mid-play), the test aid opens it from the menu, NO first, and answers YES (friends-review S2).",
     "seconds": 420,
     "host": "",
     "guest": "",
+    "host_env": {
+      "BB_ONLINE_TEST_ASK": "move_host",
+      "BB_ONLINE_ASK_TEST": "yes"
+    },
     "guest_env": {
       "BB_NET_SIM": "outage=12000,every=45000",
       "BB_ONLINE_HELP": "1",
@@ -497,7 +501,24 @@
     "expect": [
       [
         "host",
-        "cooperators 0 -> 1"
+        "cooperators 0 -> 1",
+        "anywhere"
+      ],
+      [
+        "host",
+        "Online: move_host 00000000000000aa: parked \\(banner"
+      ],
+      [
+        "host",
+        "Online: ask move_host 00000000000000aa opened by the player"
+      ],
+      [
+        "host",
+        "Online: move_host 00000000000000aa: question open \\(NO first\\)"
+      ],
+      [
+        "host",
+        "Online: move_host 00000000000000aa: yes"
       ],
       [
         "guest",
@@ -505,7 +526,7 @@
       ],
       [
         "guest",
-        "Online: drops [0-9a-f]{16}: question open"
+        "Online: drops [0-9a-f]{16}: question open \\(NO first\\)"
       ],
       [
         "guest",

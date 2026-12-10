@@ -770,10 +770,10 @@ public sealed partial class PlayPage : LauncherPage
         var (failedHere, kind) = await Task.Run(async () =>
         {
             var (_, record) = NetworkMemory.Current();
-            if (HostCheck.Cached(record, DateTime.UtcNow) is { } cached) return (record?.FailedJoin == true, cached);
+            if (HostCheck.Cached(record, DateTime.UtcNow) is { } cached) return (record?.FailedNow(DateTime.UtcNow) == true, cached);
             var nat = await NatCheck.RunAsync(port, stun, tryPartyPort: !running);
             if (nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, null);
-            return (record?.FailedJoin == true, nat.Kind);
+            return (record?.FailedNow(DateTime.UtcNow) == true, nat.Kind);
         });
         if (HostCheck.Question(kind, failedHere, ConnectionCheck.LocalProblem(_problems)) is not { } question) return true;
         var pick = Prompt.Choose(question.Title, question.Text, question.No, question.Yes);
@@ -842,7 +842,7 @@ public sealed partial class PlayPage : LauncherPage
                 var outside = NatCheck.ClassifyOutside(upnp.ExternalIp, nat.Public?.Address.ToString() ?? "");
                 if (nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, upnp.State);
                 var (known, record) = NetworkMemory.Current();
-                return HostCheck.Lines(nat, upnp, outside, known, record?.FailedJoin == true);
+                return HostCheck.Lines(nat, upnp, outside, known, record?.FailedNow(DateTime.UtcNow) == true);
             });
             Prompt.Tell(L.T("Check my connection"), string.Join("\n", lines));
         }

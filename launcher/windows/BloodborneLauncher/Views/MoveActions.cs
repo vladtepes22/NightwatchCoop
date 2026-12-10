@@ -109,4 +109,10 @@ internal sealed class MoveActions : IMoveActions
     public void NoteFailedHost(byte[] hostKeyId) => NetworkMemory.NoteFailedHost(hostKeyId);
 
     public void MarkNetworkFailed() => NetworkMemory.MarkFailedHere();
+
+    public void ClearNetworkMark()
+    {
+        if (NetworkMemory.ClearFailedHere())
+            Dispatcher.BeginInvoke(() => Ws.Log(L.T("A direct connection worked on this network: the Nightwatch VPN is no longer suggested here."), LogLevel.Good));
+    }
 }

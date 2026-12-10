@@ -13,8 +13,17 @@ Phase PhaseOf(const std::string& state) {
     return Phase::Other;
 }
 
-bool TrafficWatch::Feed(double now, Phase phase, std::uint64_t tx, std::int64_t rx_age_ms) {
+bool TrafficWatch::WantProbe(double now) {
+    if (fired_ || done_ || phase_ != Phase::Up || now - probed_at_ < kProbeEveryS) return false;
+    probed_at_ = now;
+    return true;
+}
+
+bool TrafficWatch::Feed(double now, Phase phase, std::uint64_t tx, std::int64_t rx_age_ms, std::int64_t host_age_ms) {
+    phase_ = phase;
     if (fired_ || done_) return false;
+    // Anything from the host's UDP port (the probe's answer) answers as well as the game's own data.
+    if (host_age_ms >= 0 && (rx_age_ms < 0 || host_age_ms < rx_age_ms)) rx_age_ms = host_age_ms;
     if (phase == Phase::Joined) {
         done_ = true;
         return false;
@@ -47,12 +56,12 @@ bool TrafficWatch::Feed(double now, Phase phase, std::uint64_t tx, std::int64_t 
     return false;
 }
 
-std::string PeerWatch::Feed(double now, bool self_in_world, const std::vector<PeerSample>& peers) {
+std::string PeerWatch::Feed(double now, bool self_in_world, const std::vector<PeerSample>& peers, bool own_path_ok) {
     if (fired_) return {};
     std::map<std::string, double> next;
     std::string found;
     for (const PeerSample& p : peers) {
-        if (!self_in_world || !p.in_world || p.name.empty()) continue;
+        if (!self_in_world || !own_path_ok || !p.in_world || !p.same_area || p.name.empty()) continue;
         const auto it = together_since_.find(p.name);
         const double since = it != together_since_.end() ? it->second : now;
         next[p.name] = since;
@@ -65,14 +74,38 @@ std::string PeerWatch::Feed(double now, bool self_in_world, const std::vector<Pe
     return found;
 }
 
-bool DropWatch::Feed(double now, Phase phase) {
+void DropWatch::Confirm(double now) {
+    pending_ = false;
+    times_.push_back(pending_at_);
+    while (!times_.empty() && now - times_.front() > window_s_) times_.pop_front();
+}
+
+bool DropWatch::Feed(double now, Phase phase, std::uint32_t host_sessions) {
     if (fired_) return false;
     if (phase == Phase::Joined) worked_ = true;
+    const bool up = phase == Phase::Up || phase == Phase::Joined;
     const bool drop = worked_ && (prev_ == Phase::Up || prev_ == Phase::Joined) && phase == Phase::Down;
     prev_ = phase;
     while (!times_.empty() && now - times_.front() > window_s_) times_.pop_front();
-    if (!drop) return false;
-    times_.push_back(now);
+    // The reconnect of the drop waiting for its confirmation found a fresh host session: the host restarted.
+    if (pending_ && host_sessions != pending_sessions_) {
+        pending_ = false;
+        ++restarts_;
+    }
+    if (drop) {
+        // A drop before the last one was confirmed: that one came back on the same session (it would have been
+        // discarded above otherwise), only not for long.
+        if (pending_) Confirm(now);
+        pending_ = true;
+        pending_at_ = now;
+        pending_sessions_ = host_sessions;
+        up_since_ = -1;
+    } else if (pending_ && up) {
+        if (up_since_ < 0) up_since_ = now;
+        if (now - up_since_ >= kDropConfirmS) Confirm(now);
+    } else if (!up) {
+        up_since_ = -1;
+    }
     if (static_cast<int>(times_.size()) < drops_) return false;
     fired_ = true;
     return true;

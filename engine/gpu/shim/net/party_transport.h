@@ -140,11 +140,14 @@ public:
     // (the host cannot be reached); false again when the link is up.
     bool link_wait_expired() const;
     // While on, a request that comes after the wait ran out (the title's OK = log in again) is counted and waits up to
-    // 5 minutes for the link instead of failing (online features: the player said yes to the move).
+    // 5 minutes for the link instead of failing (online features: the player said yes to the move). Turning it off
+    // releases a request that waits (the launcher cannot move the party: it fails at once, the dialog comes back).
     void set_retry_holds(bool on);
     std::uint32_t retries_after_wait() const;
     // The host's address and party UDP port as this guest reaches them (PartyLink's peer).
     void set_host_endpoint(std::uint32_t addr_nbo, std::uint16_t port, bool loopback);
+    // Online features (F2 row 9's probe): that endpoint; false before it is known.
+    bool host_endpoint(std::uint32_t* addr_nbo, std::uint16_t* port) const;
     // The host's online id: its signaling_resolve answer gets the same address fix-up.
     void set_host_online_id(const std::string& id);
     // F2 (0.7.1): another member reached at an endpoint other than its room records say: the member

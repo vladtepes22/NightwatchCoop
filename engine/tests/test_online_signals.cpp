@@ -107,6 +107,48 @@ static void Traffic() {
         TrafficWatch w(30, 20);
         for (double t = 0; t <= 100; t += 0.5) CHECK(!w.Feed(t, t < 50 ? Phase::Down : Phase::Other, 1000 + t, -1));
     }
+    {  // the host's game is silent (a load, the NG+ credits) but its UDP port answers the probe: no signal
+        TrafficWatch w(30, 3);
+        std::uint64_t tx = 0;
+        int probes = 0;
+        double answered = -1;
+        for (double t = 0; t <= 200; t += 0.5) {
+            tx += 1;
+            const std::int64_t host = answered < 0 ? -1 : static_cast<std::int64_t>((t - answered) * 1000);
+            CHECK(!w.Feed(t, Phase::Up, tx, -1, host));
+            if (w.WantProbe(t)) {
+                ++probes;
+                answered = t;  // answered at once
+            }
+        }
+        CHECK(probes >= 95 && probes <= 101);  // every 2 s while up
+    }
+    {  // UDP blocked both ways: the probes go unanswered as well: the signal
+        TrafficWatch w(30, 3);
+        std::uint64_t tx = 0;
+        bool fired = false;
+        for (double t = 0; t <= 60 && !fired; t += 0.5) {
+            fired = w.Feed(t, Phase::Up, tx += 1, -1, -1);
+            if (!fired) w.WantProbe(t);
+        }
+        CHECK(fired && !w.WantProbe(100));  // no probes once fired
+    }
+    {  // no probes on the title, after the host's world or before the link
+        TrafficWatch w(30, 3);
+        w.Feed(0, Phase::Down, 0, -1);
+        CHECK(!w.WantProbe(0));
+        w.Feed(1, Phase::Up, 0, -1);
+        CHECK(w.WantProbe(1) && !w.WantProbe(2) && w.WantProbe(3));
+        w.Feed(4, Phase::Joined, 1, 10);
+        CHECK(!w.WantProbe(10));
+    }
+    {  // an old answer (before our first datagram) does not count
+        TrafficWatch w(30, 3);
+        std::uint64_t tx = 0;
+        bool fired = false;
+        for (double t = 0; t <= 50; t += 0.5) fired = w.Feed(t, Phase::Up, t >= 5 ? ++tx : tx, -1, static_cast<std::int64_t>((t + 100) * 1000)) || fired;
+        CHECK(fired);
+    }
 }
 
 // Row 10: a peer in the host's world with us, silent for 30 s on every path.
@@ -147,6 +189,26 @@ static void Peers() {
             CHECK(w.Feed(t, false, {{"Eve", true, -1}}).empty());
         }
     }
+    {  // another area (split travel), or a load between areas: silence is expected; the clock restarts
+        PeerWatch w(30);
+        for (double t = 0; t <= 100; t += 0.5) CHECK(w.Feed(t, true, {{"Gil", true, -1, false}}).empty());
+        for (double t = 100.5; t <= 125; t += 0.5) CHECK(w.Feed(t, true, {{"Gil", true, -1, true}}).empty());
+        CHECK(w.Feed(126, true, {{"Gil", true, -1, false}}).empty());
+        for (double t = 126.5; t <= 150; t += 0.5) CHECK(w.Feed(t, true, {{"Gil", true, -1, true}}).empty());
+        CHECK(w.Feed(157, true, {{"Gil", true, -1, true}}) == "Gil");
+    }
+    {  // this guest does not hear the host either: its own path is the trouble (rows 9 / 11), not the peer
+        PeerWatch v(30);
+        std::string got;
+        double at = 0;
+        for (double t = 0; t <= 100 && got.empty(); t += 0.5) {
+            got = v.Feed(t, true, {{"Ivy", true, -1}}, !(t >= 20 && t < 25));
+            at = t;
+        }
+        CHECK(got == "Ivy" && at >= 55 && at <= 55.5);  // 30 s from the moment its own path worked again
+        PeerWatch u(30);
+        for (double t = 0; t <= 100; t += 0.5) CHECK(u.Feed(t, true, {{"Jo", true, -1}}, false).empty());
+    }
     {  // leaving the world in between restarts the clock
         PeerWatch w(30);
         for (double t = 0; t <= 25; t += 0.5) CHECK(w.Feed(t, true, {{"Fay", true, -1}}).empty());
@@ -157,7 +219,8 @@ static void Peers() {
     }
 }
 
-// Row 11: 3 lost links within 10 minutes after a working session.
+// Row 11: 3 lost links within 10 minutes after a working session, each confirmed by a reconnect to the same host
+// session (up for kDropConfirmS); a reconnect that found a fresh host session (the host restarted) is no drop.
 static void Drops() {
     {
         DropWatch w(3, 600);
@@ -173,15 +236,22 @@ static void Drops() {
         CHECK(!step(Phase::Joined, 30));
         CHECK(!step(Phase::Down, 60));  // 1
         CHECK(!step(Phase::Down, 1));   // still down: the same drop
+        CHECK(w.Recent() == 0);         // not confirmed while down
         CHECK(!step(Phase::Up, 3));
-        CHECK(!step(Phase::Joined, 5));
+        CHECK(!step(Phase::Joined, 5));  // up 5 s on the same session: confirmed
+        CHECK(w.Recent() == 1);
         CHECK(!step(Phase::Down, 120));  // 2
+        CHECK(!step(Phase::Joined, 5));  // the first sample up
+        CHECK(w.Recent() == 1);
+        CHECK(!step(Phase::Joined, 3));  // up 3 s: confirmed
         CHECK(w.Recent() == 2);
-        CHECK(!step(Phase::Joined, 5));
-        CHECK(step(Phase::Down, 120));  // 3 within 10 minutes
+        CHECK(!step(Phase::Down, 120));  // 3 within 10 minutes: fires once its reconnect confirms it
+        CHECK(!step(Phase::Joined, 1));
+        CHECK(!step(Phase::Joined, 1));
+        CHECK(step(Phase::Joined, 2));
         CHECK(w.Fired());
-        CHECK(!step(Phase::Joined, 5));
         CHECK(!step(Phase::Down, 5));  // once
+        CHECK(!step(Phase::Joined, 5));
     }
     {  // spread out: the oldest leave the window
         DropWatch w(3, 600);
@@ -190,6 +260,8 @@ static void Drops() {
         for (int i = 0; i < 6; ++i) {
             t += 400;
             CHECK(!w.Feed(t, Phase::Down));
+            t += 5;
+            CHECK(!w.Feed(t, Phase::Joined));
             t += 5;
             CHECK(!w.Feed(t, Phase::Joined));
         }
@@ -204,11 +276,44 @@ static void Drops() {
         CHECK(!w.Feed(t += 1, Phase::Up));
         CHECK(!w.Feed(t += 1, Phase::Other));
         CHECK(!w.Feed(t += 1, Phase::Down));
+        CHECK(!w.Feed(t += 5, Phase::Up));
         CHECK(w.Recent() == 0);
-        CHECK(!w.Feed(t += 1, Phase::Up));
         CHECK(!w.Feed(t += 1, Phase::Down));  // 1: up -> down after a working session
         CHECK(!w.Feed(t += 1, Phase::Up));
-        CHECK(w.Feed(t += 1, Phase::Down));   // 2
+        CHECK(!w.Feed(t += 1, Phase::Down));  // 2 (1 came back for a moment on the same session: counted)
+        CHECK(w.Recent() == 1);
+        CHECK(!w.Feed(t += 1, Phase::Up));
+        CHECK(w.Feed(t += 3, Phase::Up));
+    }
+    {  // the host restarts (crash, exit-75 relaunch): its reconnects find a fresh session and are no drops
+        DropWatch w(3, 600);
+        double t = 0;
+        std::uint32_t sessions = 0;
+        CHECK(!w.Feed(t += 1, Phase::Joined, sessions));
+        for (int i = 0; i < 5; ++i) {
+            CHECK(!w.Feed(t += 30, Phase::Down, sessions));
+            CHECK(!w.Feed(t += 40, Phase::Down, sessions));  // the host's game relaunches
+            ++sessions;                                       // its WELCOME did not resume ours
+            CHECK(!w.Feed(t += 1, Phase::Up, sessions));
+            CHECK(!w.Feed(t += 10, Phase::Joined, sessions));
+        }
+        CHECK(!w.Fired() && w.Recent() == 0 && w.HostRestarts() == 5);
+        // the session count may change a moment after the link shows up again: still within the confirmation time
+        CHECK(!w.Feed(t += 30, Phase::Down, sessions));
+        CHECK(!w.Feed(t += 5, Phase::Up, sessions));
+        CHECK(!w.Feed(t += 1, Phase::Up, ++sessions));
+        CHECK(!w.Feed(t += 10, Phase::Joined, sessions));
+        CHECK(w.Recent() == 0 && w.HostRestarts() == 6);
+        // and real drops between restarts still count
+        for (int i = 0; i < 2; ++i) {
+            CHECK(!w.Feed(t += 30, Phase::Down, sessions));
+            CHECK(!w.Feed(t += 5, Phase::Up, sessions));
+            CHECK(!w.Feed(t += 5, Phase::Joined, sessions));
+        }
+        CHECK(w.Recent() == 2 && !w.Fired());
+        CHECK(!w.Feed(t += 30, Phase::Down, sessions));
+        CHECK(!w.Feed(t += 5, Phase::Joined, sessions));
+        CHECK(w.Feed(t += 5, Phase::Joined, sessions));
     }
     {  // the test aid
         int n = 0;

@@ -33,6 +33,7 @@ public sealed class MailboxHost : IAsyncDisposable
     private readonly Dictionary<string, byte[]> _relaySlots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, byte[]> _joinKeys = new(StringComparer.Ordinal);  // tag -> J, for host-signed messages (kind 4)
     private readonly object _membersLock = new();
+    private readonly Dictionary<string, long> _codeSeen = new(StringComparer.Ordinal);  // tag -> last guest code (under _membersLock)
     private readonly ConcurrentQueue<byte[]> _incoming = new();
     private readonly ConcurrentDictionary<BlobRefusal, int> _refused = new();
     private readonly CancellationTokenSource _stop = new();
@@ -62,6 +63,14 @@ public sealed class MailboxHost : IAsyncDisposable
         lock (_membersLock)
             return _planner.MemberTags(_client.NowMs).Where(_joinKeys.ContainsKey)
                 .Select(t => (B64u.Decode(t, 16)!, _joinKeys[t])).ToList();
+    }
+
+    /// <summary>A sender this host's game was handed a guest code from (or heard as a member) within <paramref name="windowMs"/>:
+    /// a guest the game knows lately. Move requests are taken only from these (friends-review S2).</summary>
+    internal bool SeenRecently(byte[] tag, long nowMs, long windowMs)
+    {
+        lock (_membersLock)
+            return _codeSeen.TryGetValue(B64u.Encode(tag), out var at) && nowMs - at <= windowMs && at - nowMs <= 120_000;
     }
 
     /// <summary>Puts a blob for one tag (a host-signed party message) in the mailbox, replacing <paramref name="slot"/>'s last one.</summary>
@@ -207,6 +216,8 @@ public sealed class MailboxHost : IAsyncDisposable
             var tagKey = B64u.Encode(message.Tag);
             if (_joinKeys.Count >= 64 && !_joinKeys.ContainsKey(tagKey)) _joinKeys.Remove(_joinKeys.Keys.First());
             _joinKeys[tagKey] = message.JoinPub;
+            if (_codeSeen.Count >= 64 && !_codeSeen.ContainsKey(tagKey)) _codeSeen.Remove(_codeSeen.MinBy(e => e.Value).Key);
+            _codeSeen[tagKey] = nowMs;
         }
         if (message.Member) return;  // already in: only a relay candidate
         foreach (var code in message.All) _intake.Offer(code, nowMs);

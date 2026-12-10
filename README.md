@@ -165,7 +165,7 @@ With **Online features** on (Play > Advanced networking; on by default):
 
 - **Friends:** the people button at the top right opens your friends list. Share **My friend code**
   (`NWF-...`), add a friend by theirs, and see who is online or hosting. **Join** a hosting friend in one
-  click, or **Invite** friends while you host (also in game: System > Party: invite friends). Choose
+  click, or **Invite** friends while you host (also in game: System > Party Settings > Party: friends, requests). Choose
   **Appear offline** to hide. Removing or blocking someone gives your party a new code.
 - **Public lobby:** hosting parties appear in the Join page's public list. A passworded party asks for the
   password before you get its code.

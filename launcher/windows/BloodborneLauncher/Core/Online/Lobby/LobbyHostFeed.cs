@@ -67,7 +67,7 @@ public static class LobbyHostFeed
         var (_, record) = NetworkMemory.Current();
         NatKind? kind = record != null && Enum.TryParse<NatKind>(record.Kind, out var k) ? k : null;
         var route = LobbyHostRules.RouteFor(s.Str("party_mode") == "host", ws.Game.Running, onlineOn: true, ini.Get("party_discovery", "1") == "1",
-            nightwatchType, tunnel != null, ownVpnOrLan, kind, record?.FailedJoin == true);
+            nightwatchType, tunnel != null, ownVpnOrLan, kind, record?.FailedNow(DateTime.UtcNow) == true);
         if (route is not { } r) return null;
         var password = s.PartyPassword;
         if (!LobbyPayloads.ValidPassword(password)) return null;

@@ -1,5 +1,6 @@
 #include "seamless_launcher.h"
 #include "party/party_status.h"
+#include "party/online_ask.h"
 #include "net/json.h"
 #include <cassert>
 #include <filesystem>
@@ -44,16 +45,35 @@ int main() {
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     SeamlessLauncher::Poll();
     assert(quit_requests==1);
-    // online features: the "moved" notice is the party alert (not a question), answered at once in party_requests.json
+    // online features: "moved" is a question now (join now? friends-review), queued like the others; a move_host one
+    // parks (a banner, opened from the menu); online_host tells the title whether this join's host is live
     std::ofstream(root/"party_command.json") << "{\"action\":\"ask\",\"id\":\"0123abcd0123abcd\",\"kind\":\"moved\",\"who\":\"Ann\"}";
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     SeamlessLauncher::Poll();
-    assert(Snapshot().alert=="Ann moved the party to the Nightwatch VPN.\nJoining...");
     {
-        std::ifstream requests(root/"party_requests.json");
-        const std::string r{std::istreambuf_iterator<char>(requests),{}};
-        assert(r.find("\"id\":\"0123abcd0123abcd\",\"type\":\"answer\",\"kind\":\"moved\",\"answer\":\"yes\"")!=std::string::npos);
+        party::online::Ask a;
+        assert(party::online::PopAsk(&a) && a.kind==party::online::AskKind::Moved && a.who=="Ann");
     }
+    std::ofstream(root/"party_command.json") << "{\"action\":\"ask\",\"id\":\"0123abcd0123abce\",\"kind\":\"move_host\",\"who\":\"Bob\"}";
+    std::this_thread::sleep_for(std::chrono::milliseconds(550));
+    SeamlessLauncher::Poll();
+    {
+        party::online::Ask a;
+        std::string who;
+        assert(!party::online::PopAsk(&a) && party::online::ParkedRequest(&who) && who=="Bob");
+    }
+    assert(party::online::GetHostWord()==party::online::HostWord::Unknown);
+    _putenv("BB_ONLINE_JOIN_ID=0123456789abcdef");
+    auto host_word = [&](const char* id, const char* live) {
+        std::ofstream(root/"party_command.json") << "{\"action\":\"online_host\",\"id\":\"" << id << "\",\"live\":" << live << "}";
+        std::this_thread::sleep_for(std::chrono::milliseconds(550));
+        SeamlessLauncher::Poll();
+        return party::online::GetHostWord();
+    };
+    assert(host_word("ffffffffffffffff","true")==party::online::HostWord::Unknown);  // another join's id: ignored
+    assert(host_word("0123456789abcdef","true")==party::online::HostWord::Live);
+    assert(host_word("0123456789abcdef","false")==party::online::HostWord::Gone);
+    assert(host_word("0123456789abcdef","\"yes\"")==party::online::HostWord::Gone);  // not a bool: ignored
     status.close(); fs::remove_all(root);
-    puts("PASS: live roster serialization, member removal, graceful quit command and the moved notice");
+    puts("PASS: live roster serialization, member removal, graceful quit command, the moved question, the parked move request");
 }

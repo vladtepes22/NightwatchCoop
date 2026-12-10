@@ -86,16 +86,17 @@ public static class AskIds
 /// <summary>A failed guest (after its title "yes") or a member (after a verified move) following the host to the VPN.</summary>
 public enum FollowKind { Guest, Member }
 
-public enum FollowPhase { Asked, Closing, Vpn, Starting, Waiting, Alone, Notifying, Joined, Stayed, Failed }
+public enum FollowPhase { Asked, Closing, Vpn, Starting, Waiting, Alone, Offered, Joined, Stayed, Failed }
 
 /// <summary>
 /// One player following the party to the Nightwatch VPN (friends.md F steps 4 and 7, "Ends the steps leave open"; user, 10 Dec:
-/// the guest keeps asking until the host answers):
+/// the guest keeps asking until the host answers; friends-review T6: a guest asking from the world keeps playing):
 /// <list type="number">
-/// <item>Guest: the title's "yes" -> the join request is posted (one request id; re-posts are delivery retries, the host asks
-/// once per id), the host this join failed with is noted for the network mark, the game closes cleanly. Member: a verified
-/// move -> the question in game; yes -> "follow" to the host and the game closes; no (or closed) -> "stay" to the host, and
-/// it stays.</item>
+/// <item>Guest on the title: its "yes" -> the join request is posted (one request id; re-posts are delivery retries, the host
+/// asks once per id), the host this join failed with is noted for the network mark, the game closes cleanly. Guest in the
+/// world (F2 rows 9 / 11, <see cref="InWorld"/>): the request is posted the same way, but the game keeps playing (phase
+/// Alone) until the host says yes. Member: a verified move -> the question in game; yes -> "follow" to the host and the game
+/// closes; no (or closed) -> "stay" to the host, and it stays.</item>
 /// <item>Game closed -> the VPN (installed first when missing). Failed -> the final message (F2 row 13).</item>
 /// <item>VPN up -> the game starts again and waits on the title for its code file: <see cref="TitleWaitS"/> while the host
 /// has not answered (the request re-posted every <see cref="RepostMs"/>), <see cref="AcceptedWaitS"/> once it said yes.
@@ -103,8 +104,10 @@ public enum FollowPhase { Asked, Closing, Vpn, Starting, Waiting, Alone, Notifyi
 /// (<see cref="GameAlone"/>); the request goes on, re-posted every <see cref="AloneRepostMs"/>, for as long as that game
 /// runs.</item>
 /// <item>The host's code (verified, in the tunnel /22) -> the code file, whenever it comes. A game still waiting takes it.
-/// A game playing alone shows "&lt;host&gt; moved the party ... Joining..." (the party alert), closes cleanly a few seconds
-/// later and starts again into the join (the VPN checked again on the way).</item>
+/// A game playing alone is asked first (kind "moved", YES first: "&lt;host&gt; is moving the party ... Join now?"; also on
+/// the host's "move" before the code): YES -> the clean close and the restart into the join (the VPN checked again on the
+/// way), NO -> it keeps playing alone and the request ends; a question that could not open is asked again
+/// (<see cref="OfferAgainMs"/>, at most <see cref="MaxOffers"/> times).</item>
 /// <item>"stay" before the host said yes -> "&lt;host&gt; is staying on this connection"; "stay" after the yes = its move
 /// failed; no code within <see cref="CodeWaitMs"/> of the yes -> timed out. The game is never quit for it: a game waiting on
 /// the title is told to play alone (the code file's "alone" line), one playing alone keeps playing, and a game closed for
@@ -114,14 +117,15 @@ public enum FollowPhase { Asked, Closing, Vpn, Starting, Waiting, Alone, Notifyi
 /// </summary>
 public sealed class FollowFlow
 {
-    public const long CodeWaitMs = 600_000 + 30_000, RepostMs = 20_000, NoticeReadMs = 4_000, NoticeWaitMs = 10_000;
-    public const int TitleWaitS = 60, AcceptedWaitS = 600;
+    public const long CodeWaitMs = 600_000 + 30_000, RepostMs = 20_000, OfferAgainMs = 30_000;
+    public const int TitleWaitS = 60, AcceptedWaitS = 600, MaxOffers = 3;
     /// <summary>The request's re-post interval while the game plays alone (a setting for the end-to-end test).</summary>
     public static long AloneRepostMs { get; set; } = 30_000;
 
     private readonly bool _vpnInstalled;
     private readonly long _start;
-    private long _postedAt, _acceptedAt = -1, _yesAt = -1, _notifyAt, _shownAt = -1;
+    private long _postedAt, _acceptedAt = -1, _yesAt = -1, _offerAgainAt = -1;
+    private int _offers;
     private bool _gameUp, _movingTold, _stayed, _rejoined;
     private FollowPhase _endPhase = FollowPhase.Stayed;
     private string? _code;
@@ -133,8 +137,10 @@ public sealed class FollowFlow
     public string AskId { get; }
     /// <summary>The id the restarted game answers with when its code wait ends without a code (BB_PARTY_CODE_ALONE).</summary>
     public string WaitId { get; } = AskIds.New();
-    /// <summary>The id of the in-game notice "&lt;host&gt; moved the party" (kind "moved").</summary>
-    public string NoticeId { get; } = AskIds.New();
+    /// <summary>The id of the in-game question "&lt;host&gt; is moving the party ... Join now?" (kind "moved").</summary>
+    public string OfferId { get; } = AskIds.New();
+    /// <summary>A guest that asked from the world (rows 9 / 11): its game was never closed for the request.</summary>
+    public bool FromWorld { get; private set; }
     public FollowPhase Phase { get; private set; }
     public bool Done => Phase is FollowPhase.Joined or FollowPhase.Stayed or FollowPhase.Failed;
     public bool Accepted => _acceptedAt >= 0;
@@ -162,6 +168,16 @@ public sealed class FollowFlow
         return flow;
     }
 
+    /// <summary>A guest whose game asked from the world (F2 rows 9 / 11: "yes, ask"): the request goes out, the game keeps
+    /// playing until the host says yes (friends-review T6), then the player is asked to join.</summary>
+    public static FollowFlow InWorld(byte[] requestId, string host, bool vpnInstalled, long now, out List<MoveEffect> effects)
+    {
+        var flow = new FollowFlow(FollowKind.Guest, requestId, host, "", vpnInstalled, now, FollowPhase.Alone)
+            { _postedAt = now, _yesAt = now, Posts = 1, _gameUp = true, FromWorld = true };
+        effects = new List<MoveEffect> { new PostToHost(ToHostType.Join, requestId), new NoteFailedJoin(true) };
+        return flow;
+    }
+
     /// <summary>A member that got a verified "move" from its host.</summary>
     public static FollowFlow Member(byte[] moveId, string host, string askId, bool vpnInstalled, long now, out List<MoveEffect> effects)
     {
@@ -170,13 +186,29 @@ public sealed class FollowFlow
         return flow;
     }
 
-    /// <summary>The game's answer to this flow's question: the member's "yes" / "no" / "closed", or the moved notice shown.</summary>
+    /// <summary>The game's answer to this flow's question: the member's "yes" / "no" / "closed", or the guest's answer to
+    /// "join now?" (kind "moved").</summary>
     public List<MoveEffect> Answer(string answer, long now)
     {
-        if (Phase == FollowPhase.Notifying)
+        if (Phase == FollowPhase.Offered)
         {
-            if (_shownAt < 0) _shownAt = now;
-            return new();
+            switch (answer)
+            {
+                case "yes":
+                    Phase = FollowPhase.Closing;
+                    if (_code != null) _rejoined = true;  // the restart goes with the code in its file
+                    var fx = new List<MoveEffect> { new CloseGame() };
+                    if (_code != null) fx.Insert(0, new Notice(MoveNotice.CodeArrived, Host));
+                    return fx;
+                case "no":
+                    Phase = FollowPhase.Stayed;  // keeps playing alone; the request ends
+                    return new();
+                default:
+                    // the question could not open (a long cutscene, a menu) or went with a world change: asked again
+                    if (_offers >= MaxOffers) Phase = FollowPhase.Stayed;
+                    else _offerAgainAt = now + OfferAgainMs;
+                    return new();
+            }
         }
         if (Kind != FollowKind.Member || Phase != FollowPhase.Asked) return new();
         if (answer == "yes")
@@ -249,20 +281,16 @@ public sealed class FollowFlow
         return new();
     }
 
-    /// <summary>The game is gone and the launcher did not close it (the player quit): a request still waiting ends quietly.
-    /// During the moved notice the restart goes on (the player was told the game joins).</summary>
+    /// <summary>The game is gone and the launcher did not close it (the player quit): a request still waiting, or a "join
+    /// now?" not answered, ends quietly.</summary>
     public List<MoveEffect> GameGone(long now)
     {
         switch (Phase)
         {
-            case FollowPhase.Waiting or FollowPhase.Alone:
+            case FollowPhase.Waiting or FollowPhase.Alone or FollowPhase.Offered:
                 Phase = FollowPhase.Stayed;
                 _gameUp = false;
                 return new();
-            case FollowPhase.Notifying:
-                Phase = FollowPhase.Vpn;
-                _gameUp = false;
-                return new() { new ConnectVpn() };
             default:
                 return new();
         }
@@ -278,14 +306,18 @@ public sealed class FollowFlow
                 if (_acceptedAt < 0) _acceptedAt = now;
                 if (_movingTold) return new();
                 _movingTold = true;
-                return new() { new Notice(MoveNotice.Moving, Host) };
+                var moving = new List<MoveEffect> { new Notice(MoveNotice.Moving, Host) };
+                // playing alone: asked now (the game can close and connect the VPN while the host restarts)
+                return Phase == FollowPhase.Alone ? Offer(now, moving) : moving;
             case PartyMessageType.Code:
                 if (Phase == FollowPhase.Asked || _code == m.Code) return new();
                 _code = m.Code;
                 if (Kind == FollowKind.Guest && _acceptedAt < 0) _acceptedAt = now;  // a code is a yes too ("move" may have been lost)
-                var effects = new List<MoveEffect> { new WriteCodeFile(m.Code), new Notice(MoveNotice.CodeArrived, Host) };
+                var effects = new List<MoveEffect> { new WriteCodeFile(m.Code) };
+                if (Phase == FollowPhase.Alone) return Offer(now, effects);  // asked first; the notice with its yes
+                if (Phase == FollowPhase.Offered) return effects;           // asked already (on the "move")
+                effects.Add(new Notice(MoveNotice.CodeArrived, Host));
                 if (Phase == FollowPhase.Waiting) Phase = FollowPhase.Joined;
-                else if (Phase == FollowPhase.Alone) return Rejoin(now, effects);
                 return effects;
             case PartyMessageType.Stay:
                 if (_code != null) return new();
@@ -295,37 +327,45 @@ public sealed class FollowFlow
                     Phase = FollowPhase.Stayed;  // the host's move ended before this member answered
                     return new() { new CancelInGame(AskId), new Notice(MoveNotice.HostMoveFailed, Host) };
                 }
+                if (Phase == FollowPhase.Offered)
+                {
+                    Phase = FollowPhase.Stayed;  // asked to join a move that failed: the question goes, it keeps playing
+                    return new() { new CancelInGame(OfferId), new Notice(MoveNotice.HostMoveFailed, Host) };
+                }
                 return Stop(accepted ? MoveNotice.HostMoveFailed : MoveNotice.HostStaying);
             default:
                 return new();
         }
     }
 
-    /// <summary>The game plays alone and the code is here: the notice in game, then (<see cref="Tick"/>) the clean close and the
-    /// restart into the join.</summary>
-    private List<MoveEffect> Rejoin(long now, List<MoveEffect> effects)
+    /// <summary>The game plays alone and the host said yes (its "move" or its code): the player is asked in game whether to
+    /// join now (YES first: this guest asked for it). Its yes closes the game cleanly and restarts it into the join.</summary>
+    private List<MoveEffect> Offer(long now, List<MoveEffect> effects)
     {
-        _rejoined = true;
-        Phase = FollowPhase.Notifying;
-        _notifyAt = now;
-        _shownAt = -1;
-        effects.Insert(0, new AskInGame(NoticeId, "moved", Host));
+        Phase = FollowPhase.Offered;
+        _offers++;
+        _offerAgainAt = -1;
+        effects.Insert(0, new AskInGame(OfferId, "moved", Host, Install: !_vpnInstalled));
         return effects;
     }
+
+    /// <summary>The restarted game missed a code that came just after its last look and plays alone: the same question.</summary>
+    private List<MoveEffect> Rejoin(long now, List<MoveEffect> effects) => Offer(now, effects);
 
     public List<MoveEffect> Tick(long now)
     {
         if (Done || Phase == FollowPhase.Asked) return new();
-        if (Phase == FollowPhase.Notifying)
+        if (Phase == FollowPhase.Offered)
         {
-            if ((_shownAt >= 0 && now - _shownAt >= NoticeReadMs) || now - _notifyAt >= NoticeWaitMs)
+            if (_offerAgainAt >= 0 && now >= _offerAgainAt)
             {
-                Phase = FollowPhase.Closing;
-                return new() { new CloseGame() };
+                _offerAgainAt = -1;
+                _offers++;
+                return new() { new AskInGame(OfferId, "moved", Host, Install: !_vpnInstalled) };
             }
-            return new();
+            if (_code != null || _acceptedAt < 0 || now - _acceptedAt < CodeWaitMs) return new();
         }
-        if (_stayed) return new();
+        else if (_stayed) return new();
         if (Kind == FollowKind.Guest && _acceptedAt < 0)
         {
             if (now - _postedAt >= (Phase == FollowPhase.Alone ? AloneRepostMs : RepostMs))
@@ -338,7 +378,15 @@ public sealed class FollowFlow
         }
         // a guest counts from the host's yes (it may have played alone long before it), a member from its own yes
         var since = Kind == FollowKind.Guest ? _acceptedAt : _yesAt >= 0 ? _yesAt : _start;
-        if (_code == null && now - since >= CodeWaitMs) return Stop(MoveNotice.MoveTimedOut, failed: true);
+        if (_code == null && now - since >= CodeWaitMs)
+        {
+            if (Phase == FollowPhase.Offered)
+            {
+                Phase = FollowPhase.Failed;  // asked to join, the code never came: the question goes, it keeps playing
+                return new() { new CancelInGame(OfferId), new Notice(MoveNotice.MoveTimedOut, Host) };
+            }
+            return Stop(MoveNotice.MoveTimedOut, failed: true);
+        }
         return new();
     }
 
@@ -368,9 +416,13 @@ public sealed class FollowFlow
 public enum HostPhase { Idle, Asked, Members, Closing, Vpn, Starting, Hosting, Done, Failed }
 
 /// <summary>
-/// The host's side of a move (friends.md F steps 5-7): join requests are taken at most 5 a minute per party and bundled into
-/// one in-game question at most every 30 s; while it is open, new requests join it. NO (or the question closed, or 5 minutes
-/// unanswered) -> "stay" (Keep playing) to the bundled guests. YES -> the network is marked, each waiting guest hears "move",
+/// The host's side of a move (friends.md F steps 5-7): join requests are taken at most 5 a minute per party, only from a guest
+/// the host's game was handed a code of lately (the caller's <c>seen</c>; friends-review S2), and bundled into one in-game
+/// question at most every 30 s; while it is open, new requests join it. The question is not a dialog mid-fight: the game
+/// shows a banner and the host opens it from the System menu (engine ParkedAsk). NO -> "stay" (Keep playing) to the bundled
+/// guests, each of them muted for <see cref="MuteMs"/> and no new question for <see cref="QuietMs"/> (requests meanwhile wait
+/// in the bundle); the question closed, or 5 minutes unanswered -> "stay" without the mute. YES -> the network is marked
+/// (not while members are in over the Internet: it works here; friends-review T5), each waiting guest hears "move",
 /// each member gets a host-signed "move" (and is asked in its own game); when every member answered or after 15 s the game
 /// closes cleanly, the VPN connects (installed first when missing), the game hosts on the VPN route and loads the same save.
 /// Once the status shows hosting with a tunnel code, 3 s later the code goes (host-signed) to every waiting guest and every
@@ -383,6 +435,11 @@ public sealed class HostMoveFlow
     public const long AskEveryMs = 30_000, RequestWindowMs = 60_000, AskLifeMs = 5 * 60_000, MemberWaitMs = 15_000,
         CodeDelayMs = 3_000, RepostMs = 30_000, ServeMs = 10 * 60_000, FollowReportMs = 3 * 60_000;
     public const int MaxRequestsPerWindow = 5;
+    /// <summary>After the host's NO: the guests it answered are not heard for this long, and no new question comes for
+    /// <see cref="QuietMs"/> (friends-review S2).</summary>
+    public static long MuteMs { get; set; } = 15 * 60_000;
+    /// <summary>The party's quiet after a NO (a setting for the end-to-end test).</summary>
+    public static long QuietMs { get; set; } = 10 * 60_000;
 
     private sealed record Requester(byte[] Ref, string Name, byte[] Tag, byte[] JoinPub);
     private sealed record Member(byte[] Tag, byte[] JoinPub);
@@ -396,8 +453,9 @@ public sealed class HostMoveFlow
     private readonly List<Requester> _bundle = new(), _moving = new();
     private readonly Dictionary<string, Member> _members = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (bool Follow, string Name)> _answers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _muted = new(StringComparer.Ordinal);
     private string _askId = "";
-    private long _lastAsk = long.MinValue / 2, _askedAt, _membersAt, _codeAt, _codePostedAt = long.MinValue / 2;
+    private long _lastAsk = long.MinValue / 2, _askedAt, _membersAt, _codeAt, _codePostedAt = long.MinValue / 2, _quietUntil = long.MinValue / 2;
     private bool _reported;
     private string? _code;
 
@@ -426,10 +484,17 @@ public sealed class HostMoveFlow
         return NameRules.Clean(NameRules.Clean(names[0], NameRules.MaxNameElements - suffix.Length, NameRules.Fallback) + suffix);
     }
 
-    /// <summary>A guest's join request. Over the rate (5 a minute) or a reference seen before: dropped.</summary>
-    public List<MoveEffect> Request(ToHostMessage m, long now)
+    /// <summary>A guest's join request (or a member's report of another it can't reach, type Lost: Name = that member).
+    /// Dropped: a guest the host's game was not handed a code of lately (<paramref name="seen"/> false), a muted guest, over
+    /// the rate (5 a minute) or a reference seen before.</summary>
+    public List<MoveEffect> Request(ToHostMessage m, long now, bool seen = true)
     {
-        if (m.Type != ToHostType.Join || Ended || _seenRefs.Contains(m.RefKey)) return new();
+        if (m.Type is not (ToHostType.Join or ToHostType.Lost) || Ended || !seen || _seenRefs.Contains(m.RefKey)) return new();
+        if (_muted.TryGetValue(m.TagKey, out var until))
+        {
+            if (now < until) return new();
+            _muted.Remove(m.TagKey);
+        }
         while (_window.Count > 0 && _window.Peek() <= now - RequestWindowMs) _window.Dequeue();
         if (_window.Count >= MaxRequestsPerWindow) return new();
         _window.Enqueue(now);
@@ -439,7 +504,7 @@ public sealed class HostMoveFlow
         {
             case HostPhase.Idle:
                 _bundle.Add(requester);
-                return now - _lastAsk >= AskEveryMs ? Ask(now) : new();
+                return CanAsk(now) ? Ask(now) : new();
             case HostPhase.Asked:
                 _bundle.Add(requester);
                 return new();
@@ -451,6 +516,11 @@ public sealed class HostMoveFlow
         }
     }
 
+    /// <summary>A muted guest (after the host's NO), for the tests and the log.</summary>
+    public bool Muted(byte[] tag, long now) => _muted.TryGetValue(B64u.Encode(tag), out var until) && now < until;
+
+    private bool CanAsk(long now) => now - _lastAsk >= AskEveryMs && now >= _quietUntil;
+
     private List<MoveEffect> Ask(long now)
     {
         _askId = _newAskId();
@@ -459,15 +529,19 @@ public sealed class HostMoveFlow
         return new() { new AskInGame(_askId, "move_host", WhoText(_bundle.Select(r => r.Name).ToList()), Install: !_vpnInstalled) };
     }
 
-    /// <summary>The host's answer in game. <paramref name="members"/>: the party's members now (tag, J), asked on YES.</summary>
-    public List<MoveEffect> Answer(string askId, string answer, IEnumerable<(byte[] Tag, byte[] JoinPub)> members, long now)
+    /// <summary>The host's answer in game. <paramref name="members"/>: the party's members now (tag, J), asked on YES.
+    /// <paramref name="internetMembersIn"/>: members play in the host's world over the Internet right now (the network works
+    /// for direct joins: not marked).</summary>
+    public List<MoveEffect> Answer(string askId, string answer, IEnumerable<(byte[] Tag, byte[] JoinPub)> members, long now,
+        bool internetMembersIn = false)
     {
         if (Phase != HostPhase.Asked || askId != _askId) return new();
-        if (answer != "yes") return Decline();
+        if (answer != "yes") return Decline(now, mute: answer == "no");
         Phase = HostPhase.Members;
         _membersAt = now;
         MoveId = _newMoveId();
-        var effects = new List<MoveEffect> { new NoteFailedJoin(false) };
+        var effects = new List<MoveEffect>();
+        if (!internetMembersIn) effects.Add(new NoteFailedJoin(false));
         foreach (var r in _bundle)
         {
             _moving.Add(r);
@@ -491,9 +565,16 @@ public sealed class HostMoveFlow
         return effects;
     }
 
-    private List<MoveEffect> Decline()
+    private List<MoveEffect> Decline(long now, bool mute)
     {
         var effects = _bundle.Select(r => (MoveEffect)new SendParty(r.Tag, r.JoinPub, new PartyMessage(PartyMessageType.Stay, r.Ref))).ToList();
+        if (mute)
+        {
+            foreach (var r in _bundle) _muted[B64u.Encode(r.Tag)] = now + MuteMs;
+            _quietUntil = now + QuietMs;
+            if (_muted.Count > 256)
+                foreach (var old in _muted.Where(e => e.Value <= now).Select(e => e.Key).ToList()) _muted.Remove(old);
+        }
         _bundle.Clear();
         Phase = HostPhase.Idle;
         return effects;
@@ -502,7 +583,7 @@ public sealed class HostMoveFlow
     /// <summary>A member's answer to the move (kind 10 follow / stay). Only members asked, only for this move.</summary>
     public List<MoveEffect> MemberAnswer(ToHostMessage m, long now)
     {
-        if (m.Type == ToHostType.Join || !Moving || !m.Ref.AsSpan().SequenceEqual(MoveId) || !_members.TryGetValue(m.TagKey, out var member) ||
+        if (m.Type is ToHostType.Join or ToHostType.Lost || !Moving || !m.Ref.AsSpan().SequenceEqual(MoveId) || !_members.TryGetValue(m.TagKey, out var member) ||
             _answers.ContainsKey(m.TagKey))
             return new();
         var follow = m.Type == ToHostType.Follow;
@@ -564,11 +645,11 @@ public sealed class HostMoveFlow
     {
         switch (Phase)
         {
-            case HostPhase.Idle when _bundle.Count > 0 && now - _lastAsk >= AskEveryMs:
+            case HostPhase.Idle when _bundle.Count > 0 && CanAsk(now):
                 return Ask(now);
             case HostPhase.Asked when now - _askedAt >= AskLifeMs:
                 var effects = new List<MoveEffect> { new CancelInGame(_askId) };
-                effects.AddRange(Decline());
+                effects.AddRange(Decline(now, mute: false));
                 return effects;
             case HostPhase.Members when now - _membersAt >= MemberWaitMs:
                 Phase = HostPhase.Closing;
@@ -694,6 +775,11 @@ public static class JoinFailure
     /// row 7: "&lt;host&gt; isn't hosting right now".</summary>
     public static bool CanMove(long? helloT, long nowMs) => helloT is { } t && nowMs - t <= HelloLifeMs && t - nowMs <= 120_000;
 
+    /// <summary>friends-review T1: what the launcher tells the guest's title (party_command.json "online_host") about this
+    /// join's host: live while its hello is live and the session has not seen another host, so the title's login dialog
+    /// may offer the Nightwatch VPN; otherwise it says the host isn't hosting.</summary>
+    public static bool HostLive(long? helloT, bool hostMismatch, long nowMs) => !hostMismatch && CanMove(helloT, nowMs);
+
     /// <summary>Row 7, before any question: the game has been connecting for 35 s and no hello was ever seen.</summary>
     public static bool NotHosting(long? joiningSinceMs, bool helloSeen, long nowMs) =>
         !helloSeen && joiningSinceMs is { } since && nowMs - since >= NoHelloAfterMs;
@@ -733,8 +819,9 @@ public static class GameSignals
 }
 
 /// <summary>The extra variables of a game start for the online help (friends.md F, engine online_ask.cpp): a join with an
-/// Internet party code while the move can run (online features on, a launcher that can move) lets the title ask about the
-/// Nightwatch VPN after the login wait.</summary>
+/// Internet party code while the move can run (online features on, a launcher that can move) lets the title answer the
+/// login wait: the Nightwatch VPN question only once the launcher has told the game the host is live (party_command.json
+/// "online_host", PartyMoves; friends-review T1), "&lt;host&gt; isn't hosting right now" otherwise.</summary>
 public static class MoveEnv
 {
     /// <summary>The host's name for the next join's question (a friend's name; empty: the game says "the host").</summary>
@@ -790,6 +877,30 @@ public static class MoveEnv
 
     /// <summary>The code file's text (party_runtime.cpp guest_code reads "internet=" first).</summary>
     public static string CodeFileText(string code) => "internet=" + code + "\n";
+}
+
+/// <summary>
+/// The per-network "a join failed here without the VPN" mark (friends.md E / F, friends-review T5): it asks the VPN question at
+/// Host and keeps the host's lobby row off the Internet list. It lasts <see cref="Life"/> from the failure, and goes as soon as
+/// a direct join works on that network: a guest whose join with an Internet code reached the host's party, or a host over
+/// the Internet (its reach checked, so not a LAN / VPN host) with a member in its world. A host's YES to a move does not set
+/// it while members play in its world (<see cref="MembersIn"/>): the network works for them.
+/// </summary>
+public static class NetworkMark
+{
+    public static readonly TimeSpan Life = TimeSpan.FromDays(7);
+
+    public static bool Active(bool failedJoin, DateTime? failedAt, DateTime now) =>
+        failedJoin && failedAt is { } at && now - at <= Life && at - now <= TimeSpan.FromDays(1);
+
+    /// <summary>Members other than this player connected and in the host's world.</summary>
+    public static int MembersIn(SeamlessSession.Status? status) =>
+        status?.members?.Count(m => m is { connected: true, in_world: true, local: false }) ?? 0;
+
+    public static bool GuestDirectWorked(string? role, string? state, bool internetCode) => internetCode && PartyStates.InParty(role, state);
+
+    public static bool HostDirectWorked(SeamlessSession.Status? status) =>
+        status is { role: "host" } && PartyStates.Hosting(status.role, status.state) && status.reach is { Length: > 0 } && MembersIn(status) > 0;
 }
 
 /// <summary>The network mark from a guest's side (friends.md F: a guest marks its own network only when it failed with two or
