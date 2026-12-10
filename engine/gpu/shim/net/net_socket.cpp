@@ -25,6 +25,7 @@
 #include "party_route.h"
 #include "party_udp.h"
 #include "party_game_admit.h"
+#include "party_ipv6_pick.h"
 #include "party_vpnlobby.h"
 
 #if defined(_WIN32)
@@ -3125,9 +3126,7 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
         buf.resize(size);
         r = ::GetAdaptersAddresses(AF_INET6, flags, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &size);
     }
-    bool found = false;
-    ULONG best_valid = 0, best_pref = 0;
-    std::string best_name;
+    std::vector<ipv6pick::Candidate> cands;
     for (auto* a = r == NO_ERROR ? reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()) : nullptr; a; a = a->Next) {
         if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfType == IF_TYPE_TUNNEL)
             continue;
@@ -3142,27 +3141,40 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
         if (adapter_is_virtual(name)) continue;
         for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
             if (u->Address.lpSockaddr->sa_family != AF_INET6 || u->DadState != IpDadStatePreferred) continue;
-            udp::Ip6 ip;
-            std::memcpy(ip.b.data(), &reinterpret_cast<sockaddr_in6*>(u->Address.lpSockaddr)->sin6_addr, 16);
-            // Global unicast, not Teredo (2001::/32) or 6to4 (2002::/16): tunnels that rarely pass.
-            if (!udp::ip6_global(ip) || (ip.b[0] == 0x20 && ip.b[1] == 0x01 && ip.b[2] == 0 && ip.b[3] == 0) ||
-                (ip.b[0] == 0x20 && ip.b[1] == 0x02))
-                continue;
-            // Privacy first (F2 review L5): the shortest-lived preferred address, i.e. a temporary
-            // privacy address where Windows makes them, not the stable one (on some systems built
-            // from the adapter's MAC). The host's code then changes when that address rotates.
-            if (u->PreferredLifetime == 0) continue;
-            if (!found || u->PreferredLifetime < best_pref ||
-                (u->PreferredLifetime == best_pref && u->ValidLifetime < best_valid)) {
-                found = true;
-                *out = ip;
-                best_valid = u->ValidLifetime;
-                best_pref = u->PreferredLifetime;
-                best_name = name;
-            }
+            ipv6pick::Candidate c;
+            std::memcpy(c.ip.data(), &reinterpret_cast<sockaddr_in6*>(u->Address.lpSockaddr)->sin6_addr, 16);
+            c.adapter = name;
+            c.preferred_lifetime = u->PreferredLifetime;
+            c.valid_lifetime = u->ValidLifetime;
+            c.mac_based = u->SuffixOrigin == IpSuffixOriginLinkLayerAddress;
+            cands.push_back(std::move(c));
         }
     }
-    if (found && how) *how = "adapter " + best_name;
+    // The source address Windows would use towards the IPv6 Internet: connect a UDP socket (sends nothing) to a public
+    // address and read its local end. That is the address our [::]-bound party socket really sends from.
+    std::optional<std::array<std::uint8_t, 16>> os_source;
+    if (SOCKET s6 = ::socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP); s6 != INVALID_SOCKET) {
+        sockaddr_in6 to{};
+        to.sin6_family = AF_INET6;
+        to.sin6_port = htons(53);
+        static const std::uint8_t kPublic[16] = {0x20, 0x01, 0x48, 0x60, 0x48, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0x88, 0x88};
+        std::memcpy(&to.sin6_addr, kPublic, 16);
+        if (::connect(s6, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0) {
+            sockaddr_in6 me{};
+            int len = sizeof(me);
+            if (::getsockname(s6, reinterpret_cast<sockaddr*>(&me), &len) == 0 && me.sin6_family == AF_INET6) {
+                std::array<std::uint8_t, 16> b{};
+                std::memcpy(b.data(), &me.sin6_addr, 16);
+                os_source = b;
+            }
+        }
+        ::closesocket(s6);
+    }
+    const ipv6pick::Pick p = ipv6pick::pick(cands, os_source);
+    const bool found = p.chosen != nullptr;
+    if (found) std::memcpy(out->b.data(), p.chosen->ip.data(), 16);
+    if (found && how)
+        *how = "adapter " + p.chosen->adapter + (p.from_os ? " (the address Windows sends from)" : " (no IPv6 route; by lifetime)");
     if (!found && how) *how = "no global IPv6 address on an adapter";
     return found;
 #else
