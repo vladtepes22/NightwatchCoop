@@ -31,6 +31,8 @@ public sealed class MailboxHost : IAsyncDisposable
     private readonly RelayPlanner _planner = new();
     private readonly ReplayGuard _guard = new();
     private readonly Dictionary<string, byte[]> _relaySlots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, byte[]> _joinKeys = new(StringComparer.Ordinal);  // tag -> J, for host-signed messages (kind 4)
+    private readonly object _membersLock = new();
     private readonly ConcurrentQueue<byte[]> _incoming = new();
     private readonly ConcurrentDictionary<BlobRefusal, int> _refused = new();
     private readonly CancellationTokenSource _stop = new();
@@ -45,9 +47,29 @@ public sealed class MailboxHost : IAsyncDisposable
     /// <summary>A batch of guest codes was written for the game (the count).</summary>
     public event Action<int>? CodesHanded;
     public int Handed => Volatile.Read(ref _handed);
+    /// <summary>A guest's join request or a member's answer to a move (kind 10, piece F), raised on the session's loop.</summary>
+    public event Action<Move.ToHostMessage>? PartyRequest;
+    /// <summary>During a party move the game is gone or about to be: guest codes are no longer handed to it.</summary>
+    public bool HandOverPaused { get; set; }
     public int RelayAnswers { get; private set; }
     public IReadOnlyDictionary<BlobRefusal, int> Refused => _refused;
     internal byte[] MailboxId => _box.Id;
+    internal MailboxKeys Box => _box;
+
+    /// <summary>The party's members now (tag and per-join key J, from their guest codes), for host-signed messages.</summary>
+    internal List<(byte[] Tag, byte[] JoinPub)> Members()
+    {
+        lock (_membersLock)
+            return _planner.MemberTags(_client.NowMs).Where(_joinKeys.ContainsKey)
+                .Select(t => (B64u.Decode(t, 16)!, _joinKeys[t])).ToList();
+    }
+
+    /// <summary>Puts a blob for one tag (a host-signed party message) in the mailbox, replacing <paramref name="slot"/>'s last one.</summary>
+    internal async Task<bool> PutAsync(byte[] tag, byte[] blob, byte[] slot, CancellationToken token) =>
+        (await _client.PostAsync("/v1/mbox/put", new JsonObject
+        {
+            ["mbox"] = B64u.Encode(_box.Id), ["to"] = B64u.Encode(tag), ["blob"] = B64u.Encode(blob), ["slot"] = B64u.Encode(slot),
+        }, token).ConfigureAwait(false)).Ok;
 
     public MailboxHost(OnlineClient client, MailboxKeys box, int maxPlayers, string userDir, Func<GuestEndpoint, bool> accept)
     {
@@ -171,10 +193,21 @@ public sealed class MailboxHost : IAsyncDisposable
         var message = MailboxCrypto.OpenGuestCode(_box, _sessPriv, blob, _guard, nowMs, _accept, out var why);
         if (message == null)
         {
+            if (why == BlobRefusal.NotSealedToUs && Move.PartyMessages.OpenToHost(_box, _sessPriv, blob, _guard, nowMs) is { } request)
+            {
+                PartyRequest?.Invoke(request);
+                return;
+            }
             _refused.AddOrUpdate(why, 1, (_, n) => n + 1);
             return;
         }
-        _planner.Note(message.Tag, message.Code, message.Member, nowMs);
+        lock (_membersLock)
+        {
+            _planner.Note(message.Tag, message.Code, message.Member, nowMs);
+            var tagKey = B64u.Encode(message.Tag);
+            if (_joinKeys.Count >= 64 && !_joinKeys.ContainsKey(tagKey)) _joinKeys.Remove(_joinKeys.Keys.First());
+            _joinKeys[tagKey] = message.JoinPub;
+        }
         if (message.Member) return;  // already in: only a relay candidate
         foreach (var code in message.All) _intake.Offer(code, nowMs);
         if (_planner.AnswerFor(message.Tag, nowMs) is not { } codes) return;
@@ -201,7 +234,7 @@ public sealed class MailboxHost : IAsyncDisposable
     /// <summary>One command per batch, and only once the game has read (and deleted) the previous one.</summary>
     private void HandOver()
     {
-        if (_intake.Waiting == 0 || File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
+        if (HandOverPaused || _intake.Waiting == 0 || File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
         var batch = _intake.TakeBatch();
         try { PartyCommandWriter.AddGuestCodes(_userDir, batch); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -264,6 +297,14 @@ public sealed class MailboxGuest : IAsyncDisposable
     public int Posts { get; private set; }
     public int RelayCodesHanded => _relayHanded.Count;
     public byte[] Tag => _tag;
+    /// <summary>A blob for this join's tag that is not relay candidates (a host-signed party message, piece F / come along),
+    /// raised on the session's loop; the reader checks it against the host key.</summary>
+    public event Action<byte[]>? PartyBlob;
+    internal MailboxKeys Box => _box;
+    /// <summary>The host hello this join uses (verified, pinned or expected); null before one.</summary>
+    internal HostHello? Hello => _hello;
+    /// <summary>A copy of this join's key pair J (the session clears its own when it ends; a party move outlives it).</summary>
+    internal (byte[] Priv, byte[] Pub) JoinKeyCopy() => ((byte[])_joinPriv.Clone(), (byte[])_joinPub.Clone());
 
     public MailboxGuest(OnlineClient client, MailboxKeys box, string userDir, Func<GuestEndpoint, bool> accept, HostPins? pins,
         byte[]? expectedHostKeyId = null)
@@ -419,7 +460,11 @@ public sealed class MailboxGuest : IAsyncDisposable
     private void ReadRelay(byte[] blob)
     {
         var codes = MailboxCrypto.OpenRelay(_box, _joinPriv, blob, _blobGuard, _client.NowMs, _accept);
-        if (codes == null) return;
+        if (codes == null)
+        {
+            PartyBlob?.Invoke(blob);
+            return;
+        }
         foreach (var code in codes)
             if (_relayHanded.Count + _relayWaiting.Count < 16 && !_relayHanded.Contains(code.Code) && !_relayWaiting.Contains(code))
                 _relayWaiting.Add(code);

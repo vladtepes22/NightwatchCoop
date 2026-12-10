@@ -928,7 +928,7 @@ public sealed partial class PlayPage : LauncherPage
     /// ~/.local/share/nightwatch-vpn and has the helper script add the NetworkManager connection. If the script cannot run from
     /// inside Proton, or NetworkManager's OpenVPN plugin is missing, the player gets the exact commands with a copy button.
     /// Null: nothing to connect with yet.</summary>
-    private async Task<string?> SetUpLinuxVpn()
+    private async Task<string?> SetUpLinuxVpn(bool agreed = false)
     {
         if (NightwatchVpn.Shipped is not { } endpoint) return null;
         if (LinuxVpn.Dir == null)
@@ -936,7 +936,7 @@ public sealed partial class PlayPage : LauncherPage
             Prompt.Tell(L.T("Nightwatch VPN"), L.T("The Linux home folder could not be found from inside Proton, so the Nightwatch VPN cannot be set up here. You can still play with UPnP, VPN or LAN."));
             return null;
         }
-        if (!Prompt.Confirm(L.T("Set up online play"),
+        if (!agreed && !Prompt.Confirm(L.T("Set up online play"),
                 L.T("Online play uses the Nightwatch VPN network. On Linux and Steam Deck it runs through NetworkManager's OpenVPN: setup adds one connection called Nightwatch and keeps its key files in ~/.local/share/nightwatch-vpn. If NetworkManager's OpenVPN plugin is missing, the next window shows the commands to install it."),
                 L.T("Set up and continue"), L.T("Want to know more?"), OpenVpnSetup.LearnMoreUrl))
             return null;
@@ -992,16 +992,17 @@ public sealed partial class PlayPage : LauncherPage
     }
 
     /// <summary>First use on a PC without OpenVPN: the player agrees, then the shipped installer runs (one UAC prompt).
-    /// Cancel installs nothing. Null: no OpenVPN to connect with, and the note says why.</summary>
-    private async Task<string?> SetUpOpenVpn()
+    /// Cancel installs nothing. Null: no OpenVPN to connect with, and the note says why. <paramref name="agreed"/>: the player
+    /// already said yes to installing it (a party move's question in game said so), so the launcher does not ask again.</summary>
+    private async Task<string?> SetUpOpenVpn(bool agreed = false)
     {
-        if (WineHost.IsWine) return await SetUpLinuxVpn();
+        if (WineHost.IsWine) return await SetUpLinuxVpn(agreed);
         if (!File.Exists(OpenVpnSetup.PackagedMsi))
         {
             Prompt.Tell(L.T("Nightwatch VPN"), L.T("The OpenVPN installer in this package is damaged or missing. Reinstall Nightwatch Co-op, or play with UPnP, VPN or LAN."));
             return null;
         }
-        if (!Prompt.Confirm(L.T("Set up online play"),
+        if (!agreed && !Prompt.Confirm(L.T("Set up online play"),
                 L.T("Online play uses the Nightwatch VPN network. Setup will install OpenVPN GUI and the required networking components. Windows may ask for administrator permission."),
                 L.T("Install and continue"), L.T("Want to know more?"), OpenVpnSetup.LearnMoreUrl))
             return null;
@@ -1045,7 +1046,7 @@ public sealed partial class PlayPage : LauncherPage
         }
     }
 
-    private async Task ToggleVpn(bool byPlayer = true)
+    private async Task ToggleVpn(bool byPlayer = true, bool agreed = false)
     {
         if (NightwatchVpn.Shipped is not { } endpoint || _vpn.Busy || _vpnSetup) return;
         _adapters = await Task.Run(NetworkRoute.Enumerate);
@@ -1054,7 +1055,7 @@ public sealed partial class PlayPage : LauncherPage
         if (up && NightwatchVpn.Backend() == null) { _vpnNote = L.T("Could not start the connection through OpenVPN."); UpdateVpn(); return; }
         if (NightwatchVpn.Backend() is not { } gui)
         {
-            if (await SetUpOpenVpn() is not { } installed) return;
+            if (await SetUpOpenVpn(agreed) is not { } installed) return;
             gui = installed;
         }
         _vpnNote = "";

@@ -49,13 +49,23 @@ public sealed record OnlineOptions(Uri Server, bool TestMode, bool AllowLoopback
 /// password and the party size. Never saved; the password stays in memory.</summary>
 public sealed record PartyRun(string Mode, string Code, string Password, int MaxPlayers, long StartedMs)
 {
+    /// <summary>BB_ONLINE_JOIN_ID: the id of the title's VPN question for this join (piece F); "" without one.</summary>
+    public string JoinId { get; init; } = "";
+    /// <summary>BB_ONLINE_HOST_NAME: the host's name the question uses ("" unknown).</summary>
+    public string HostName { get; init; } = "";
+    /// <summary>BB_PARTY_CODE_FILE: a moved guest waits for its code there (the join is on the Nightwatch VPN).</summary>
+    public string CodeFile { get; init; } = "";
+
     public static PartyRun? From(IDictionary<string, string?> env)
     {
         string Get(string name) => env.TryGetValue(name, out var v) && v != null ? v : "";
         var mode = Get("BB_PARTY");
         if (mode is not ("host" or "join")) return null;
         return new PartyRun(mode, Get("BB_PARTY_CODE").Trim(), Get("BB_PARTY_PASSWORD"),
-            int.TryParse(Get("BB_PARTY_MAX"), out var max) ? Math.Clamp(max, 2, 8) : 4, OnlineEnvelope.NowMs());
+            int.TryParse(Get("BB_PARTY_MAX"), out var max) ? Math.Clamp(max, 2, 8) : 4, OnlineEnvelope.NowMs())
+        {
+            JoinId = Get("BB_ONLINE_HELP") == "1" ? Get("BB_ONLINE_JOIN_ID") : "", HostName = Get("BB_ONLINE_HOST_NAME"), CodeFile = Get("BB_PARTY_CODE_FILE"),
+        };
     }
 }
 
@@ -107,6 +117,10 @@ public sealed class OnlineService : IAsyncDisposable
     public GuestJoinState? GuestState => _guest?.State;
     /// <summary>The last join outcome sent to the statistics (tests).</summary>
     public JoinOutcome? LastOutcome { get; private set; }
+    /// <summary>The window's side of a party move (piece F, come along); set before <see cref="Start"/>. Null: no moves.</summary>
+    public Move.IMoveActions? MoveActions { get; init; }
+    /// <summary>The party moves (null until the client is up, or without <see cref="MoveActions"/>).</summary>
+    public Move.PartyMoves? Moves { get; private set; }
 
     /// <summary>The identity is loaded (how: a recreated identity needs a notice).</summary>
     public event Action<IdentityLoad>? IdentityLoaded;
@@ -194,6 +208,7 @@ public sealed class OnlineService : IAsyncDisposable
                 return;
             }
             await EnsureRegisteredAsync().ConfigureAwait(false);
+            if (MoveActions != null) Moves = new Move.PartyMoves(this, MoveActions);
             while (!_stop.IsCancellationRequested)
             {
                 await TickAsync().ConfigureAwait(false);
@@ -239,6 +254,12 @@ public sealed class OnlineService : IAsyncDisposable
 
     private async Task TickAsync()
     {
+        await TickGameAsync().ConfigureAwait(false);
+        if (Moves != null) await Moves.TickAsync(_view, _lastRunOverride ?? _lastRun).ConfigureAwait(false);
+    }
+
+    private async Task TickGameAsync()
+    {
         var view = _view;
         var run = _lastRunOverride ?? _lastRun;
         if (view == null || !view.Running)
@@ -250,7 +271,7 @@ public sealed class OnlineService : IAsyncDisposable
         {
             await EndRunAsync().ConfigureAwait(false);
             _run = run;
-            if (run?.Mode == "join") _watch = WatchFor(run.Code);
+            if (run?.Mode == "join") _watch = WatchFor(run);
         }
         if (run == null) return;
         var status = SeamlessSession.Read(view.UserDir);
@@ -258,8 +279,10 @@ public sealed class OnlineService : IAsyncDisposable
         else await GuestTickAsync(run, view, status).ConfigureAwait(false);
     }
 
-    private JoinWatch? WatchFor(string code)
+    private JoinWatch? WatchFor(PartyRun run)
     {
+        if (run.Code.Length == 0 && run.CodeFile.Length > 0) return new JoinWatch(true);  // a moved guest: on the VPN
+        var code = run.Code;
         if (GuestCodes.DecodeParty(code) is { } party)
             return party.Lan ? null : new JoinWatch(EndpointRules.IsTunnel(party.Address4));
         // "host:port" or an address: a LAN address is not reported
@@ -350,6 +373,7 @@ public sealed class OnlineService : IAsyncDisposable
         var host = _host;
         _host = null;
         _hostTag = null;
+        if (Moves?.KeepAlive(host) == true) return;  // a party move still reaches its guests through it; it ends there
         await host.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -392,6 +416,7 @@ public sealed class OnlineService : IAsyncDisposable
             catch (OperationCanceledException) { }
         }
         await EndRunAsync().ConfigureAwait(false);
+        if (Moves != null) await Moves.DisposeAsync().ConfigureAwait(false);
         if (_presence != null) await _presence.DisposeAsync().ConfigureAwait(false);
         Client?.Dispose();
         if (Current == this) Current = null;

@@ -20,6 +20,9 @@ public sealed record NetworkRecord
     /// <summary>A friend could not reach this PC's party here (or this guest failed with two hosts): the next Host asks.</summary>
     public bool FailedJoin { get; init; }
     public DateTime? FailedAt { get; init; }
+    /// <summary>Hosts a join failed with here (salted hashes of their key ids, Online.Move.FailedHosts): a guest marks its own
+    /// network only from two hosts on.</summary>
+    public Dictionary<string, DateTime>? FailedHosts { get; init; }
 }
 
 /// <summary>The per-network records (networks.json in the config dir, so a second launcher with BB_LAUNCHER_CONFIG_DIR
@@ -67,6 +70,13 @@ public sealed class NetworkBook
 
     /// <summary>The network's key: HMAC-SHA256 of the gateway's MAC under this install's salt, 32 hex digits.</summary>
     public string Key(ReadOnlySpan<byte> mac) => Convert.ToHexString(HMACSHA256.HashData(_salt, mac)).ToLowerInvariant()[..32];
+
+    /// <summary>A host's entry in <see cref="NetworkRecord.FailedHosts"/>: its key id under this install's salt (16 hex digits).</summary>
+    public string HostKey(ReadOnlySpan<byte> keyId)
+    {
+        byte[] data = [.. "nw-host"u8, .. keyId];
+        return Convert.ToHexString(HMACSHA256.HashData(_salt, data)).ToLowerInvariant()[..16];
+    }
 
     public NetworkRecord? Get(string key) => _networks.GetValueOrDefault(key);
 
@@ -133,6 +143,22 @@ public static class NetworkMemory
 
     /// <summary>The network worked without the VPN after all (a session where a guest joined directly): the mark goes.</summary>
     public static bool ClearFailedHere() => SetFailed(false);
+
+    /// <summary>A guest's join with this host failed here (friends.md F): remembered for this network, and the network is marked
+    /// from the second host on (one host's failure is that host's network). True when it is marked now. Off the UI thread.</summary>
+    public static bool NoteFailedHost(byte[] hostKeyId)
+    {
+        lock (Lock)
+        {
+            var book = NetworkBook.Load(Paths.ConfigDir);
+            if (CurrentKey(book) is not { } key) return false;
+            var old = book.Get(key) ?? new NetworkRecord();
+            var hosts = Online.Move.FailedHosts.Add(old.FailedHosts, book.HostKey(hostKeyId), DateTime.UtcNow);
+            var mark = Online.Move.FailedHosts.ShouldMark(hosts);
+            book.Put(key, old with { FailedHosts = hosts, FailedJoin = old.FailedJoin || mark, FailedAt = mark ? DateTime.UtcNow : old.FailedAt });
+            return book.Save() && mark;
+        }
+    }
 
     private static bool SetFailed(bool failed)
     {
