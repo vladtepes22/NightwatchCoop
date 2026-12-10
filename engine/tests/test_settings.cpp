@@ -686,6 +686,7 @@ int main() {
     // settings_rev 7 (0.3.4 beta 4): Rebirth at the Doll off by default and off once for everyone; a rev 7 file's 1 stays.
     {
         assert(!BbSettings::Values{}.rebirth);
+        assert(!BbSettings::Values{}.manual_ng_plus);  // off by default (0.3.4)
         { std::ofstream file(path); file << "settings_rev=6\nrebirth=1\n"; }
         BbSettings::Load();
         assert(!s.rebirth && s.settings_rev == BbSettings::kSettingsRev);

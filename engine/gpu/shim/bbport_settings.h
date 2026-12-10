@@ -529,7 +529,7 @@ struct Values {
     std::atomic<int> pad_icons{PadIconsAuto};
     std::atomic<bool> change_appearance{true};  // on by default since 0.2.5 (settings_rev 3)
     std::atomic<bool> rebirth{false};  // on by default 0.2.5 - 0.3.4 beta 3; off since beta 4 (settings_rev 7)
-    std::atomic<bool> manual_ng_plus{true};  // an ending waits in the Dream; the Doll starts the next cycle
+    std::atomic<bool> manual_ng_plus{false};  // an ending waits in the Dream; the Doll starts the next cycle. Off by default since 0.3.4 (user, 10 Dec 2026); a saved 1 stays
     /// Isz chalice fix: sets flags 5290/5291 in the player's own save once per load (party_isz_chalice_rules.h).
     std::atomic<bool> isz_chalice_fix{false};
     std::atomic<bool> graphics_controls{false}, graphics_vignette{true};

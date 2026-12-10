@@ -138,7 +138,7 @@ namespace BloodborneLauncher.Views
                 "rebirth");
             IniToggle(SymbolRegular.ArrowRepeatAll24, L.T("Manual NG+"),
                 L.T("After an ending you stay in the Hunter's Dream; ask the Doll to begin the next cycle. Needs Nightwatch menus in the game (Display)"),
-                "manual_ng_plus", on: true);
+                "manual_ng_plus");
             IniToggle(SymbolRegular.HeartPulse24, L.T("Absolution (calm NPCs you hit)"),
                 L.T("An NPC that turned hostile because you hit it goes back to exactly the quest step it was at when you next wake in the Hunter's Dream (return there from any lamp); it is friendly and talks again on your next visit. Free, no item needed. It never revives a dead NPC and never undoes a story turn (an NPC the story made hostile stays hostile). Works in single player too. In a party each player's own world is forgiven by its own setting; a host's forgiving reaches the guests' saves that follow the host's NPC quests. Only NPCs that turned hostile on this version or later can be forgiven"),
                 "absolution");
