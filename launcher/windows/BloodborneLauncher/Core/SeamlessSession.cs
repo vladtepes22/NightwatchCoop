@@ -8,9 +8,10 @@ public static class SeamlessSession
 {
     public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area);
     /// <summary>party_status.json as the game writes it every 500 ms (seamless_launcher.cpp); reach: the host's hosting check
-    /// (open / cone / hard / blocked, "" unknown).</summary>
+    /// (open / cone / hard / blocked, "" unknown); ng: the NG cycle of the world this player is in (0 = NG, 1..7 = NG+n, -1
+    /// unknown; a guest in the host's world reads the host's).</summary>
     public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members,
-        string reach = "");
+        string reach = "", int ng = -1);
 
     public static Status? Read(LauncherSettings settings) => Read(GameEnvironment.UserDir(settings));
 

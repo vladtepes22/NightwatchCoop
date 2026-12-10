@@ -92,7 +92,7 @@ public static class PartyCommandWriter
     // ---------------------------------------------------------------- in-game questions (online features)
 
     /// <summary>The ask kinds the game knows (engine/gpu/shim/party/online_ask_rules.h ParseAskKind).</summary>
-    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable" };
+    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable", "no_traffic", "drops" };
 
     /// <summary>A request id the game accepts and echoes: 8 to 32 characters of [0-9a-f] (online_ask_rules.h ValidId).</summary>
     public static bool ValidAskId(string? id) => id is { Length: >= 8 and <= 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');

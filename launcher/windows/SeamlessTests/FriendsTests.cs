@@ -107,7 +107,7 @@ internal static class FriendsTests
     private static void Lines()
     {
         Check(FriendRows.Line(Hosting()) == "Old Town - 2/4 - NG+1", "hosting line");
-        Check(FriendRows.Line(Hosting(ng: 0)) == "Old Town - 2/4", "no NG on the first journey");
+        Check(FriendRows.Line(Hosting(ng: 0)) == "Old Town - 2/4 - NG", "NG on the first journey (checklist A5)");
         Check(FriendRows.Line(Hosting(area: "", ng: -1)) == "Hosting - 2/4", "no area: Hosting");
         Check(FriendRows.Line(new FriendStatus { State = FriendState.InParty, Host = "Ashwyn" }) == "with Ashwyn", "in a party");
         Check(FriendRows.Line(new FriendStatus { State = FriendState.InParty }) == "In a party", "in a party, host unknown");
@@ -486,6 +486,14 @@ internal static class FriendsTests
             fresh.SkipExisting();
             Check(fresh.ReadNewRequests().Count == 0, "a new game's bridge skips the old entries");
             Check(GameBridge.ParseRequests("[]"u8).Count == 0 && GameBridge.ParseRequests("{"u8).Count == 0, "malformed request files");
+            // F2 rows 9 / 10 / 11: the game's own questions' answers and the row 10 signal; an unknown signal is skipped
+            var signals = GameBridge.ParseRequests(Encoding.UTF8.GetBytes(
+                "{\"v\":1,\"seq\":4,\"items\":[{\"id\":\"0123456789abcde5\",\"type\":\"answer\",\"kind\":\"no_traffic\",\"answer\":\"yes\"}," +
+                "{\"id\":\"0123456789abcde6\",\"type\":\"answer\",\"kind\":\"drops\",\"answer\":\"no\"}," +
+                "{\"id\":\"0123456789abcde7\",\"type\":\"signal\",\"kind\":\"peer_lost\"}," +
+                "{\"id\":\"0123456789abcde8\",\"type\":\"signal\",\"kind\":\"reboot\"}]}"));
+            Check(signals.Count == 3 && signals[0].Kind == "no_traffic" && signals[1] == new GameRequest("0123456789abcde6", "answer", "drops", "no", "") &&
+                  signals[2] == new GameRequest("0123456789abcde7", "signal", "peer_lost", "", ""), "party_requests.json: signal answers and peer_lost");
 
             // Questions go one at a time through the command slot.
             bridge.Ask("00000000000000000000000000000002", "invite", "Ashwyn");

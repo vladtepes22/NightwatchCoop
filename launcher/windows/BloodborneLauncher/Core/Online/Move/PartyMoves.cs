@@ -87,7 +87,7 @@ public sealed class PartyMoves : IAsyncDisposable
     // F2 rows 7 / 8 for the run being watched
     private PartyRun? _watchRun;
     private long? _joiningSince;
-    private bool _helloSeen, _wasIn, _notHostingTold, _refusalTold;
+    private bool _helloSeen, _wasIn, _notHostingTold, _refusalTold, _peerReported;
 
     public PartyMoves(OnlineService service, IMoveActions actions)
     {
@@ -231,9 +231,20 @@ public sealed class PartyMoves : IAsyncDisposable
         return (null, Owner.Follow, null);
     }
 
-    /// <summary>The game's answers: the title's "unreachable" for this join, and the questions this class asked.</summary>
+    /// <summary>The game's answers: the title's "unreachable" for this join, the game's own connection questions and signals
+    /// (F2 rows 9 / 10 / 11, <see cref="GameSignals"/>), and the questions this class asked.</summary>
     private void GameAnswer(GameRequest r, PartyRun? run, long now)
     {
+        switch (GameSignals.Action(r, run is { Mode: "join" }, _follow is { Done: false }, _peerReported))
+        {
+            case SignalAction.GuestMove:
+                StartGuestMove(run!, now);
+                return;
+            case SignalAction.ReportToHost:
+                _peerReported = true;
+                ReportToHost(now);
+                return;
+        }
         if (r.Type != "answer") return;
         if (r.Kind == "unreachable")
         {
@@ -276,6 +287,17 @@ public sealed class PartyMoves : IAsyncDisposable
         Apply(Owner.Follow, effects);
     }
 
+    /// <summary>F2 row 10: a member of the party asks its host to move the party to the VPN (a kind-10 join request under this
+    /// member's own join key, so the host's "move" for it reaches this session; the host then asks every member). Only while the
+    /// host's hello is live.</summary>
+    private void ReportToHost(long now)
+    {
+        if (_guestBox is not { } guest || guest.Hello is not { } hello || !JoinFailure.CanMove(hello.T, now)) return;
+        var (priv, pub) = guest.JoinKeyCopy();
+        CryptographicOperations.ZeroMemory(priv);
+        _ = PostAsync(guest.Box, hello.SessPub, pub, ToHostType.Join, RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(16));
+    }
+
     /// <summary>F2 rows 7 and 8 while a join with a mailbox runs (the VPN question is the game's, row 6).</summary>
     private void Watch(PartyRun? run, SeamlessSession.Status? status, long now)
     {
@@ -283,7 +305,7 @@ public sealed class PartyMoves : IAsyncDisposable
         {
             _watchRun = run;
             _joiningSince = null;
-            _helloSeen = _wasIn = _notHostingTold = _refusalTold = false;
+            _helloSeen = _wasIn = _notHostingTold = _refusalTold = _peerReported = false;
         }
         if (run is not { Mode: "join" } || status == null || _guestBox is not { } guest) return;
         if (guest.Hello != null) _helloSeen = true;
@@ -432,17 +454,19 @@ public sealed class PartyMoves : IAsyncDisposable
         catch (Exception e) when (e is OperationCanceledException or ArgumentException) { }
     }
 
-    private async Task PostToHostAsync(FollowContext ctx, PostToHost p)
+    private Task PostToHostAsync(FollowContext ctx, PostToHost p) =>
+        PostAsync(ctx.Box, ctx.SessPub, ctx.JoinPub, p.Type, p.Ref, p.Type == ToHostType.Join ? ctx.Slot : Slot(ctx.Slot, PartyMessages.TypeName(p.Type)));
+
+    private async Task PostAsync(MailboxKeys box, byte[] sessPub, byte[] joinPub, ToHostType type, byte[] reference, byte[] slot)
     {
         try
         {
             for (var attempt = 0; attempt < 3 && !_stop.IsCancellationRequested; attempt++)
             {
-                var blob = PartyMessages.ToHostBlob(ctx.Box, ctx.SessPub, p.Type, p.Ref, _actions.OwnName, ctx.JoinPub, Client.NowMs);
-                var slot = p.Type == ToHostType.Join ? ctx.Slot : Slot(ctx.Slot, PartyMessages.TypeName(p.Type));
+                var blob = PartyMessages.ToHostBlob(box, sessPub, type, reference, _actions.OwnName, joinPub, Client.NowMs);
                 var answer = await Client.PostAsync("/v1/mbox/put", new JsonObject
                 {
-                    ["mbox"] = B64u.Encode(ctx.Box.Id), ["to"] = "host", ["blob"] = B64u.Encode(blob), ["slot"] = B64u.Encode(slot),
+                    ["mbox"] = B64u.Encode(box.Id), ["to"] = "host", ["blob"] = B64u.Encode(blob), ["slot"] = B64u.Encode(slot),
                 }, _stop.Token).ConfigureAwait(false);
                 if (answer.Ok) return;
                 await Task.Delay(3000, _stop.Token).ConfigureAwait(false);
@@ -526,6 +550,9 @@ public sealed class PartyMoves : IAsyncDisposable
     /// <summary>"Come along" (friends.md D): this host accepted an invite to <paramref name="targetName"/>'s party; each member
     /// of its own party gets the new party's status (host-signed, sealed to its tag) as far as that party has seats, the rest
     /// "no room". Returns the members asked once the messages are in the mailbox (at most ~8 s), before this host's own join.</summary>
+    /// <summary>The members of this player's hosted party its mailbox can reach (come along goes to these).</summary>
+    public int ReachableGuests => _service.Host?.Members().Count ?? 0;
+
     public async Task<int> BringGuestsAsync(string targetName, FriendStatus party)
     {
         if (_service.Host is not { } box || _service.Client == null) return 0;

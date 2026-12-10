@@ -339,6 +339,11 @@ internal static class FriendsLiveTests
             "hosting: players count the connected members and me, area is mine, code and password");
         var vpn = OwnStatus.Build(OwnStateReader.From(In(true, Game("host", "hosting", me), vpn: true, tunnel: "10.8.1.5")));
         Check(vpn.Route == PartyRoute.Vpn && FriendStatus.AcceptJoinCode(vpn.Code, PartyRoute.Vpn) == "10.8.1.5:9307", "VPN route: the tunnel address is the code");
+        // checklist A5: the NG cycle from party_status.json ("ng"); out of range or missing = unknown
+        Check(OwnStatus.Build(OwnStateReader.From(In(true, Game("host", "hosting", me) with { ng = 2 }))).Ng == 2 &&
+              OwnStatus.Build(OwnStateReader.From(In(true, Game("host", "hosting", me) with { ng = 0 }))).Ng == 0 &&
+              OwnStatus.Build(OwnStateReader.From(In(true, Game("host", "hosting", me) with { ng = 500 }))).Ng == -1 &&
+              hosting.Ng == -1, "hosting: NG from the game");
         var inParty = OwnStatus.Build(OwnStateReader.From(In(true, Game("guest", "joined", me, host))));
         Check(inParty.Host == "Bree", "in a party: the host's name");
 
