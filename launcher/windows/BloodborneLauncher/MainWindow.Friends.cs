@@ -50,6 +50,9 @@ namespace BloodborneLauncher
 
         private void FriendsToggle_Click(object sender, RoutedEventArgs e) => ShowFriends(FriendsHost.Visibility != Visibility.Visible);
 
+        /// <summary>The friends column exists (the online features are on).</summary>
+        internal bool FriendsAvailable => _friends != null;
+
         /// <summary>Opens or closes the friends column (a short slide from the right edge).</summary>
         public void ShowFriends(bool open)
         {

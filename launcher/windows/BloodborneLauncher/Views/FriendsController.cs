@@ -217,7 +217,7 @@ public sealed class FriendsController : IFriendsColumnHost
     {
         var status = running ? SeamlessSession.Read(S) : null;
         var hosting = PartyStates.Hosting(status?.role, status?.state);
-        var vpn = NightwatchVpn.Shipped != null && S.Str("party_host_public") != "0";
+        var vpn = HostTypes.OnVpnRoute(S);  // an Online party on the Nightwatch VPN route
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
         var internet = hosting && !vpn ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Internet : "";
         var max = int.TryParse(PartyDiscovery.PartySize(int.TryParse(S.Str("party_max"), out var m) ? m : 0) ?? "3", out var size) ? size : 3;

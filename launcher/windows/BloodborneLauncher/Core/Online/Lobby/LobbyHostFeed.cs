@@ -60,10 +60,10 @@ public static class LobbyHostFeed
     {
         var s = ws.Settings;
         var ini = ws.Ini;
-        var nightwatchType = NightwatchVpn.Shipped != null && s.Str("party_host_public") != "0";  // PlayPage.IsPublic
+        var nightwatchType = HostTypes.OnVpnRoute(s);  // PlayPage.IsPublic: an Online party on the Nightwatch VPN route
         var adapters = NetworkRoute.Enumerate();
         var tunnel = VpnLobby.TunnelIp(adapters);
-        var ownVpnOrLan = NetworkRoute.HostOverOf(ini.Get("party_vpn", "auto")) == HostOver.Vpn || NetworkRoute.VpnLabels(adapters).Count > 0;
+        var ownVpnOrLan = HostTypes.IsLan(s) || NetworkRoute.HostOverOf(ini.Get("party_vpn", "auto")) == HostOver.Vpn || NetworkRoute.VpnLabels(adapters).Count > 0;
         var (_, record) = NetworkMemory.Current();
         NatKind? kind = record != null && Enum.TryParse<NatKind>(record.Kind, out var k) ? k : null;
         var route = LobbyHostRules.RouteFor(s.Str("party_mode") == "host", ws.Game.Running, onlineOn: true, ini.Get("party_discovery", "1") == "1",
