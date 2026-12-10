@@ -387,6 +387,44 @@ const char* InstallSlope() {
                           : "on: gain and decay by the step (BB_FRAMERATE_SLOPE_TICK=0)";
 }
 
+// visy 0.8.3 (#39): the effects' step. The Deltatime patch points SprjSfx::Update's load (0x1f77d4a) at the live
+// global step, so the effects ran at the frame's own length: above 60 FPS Ebrietas's water and rock effects went
+// erratic (the game's effects are tuned for steps of whole 1/60 s, bbhost 6f735f4). The load gets the global step
+// in whole 1/60 s with the rest carried (SfxStep). BB_SFX_QUANT=0 keeps the frame's own step (0.3.4 and before).
+// His HookSfxStep (bbport_frame_rate.cpp), live mode only: this clock is ours only in live mode.
+alignas(16) float g_sfx_value = Frame30;
+float* g_sfx_step = &g_sfx_value; ///< what SprjSfx::Update's load reads (movabs: any address)
+double g_sfx_carry = 0.0;
+
+__attribute__((sysv_abi)) void SfxStepNow() {
+    float step = Frame30;
+    std::memcpy(&step, reinterpret_cast<const void*>(g_base + kGlobalDt), sizeof step);
+    *g_sfx_step = SfxStep(g_sfx_carry, step);
+}
+
+/// SprjSfx::Update (0x1f77bd0) hands the effect manager's update the one step it loads at 0x1f77d4a (0 for a still
+/// frame: the jne at 0x1f77d48 skips it). That load gets our step instead.
+bool HookSfxStep() {
+    constexpr u64 site = 0x1f77d4a;
+    if (g_size < site + 8) return false;
+    const u8* code = reinterpret_cast<const u8*>(g_base + site);
+    // The Deltatime patch's load of its global step (0x535a908): vmovss xmm0, [rip+0x033e2bb6]
+    constexpr u8 load_live[] = {0xc5, 0xfa, 0x10, 0x05, 0xb6, 0x2b, 0x3e, 0x03};
+    constexpr u8 jne[] = {0x75, 0x08};
+    if (std::memcmp(code, load_live, sizeof load_live) != 0 || std::memcmp(code - 2, jne, 2) != 0) return false;
+    Emitter e;
+    e.SaveVolatile();
+    e.SaveXmm();
+    e.CallAbs(reinterpret_cast<const void*>(&SfxStepNow));
+    e.RestoreXmm();
+    e.RestoreVolatile();
+    e.Bytes({0x50, 0x48, 0xb8}); // push rax; movabs rax, &g_sfx_step
+    e.U64(reinterpret_cast<u64>(g_sfx_step));
+    e.Bytes({0xc5, 0xfa, 0x10, 0x00, 0x58}); // vmovss xmm0, [rax]; pop rax
+    e.JmpAbs(g_base + site + sizeof load_live);
+    return Detour(site, load_live, sizeof load_live, e);
+}
+
 bool InstallLive() {
     const u8* image = reinterpret_cast<const u8*>(g_base);
     if (g_size <= 0x2035000 || std::memcmp(image + kBlockSite, kBlock, sizeof kBlock) != 0 ||
@@ -428,6 +466,14 @@ bool InstallLive() {
              WindPaceOn() ? "the game's 1/60" : "the authored 1/30", grass ? "on" : "NOT installed (other code or constant)",
              grass && WindPace() ? "on" : "off");
     host_log("Live clock: steep-ground slide %s", InstallSlope());
+    const char* quant = std::getenv("BB_SFX_QUANT");
+    if (quant && quant[0] == '0') {
+        host_log("Live clock: effects step from the patch's global step (BB_SFX_QUANT=0: no 1/60 s quantising)");
+    } else if (HookSfxStep()) {
+        host_log("Live clock: effects step in whole 1/60 s with the rest carried (#39; BB_SFX_QUANT=0 off)");
+    } else {
+        host_log("Live clock: effects step from the patch's global step (the 1/60 s step is NOT installed: other code at 0x1f77d4a)");
+    }
     return true;
 }
 } // namespace
