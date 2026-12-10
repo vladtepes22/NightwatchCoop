@@ -12,55 +12,12 @@ using TextBox = Wpf.Ui.Controls.TextBox;
 
 namespace BloodborneLauncher.Views
 {
-    /// <summary>A round initial with the status dot on its corner (the chip and the card), and a request dot on the other
-    /// corner while the chip is drawn as the avatar alone.</summary>
-    public sealed class ProfileAvatar : Grid
-    {
-        private readonly TextBlock _initial;
-        private readonly Ellipse _dot, _badge;
-
-        public ProfileAvatar(double size, string ring)
-        {
-            Width = size;
-            Height = size;
-            VerticalAlignment = VerticalAlignment.Center;
-            var face = new Ellipse();
-            face.SetResourceReference(Shape.FillProperty, "SegmentSelectedBrush");
-            Children.Add(face);
-            _initial = new TextBlock { FontSize = size * 0.48, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
-                                       VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
-            _initial.SetResourceReference(TextBlock.ForegroundProperty, "SegmentSelectedTextBrush");
-            Children.Add(_initial);
-            var dotSize = Math.Max(8, size * 0.34);
-            _dot = new Ellipse { Width = dotSize, Height = dotSize, StrokeThickness = Math.Max(1.5, size * 0.07), HorizontalAlignment = HorizontalAlignment.Right,
-                                 VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -1, -1) };
-            _dot.SetResourceReference(Shape.StrokeProperty, ring);
-            Children.Add(_dot);
-            _badge = new Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                                   Margin = new Thickness(0, -1, -2, 0), Visibility = Visibility.Collapsed };
-            _badge.SetResourceReference(Shape.FillProperty, "AccentTextFillColorPrimaryBrush");
-            Children.Add(_badge);
-        }
-
-        /// <summary>dot: a brush key (<see cref="DotBrush"/>), or null for none (online features off).</summary>
-        public void Show(string name, string? dot, bool badge = false)
-        {
-            _initial.Text = ProfileName.Initial(name);
-            _dot.Visibility = dot == null ? Visibility.Collapsed : Visibility.Visible;
-            if (dot != null) _dot.SetResourceReference(Shape.FillProperty, dot);
-            _badge.Visibility = badge ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        /// <summary>The own status dot: connecting (warning), Appear offline (grey), Online (green); none without friends.</summary>
-        public static string? DotBrush(FriendsService? service) =>
-            service == null ? null : !service.Connected ? "WarningTextBrush" : service.Hidden ? "TextFillColorTertiaryBrush" : "PresenceOnlineBrush";
-    }
-
     /// <summary>
-    /// The player's own card (user, 10 Dec 2026: option B with C's card; work/renders/profile/README.md). At the top of the
-    /// friends column, or alone under the chip while the online features are off. The avatar; the name with a pencil (a click
-    /// edits it in place: Enter or a click away saves, Esc puts it back; the rules of <see cref="ProfileName"/>); the
-    /// <c>#tag</c> friends see; one line on where the name shows. With friends: Online / Appear offline and Copy my friend code.
+    /// The player's own card (user, 10 Dec 2026: option B with C's card, then "no profile pictures", no explaining lines;
+    /// work/renders/profile/README.md). At the top of the friends column, or alone under the chip while the online features
+    /// are off. One line: the name with a pencil (a click edits it in place: Enter or a click away saves, Esc puts it back;
+    /// the rules of <see cref="ProfileName"/>), then the small <c>#tag</c> friends tell same-named players apart by. With
+    /// friends: Online / Appear offline and Copy my friend code; without: one line that friends need Online features.
     /// The name is the <c>party_name</c> setting, read where it always was (the game, the lobby, friends, moves, log copies).
     /// </summary>
     public sealed class ProfileCard : UserControl
@@ -71,13 +28,11 @@ namespace BloodborneLauncher.Views
         private static LauncherSettings S => Workspace.Current.Settings;
 
         private readonly FriendsService? _service;
-        private readonly ProfileAvatar _avatar = new(40, "DialogBackgroundBrush");
         private readonly TextBlock _name = Text(15, "TextFillColorPrimaryBrush", FontWeights.SemiBold);
         private readonly Button _nameButton;
         private readonly TextBox _box = new() { MaxLength = 16, FontSize = 14, ClearButtonEnabled = false, Padding = new Thickness(8, 4, 8, 4) };
         private readonly TextBlock _rules = Text(10.5, "TextFillColorTertiaryBrush");
-        private readonly StackPanel _tagLine = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 2, 0, 0) };
-        private readonly TextBlock _tag = Text(11.5, "TextFillColorSecondaryBrush");
+        private readonly TextBlock _tag = Text(11.5, "TextFillColorTertiaryBrush");
         private readonly SymbolIcon _onlineCheck = Check(), _hiddenCheck = Check();
         private readonly TextBlock _codeTail = Text(11, "TextFillColorTertiaryBrush");
         private readonly Button? _copyItem;
@@ -93,20 +48,24 @@ namespace BloodborneLauncher.Views
             Focusable = false;
             var stack = new StackPanel();
 
-            var head = new Grid { Margin = new Thickness(14, 12, close == null ? 14 : 8, 0) };
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var head = new Grid { Margin = new Thickness(10, 10, close == null ? 10 : 8, 4) };
             head.ColumnDefinitions.Add(new ColumnDefinition());
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _avatar.VerticalAlignment = VerticalAlignment.Top;
-            head.Children.Add(_avatar);
-            var who = new StackPanel { Margin = new Thickness(10, 0, close == null ? 0 : 6, 0), VerticalAlignment = VerticalAlignment.Center, MinHeight = 40 };
+            var who = new StackPanel { Margin = new Thickness(0, 0, close == null ? 0 : 6, 0), VerticalAlignment = VerticalAlignment.Center };
             var line = new StackPanel { Orientation = Orientation.Horizontal };
-            _name.MaxWidth = close == null ? 170 : 150;
+            _name.MaxWidth = 170;
             line.Children.Add(_name);
+            if (service != null)
+            {
+                // The friend-code tail after the name, as friend rows show theirs (#WRFE): part of the name line, no label.
+                _tag.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
+                _tag.Margin = new Thickness(6, 2, 0, 0);
+                line.Children.Add(_tag);
+            }
             var pencil = new SymbolIcon { Symbol = SymbolRegular.Edit16, FontSize = 13, Margin = new Thickness(7, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             pencil.SetResourceReference(Control.ForegroundProperty, "TextFillColorTertiaryBrush");
             line.Children.Add(pencil);
-            _nameButton = new Button { Content = line, Template = Flat(stretch: false), Padding = new Thickness(4, 2, 6, 2), Cursor = Cursors.IBeam,
+            _nameButton = new Button { Content = line, Template = Flat(stretch: false), Padding = new Thickness(4, 3, 6, 3), Cursor = Cursors.IBeam,
                                        HorizontalAlignment = HorizontalAlignment.Left, ToolTip = L.T("Click to change your name") };
             _nameButton.Click += (_, _) => BeginEdit();
             who.Children.Add(_nameButton);
@@ -130,35 +89,19 @@ namespace BloodborneLauncher.Views
             _rules.Text = L.T("1–16 letters, numbers, _ or -") + "\n" + L.T("Enter saves, Esc cancels");
             _rules.TextWrapping = TextWrapping.Wrap;
             _rules.TextTrimming = TextTrimming.None;
-            _rules.Margin = new Thickness(2, 4, 0, 0);
+            _rules.Margin = new Thickness(4, 4, 0, 0);
             _rules.Visibility = Visibility.Collapsed;
             who.Children.Add(_rules);
-            if (service != null)
-            {
-                _tag.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
-                _tagLine.Children.Add(_tag);
-                var how = Text(11, "TextFillColorTertiaryBrush", text: "  " + L.T("how friends see you"));
-                how.VerticalAlignment = VerticalAlignment.Center;
-                _tagLine.Children.Add(how);
-                who.Children.Add(_tagLine);
-            }
-            Grid.SetColumn(who, 1);
             head.Children.Add(who);
             if (close != null)
             {
                 var x = new Wpf.Ui.Controls.Button { Icon = new SymbolIcon { Symbol = SymbolRegular.Dismiss24 }, Appearance = ControlAppearance.Transparent,
                                                      Padding = new Thickness(6), VerticalAlignment = VerticalAlignment.Top, ToolTip = L.T("Close (Esc)") };
                 x.Click += (_, _) => close();
-                Grid.SetColumn(x, 2);
+                Grid.SetColumn(x, 1);
                 head.Children.Add(x);
             }
             stack.Children.Add(head);
-
-            var where = Text(11, "TextFillColorTertiaryBrush", text: L.T("Friends, the lobby and the name plate above you in game show this name."));
-            where.TextWrapping = TextWrapping.Wrap;
-            where.TextTrimming = TextTrimming.None;
-            where.Margin = new Thickness(14, 8, 14, service == null ? 4 : 8);
-            stack.Children.Add(where);
 
             if (service == null)
             {
@@ -166,7 +109,7 @@ namespace BloodborneLauncher.Views
                                text: L.T("Friends need Online features: turn them on under Advanced networking and troubleshooting on the Play page."));
                 off.TextWrapping = TextWrapping.Wrap;
                 off.TextTrimming = TextTrimming.None;
-                off.Margin = new Thickness(14, 4, 14, 12);
+                off.Margin = new Thickness(14, 2, 14, 12);
                 stack.Children.Add(off);
             }
             else
@@ -190,6 +133,9 @@ namespace BloodborneLauncher.Views
             Refresh();
         }
 
+        /// <summary>The name's line in the settings search (it is on no page): "Your name", also found as "display name".</summary>
+        public static SettingRow SearchRow() => new(SymbolRegular.Person24, L.T("Your name"), L.T("Display name"), null, false);
+
         // ---------------------------------------------------------------- state
 
         /// <summary>Redraws the name, the tag, the status and the dot (not the field while it is edited).</summary>
@@ -197,11 +143,10 @@ namespace BloodborneLauncher.Views
         {
             var name = SeamlessSettings.Name(S);
             _name.Text = name;
-            _avatar.Show(name, ProfileAvatar.DotBrush(_service));
             if (_service == null) return;
             var code = _service.OwnCode;
             _tag.Text = "#" + FriendRows.Tail(code);
-            _tagLine.Visibility = Editing || code.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            _tag.Visibility = code.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             _onlineCheck.Visibility = _service.Hidden ? Visibility.Hidden : Visibility.Visible;
             _hiddenCheck.Visibility = _service.Hidden ? Visibility.Visible : Visibility.Hidden;
             var symbols = new string(code.Where(char.IsLetterOrDigit).ToArray());
@@ -218,7 +163,6 @@ namespace BloodborneLauncher.Views
             Editing = true;
             _box.Text = SeamlessSettings.Name(S);
             _nameButton.Visibility = Visibility.Collapsed;
-            _tagLine.Visibility = Visibility.Collapsed;
             _box.Visibility = Visibility.Visible;
             _rules.Visibility = Visibility.Visible;
             Dispatcher.BeginInvoke(() => { _box.Focus(); _box.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);

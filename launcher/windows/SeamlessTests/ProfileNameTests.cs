@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using BloodborneLauncher.Core;
 
 /// <summary>The profile card's name editor (user, 10 Dec 2026; work/renders/profile/): what a commit saves, keeps or replaces,
-/// the avatar letter, the first-start hint, and where the chip drops to the avatar alone.</summary>
+/// and where the chip drops its name.</summary>
 internal static class ProfileNameTests
 {
     private static void Check(bool ok, string what)
@@ -13,9 +13,8 @@ internal static class ProfileNameTests
     internal static void Run()
     {
         Save();
-        Looks();
         Fit();
-        Console.WriteLine("PASS: Profile name (save / keep / hunter_NNNN, avatar letter, first-start hint, chip fit)");
+        Console.WriteLine("PASS: Profile name (save / keep / hunter_NNNN, chip fit)");
     }
 
     private static void Save()
@@ -39,25 +38,13 @@ internal static class ProfileNameTests
         Check(SeamlessSettings.Validate(s) == null, "a saved name passes the start check");
     }
 
-    private static void Looks()
-    {
-        Check(ProfileName.Initial("Hunter-3fa2") == "H" && ProfileName.Initial("_x9") == "X" && ProfileName.Initial("-_9a") == "9"
-              && ProfileName.Initial("___") == "?" && ProfileName.Initial("") == "?", "avatar letter");
-        Check(ProfileName.Picked("Hunter-3fa2") && ProfileName.Picked(SeamlessSettings.DefaultName()) && !ProfileName.Picked("Hunter-3FA2")
-              && !ProfileName.Picked("Hunter") && !ProfileName.Picked("hunter_1234"), "a launcher-picked name");
-        var s = new LauncherSettings();
-        Check(ProfileName.ShowHint(s), "the hint shows on a first start");
-        s.Set(ProfileName.HintKey, true);
-        Check(!ProfileName.ShowHint(s), "the hint shows once");
-    }
-
     private static void Fit()
     {
         // The tab strip is ~613 px wide; the whole chip with an 11-character name and a friends count ~150 px.
         Check(ProfileName.FitsFull(1040, 613, 150), "the default window (1040 px) shows the whole chip");
         Check(ProfileName.FitsFull(970, 613, 150), "970 px still fits");
-        Check(!ProfileName.FitsFull(940, 613, 150), "940 px: the avatar alone");
-        Check(!ProfileName.FitsFull(1040, 613, 230), "a chip wider than the room: the avatar alone");
+        Check(!ProfileName.FitsFull(940, 613, 150), "940 px: the name goes");
+        Check(!ProfileName.FitsFull(1040, 613, 230), "a chip wider than the room: the name goes");
         Check(ProfileName.FitsFull(1040, 613, 191.5) && !ProfileName.FitsFull(1040, 613, 192), "room = half the spare width - margin 14 - gap 8");
     }
 }

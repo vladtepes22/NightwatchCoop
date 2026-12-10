@@ -55,7 +55,7 @@ namespace BloodborneLauncher
         public void ShowFriends(bool open)
         {
             if (_friends == null) return;
-            if (open) { CloseProfileCard(); HideProfileHint(); }
+            if (open) CloseProfileCard();
             if (!open)
             {
                 FriendsHost.Visibility = Visibility.Collapsed;

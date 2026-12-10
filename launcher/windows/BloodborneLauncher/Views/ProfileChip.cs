@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using BloodborneLauncher.Core;
+using BloodborneLauncher.Core.Online.Friends;
 using Wpf.Ui.Controls;
 using Button = System.Windows.Controls.Button;
 using TextBlock = System.Windows.Controls.TextBlock;
@@ -11,24 +12,25 @@ using TextBlock = System.Windows.Controls.TextBlock;
 namespace BloodborneLauncher.Views
 {
     /// <summary>
-    /// The profile chip at the right end of the tab row, where the people button was (user, 10 Dec 2026: option B; the
-    /// mockups in work/renders/profile/). One button: the avatar with the status dot, the name, then the people icon with the
-    /// friends online and a dot while a request waits. A click (or Ctrl+Shift+F) opens the friends column with the card at
-    /// its top; with the online features off, the chip shows the name alone and opens the card by itself. Where the whole
-    /// chip does not fit beside the tab strip (<see cref="ProfileName.FitsFull"/>), it is the avatar alone.
+    /// The profile chip at the right end of the tab row, where the people button was (user, 10 Dec 2026: option B; then "no
+    /// profile pictures"; the mockups in work/renders/profile/). One button: the status dot and the name, then the people icon
+    /// with the friends online and a dot while a request waits. A click (or Ctrl+Shift+F) opens the friends column with the
+    /// card at its top; with the online features off, the chip is the name alone and opens the card by itself. Where the
+    /// whole chip does not fit beside the tab strip (<see cref="ProfileName.FitsFull"/>), the name goes: the status dot and
+    /// the friends part stay (without the online features: the name, cut shorter).
     /// </summary>
     public sealed class ProfileChip : Button
     {
-        private readonly ProfileAvatar _avatar = new(22, "TitleButtonBrush");
-        private readonly TextBlock _name = new() { FontSize = 12.5, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                                                   MaxWidth = 100, TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight };
+        private const double NameWidth = 100, ShortNameWidth = 64;
+        private readonly Ellipse _dot = new() { Width = 8, Height = 8, Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _name = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center,
+                                                   MaxWidth = NameWidth, TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight };
         private readonly Rectangle _divider = new() { Width = 1, Height = 16, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly StackPanel _people = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _count = new() { FontSize = 12, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly Ellipse _requestDot = new() { Width = 6, Height = 6, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal };
-        private bool _friends, _requests, _compact;
-        private string? _dot;
+        private bool _friends, _compact;
 
         public ProfileChip()
         {
@@ -47,7 +49,7 @@ namespace BloodborneLauncher.Views
             _people.Children.Add(people);
             _people.Children.Add(_count);
             _people.Children.Add(_requestDot);
-            _row.Children.Add(_avatar);
+            _row.Children.Add(_dot);
             _row.Children.Add(_name);
             _row.Children.Add(_divider);
             _row.Children.Add(_people);
@@ -55,14 +57,17 @@ namespace BloodborneLauncher.Views
             Parts();  // MainWindow.SyncProfile fills it once the settings are read
         }
 
-        /// <summary>friends: the friends column exists (online features on); dot: the own status brush (<see cref="ProfileAvatar.DotBrush"/>).</summary>
+        /// <summary>The own status dot: connecting (warning), Appear offline (grey), Online (green); none without friends.</summary>
+        public static string? DotBrush(FriendsService? service) =>
+            service == null ? null : !service.Connected ? "WarningTextBrush" : service.Hidden ? "TextFillColorTertiaryBrush" : "PresenceOnlineBrush";
+
+        /// <summary>friends: the friends column exists (online features on); dot: the own status brush (<see cref="DotBrush"/>).</summary>
         public void Show(string name, string? dot, bool friends, int online, bool requests)
         {
             _friends = friends;
-            _requests = requests;
-            _dot = dot;
             _name.Text = name;
-            _avatar.Show(name, dot, badge: _compact && requests);
+            if (dot != null) _dot.SetResourceReference(Shape.FillProperty, dot);
+            _dot.Tag = dot;
             _count.Text = online.ToString();
             _count.Visibility = online > 0 ? Visibility.Visible : Visibility.Collapsed;
             _requestDot.Visibility = requests ? Visibility.Visible : Visibility.Collapsed;
@@ -70,7 +75,7 @@ namespace BloodborneLauncher.Views
             Parts();
         }
 
-        /// <summary>Only the avatar (a narrow window).</summary>
+        /// <summary>The name goes (a narrow window): the status dot and the friends part stay.</summary>
         public bool Compact
         {
             get => _compact;
@@ -78,18 +83,22 @@ namespace BloodborneLauncher.Views
             {
                 if (_compact == value) return;
                 _compact = value;
-                _avatar.Show(_name.Text, _dot, badge: value && _requests);
                 Parts();
             }
         }
 
         private void Parts()
         {
-            _name.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
-            var people = !_compact && _friends ? Visibility.Visible : Visibility.Collapsed;
-            _divider.Visibility = people;
+            _dot.Visibility = _dot.Tag is string ? Visibility.Visible : Visibility.Collapsed;
+            var nameShown = !_compact || !_friends;  // without friends the name is all the chip has: it is cut shorter instead
+            _name.Visibility = nameShown ? Visibility.Visible : Visibility.Collapsed;
+            _name.MaxWidth = _compact ? ShortNameWidth : NameWidth;
+            _dot.Margin = new Thickness(0, 1, nameShown ? 7 : 0, 0);
+            var people = _friends ? Visibility.Visible : Visibility.Collapsed;
+            _divider.Visibility = _friends && nameShown ? Visibility.Visible : Visibility.Collapsed;
             _people.Visibility = people;
-            Padding = _compact ? new Thickness(4, 0, 4, 0) : new Thickness(4, 0, _friends ? 11 : 12, 0);
+            _people.Margin = new Thickness(nameShown ? 10 : 7, 0, 0, 0);
+            Padding = new Thickness(_dot.Tag is string ? 11 : 12, 0, 12, 0);
         }
 
         /// <summary>The width the whole chip wants (name and friends), whether or not it is compact now.</summary>
@@ -137,8 +146,8 @@ namespace BloodborneLauncher.Views
         }
     }
 
-    /// <summary>A card hung under the chip, right edges in line, with a small arrow under the chip's middle: the one-time hint
-    /// and the card while the online features are off. It lives in a layer over the page (MainWindow's ProfileLayer).</summary>
+    /// <summary>A card hung under the chip, right edges in line, with a small arrow under the chip's middle: the card while the
+    /// online features are off. It lives in a layer over the page (MainWindow's ProfileLayer).</summary>
     public sealed class ProfileHang : StackPanel
     {
         private readonly Path _arrow;
@@ -178,29 +187,6 @@ namespace BloodborneLauncher.Views
         {
             card = new ProfileCard(null, null, null);
             return new ProfileHang(card, 300, accent: false, new Thickness(0, 0, 0, 4));
-        }
-
-        /// <summary>The first-start hint: what the name is, that the launcher picked it (when it did), and that a click changes it.</summary>
-        public static ProfileHang Hint(string name, Action gotIt)
-        {
-            var stack = new StackPanel();
-            stack.Children.Add(Line(L.T("Your co-op name"), 13, "TextFillColorPrimaryBrush", new Thickness(0, 0, 0, 4), FontWeights.SemiBold));
-            stack.Children.Add(Line(ProfileName.Picked(name)
-                    ? L.F($"{name} was picked for you. Friends, the lobby and the name plate above you in game show it. Click it to pick your own.")
-                    : L.F($"Your name ({name}) is here now. Friends, the lobby and the name plate above you in game show it. Click it to change it."),
-                12, "TextFillColorSecondaryBrush", new Thickness(0)));
-            var ok = new Wpf.Ui.Controls.Button { Content = L.T("Got it"), Appearance = ControlAppearance.Primary, HorizontalAlignment = HorizontalAlignment.Right,
-                                                  Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 10, 0, 0) };
-            ok.Click += (_, _) => gotIt();
-            stack.Children.Add(ok);
-            return new ProfileHang(stack, 270, accent: true);
-        }
-
-        private static TextBlock Line(string text, double size, string brush, Thickness margin, FontWeight? weight = null)
-        {
-            var block = new TextBlock { Text = text, FontSize = size, Margin = margin, TextWrapping = TextWrapping.Wrap, FontWeight = weight ?? FontWeights.Normal };
-            block.SetResourceReference(TextBlock.ForegroundProperty, brush);
-            return block;
         }
     }
 }
