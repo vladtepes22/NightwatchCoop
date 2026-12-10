@@ -23,7 +23,7 @@ public static class OwnStateReader
         var mods = role == "host" && i.ModsLabel != "-" ? i.ModsLabel : "";
         var world = CuratedMods.WorldOf(mods, out _) is { } w && WorldCode.Decode(w.Code) is { Kind: WorldCodeKind.Ok, Canonical: { } canonical } ? canonical : "";
         var members = game?.members ?? Array.Empty<SeamlessSession.Member>();
-        var area = members.FirstOrDefault(m => m is { local: true })?.area ?? "";
+        var area = AreaNames.Name(members.FirstOrDefault(m => m is { local: true })?.area);  // the game's map id as a name; "" when unnamed
         var players = Math.Max(1, members.Count(m => m is { connected: true } or { local: true }));
         var ng = game?.ng is >= 0 and <= FriendStatus.MaxNg ? game.ng : -1;
         return new OwnState(i.Running, role, area, players, i.Max, ng, i.Build, mods, world, i.VpnRoute ? PartyRoute.Vpn : PartyRoute.Direct,

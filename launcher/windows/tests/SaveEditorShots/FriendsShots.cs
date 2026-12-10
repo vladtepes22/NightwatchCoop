@@ -128,14 +128,14 @@ internal static class FriendsShots
         return (column, service, demo);
     }
 
-    private static Border Frame(FrameworkElement content, Color shade, int pad = 0)
+    internal static Border Frame(FrameworkElement content, Color shade, int pad = 0)
     {
         var root = new Border { Child = content, Background = new SolidColorBrush(shade), Padding = new Thickness(pad) };
         root.SetResourceReference(TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
         return root;
     }
 
-    private static void Save(FrameworkElement root, double width, double height, string file)
+    internal static void Save(FrameworkElement root, double width, double height, string file)
     {
         root.Width = width;
         root.Height = height;

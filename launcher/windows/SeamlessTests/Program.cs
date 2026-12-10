@@ -976,6 +976,7 @@ OnlineHostTests.Run();
 JoinOptionsTests.Run();
 ProfileNameTests.Run();
 LobbyTests.Run();
+AreaNamesTests.Run();
 MoveTests.Run();
 CommandQueueTests.Run();
 {
