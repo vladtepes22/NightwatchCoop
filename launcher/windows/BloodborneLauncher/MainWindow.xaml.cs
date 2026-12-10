@@ -57,6 +57,11 @@ namespace BloodborneLauncher
                 finally { _restarting = false; }
             };
             hostRules.Start();
+            // The public lobby's row while hosting, whichever page is open (Core/Online/Lobby/LobbyHostFeed); nothing is sent
+            // while online features are off.
+            var lobbyRow = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Core.Online.Lobby.LobbyHostFeed.TickMs) };
+            lobbyRow.Tick += (_, _) => Core.Online.Lobby.LobbyHostFeed.Tick(ws);
+            lobbyRow.Start();
             // The settings are read by Initialise: the launcher's size (UiScale) and the saved window placement come after it.
             UiScale.Attach(this, resize: true);
             RestoreWindowPlacement(ws.Settings);

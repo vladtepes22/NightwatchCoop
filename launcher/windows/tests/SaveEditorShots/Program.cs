@@ -18,7 +18,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 1 && !(args.Length == 2 && args[1] is "--coop" or "--randomizer" or "--merge" or "--host-tab" or "--friends")) { Console.Error.WriteLine("Usage: SaveEditorShots <output-folder> [--coop | --randomizer | --merge | --host-tab | --friends]"); return 2; }
+        if (args.Length != 1 && !(args.Length == 2 && args[1] is "--coop" or "--randomizer" or "--merge" or "--host-tab" or "--friends" or "--lobby")) { Console.Error.WriteLine("Usage: SaveEditorShots <output-folder> [--coop | --randomizer | --merge | --host-tab | --friends | --lobby]"); return 2; }
         try
         {
             Directory.CreateDirectory(args[0]);
@@ -30,6 +30,7 @@ internal static class Program
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/Nightwatch Co-op;component/Themes/{file}.xaml") });
             if (args.Length == 2 && args[1] == "--friends") { FriendsShots.Run(args[0]); app.Shutdown(); return 0; }  // friends.md D
             if (args.Length == 2 && args[1] == "--host-tab") { HostTabShots.Run(args[0]); app.Shutdown(); return 0; }  // proposal renders (friends.md F2)
+            if (args.Length == 2 && args[1] == "--lobby") { LobbyShots.Run(args[0]); app.Shutdown(); return 0; }  // the public lobby (friends.md G)
             if (args.Length == 2 && args[1] == "--merge") { MergeShots(args[0]); app.Shutdown(); return 0; }
             if (args.Length == 2 && args[1] == "--randomizer") { RandomizerShots(args[0]); app.Shutdown(); return 0; }
             if (args.Length == 2) { CoopShots(args[0]); app.Shutdown(); return 0; }
