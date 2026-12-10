@@ -64,9 +64,9 @@ internal static class LobbyTests
         PartyCodes.Encode(false, password, new byte[] { 10, 8, 1, 20 }, GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
 
     private static LobbyOffer Offer(LobbyRoute route = LobbyRoute.Internet, string password = "", string? world = null, int players = 1,
-        int max = 4, string? build = null, string mods = "", string? name = "Tester") =>
+        int max = 4, string? build = null, string mods = "", string? name = "Tester", uint area = 0x0101) =>
         new(route, route == LobbyRoute.Vpn ? TunnelCode(password.Length > 0) : PublicCode(password.Length > 0), password, world, players, max,
-            build ?? Prefix + "test", mods, name, new[] { 1, 2, 3, 5 }, 0x0101, 3, 1);
+            build ?? Prefix + "test", mods, name, new[] { 1, 2, 3, 5 }, area, 3, 1);
 
     internal static void Run()
     {
@@ -295,6 +295,15 @@ internal static class LobbyTests
         Check(LobbyText.Mods(vpnRow) == "Randomizer (Nocturne 1.3)" && LobbyText.Mods(Row(Offer(mods: "mods:3f9a12c0"))) == "Modded" &&
               LobbyText.Mods(Row(Offer(mods: "nocturne@1.3"))) == "Nocturne 1.3" && LobbyText.Mods(open) == "", "mods text");
         Check(!LobbyText.Details(open).StartsWith("VPN", StringComparison.Ordinal), "an Internet row carries no route mark");
+        // area names: the main maps by id, the chalice dungeons generic, anything else (or 0) no area and no stray separator
+        var yharnam = LobbyText.Details(Row(Offer(area: 0x18010000)));
+        Check(LobbyText.Area(0x18010000) == "Central Yharnam" && yharnam.Contains(" · Central Yharnam · NWF-") && !yharnam.Contains("0x"), "named area in the row: " + yharnam);
+        Check(LobbyText.Area(0x1d0a5a00) == "Chalice Dungeons" && LobbyText.Area(0x0a000000) == "-" && LobbyText.Area(0) == "-", "chalice and unknown ids");
+        foreach (var unnamed in new uint[] { 0, 0x0101, 0x18050000, 0x0a000000, 0xFFFFFFFF })
+        {
+            var line = LobbyText.Details(Row(Offer(area: unnamed)));
+            Check(!line.Contains("· ·") && !line.Contains("()") && !line.Contains("-  ") && line.Contains("NG+1"), "unnamed area leaves the line clean: " + line);
+        }
         Check(LobbyText.Area(0x0101) == "-" && LobbyText.Phase(9) == "-" && LobbyText.Ng(0) == "NG" && LobbyText.Ng(7) == "NG+7", "ids to text");
     }
 

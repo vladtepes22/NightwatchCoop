@@ -60,13 +60,18 @@ public static class LobbyList
     }
 }
 
-/// <summary>A row's ids as text. The launcher names no areas today (the VPN lobby's area id is "not shown yet"): an area is "-"
-/// unless a table names it (only the demo's, with invented names). Phase: the game's time of day (VPN lobby type 7).</summary>
+/// <summary>A row's ids as text. An area is its <see cref="AreaNames"/> name ("-" when the id has none); the demo's own table
+/// (invented names) replaces that. Phase: the game's time of day (VPN lobby type 7).</summary>
 public static class LobbyText
 {
     internal static IReadOnlyDictionary<uint, string>? AreaNames;
 
-    public static string Area(uint id) => id != 0 && AreaNames?.TryGetValue(id, out var name) == true ? name : "-";
+    public static string Area(uint id)
+    {
+        if (id == 0) return "-";
+        if (AreaNames is { } demo) return demo.TryGetValue(id, out var invented) ? invented : "-";
+        return Online.AreaNames.Name(id) is { Length: > 0 } name ? name : "-";
+    }
 
     public static string Phase(int id) => id switch
     {

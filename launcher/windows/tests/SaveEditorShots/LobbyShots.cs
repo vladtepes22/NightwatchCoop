@@ -77,7 +77,7 @@ internal static class LobbyShots
     private static string L(string text) => BloodborneLauncher.Core.Localization.T(text);
 
     /// <summary>The Join page with the demo's list fetched, and two VPN lobby fixture games (one also in the public list).</summary>
-    private static PlayPage JoinPage(bool allRows = false)
+    internal static PlayPage JoinPage(bool allRows = false)
     {
         var page = new PlayPage(false);
         var build = PartyDiscovery.BuildPrefix(Updater.ReleaseVersion()) + "fixture";
@@ -103,7 +103,7 @@ internal static class LobbyShots
     }
 
     /// <summary>The page laid out whole, cut from the row titled <paramref name="from"/> down to the end of the lobby list.</summary>
-    private static void Crop(string output, string name, Color shade, PlayPage page, string from, int maxHeight)
+    internal static void Crop(string output, string name, Color shade, PlayPage page, string from, int maxHeight)
     {
         typeof(LauncherPage).GetMethod("Sectionize", Private)!.Invoke(page, null);
         var content = (UIElement)page.Content;

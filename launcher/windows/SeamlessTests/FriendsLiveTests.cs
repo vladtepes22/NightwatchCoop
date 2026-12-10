@@ -308,7 +308,7 @@ internal static class FriendsLiveTests
     private static void StatusBuilder()
     {
         var code = DemoFriendsTransport.DemoCode(4, true);
-        var me = new SeamlessSession.Member("Me", true, true, true, 20, "Old Town");
+        var me = new SeamlessSession.Member("Me", true, true, true, 20, "m24_01_00_00");
         var guest = new SeamlessSession.Member("Ash", true, true, false, 40, "Old Town");
         var away = new SeamlessSession.Member("Cy", false, false, false, 0, "");
         var host = new SeamlessSession.Member("Bree", true, true, false, 30, "Chapel");
@@ -337,7 +337,7 @@ internal static class FriendsLiveTests
         Row("VPN route, tunnel up, a password", In(true, Game("host", "hosting", me), vpn: true, tunnel: "10.8.1.5", password: "pw"), "hosting", hostKeys.Append("lock").ToArray());
 
         var hosting = OwnStatus.Build(OwnStateReader.From(In(true, Game("host", "hosting", me, guest, away))));
-        Check(hosting.Players == 2 && hosting.Max == 4 && hosting.Area == "Old Town" && hosting.Code == code && hosting.Password == "" && hosting.Route == PartyRoute.Direct,
+        Check(hosting.Players == 2 && hosting.Max == 4 && hosting.Area == "Central Yharnam" && hosting.Code == code && hosting.Password == "" && hosting.Route == PartyRoute.Direct,
             "hosting: players count the connected members and me, area is mine, the code");
         var invite = OwnStatus.BuildInvite(OwnStateReader.From(In(true, Game("host", "hosting", me), password: "pw")));
         Check(invite is { Code.Length: > 0, Password: "pw", Locked: false } && invite.Code == code, "an invite carries the code and the password (it joins without typing it)");
