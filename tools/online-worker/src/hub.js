@@ -88,6 +88,7 @@ export class Hub extends DurableObject {
     this.rowByHost = new Map();
     this.asks = new Map();
     this.closed = new Set();
+    this.pending = new Map(); // sid -> opened ms, sockets not yet authenticated
     this.dev = { ws_in: 0, ws_out: 0, rpc: 0, resync: 0 };
     let existing = 0;
     for (const ws of ctx.getWebSockets()) {
@@ -96,6 +97,7 @@ export class Hub extends DurableObject {
       existing++;
       this.bySid.set(a.s, ws);
       if (a.k) this.index(a.k, a.s);
+      else this.pending.set(a.s, a.o);
     }
     this.needResync = existing > 0;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
@@ -397,6 +399,7 @@ export class Hub extends DurableObject {
   async fetch(request) {
     this.dev.rpc++;
     this.wake();
+    this.sweep();
     const ip = request.headers.get("nw-ip") || "?";
     const now = this.now();
     if ((this.bans.get(`i:${ip}`) ?? 0) > now) return new Response('{"error":"banned"}', { status: 429 });
@@ -409,17 +412,20 @@ export class Hub extends DurableObject {
     this.bySid.set(a.s, server);
     this.wsIp.set(a.s, ip);
     this.ipSockets.set(ip, (this.ipSockets.get(ip) ?? 0) + 1);
+    this.pending.set(a.s, now);
     send(server, { type: "challenge", nonce: a.n });
-    setTimeout(() => this.sweep(), L.AUTH_DEADLINE_MS + 250);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  // Closes sockets that did not authenticate in time and drops expired asks.
+  // Closes sockets that did not authenticate within 10 s. Runs on every event (no timers, so the object can
+  // hibernate); a silent socket that never sends is closed at the next event or answered on its own next frame.
   sweep() {
     const now = this.now();
-    for (const ws of this.ctx.getWebSockets()) {
-      const a = ws.deserializeAttachment();
-      if (a && !a.k && now - a.o > L.AUTH_DEADLINE_MS) this.drop(ws, a, CLOSE.AUTH_TIMEOUT, "auth_timeout");
+    for (const [sid, opened] of this.pending) {
+      if (now - opened <= L.AUTH_DEADLINE_MS) continue;
+      this.pending.delete(sid);
+      const ws = this.bySid.get(sid);
+      if (ws) this.drop(ws, ws.deserializeAttachment(), CLOSE.AUTH_TIMEOUT, "auth_timeout");
     }
     this.purgeAsks();
   }
@@ -432,6 +438,7 @@ export class Hub extends DurableObject {
 
   async webSocketMessage(ws, message) {
     this.wake();
+    this.sweep();
     this.dev.ws_in++;
     const a = ws.deserializeAttachment();
     if (!a || this.closed.has(a.s)) return;
@@ -490,6 +497,7 @@ export class Hub extends DurableObject {
       this.drop(old.ws, old.a, CLOSE.REPLACED, "replaced");
     }
     a.k = key;
+    this.pending.delete(a.s);
     a.n = null;
     ws.serializeAttachment(a);
     this.index(key, a.s);
@@ -512,6 +520,7 @@ export class Hub extends DurableObject {
   forget(a) {
     if (!a || this.closed.has(a.s)) return;
     this.closed.add(a.s);
+    this.pending.delete(a.s);
     if (this.closed.size > 10_000) this.closed.clear();
     this.bySid.delete(a.s);
     const ip = this.wsIp.get(a.s);

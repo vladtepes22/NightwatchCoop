@@ -141,6 +141,20 @@ describe("mailbox sockets", () => {
     sh.close();
   });
 
+  it("the hello outlives its 120 s while the owner's socket is open", async () => {
+    const host = await registered();
+    const other = await newIdentity();
+    const mbox = newMbox();
+    const hello = blob(100);
+    await post("/v1/mbox/hello", await ownerBody(host, mbox, { blob: hello }));
+    const sh = await mboxSocket(host, mbox);
+    await mboxStub(mbox).testHook("clock", 300_000);
+    const r = await post("/v1/mbox/fetch", { mbox: b64uEncode(mbox), tag: b64uEncode(randomBytes(16)) });
+    expect(r.json.hello.blob).toBe(hello);
+    expect((await post("/v1/mbox/hello", await ownerBody(other, mbox, { blob: blob() }))).json.error).toBe("slot_taken");
+    sh.close();
+  });
+
   it("refuses a 17th socket", async () => {
     const mbox = newMbox();
     const socks = [];

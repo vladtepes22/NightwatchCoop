@@ -41,6 +41,8 @@ async function checkOne(v, opts) {
   const i = v.in;
   const o = v.out;
   switch (v.op) {
+    case "tag":
+      return eq(hex(await C.recipientTag(H(i.join_pub))), o.tag, "tag");
     case "key_id":
       return eq(hex(await C.keyId(H(i.sign_pub))), o.key_id, "key_id");
     case "friend_code":

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { exports } from "cloudflare:workers";
 import { registered, presence, lobbyRow, raw, hub, freshIp, blob, b64uEncode, b64uExact, randomBytes, utf8, C } from "./helpers.js";
-import { LOBBY_CACHE_KEY } from "../src/index.js";
+import { LOBBY_CACHE_KEY } from "../src/limits.js";
 
 // The Hub's test clock only moves forward in this file (token buckets refill with it).
 let clock = 0;

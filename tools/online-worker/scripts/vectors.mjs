@@ -59,6 +59,9 @@ async function generate() {
     ["letter I (not in the alphabet)", `NWF-${sym.slice(0, 15)}I`, null],
     ["letter U (not in the alphabet)", `NWF-${sym.slice(0, 15)}U`, null],
     ["other separator", `NWF_${sym}`, null],
+    ["non-ASCII long s that upper-cases to S", `NWF-${sym.slice(0, 15)}ſ`, null],
+    ["fullwidth digit", `NWF-${sym.slice(0, 15)}０`, null],
+    ["non-breaking space", `NWF-${sym.slice(0, 4)} ${sym.slice(4)}`, null],
   ]) add(`friend_code_parse ${n}`, "friend_code_parse", { text }, { symbols });
 
   // signatures
@@ -98,6 +101,8 @@ async function generate() {
   await sigVec("mbox_own_sig H", "mbox_own_sig", { owner_pub: hex(keys.H_sign.pub), mbox: hex(mbox), ts: t, nonce: hex(ownNonce) }, Hk, C.mboxOwnMessage(mbox, t, ownNonce));
   const rowId = fixedBytes("row-id", 16);
   await sigVec("lobby_sess_sig H", "lobby_sess_sig", { sign_pub: hex(keys.H_sign.pub), row_id: hex(rowId), sess_pub: hex(keys.S_dh.pub) }, Hk, C.lobbySessMessage(rowId, keys.S_dh.pub));
+
+  add("tag of a per-join key", "tag", { join_pub: hex(keys.E_dh.pub) }, { tag: hex(await C.recipientTag(keys.E_dh.pub)) });
 
   // KDFs
   {

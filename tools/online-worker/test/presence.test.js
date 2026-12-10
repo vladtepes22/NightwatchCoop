@@ -106,6 +106,22 @@ describe("socket limits", () => {
     for (const s of socks) s.close();
   });
 
+  it("silent unauthenticated sockets lose their place to a new socket after 10 s", async () => {
+    const ip = freshIp();
+    const socks = [];
+    for (let i = 0; i < 8; i++) socks.push(await Sock.open("/v1/ws/presence", ip));
+    expect((await Sock.open("/v1/ws/presence", ip)).status).toBe(429);
+    try {
+      await hub().testHook("clock", 11_000);
+      const next = await Sock.open("/v1/ws/presence", ip); // the open itself sweeps
+      expect(next.status).toBe(101);
+      expect((await socks[0].waitClose()).code).toBe(4002);
+      next.close();
+    } finally {
+      await hub().testHook("clock", 0);
+    }
+  });
+
   it("answers the keep-alive ping without the object's code", async () => {
     const a = await registered();
     const s = await presence(a);

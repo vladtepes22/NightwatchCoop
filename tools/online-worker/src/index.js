@@ -45,12 +45,10 @@ const ROUTES = {
   "GET /v1/dev/counters": { kind: "dev" },
 };
 
-export const LOBBY_CACHE_KEY = "https://cache.nightwatch.invalid/v1/lobby";
-export const STATS_CACHE_KEY = "https://cache.nightwatch.invalid/v1/stats/joins";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 
-export function json(status, obj, extra = {}) {
+function json(status, obj, extra = {}) {
   return new Response(JSON.stringify(obj), { status, headers: { ...JSON_HEADERS, ...extra } });
 }
 
@@ -80,14 +78,14 @@ export default {
       return await handle(route, name, url, request, env, ctx);
     } catch (e) {
       if (e instanceof HttpError) {
-        count("worker", `${e.status}`);
+        count("outcome", `${e.status}`);
         return fail(e.status, e.code, e.extra);
       }
       if (e instanceof Invalid) {
-        count("worker", "400");
+        count("outcome", "400");
         return fail(400, e.code, e.field ? { field: e.field } : undefined);
       }
-      count("worker", "500");
+      count("outcome", "500");
       console.error(JSON.stringify({ route: name, error: "internal" }));
       return fail(500, "internal");
     }
@@ -117,18 +115,18 @@ async function handle(route, name, url, request, env, ctx) {
     case "info":
       return json(200, { versions: L.VERSIONS, server_ms: Date.now() });
     case "dev":
-      return json(200, { worker: counters.worker, do_calls: counters.do, hub: await hubStub(env).devCounters() });
+      return json(200, { worker: counters.worker, outcomes: counters.outcome, do_calls: counters.do, hub: await hubStub(env).devCounters() });
     case "lobby":
       await limit(env.RL_IP, ip);
       await limit(env.RL_ANON, ip);
-      return cached(LOBBY_CACHE_KEY, L.LOBBY_CACHE_S, ctx, async () => {
+      return cached(L.LOBBY_CACHE_KEY, L.LOBBY_CACHE_S, ctx, async () => {
         count("do", "Hub.lobbyList");
         return hubStub(env).lobbyList();
       });
     case "stats":
       await limit(env.RL_IP, ip);
       await limit(env.RL_ANON, ip);
-      return cached(STATS_CACHE_KEY, 60, ctx, async () => {
+      return cached(L.STATS_CACHE_KEY, 60, ctx, async () => {
         count("do", "Hub.statsList");
         return hubStub(env).statsList();
       });

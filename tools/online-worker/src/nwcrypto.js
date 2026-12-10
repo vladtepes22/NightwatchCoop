@@ -42,6 +42,8 @@ export async function friendCode(signPub) {
 // Returns the 16 symbols or null.
 export function parseFriendCode(text) {
   if (typeof text !== "string" || text.length > 64) return null;
+  // ASCII only, before any case folding (U+017F would upper-case to "S").
+  if (!/^[\x20-\x7e]*$/.test(text)) return null;
   const s = text.replace(/[ -]/g, "").toUpperCase();
   if (!s.startsWith("NWF")) return null;
   const body = s.slice(3);
@@ -142,8 +144,13 @@ export const helloSigMessage = (mbox, sessPub, t) => concat(utf8("nw-hello-v1"),
 
 export const mboxOwnMessage = (mbox, ts, nonce16) => concat(utf8("nw-mbox-own-v1"), mbox, u64be(ts), nonce16);
 
-// PROTOCOL.md 5.4 (the Worker's section): binds a lobby row's session key to the host identity.
+// PROTOCOL.md 3.4 (the Worker's section): binds a lobby row's session key to the host identity.
 export const lobbySessMessage = (rowId, sessPub) => concat(utf8("nw-lobby-v1"), rowId, sessPub);
+
+// 1.9: a guest's or member's recipient tag from its per-join ECDH public key.
+export async function recipientTag(joinPub65) {
+  return (await sha256(concat(utf8("nw-tag-v1"), joinPub65))).slice(0, 16);
+}
 
 // ---- KDFs (1.3) ----
 

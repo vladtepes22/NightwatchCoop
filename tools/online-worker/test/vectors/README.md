@@ -34,6 +34,7 @@ own signatures). `npm test` checks both files: in the Workers runtime (`test/vec
 | op | in | out | PROTOCOL |
 |---|---|---|---|
 | `key_id` | `sign_pub` | `key_id` (16 B) | 1.1 |
+| `tag` | `join_pub` (65 B, a per-join ECDH key) | `tag` (16 B) | 1.4, 1.9 (optional op: not yet required of `cs.json`) |
 | `friend_code` | `sign_pub` | `code` (`NWF-XXXX-XXXX-XXXX-XXXX`) | 1.2 |
 | `friend_code_parse` | `text` (string) | `symbols` (the 16 symbols, or `null` = refused) | 1.2 |
 | `dh_sig` | `sign_pub`, `dh_pub`, `sig` | `message`, `valid` | 1.1 |
@@ -42,7 +43,7 @@ own signatures). `npm test` checks both files: in the Workers runtime (`test/vec
 | `high_s` | `sign_pub`, `message`, `sig` (low or any form) | `valid` (the `n - s` form must verify: `true`) | 1.1 |
 | `hello_sig` | `sign_pub`, `mbox`, `sess_pub`, `t` (number), `sig` | `message`, `valid` | 1.9 |
 | `mbox_own_sig` | `owner_pub`, `mbox`, `ts` (number), `nonce` (16 B), `sig` | `message`, `valid` | 1.9 |
-| `lobby_sess_sig` | `sign_pub`, `row_id`, `sess_pub`, `sig` | `message`, `valid` | 5.4 |
+| `lobby_sess_sig` | `sign_pub`, `row_id`, `sess_pub`, `sig` | `message`, `valid` | 3.4 |
 | `hkdf` | `ikm`, `salt` (may be empty), `info`, `len` | `okm` | 1.3 |
 | `hkdf_expand` | `prk`, `info`, `len` | `okm` | 1.3 |
 | `pbkdf2` | `password` (bytes), `salt`, `iterations`, `len` | `dk` | 1.3 |

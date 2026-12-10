@@ -35,12 +35,14 @@ export class Mailbox extends DurableObject {
     this.closed = new Set();
     this.bans = new Map(); // ip -> until (memory only)
     this.wsIp = new Map(); // sid -> ip
+    this.pending = new Map(); // sid -> opened ms, sockets not yet authenticated
     let existing = 0;
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       if (!a) continue;
       existing++;
       this.bySid.set(a.s, ws);
+      if (!a.k) this.pending.set(a.s, a.o);
     }
     this.needResync = existing > 0;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
@@ -65,7 +67,12 @@ export class Mailbox extends DurableObject {
       this.blobs.delete(id);
       if (b.slot && this.slots.get(b.slot) === id) this.slots.delete(b.slot);
     }
-    if (this.helloSlot && this.helloSlot.exp <= now) this.helloSlot = null;
+    // The hello lives 120 s after its last post, or for as long as its owner holds a socket here.
+    const h = this.helloSlot;
+    if (h && h.exp <= now) {
+      if (this.authed().some(({ a }) => a.ow && a.p === h.owner)) h.exp = now + L.MBOX_TTL_MS;
+      else this.helloSlot = null;
+    }
   }
 
   authed() {
@@ -192,6 +199,7 @@ export class Mailbox extends DurableObject {
   async fetch(request) {
     this.wake();
     const now = this.now();
+    this.sweep();
     const ip = request.headers.get("nw-ip") || "?";
     if ((this.bans.get(ip) ?? 0) > now) return new Response('{"error":"banned"}', { status: 429 });
     if (this.ctx.getWebSockets().length >= L.MBOX_SOCKETS) return new Response('{"error":"mbox_sockets"}', { status: 429 });
@@ -202,16 +210,20 @@ export class Mailbox extends DurableObject {
     server.serializeAttachment(a);
     this.bySid.set(a.s, server);
     this.wsIp.set(a.s, ip);
+    this.pending.set(a.s, now);
     send(server, { type: "challenge", nonce: a.n });
-    setTimeout(() => this.sweep(), L.AUTH_DEADLINE_MS + 250);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
+  // Closes sockets that did not authenticate within 10 s. Runs on every event (no timers, so the object can
+  // hibernate); a silent socket that never sends is closed at the next event or answered on its own next frame.
   sweep() {
     const now = this.now();
-    for (const ws of this.ctx.getWebSockets()) {
-      const a = ws.deserializeAttachment();
-      if (a && !a.k && now - a.o > L.AUTH_DEADLINE_MS) this.drop(ws, a, CLOSE.AUTH_TIMEOUT, "auth_timeout");
+    for (const [sid, opened] of this.pending) {
+      if (now - opened <= L.AUTH_DEADLINE_MS) continue;
+      this.pending.delete(sid);
+      const ws = this.bySid.get(sid);
+      if (ws) this.drop(ws, ws.deserializeAttachment(), CLOSE.AUTH_TIMEOUT, "auth_timeout");
     }
   }
 
@@ -223,12 +235,14 @@ export class Mailbox extends DurableObject {
   forget(a) {
     this.bySid.delete(a.s);
     this.wsIp.delete(a.s);
+    this.pending.delete(a.s);
     this.closed.add(a.s);
     if (this.closed.size > 1000) this.closed.clear();
   }
 
   async webSocketMessage(ws, message) {
     this.wake();
+    this.sweep();
     const a = ws.deserializeAttachment();
     if (!a || this.closed.has(a.s)) return;
     const now = this.now();
@@ -277,6 +291,7 @@ export class Mailbox extends DurableObject {
       return this.drop(ws, a, CLOSE.AUTH_FAILED, "auth_failed");
     }
     a.k = b64uEncode(f.key_id);
+    this.pending.delete(a.s);
     a.p = b64uEncode(f.sign_pub);
     a.n = null;
     a.tag = f.tag ? b64uEncode(f.tag) : null;
