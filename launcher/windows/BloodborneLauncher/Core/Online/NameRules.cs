@@ -12,7 +12,7 @@ namespace BloodborneLauncher.Core.Online;
 /// 12 UTF-16 units; empty after all that = the fallback.</summary>
 public static class NameRules
 {
-    public const int MaxNameElements = 24, MaxLabelElements = 32;
+    public const int MaxNameElements = 24, MaxLabelElements = 32, MaxAreaElements = 40;
     private const int MaxCombiningRun = 2, MaxElementUnits = 12;
     public const string Fallback = "Player";
 
@@ -21,6 +21,9 @@ public static class NameRules
 
     /// <summary>A mod label (lobby rows): at most 32 text elements, "" when nothing is left.</summary>
     public static string CleanLabel(string? text) => Clean(text, MaxLabelElements, "");
+
+    /// <summary>An area line of a friend's status (a map or chalice name): at most 40 text elements (the longest chalice name has 36), "" when nothing is left.</summary>
+    public static string CleanArea(string? text) => Clean(text, MaxAreaElements, "");
 
     public static string Clean(string? text, int maxElements, string fallback)
     {

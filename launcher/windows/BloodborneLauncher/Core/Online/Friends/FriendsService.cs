@@ -20,14 +20,14 @@ public static class OwnStatus
             var locked = s.Password.Length > 0;
             return new FriendStatus
             {
-                State = FriendState.Hosting, Name = name, Area = NameRules.CleanLabel(s.Area),
+                State = FriendState.Hosting, Name = name, Area = NameRules.CleanArea(s.Area),
                 Players = Math.Clamp(s.Players, 0, FriendStatus.MaxPlayers), Max = Math.Clamp(s.Max, 0, FriendStatus.MaxPlayers),
                 Ng = s.Ng, Build = s.Build, Mods = s.Mods, World = s.World, Route = s.Route,
                 Code = open && !locked ? s.Code : "", Locked = open && locked,
             };
         }
         if (s.Role == "guest") return new FriendStatus { State = FriendState.InParty, Name = name, Host = s.HostName.Length > 0 ? NameRules.Clean(s.HostName) : "" };
-        return new FriendStatus { State = FriendState.Alone, Name = name, Area = NameRules.CleanLabel(s.Area) };
+        return new FriendStatus { State = FriendState.Alone, Name = name, Area = NameRules.CleanArea(s.Area) };
     }
 
     /// <summary>The party an invite carries: the hosting status with the code and the password, whatever the friends rule

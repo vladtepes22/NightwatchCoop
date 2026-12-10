@@ -148,7 +148,7 @@ public sealed record FriendStatus
             Seq = seq,
             State = state,
             Name = Str(o, "name") is { } name ? NameRules.Clean(name) : "",
-            Area = state is FriendState.Hosting or FriendState.Alone ? NameRules.CleanLabel(Str(o, "area")) : "",
+            Area = state is FriendState.Hosting or FriendState.Alone ? NameRules.CleanArea(Str(o, "area")) : "",
             Players = players,
             Max = max,
             Ng = hosting && Int(o, "ng") is { } ng and >= 0 and <= MaxNg ? (int)ng : -1,

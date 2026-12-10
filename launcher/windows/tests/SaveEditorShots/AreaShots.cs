@@ -7,7 +7,7 @@ using BloodborneLauncher.Core.Online.Lobby;
 using BloodborneLauncher.Views;
 
 /// <summary>Area names in the status lines, off-screen: the public lobby's rows and the friends column with real names from
-/// <see cref="AreaNames"/>, a chalice dungeon row ("Chalice Dungeons") and rows whose id has no name (no area, no stray
+/// <see cref="AreaNames"/>, a chalice dungeon row (the chalice's name; "Chalice Dungeons" when the chalice is unknown) and rows whose id has no name (no area, no stray
 /// separator). The lobby's demo rows carry their own ids, so their area table is pointed at the real names here (the rows' ids
 /// are the demo's); the friends' statuses are built from map ids the way the game reports them.</summary>
 internal static class AreaShots
@@ -36,26 +36,26 @@ internal static class AreaShots
             // the demo rows' ids 0x0101.. -> real names as the table gives them (0x0105 left out: a row with no area)
             LobbyText.AreaNames = new Dictionary<uint, string>
             {
-                [0x0101] = AreaNames.Name("m24_01_00_00"), [0x0102] = AreaNames.Name("m24_00_00_00"), [0x0103] = AreaNames.Name("m29_10_90_00"),
+                [0x0101] = AreaNames.Name("m24_01_00_00"), [0x0102] = AreaNames.Name("m24_00_00_00"), [0x0103] = AreaNames.Name("m29_10_90_00", 6319),
                 [0x0104] = AreaNames.Name("m27_00_00_00"), [0x0106] = AreaNames.Name("m21_00_00_00"),
             };
             page.RedrawPublicLobby(force: true);
-            LobbyShots.Crop(output, $"lobby-{look}.png", shade, page, "Lobby", 1500);
+            LobbyShots.Crop(output, $"lobby-chalice-{look}.png", shade, page, "Lobby", 1500);
             shots++;
             LobbyText.AreaNames = null;
 
             var demo = new DemoFriendsTransport(PartyDiscovery.BuildPrefix(Updater.ReleaseVersion()));
             var statuses = (Dictionary<string, FriendStatus>)demo.Statuses;
-            var areas = new[] { "m24_01_00_00", "m29_10_90_00", "m26_00_00_00", "m33_00_00_00", "m99_00_00_00", "m24_00_00_00", "m21_00_00_00 (prologue)" };
+            var areas = new[] { AreaNames.Name("m29_10_90_00", 6509), AreaNames.Name("m29_10_90_00", 6502), "Chalice Dungeons", AreaNames.Name("m24_01_00_00"), AreaNames.Name("m29_10_90_00", 6209), AreaNames.Name("m26_00_00_00"), AreaNames.Name("m21_00_00_00 (prologue)") };
             var n = 0;
             foreach (var key in statuses.Keys.ToList())
                 if (statuses[key].State is FriendState.Hosting or FriendState.Alone)
-                    statuses[key] = statuses[key] with { Area = AreaNames.Name(areas[n++ % areas.Length]) };
+                    statuses[key] = statuses[key] with { Area = areas[n++ % areas.Length] };
             var service = new FriendsService(demo);
             demo.Replay();
             var column = new FriendsColumn(service, new Host()) { Height = double.NaN };
             column.Refresh();
-            FriendsShots.Save(FriendsShots.Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"friends-{look}.png"));
+            FriendsShots.Save(FriendsShots.Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"friends-chalice-{look}.png"));
             shots++;
         }
         LobbyService.Reset();

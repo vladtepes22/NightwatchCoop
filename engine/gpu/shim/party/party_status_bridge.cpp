@@ -10,6 +10,7 @@
 #include "party_director.h"
 #include "party_gather.h"
 #include "party_b2.h"
+#include "party_chalice.h"
 #endif
 #include "party_gamedata.h"
 
@@ -785,6 +786,9 @@ TickOut Tick(const TickIn& in) {
             b.actions_set = true;
         }
         b.mirror_playing = in.mirror_playing;
+#ifndef BB_PARTY_BRIDGE_NO_GAME
+        status::SetLocalChalice(coop::chalice::CurrentDungeonGoods());  // the launcher's friends line names the chalice
+#endif
         busy_toast = b.busy_gate.OnTick(b.f.host_busy, in.mirror_playing,
                                         std::chrono::duration<double>(now.time_since_epoch()).count());
         // Only a few scalars per frame; the state is recomputed and published on a change.

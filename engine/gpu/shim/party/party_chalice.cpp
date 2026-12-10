@@ -92,6 +92,7 @@ constexpr std::uint64_t kEventFlagManSlot = 0x553b100;
 constexpr std::uint64_t kLoadModeOff = 0x80;
 
 std::atomic<std::uint64_t> g_local{0};
+std::atomic<std::uint32_t> g_here_goods{0};  // the chalice of the dungeon the game is in (CurrentDungeonGoods)
 std::atomic<std::uint64_t> g_alias_real{0};   // the host's game ChannelId the board cannot hold ...
 std::atomic<std::uint64_t> g_alias_board{0};  // ... and the id the board has the dungeon under
 std::mutex g_mu;
@@ -1466,6 +1467,25 @@ void Tick(bool host) {
     if (s.load_mode == 0) {
         g_local.store(s.slot >= 0 ? s.channel : 0);
     }
+    {
+        // The chalice of the dungeon the game is in (the launcher's status line): the own slot with that ChannelId (its live
+        // helper / record), else the board's FormData for it (the host's board; a guest's board is empty, so a guest
+        // summoned into the host's dungeon reports none).
+        std::uint32_t here = 0;
+        if (((g.map_id >> 24) & 0xff) == 29) {
+            const std::uint64_t ch = CurrentDungeon();
+            if (ch) {
+                for (const auto& [slot, id] : OwnDungeons()) {
+                    if (id != ch) continue;
+                    const std::vector<std::uint8_t> fd = SlotFormData(slot);
+                    if (!fd.empty()) here = glyphs::GoodsOfForm(bbnet::party::b64_encode(fd.data(), fd.size()));
+                    break;
+                }
+                if (here == 0) here = glyphs::GoodsOfForm(bbnet::party::FromApi::instance().channels().form_data(ch));
+            }
+        }
+        g_here_goods.store(here, std::memory_order_relaxed);
+    }
     // The summon request a guest's game got (SummonStepManager [FrpgNetMan+0xc50] +0x158, the
     // passive list: entry +0xc8 state (2 = invited), +0x38 the host's map, +0xb0/+0xb8 room data,
     // +0xc0 the channel request made from the message's ChannelId (0x14ba340), whose +0x10 is the id).
@@ -1616,6 +1636,10 @@ std::uint64_t CurrentDungeon() {
         return ChannelFromDwords(static_cast<std::uint32_t>(ch), static_cast<std::uint32_t>(ch >> 32));
     }
     return 0;
+}
+
+std::uint32_t CurrentDungeonGoods() {
+    return g_here_goods.load(std::memory_order_relaxed);
 }
 
 bool PopHostGoods(std::vector<std::uint32_t>* out) {

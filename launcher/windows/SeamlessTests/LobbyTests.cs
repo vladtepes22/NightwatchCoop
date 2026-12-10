@@ -299,6 +299,9 @@ internal static class LobbyTests
         var yharnam = LobbyText.Details(Row(Offer(area: 0x18010000)));
         Check(LobbyText.Area(0x18010000) == "Central Yharnam" && yharnam.Contains(" · Central Yharnam · NWF-") && !yharnam.Contains("0x"), "named area in the row: " + yharnam);
         Check(LobbyText.Area(0x1d0a5a00) == "Chalice Dungeons" && LobbyText.Area(0x0a000000) == "-" && LobbyText.Area(0) == "-", "chalice and unknown ids");
+        Check(LobbyText.Area(0x1d001841) == "Central Pthumeru Chalice" && LobbyText.Area(0x1d000000) == "Chalice Dungeons" && LobbyText.Area(0x1d001843) == "Chalice Dungeons", "chalice id in the low bits");
+        var dungeonRow = Row(Offer(area: AreaNames.ChaliceArea(6539)));
+        Check(dungeonRow.Area == 0x1d00198bu && LobbyText.Details(dungeonRow).Contains(" · Great Isz Chalice · NWF-"), "a dungeon host row carries and shows its chalice: " + LobbyText.Details(dungeonRow));
         foreach (var unnamed in new uint[] { 0, 0x0101, 0x18050000, 0x0a000000, 0xFFFFFFFF })
         {
             var line = LobbyText.Details(Row(Offer(area: unnamed)));

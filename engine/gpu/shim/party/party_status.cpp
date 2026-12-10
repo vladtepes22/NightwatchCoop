@@ -164,6 +164,13 @@ void SetMembers(const std::vector<Member>& members) {
     ++board.version;
 }
 
+namespace {
+std::atomic<std::uint32_t> g_local_chalice{0};
+}  // namespace
+void SetLocalChalice(std::uint32_t goods) {
+    g_local_chalice.store(goods, std::memory_order_relaxed);
+}
+
 void SetLastEvent(const std::string& text) {
     std::scoped_lock lock{mutex};
     board.last_event = text;
@@ -192,6 +199,9 @@ Board Snapshot() {
         copy = board;
     }
     copy.enabled = Enabled();
+    for (Member& m : copy.members) {
+        if (m.local) m.chalice = g_local_chalice.load(std::memory_order_relaxed);
+    }
     for (const Member& m : copy.members) {  // also registers hateful names for the Scrub calls below
         const std::string shown = bbname::Display(m.name);
         if (shown != m.name) copy.shown_names.emplace_back(m.name, shown);

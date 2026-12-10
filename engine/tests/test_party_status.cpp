@@ -29,6 +29,12 @@ static void test_snapshot() {
     assert(b.state == State::Hosting && b.detail == "1/3");
     assert(b.members.size() == 2 && b.members[1].name == "Hunter1" && b.members[1].ping_ms == 34);
     assert(b.members[0].local && b.members[1].area == "Cathedral Ward");
+    assert(b.members[0].chalice == 0 && b.members[1].chalice == 0);
+    SetLocalChalice(6109);  // only the local member carries it
+    b = Snapshot();
+    assert(b.members[0].chalice == 6109 && b.members[1].chalice == 0);
+    SetLocalChalice(0);
+    assert(Snapshot().members[0].chalice == 0);
     const auto v = b.version;
     SetState(State::Hosting, "1/3");  // unchanged: no new version
     SetRole(Role::Host);
