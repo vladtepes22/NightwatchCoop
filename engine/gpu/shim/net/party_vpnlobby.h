@@ -9,7 +9,7 @@
 //     build: u8 len + printable ASCII (<= 32)   name: u8 len + UTF-8 (<= 48 bytes, <= 16 characters)
 //   bye (host -> lobby, on leaving): [0xfa]['L'][ver 1][type 4]
 //   The lobby learns the host's tunnel address from the datagram's source; the game never sends an
-//   address, the password, the party secret or a code. The name is the player's party name ("Your name").
+//   address, the password, the party secret or a code. The name is the player's party name (the launcher's profile name).
 //   announce extension (0.7.8, type 7, sent right after every announce; a lobby that does not know it drops it, so the
 //   old list keeps working): flags u8 (bit 0: the host allows invaders, bit 1: a boss fight is on)  area u32 (the host's
 //   map id 0xAABBCCDD, 0 unknown)  phase u8 (0 unknown, 1 day, 2 evening, 3 night, 4 Blood Moon)  ng u8 (0 = NG, 1..7 =
