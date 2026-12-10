@@ -94,6 +94,9 @@ if ($LASTEXITCODE -ge 8) { throw "Copying the base package failed (robocopy $LAS
 $shippedSettings = Join-Path $base 'engine\lantern.default.ini'
 if (Test-Path -LiteralPath $shippedSettings) {
     Copy-Item -LiteralPath $shippedSettings -Destination (Join-Path $destinationRoot 'bbport.ini') -Force
+}
+# A base that ships bbport.ini itself (our own zips) gets the same defaults as one that ships lantern.default.ini.
+if (Test-Path -LiteralPath (Join-Path $destinationRoot 'bbport.ini')) {
     # The Dream mirror is on by default here (settings_rev 3); Rebirth at the Doll is off (settings_rev 7, 0.3.4 beta 4); Manual NG+ is off (0.3.4).
     $ini = Join-Path $destinationRoot 'bbport.ini'
     $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=1', 'rebirth=0' -replace '(?m)^manual_ng_plus=1', 'manual_ng_plus=0'
