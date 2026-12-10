@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Ported from Nightwatch e2351f33 (vladtepes22; engine based on Lantern Engine by Awaken, GPL-3.0-or-later with its
+// section 7 additional terms), modified: bbport_submit_result.h kept as it is.
 #pragma once
 
 // bbport: what a failed GPU queue submit means, and whether it stops the game (vk_scheduler.cpp).

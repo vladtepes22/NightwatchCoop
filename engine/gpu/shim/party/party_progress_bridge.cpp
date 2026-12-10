@@ -307,9 +307,22 @@ void KillRecordTick(party::PartyLink* link, bool host, bool active, const std::m
     k.next = now + 0.5;
     std::vector<killrec::Obs> obs;
     for (const EnemyKillCandidate& e : balance::LoadedEnemies())
-        obs.push_back({e.entity, e.alive, e.chr, e.id, !e.alive && balance::KilledByNonPlayer(e.chr, e.id)});
-    std::vector<u32> died, ignored;
-    const std::vector<killrec::Action> acts = k.rec.Update(obs, now, &died, &ignored);
+        obs.push_back({e.entity, e.alive, e.chr, e.id, !e.alive && balance::KilledByNonPlayer(e.chr, e.id),
+                       !e.alive && balance::KilledByPlayer(e.chr, e.id)});
+    // killrec083 (NW-c18f60b): only a death a player's hit caused is a party kill (BB_PARTY_KILL_RECORD_PLAYER_ONLY=0: any
+    // death but a non-player's, the 0.8.2 rule).
+    static const bool player_only = [] {
+        const char* v = std::getenv("BB_PARTY_KILL_RECORD_PLAYER_ONLY");
+        return !(v && v[0] == '0');
+    }();
+    k.rec.SetPlayerOnly(player_only);
+    std::vector<u32> died, ignored, unattributed;
+    const std::vector<killrec::Action> acts = k.rec.Update(obs, now, &died, &ignored, &unattributed);
+    if (!unattributed.empty()) {
+        k.npc_ignored += unattributed.size();
+        BLog("kill record: %zu death(s) here with no player's hit logged not spread (%s)", unattributed.size(),
+             IdList(unattributed).c_str());
+    }
     if (!ignored.empty()) {
         k.npc_ignored += ignored.size();
         BLog("kill record: %zu death(s) here by a non-player's hit not spread (%s; %llu so far)", ignored.size(),

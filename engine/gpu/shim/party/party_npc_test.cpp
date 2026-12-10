@@ -777,7 +777,7 @@ void RunSummons(Fixture& f, const GameSnapshot& s, Clock::time_point now) {
 // ---- SOS filter observer: 0x1874710(sel, req, from_event) -> accepted request or 0 ----
 // Wrapped (ReplacePrologue) so each NPC request's fate is logged: req NULL = 0x1878d90 already
 // dropped it (capability mask desc[st]+4 & the SOS status 0x186fe40); 0 = the filter rejected it.
-constexpr u64 kSosFilter = 0x1874710;
+constexpr u64 kSosFilter = coop::sites::kNPCFixtureSOSFilterObserver.off;
 using SosFilterFn = u64(BB_COOP_SYSV*)(u64, u64, int);
 void* g_filter_orig = nullptr;
 
@@ -803,10 +803,7 @@ void InstallFilterObserver() {
     }
     tried = true;
     // push rbp; mov rbp,rsp; push r15..r12, rbx; sub rsp,0x28 (17 bytes, no rip-relative operands)
-    ReplacePrologue(kSosFilter, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48,
-                                 0x83, 0xec, 0x28},
-                    reinterpret_cast<const void*>(&SosFilterWrap), &g_filter_orig,
-                    "NPC fixture: SOS filter observer (0x1874710)");
+    ReplacePrologue(coop::sites::kNPCFixtureSOSFilterObserver, reinterpret_cast<const void*>(&SosFilterWrap), &g_filter_orig);
 }
 
 } // namespace

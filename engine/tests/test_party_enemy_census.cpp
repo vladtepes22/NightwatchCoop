@@ -129,6 +129,20 @@ int main() {
         assert(died.size() == 1 && died[0] == 2300401 && ign.size() == 2);
         assert(!n.Dead(2300400) && !n.Dead(2300750) && n.Dead(2300401));
         died.clear();
+        // killrec083: player-only: a death with no player's hit logged (a fall, a script; synthetic ids) is not spread.
+        KillRecord po;
+        po.Reset(3);
+        po.SetPlayerOnly(true);
+        std::vector<std::uint32_t> unk;
+        died.clear();
+        ign.clear();
+        po.Update(L{{2300500, true, 0x2A0, 31}, {2300750, true, 0x2B0, 32}, {2300501, true, 0x2C0, 33}}, 0, &died);
+        Obs lone{2300500, false, 0x2A0, 31, false, false}, npc3{2300750, false, 0x2B0, 32, true, false},
+            byplayer{2300501, false, 0x2C0, 33, false, true};
+        assert(po.Update(L{lone, npc3, byplayer}, 1, &died, &ign, &unk).empty());
+        assert(died.size() == 1 && died[0] == 2300501 && ign.size() == 1 && unk.size() == 1 && unk[0] == 2300500);
+        assert(!po.Dead(2300500) && !po.Dead(2300750) && po.Dead(2300501));
+        died.clear();
         // A party member's kill: loaded and alive here at the kill -> after the grace, with echoes.
         KillRecord g;
         g.Reset(4);

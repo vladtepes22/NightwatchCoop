@@ -142,6 +142,15 @@ void Basics() {
     flat.Get(mesh, IndexRangeCache::Revalidate, scan);
     assert(scans == 2);
 
+    // Issue #42 (visy 0.8.3): a shared palette (faces of player-built characters) is a skeleton.
+    // Ours has no drop of instanced batches (his drop_instanced), so his batch case is not here.
+    assert(ClassifyBuffer(49152) == BufferRole::Skeleton && IsSharedPalette(49152));
+    assert(!IsSharedPalette(13312) && !IsSharedPalette(12912) && !IsSharedPalette(49153));
+    assert(ClassifyBuffer(49153) == BufferRole::Other);
+    shared_palettes = false; // BB_OBJECT_MOTION_FACE=0: the old size rule
+    assert(ClassifyBuffer(49152) == BufferRole::Other && !IsSharedPalette(49152));
+    shared_palettes = true;
+
     assert(JitterPhases(1920, 1920) == 8);
     assert(JitterPhases(1280, 1920) == 18);
     assert(JitterPhases(960, 1920) == 32);

@@ -23,7 +23,7 @@ using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 
 // Offsets in our image (bbhost's minus 0x400000).
-constexpr u64 kStepCtor = 0x1c1cce0;       // menu step constructor (step, ctx, type, name, factory, ...)
+constexpr u64 kStepCtor = coop::sites::kMirrorMenuStepWatchChrMakeCommandList.off;       // menu step constructor (step, ctx, type, name, factory, ...)
 constexpr u64 kOpenWindow = 0x1ad8150;     // (descriptor)
 constexpr u64 kCloseWindow = 0x1ad8e60;    // (descriptor): closes the window, unloads the movie
 constexpr u64 kMenuHeap = 0x5540418;       // the menus' allocator: +0x58 alloc(size, align), +0x70 free(p)
@@ -138,8 +138,7 @@ void Install() {
     char16_t name[11] = {};
     const bool str = SafeRead(Guest(kFrameName), name, sizeof name) && std::memcmp(name, u"ChrMake_BG", sizeof name) == 0;
     g_on = code && str &&
-           HookPrologue(kStepCtor, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, &StepCtorEntry,
-                        "mirror: menu step watch (ChrMakeCommandList)");
+           HookPrologue(coop::sites::kMirrorMenuStepWatchChrMakeCommandList, &StepCtorEntry);
     Log("%s", g_on ? "on: the mirror's appearance editor opens in character creation's frame (ChrMake_BG)"
                    : "NOT installed: the code differs from 1.09");
 }

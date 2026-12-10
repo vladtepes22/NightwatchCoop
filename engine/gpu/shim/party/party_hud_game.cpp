@@ -208,7 +208,7 @@ static void GamePlateOff(bool off) {
         return e && e[0] == '1';
     }();
     if (keep && off) return;
-    const bool ok = off ? PatchBytes(0x176cfc3, {0x41, 0x8a, 0x45, 0x0c}, {0xb0, 0x00, 0x90, 0x90}, "game phantom plate off")
+    const bool ok = off ? PatchBytes(coop::sites::kGamePhantomPlateOff)
                         : (state < 0 || PatchBytes(0x176cfc3, {0xb0, 0x00, 0x90, 0x90}, {0x41, 0x8a, 0x45, 0x0c},
                                                    "game phantom plate restored"));
     (void)ok;  // logged by PatchBytes; not retried every tick (unexpected bytes stay unexpected)
@@ -222,7 +222,7 @@ namespace {
 // FrpgMenuDlgFEEnemyGauge ("enemy_HP") draws them. The `mov byte [rbx+0x94],1` at 0x1645310 gets a
 // filter: when our overlay drew a bar over that very chr in the last 300 ms, the byte stays 0.
 // Name tags off (or no bar of ours): the game's bar stays. Other enemies are never touched.
-constexpr u64 kEnemyBarSet = 0x1645310, kEnemyBarResume = 0x1645327;
+constexpr u64 kEnemyBarSet = coop::sites::kGameEnemyBarFilter.off, kEnemyBarResume = 0x1645327;
 struct BarStamp {
     std::uint64_t chr = 0;
     long long ms = 0;
@@ -270,8 +270,7 @@ void InstallEnemyBarFilter() {
     static bool tried = false;
     if (tried) return;
     tried = true;
-    HookValueFilter(kEnemyBarSet, {0xc6, 0x83, 0x94, 0x00, 0x00, 0x00, 0x01}, {0x48, 0x89, 0xdf}, &EnemyBarFilter, kEnemyBarResume,
-                    "game enemy bar filter");
+    HookValueFilter(coop::sites::kGameEnemyBarFilter, &EnemyBarFilter);
 }
 }  // namespace
 

@@ -212,6 +212,20 @@ int vpn_adapter_score(const LanAdapter& a, const std::string& pref);
 // 0.7.8 (CL-79fe9c): the Nightwatch VPN taken by party_vpn=auto, and the tunnel rules below.
 // BB_PARTY_NW_AUTO=0 turns both off (the 0.7.7 behaviour; party_vpn=<adapter name> still works).
 bool nightwatch_auto_enabled();
+// 0.8.3 (NW-04fab46): with the Nightwatch tunnel and another overlay VPN (Radmin ...) both up, party_vpn=auto no
+// longer locks out the friends of the other one. The other overlay is the primary address (LAN code, STUN /
+// UPnP Internet code as usual); the tunnel is a secondary: its address is logged, shown in the launcher and the
+// game's network status, and tunnel peers still get the tunnel rules. BB_PARTY_VPN_PICK=0 restores the 0.8.2
+// pick (the tunnel first, alone). An explicit party_vpn=<name> / off is unchanged.
+bool vpn_pick_enabled();
+// Indices into `adapters` of the other usable VPN adapters beside `primary` (auto only; else none).
+std::vector<int> vpn_secondaries(const std::vector<LanAdapter>& adapters, const std::string& pref, int primary);
+// "several VPNs are up: ...; hosting over X ...; friends on Y join at ip:port ..." ("" with no secondary).
+std::string vpn_conflict_line(const std::vector<LanAdapter>& adapters, int primary, const std::vector<int>& secondaries);
+// The Nightwatch tunnel address (network order) when it is a secondary beside another primary VPN, else 0.
+std::uint32_t nightwatch_secondary_ip();
+// "label|ip;label|ip" of the secondary VPNs ("" none), for the launcher and the overlay.
+std::string vpn_secondary_in_use();
 // This PC plays over the Nightwatch tunnel: its chosen address (local_ipv4) is a tunnel player address
 // and BB_PARTY_NW_AUTO is not 0. Then the host announces its tunnel address (no WAN STUN, no UPnP),
 // a guest makes no guest code, and a peer at a tunnel address is never reached at another address.

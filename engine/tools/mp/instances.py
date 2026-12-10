@@ -177,6 +177,17 @@ INI = ("upscaler=off\npreset=0\noutput_res=1280x720\nlive_resolution=0\nshow_fps
        "effect_ssao=0\neffect_game_aa=0\neffect_dynamic_shadows=0\neffect_ssr=0\n")
 
 
+def ini_text(overrides=None):
+    """INI with --ini KEY=VALUE overrides (e.g. output_res=1920x1080 for a player-like load)."""
+    lines = {l.split("=", 1)[0]: l for l in INI.splitlines() if "=" in l}
+    # BB_TEST_INI="k=v;k2=v2": the same overrides from the environment (smoke phases, a player-like 1920x1080)
+    overrides = list(overrides or []) + [x for x in os.environ.get("BB_TEST_INI", "").split(";") if "=" in x]
+    for kv in overrides:
+        k, _, v = kv.partition("=")
+        lines[k] = k + "=" + v
+    return "\n".join(lines.values()) + "\n"
+
+
 def link_tree(src: Path, dst: Path):
     for root, dirs, files in os.walk(src):
         rel = Path(root).relative_to(src)
@@ -336,7 +347,7 @@ def setup(a):
             shutil.rmtree(user / "savedata")
         if a.saves and Path(a.saves).is_dir() and not (user / "savedata").exists():
             shutil.copytree(a.saves, user / "savedata")
-        (inst / "bbport.ini").write_text(INI, encoding="utf-8")
+        (inst / "bbport.ini").write_text(ini_text(getattr(a, "ini", None)), encoding="utf-8")
         print("instance", i, "->", inst)
 
 
@@ -1195,6 +1206,7 @@ def main():
     ap.add_argument("--instance", type=int, default=1, help="crash: which instance")
     ap.add_argument("--after", type=float, default=0, help="crash: wait this many s first")
     ap.add_argument("--env", action="append")
+    ap.add_argument("--ini", action="append", help="setup/run: KEY=VALUE overriding a key of the test bbport.ini")
     ap.add_argument("--reserve", type=int, default=0,
                     help="run: hold this many game slots (at least --count), e.g. 2 for a performance run alone on the GPU")
     ap.add_argument("--start-when", action="append",

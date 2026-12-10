@@ -51,6 +51,11 @@ static File files[MAX_FILES];
 static Mount mounts[MAX_MOUNTS];
 static size_t mount_count, opens, reads, writes, missing;
 static uint64_t bytes_read, read_ns; /* read_ns: wall time inside the host read calls (visy BB_LOAD_TRACE) */
+/* The newest opens (guest path, host clock), for the loading screen watchdog's report (BB_LOAD_TRACE): a file
+ * opened again and again with nothing read is what a stuck load shows. Filled under `lock` at every open. */
+#define OPEN_RING 256
+static struct { char path[120]; uint64_t ns; } open_ring[OPEN_RING];
+static unsigned open_ring_next;
 static HostMutex lock=HOST_MUTEX_INIT;
 
 static int save_path(const char *p) { return p && !strncmp(p,"/savedata",9); }
@@ -758,6 +763,9 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     files[fd]=(File){.used=1,.host=host,.dir=dir,.opened_ns=open_start,.loader=loader && !dir,.commit=commit,.temp=temp,.dirty=!!dirty_on_open};
     snprintf(files[fd].path,sizeof(files[fd].path),"%s",guest);
     ++opens;
+    snprintf(open_ring[open_ring_next%OPEN_RING].path,sizeof(open_ring[0].path),"%s",guest);
+    open_ring[open_ring_next%OPEN_RING].ns=host_monotonic_ns();
+    ++open_ring_next;
     host_unlock(&lock);
     if (audio_trace() && strstr(guest,"sound/")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
     /* BB_DEBUG_CHRLOAD=1: every open of a file the randomizer cares about, with its time and size
@@ -1120,6 +1128,19 @@ void runtime_file_io_stats(uint64_t *opens_,uint64_t *reads_,uint64_t *bytes_,ui
     if (reads_) *reads_=__atomic_load_n(&reads,__ATOMIC_RELAXED);
     if (bytes_) *bytes_=__atomic_load_n(&bytes_read,__ATOMIC_RELAXED);
     if (read_ns_) *read_ns_=__atomic_load_n(&read_ns,__ATOMIC_RELAXED);
+}
+/* The newest opens, newest first: up to `max` (at most OPEN_RING) paths of 120 bytes with their age in ms. */
+size_t runtime_file_recent_opens(char (*paths)[120],uint64_t *age_ms,size_t max) {
+    uint64_t now=host_monotonic_ns();
+    host_lock(&lock);
+    size_t have=open_ring_next<OPEN_RING ? open_ring_next : OPEN_RING, n=have<max ? have : max;
+    for (size_t i=0;i<n;++i) {
+        unsigned at=(open_ring_next-1-(unsigned)i)%OPEN_RING;
+        memcpy(paths[i],open_ring[at].path,sizeof(open_ring[0].path));
+        age_ms[i]=now>=open_ring[at].ns ? (now-open_ring[at].ns)/1000000u : 0;
+    }
+    host_unlock(&lock);
+    return n;
 }
 void runtime_file_report(void) {
     printf("Runtime: files opened=%zu, reads=%zu (%llu bytes), writes=%zu, not found=%zu\n",

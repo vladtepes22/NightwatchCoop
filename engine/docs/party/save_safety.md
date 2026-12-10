@@ -166,3 +166,34 @@ Checks: `tests/test_save_editor.py` (round trip on synthetic saves and on the te
 save fails `editor_check`, its export passes, the import gives it back with only the edit), `save_check.py`'s
 `saves` rule (every guest character save: the export reads in the editor and comes back unchanged, else
 EDITOR), `save_decode.py --check-world`.
+
+## 6. A guest's own quest progress while summoned (0.8.3, agent savequit083; NW-79470ce, NW-3f9e317)
+
+Report: after guest sessions in a friend's world and a quit to desktop, the player's own save had NPCs gone from the
+chapel and gates shut. Cause in our party layer, not in the vanilla "summoned: do not save the world" rule (that rule
+holds: in load mode 1 the game reads and writes the overlay and the save serializes the POOL, event_flags.md 3): the
+guest's C2 applier (`GuestApplier::ApplyOne`, party_progress.cpp, policy `npc_quest` = Follow, user decision 2026-10-11)
+writes the host's flags straight into the guest's own pool "so the guest's save keeps up", and for NPC state machines
+(ids 1000-1999, 20 flags per NPC) it copies the host's state exactly, clearing the guest's own state (`NPC state cleared
+N` in the `guest applied ... in load mode M` line, also in the title join's mode 0 window). Every save written while
+summoned (autosave, `C2 host flags in the own pool`, quit) holds that pool; no exit path is involved, the damage is
+already in the pool.
+
+Fix (`BB_PARTY_GUEST_KEEP_OWN=0` = old behaviour):
+* `OwnSaveGuardTick` keeps the guest's OWN pool as a baseline while the player is not a guest (refreshed every 2 s in
+  load mode 0, so own progress at home and as host is in it), frozen from the first guest frame.
+* `GuestApplier::OwnProtects`: a host NPC write never replaces a state machine the baseline has a bit of, never clears a
+  baseline bit of another NPC flag (log `guest keeps its own save: N host NPC step(s) not written`). A machine the guest
+  never had still follows the host (shared progress forward). Other categories were set-only already.
+* Safety net in load mode 1 (once a second): `GuestApplier::OwnRestores` puts back a baseline bit that the pool lost
+  and an NPC machine the baseline had that changed, for categories the party syncs (log `own pool put back`).
+* The host's quest state still shows in its world through the overlay; only the own save is protected.
+Unit test `party-progress-test` TestKeepOwn; smoke group `save_quit` (phase sqt): host NPC at step 1143, guest's own
+save at 1141, the guest saves while summoned and quits to desktop, the saved file keeps 1141 and has no 1143.
+
+NW-3f9e317 (host warps while the guest re-joins, the guest's copy of the host's world comes up empty): the full copy of
+the host's world image ran before the map load and the load zeroed the overlay afterwards (same overlay buffers, so the
+identity check never asked for another full copy). Now `RefreshWorldMirror` runs a full copy again when a map load
+finishes while the guest is in the host's world (`BB_PARTY_MIRROR_AFTER_LOAD=0` off). Not reproducible on loopback
+(timing of a warp inside a re-join); the check line `flags after the host-world load` in the B2 log shows the result.
+Not repaired: saves already damaged (the player's party_sessions snapshots / backups are the only source).

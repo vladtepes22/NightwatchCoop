@@ -229,13 +229,12 @@ bool Ready(const char* name) {
     return true;
 }
 
-bool PrologueOk(u64 off, std::initializer_list<u8> prologue, const char* name) {
-    if (prologue.size() < 5 || prologue.size() > 32) {
-        std::printf("[coop] Coop hooks: %s: a %zu-byte prologue cannot be relocated; not installed\n", name,
-                    prologue.size());
+bool PrologueOk(u64 off, const u8* prologue, std::size_t size, const char* name) {
+    if (size < 5 || size > 32) {
+        std::printf("[coop] Coop hooks: %s: a %zu-byte prologue cannot be relocated; not installed\n", name, size);
         return false;
     }
-    if (!Matches(off, prologue)) {
+    if (!Matches(off, prologue, size)) {
         std::printf("[coop] Coop hooks: %s: guest +0x%llx is not the expected code (another game version or a patch); "
                     "not installed\n",
                     name, ull(off));
@@ -291,8 +290,8 @@ bool Matches(u64 off, const u8* bytes, std::size_t n) {
 
 namespace {
 std::map<u64, std::vector<u8>> g_replaced; // under g_mu: prologue bytes our jumps replaced
-void NoteReplaced(u64 off, std::initializer_list<u8> prologue) {
-    g_replaced[off] = std::vector<u8>(prologue.begin(), prologue.end());
+void NoteReplaced(u64 off, const u8* prologue, std::size_t size) {
+    g_replaced[off] = std::vector<u8>(prologue, prologue + size);
 }
 std::vector<std::string> g_installed; // under g_mu: "<name> @+<off>" of every install (A9)
 void NoteInstalled(u64 off, const char* name) {
@@ -348,8 +347,12 @@ bool CallsTo(u64 off, u64 target) {
 }
 
 bool HookPrologue(u64 off, std::initializer_list<u8> prologue, PreHandler handler, const char* name) {
+    return HookPrologue(off, prologue.begin(), prologue.size(), handler, name);
+}
+
+bool HookPrologue(u64 off, const u8* prologue, std::size_t psize, PreHandler handler, const char* name) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (!Ready(name) || !PrologueOk(off, prologue, name)) {
+    if (!Ready(name) || !PrologueOk(off, prologue, psize, name)) {
         return false;
     }
     Emitter e = NewStub();
@@ -358,14 +361,14 @@ bool HookPrologue(u64 off, std::initializer_list<u8> prologue, PreHandler handle
     e.CallAbs(reinterpret_cast<const void*>(handler)); // rdi..r9 still hold the arguments
     e.RestoreVolatile();
     e.BackRedZone();
-    e.Raw(prologue.begin(), prologue.size());
-    e.JmpTo(reinterpret_cast<u64>(g_image) + off + prologue.size());
+    e.Raw(prologue, psize);
+    e.JmpTo(reinterpret_cast<u64>(g_image) + off + psize);
     const u64 stub = PlaceStub(e);
-    if (!stub || !WriteBranch(off, 0xe9, stub, prologue.size() - 5)) {
+    if (!stub || !WriteBranch(off, 0xe9, stub, psize - 5)) {
         std::printf("[coop] Coop hooks: %s: the stub at guest +0x%llx could not be placed; not installed\n", name, ull(off));
         return false;
     }
-    NoteReplaced(off, prologue);
+    NoteReplaced(off, prologue, psize);
     NoteInstalled(off, name);
     std::printf("[coop] Coop hooks: %s: entry hook at guest +0x%llx\n", name, ull(off));
     return true;
@@ -373,13 +376,18 @@ bool HookPrologue(u64 off, std::initializer_list<u8> prologue, PreHandler handle
 
 bool ReplacePrologue(u64 off, std::initializer_list<u8> prologue, const void* handler, void** original,
                      const char* name) {
+    return ReplacePrologue(off, prologue.begin(), prologue.size(), handler, original, name);
+}
+
+bool ReplacePrologue(u64 off, const u8* prologue, std::size_t psize, const void* handler, void** original,
+                     const char* name) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (!Ready(name) || !PrologueOk(off, prologue, name)) {
+    if (!Ready(name) || !PrologueOk(off, prologue, psize, name)) {
         return false;
     }
     Emitter t = NewStub();
-    t.Raw(prologue.begin(), prologue.size());
-    t.JmpTo(reinterpret_cast<u64>(g_image) + off + prologue.size());
+    t.Raw(prologue, psize);
+    t.JmpTo(reinterpret_cast<u64>(g_image) + off + psize);
     const u64 trampoline = PlaceStub(t);
     Emitter j = NewStub();
     j.JmpAbs(handler);
@@ -391,11 +399,11 @@ bool ReplacePrologue(u64 off, std::initializer_list<u8> prologue, const void* ha
     if (original) {
         *original = reinterpret_cast<void*>(trampoline);
     }
-    if (!WriteBranch(off, 0xe9, jump, prologue.size() - 5)) {
+    if (!WriteBranch(off, 0xe9, jump, psize - 5)) {
         std::printf("[coop] Coop hooks: %s: guest +0x%llx out of reach; not installed\n", name, ull(off));
         return false;
     }
-    NoteReplaced(off, prologue);
+    NoteReplaced(off, prologue, psize);
     NoteInstalled(off, name);
     std::printf("[coop] Coop hooks: %s: replaced guest +0x%llx\n", name, ull(off));
     return true;
@@ -449,10 +457,10 @@ bool HookTailJump(u64 off, u64 target, const void* handler, const char* name) {
     return true;
 }
 
-bool HookValueFilter(u64 off, std::initializer_list<u8> original, std::initializer_list<u8> load_args, ValueFilter fn,
-                     u64 resume, const char* name) {
+static bool ValueFilterImpl(u64 off, const u8* original, std::size_t original_n, const u8* load_args,
+                            std::size_t args_n, ValueFilter fn, u64 resume, const char* name) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (!Ready(name) || !PrologueOk(off, original, name)) {
+    if (!Ready(name) || !PrologueOk(off, original, original_n, name)) {
         return false;
     }
     if (!fn || resume >= g_image_size) {
@@ -460,22 +468,27 @@ bool HookValueFilter(u64 off, std::initializer_list<u8> original, std::initializ
         return false;
     }
     Emitter e = NewStub();
-    e.Raw(original.begin(), original.size());
+    e.Raw(original, original_n);
     e.SkipRedZone();
     e.SaveVolatile();                 // rax is the first push: [r12 + 0x48] after it
-    e.Raw(load_args.begin(), load_args.size());
+    e.Raw(load_args, args_n);
     e.CallAbs(reinterpret_cast<const void*>(fn));
     e.Bytes({0x49, 0x89, 0x44, 0x24, 0x48}); // mov [r12 + 0x48], rax (the saved rax = the new value)
     e.RestoreVolatile();
     e.BackRedZone();
     e.JmpTo(reinterpret_cast<u64>(g_image + resume));
-    if (!WriteBranch(off, 0xe9, PlaceStub(e), original.size() - 5)) {
+    if (!WriteBranch(off, 0xe9, PlaceStub(e), original_n - 5)) {
         std::printf("[coop] Coop hooks: %s: the stub for guest +0x%llx could not be placed; not installed\n", name, ull(off));
         return false;
     }
     NoteInstalled(off, name);
     std::printf("[coop] Coop hooks: %s: value filter at guest +0x%llx (resume +0x%llx)\n", name, ull(off), ull(resume));
     return true;
+}
+
+bool HookValueFilter(u64 off, std::initializer_list<u8> original, std::initializer_list<u8> load_args, ValueFilter fn,
+                     u64 resume, const char* name) {
+    return ValueFilterImpl(off, original.begin(), original.size(), load_args.begin(), load_args.size(), fn, resume, name);
 }
 
 bool PatchBytes(u64 off, std::initializer_list<u8> original, std::initializer_list<u8> patched, const char* name) {
@@ -520,6 +533,26 @@ bool PatchBytes(u64 off, const u8* original, const u8* patched, std::size_t size
     NoteInstalled(off, name);
     std::printf("[coop] Coop hooks: %s: patched %zu bytes at guest +0x%llx\n", name, n, ull(off));
     return true;
+}
+
+// The site table's installs (coop_sites.h): the same code paths, with the offset, bytes and name from the table.
+bool HookPrologue(const sites::Site& site, PreHandler handler) {
+    return HookPrologue(site.off, site.orig.b, site.orig.n, handler, site.name);
+}
+bool ReplacePrologue(const sites::Site& site, const void* handler, void** original) {
+    return ReplacePrologue(site.off, site.orig.b, site.orig.n, handler, original, site.name);
+}
+bool HookCallSite(const sites::Site& site, const void* handler) {
+    return HookCallSite(site.off, site.target, handler, site.name);
+}
+bool HookTailJump(const sites::Site& site, const void* handler) {
+    return HookTailJump(site.off, site.target, handler, site.name);
+}
+bool HookValueFilter(const sites::Site& site, ValueFilter fn) {
+    return ValueFilterImpl(site.off, site.orig.b, site.orig.n, site.patched.b, site.patched.n, fn, site.target, site.name);
+}
+bool PatchBytes(const sites::Site& site) {
+    return PatchBytes(site.off, site.orig.b, site.patched.b, site.orig.n, site.name);
 }
 
 } // namespace coop

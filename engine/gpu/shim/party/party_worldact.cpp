@@ -802,28 +802,22 @@ State& S() {
             // its Lua event there (0x17D6780: the "client in another world" skip) - into the
             // host-world overlay; GuestTick copies it into the guest's own save, the host's world
             // keeps its item. Treasure visibility follows the guest's own save (progress mirror).
-            const bool a = PatchBytes(0x17DC3D6, {0x0f, 0x84, 0xa5, 0x0c, 0x00, 0x00},
-                                      {0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00}, "treasure spawn on a client (role 6)");
-            const bool b = PatchBytes(0x17DC3E3, {0x0f, 0x85, 0x98, 0x0c, 0x00, 0x00},
-                                      {0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00}, "treasure spawn on a client (slot)");
-            const bool c = PatchBytes(0x17D6838, {0x0f, 0x84, 0x2b, 0x02, 0x00, 0x00},
-                                      {0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00}, "pickup flag on a client in another world");
+            const bool a = PatchBytes(coop::sites::kTreasureSpawnOnAClientRole6);
+            const bool b = PatchBytes(coop::sites::kTreasureSpawnOnAClientSlot);
+            const bool c = PatchBytes(coop::sites::kPickupFlagOnAClientInAnotherWorld);
             // The host's map item sync (net handler 0x17D2F30: "clear kind 3" for -1 / 3) dropped every
             // treasure record a guest had just spawned (live 2026-10-12: 53 records -> 0 at the join
             // sync, no 0x17D6780 removal): the guest keeps its own treasure, the host never sends any.
-            const bool d = PatchBytes(0x17D34A0, {0xe8, 0x9b, 0x26, 0x00, 0x00}, {0x0f, 0x1f, 0x44, 0x00, 0x00},
-                                      "keep own treasure at the host's item sync (all kinds)");
-            const bool e = PatchBytes(0x17D40AB, {0xe8, 0x90, 0x1a, 0x00, 0x00}, {0x0f, 0x1f, 0x44, 0x00, 0x00},
-                                      "keep own treasure at the host's item sync (treasure)");
+            const bool d = PatchBytes(coop::sites::kKeepOwnTreasureAtTheHostSItemSyncAllKinds);
+            const bool e = PatchBytes(coop::sites::kKeepOwnTreasureAtTheHostSItemSyncTreasure);
             // A client's treasure record gets no handle of its own (0x17D4FB0 numbers records only on
             // the host: role 6 / slot gates), so all of them kept handle 0x3 and a pickup's lookup
             // (0x17D81A0, first match) found another record: number them like the host does.
-            const bool g = PatchBytes(0x17D52D9, {0x74, 0x26}, {0x66, 0x90}, "own treasure handles on a client (role 6)");
-            const bool h = PatchBytes(0x17D52E6, {0x75, 0x1c}, {0x66, 0x90}, "own treasure handles on a client (slot)");
+            const bool g = PatchBytes(coop::sites::kOwnTreasureHandlesOnAClientRole6);
+            const bool h = PatchBytes(coop::sites::kOwnTreasureHandlesOnAClientSlot);
             // ... and the pickup flag itself (+0x28 of the record, the lot's getItemFlag) is set past a
             // second "client in another world" gate in 0x17D6780 (0x17D6AF6).
-            const bool k = PatchBytes(0x17D6AF6, {0x0f, 0x84, 0x5c, 0x05, 0x00, 0x00},
-                                      {0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00}, "pickup flag on a client (lot flag)");
+            const bool k = PatchBytes(coop::sites::kPickupFlagOnAClientLotFlag);
             g_st.pickups = a && b && c && d && e && g && h && k;
             progress::SetInstancedItems(g_st.pickups);
             Log("guest treasure pickups in the host's world: %s (instanced per player)",
@@ -836,8 +830,7 @@ State& S() {
         // its own roll of a clinic enemy the host killed); BB_PARTY_GUEST_DROPS=0 turns it off.
         const char* dr = std::getenv("BB_PARTY_GUEST_DROPS");
         if (g_st.enabled && !(dr && dr[0] == '0')) {
-            const bool d = PatchBytes(0x17DD764, {0x0f, 0x84, 0x3a, 0x02, 0x00, 0x00},
-                                      {0xe9, 0x3b, 0x02, 0x00, 0x00, 0x90}, "full enemy drops on a client");
+            const bool d = PatchBytes(coop::sites::kFullEnemyDropsOnAClient);
             Log("guest enemy drops: %s", d ? "full, own roll per player" : "NOT installed");
         }
     });
@@ -4022,24 +4015,19 @@ void Init() {
     EnsureEmevdFilter();
     SetTreasureHider(&HideTreasureByFlag);
     // push rbp; mov rbp, rsp; push r15; push r14; push r13; push r12; push rbx (13 bytes, both).
-    const bool a = HookPrologue(0x13AE370, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                                &LocalKickEntry, "ObjAct local kick (log)");
-    const bool b = HookPrologue(0x13AF830, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                                &NetKickEntry, "ObjAct remote kick (log)");
+    const bool a = HookPrologue(coop::sites::kObjActLocalKickLog, &LocalKickEntry);
+    const bool b = HookPrologue(coop::sites::kObjActRemoteKickLog, &NetKickEntry);
     Log("ObjAct kick log %s", a && b ? "on" : "partly off");
     // liftre077: PlayAnim (0x15A25C0: push rbp; mov rbp, rsp; push r15; push r14), a lift car asked to play before it is built.
-    if (!ReplacePrologue(0x15A25C0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56}, reinterpret_cast<const void*>(&PlayAnimHook),
-                         &g_playanim_orig, "lift car animation held until the car is built (0x15A25C0)")) {
+    if (!ReplacePrologue(coop::sites::kLiftCarAnimationHeldUntilTheCarIsBuilt, reinterpret_cast<const void*>(&PlayAnimHook), &g_playanim_orig)) {
         g_playanim_orig = nullptr;
         Log("lift car hold: NOT installed (bytes differ)");
     }
-    if (!ReplacePrologue(0x15A4810, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56}, reinterpret_cast<const void*>(&SetLevelHook),
-                         &g_setlevel_orig, "lift cars near the local chr stay built (0x15A4810)")) {
+    if (!ReplacePrologue(coop::sites::kLiftCarsNearTheLocalChrStayBuilt, reinterpret_cast<const void*>(&SetLevelHook), &g_setlevel_orig)) {
         g_setlevel_orig = nullptr;
         Log("lift car prebuild: NOT installed (bytes differ)");
     }
-    if (!ReplacePrologue(0x13CC180, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56}, reinterpret_cast<const void*>(&WaitCheckHook),
-                         &g_waitchk_orig, "lift car animation wait held while the car is built (0x13CC180)")) {
+    if (!ReplacePrologue(coop::sites::kLiftCarAnimationWaitHeldWhileTheCarIsBuilt, reinterpret_cast<const void*>(&WaitCheckHook), &g_waitchk_orig)) {
         g_waitchk_orig = nullptr;
     }
     // Enemy drop rolls and map item pickups: logged (the D4 evidence) - only with D4 on or a test.
@@ -4048,20 +4036,16 @@ void Init() {
     // logged with D4 on or a test.
     droproll::Init(d4);
     if (d4) {
-    HookPrologue(0x17D8570, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                 &PickupEntry, "map item pickup (log)");
+    HookPrologue(coop::sites::kMapItemPickupLog, &PickupEntry);
     }
     if (std::getenv("BB_PARTY_WORLDACT_TEST")) {
-        HookPrologue(0x17DC300, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &TreasureSpawnEntry, "MSB treasure spawn (test fixture)");
-        const std::initializer_list<std::uint8_t> pro = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56,
-                                                         0x41, 0x55, 0x41, 0x54, 0x53};
-        HookPrologue(0x17D4C40, pro, &RecordInsertEntry<1>, "MapItemMan insert kind 1 (test)");
-        HookPrologue(0x17D5320, pro, &RecordInsertEntry<2>, "MapItemMan insert kind 2 (test)");
-        HookPrologue(0x17D4FB0, pro, &RecordInsertEntry<3>, "MapItemMan insert kind 3 (test)");
-        HookPrologue(0x17D6780, pro, &RecordRemoveEntry, "MapItemMan remove (test)");
-        HookPrologue(0x17D57C0, pro, &RecordClearEntry<0>, "MapItemMan clear treasure (test)");
-        HookPrologue(0x17D5B40, pro, &RecordClearEntry<1>, "MapItemMan clear treasure, net (test)");
+        HookPrologue(coop::sites::kMSBTreasureSpawnTestFixture, &TreasureSpawnEntry);
+        HookPrologue(coop::sites::kMapItemManInsertKind1Test, &RecordInsertEntry<1>);
+        HookPrologue(coop::sites::kMapItemManInsertKind2Test, &RecordInsertEntry<2>);
+        HookPrologue(coop::sites::kMapItemManInsertKind3Test, &RecordInsertEntry<3>);
+        HookPrologue(coop::sites::kMapItemManRemoveTest, &RecordRemoveEntry);
+        HookPrologue(coop::sites::kMapItemManClearTreasureTest, &RecordClearEntry<0>);
+        HookPrologue(coop::sites::kMapItemManClearTreasureNetTest, &RecordClearEntry<1>);
     }
 }
 

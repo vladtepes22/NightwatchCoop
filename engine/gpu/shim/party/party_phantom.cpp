@@ -1163,8 +1163,9 @@ void PhantomInit() {
         g_cfg.probe_host9350 = std::strstr(p, "host9350") != nullptr;
         g_cfg.probe_host4680 = std::strstr(p, "host4680") != nullptr;
     }
-    if (PartyMode() && Guest(0x1384b92) && CallsTo(0x1384b92, 0x1335400)) {
-        HookCallSite(0x1384b92, 0x1335400, reinterpret_cast<const void*>(&BossBonusHook), "party boss clear watch");
+    if (PartyMode() && Guest(sites::kBossClearWatch.off) &&
+        CallsTo(sites::kBossClearWatch.off, sites::kBossClearWatch.target)) {
+        HookCallSite(sites::kBossClearWatch, reinterpret_cast<const void*>(&BossBonusHook));
     }
     SetGuestDeathRedirectEnabled(g_cfg.respawn);
     SetGuestRedirectCallback(&OnGuestRedirect);

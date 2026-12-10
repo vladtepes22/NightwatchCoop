@@ -40,8 +40,29 @@ VertexRange IndexedRange(std::span<const Index, Extent> indices, int32_t base_ve
 // Vertex shader constant buffers (stride 16) of Bloodborne's G-buffer shaders: the 864-byte
 // scene constants (camera), 416-byte model constants and palettes of 3x4 bone matrices
 // (48 bytes per bone). Characters have 656+ bytes; weapons and props 2-8 bones (96-384).
+//
+// Faces (issue #42, both off with BB_OBJECT_MOTION_FACE=0):
+// - `world_gate`: the face skin of a player-built character has a small palette (8 face bones,
+//   384 bytes) that holds the expression only; the head's movement is in the first three rows of
+//   its model constants (the 3x4 world matrix; camera independent, constant for static world
+//   pieces). The small-skeleton gate looked at the palette alone, found a still face and gave it
+//   the camera's vectors: running toward a retreating camera the face stands still on screen
+//   while its vectors moved it like the ground, and frame generation drew it twice. The gate now
+//   opens on a changed world matrix too (also weapons and other rigid parts carried by a bone).
+// - `shared_palettes`: the inner face parts (eyes, mouth) are drawn by a skinning shader that
+//   takes its bones from one large palette shared by the characters of a batch (49152 bytes =
+//   1024 matrices), an instance per character; the size rule left it out.
 enum class BufferRole { Other, Skeleton, SmallSkeleton };
+inline constexpr uint32_t ModelConstantsSize = 416, WorldMatrixBytes = 48;
+inline bool world_gate = true;
+inline bool shared_palettes = true;
+inline bool IsSharedPalette(uint32_t size) {
+    return shared_palettes && size > 16384 && size % 48 == 0;
+}
 inline BufferRole ClassifyBuffer(uint32_t size) {
+    if (IsSharedPalette(size)) {
+        return BufferRole::Skeleton;
+    }
     if (size == 864 || size > 16384) {
         return BufferRole::Other;
     }
@@ -225,6 +246,9 @@ struct Draw {
     uint64_t shader{}, geometry{}, indices{}, topology{};
     uint32_t index_count{}, instances{}, first_instance{};
     VertexRange vertices;
+    /// A batch of characters skinned from a shared palette (IsSharedPalette): its instances are
+    /// characters, a handful in a stable order, so it keeps its history under `drop_instanced`.
+    bool characters{};
     bool operator==(const Draw& rhs) const = default;
 };
 
@@ -458,7 +482,7 @@ private:
             const auto& d = key.draw;
             mix(d.shader); mix(d.geometry); mix(d.indices); mix(d.topology);
             mix(d.index_count); mix(d.instances); mix(d.first_instance);
-            mix(d.vertices.first); mix(d.vertices.count); mix(key.occurrence);
+            mix(d.vertices.first); mix(d.vertices.count); mix(d.characters); mix(key.occurrence);
             return size_t(h);
         }
     };

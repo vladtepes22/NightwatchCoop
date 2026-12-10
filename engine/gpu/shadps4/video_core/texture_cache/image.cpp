@@ -203,6 +203,30 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
                     image_ci.extent.width, image_ci.extent.height, round + 1,
                     result == VK_SUCCESS ? "allocated" : "still refused");
     }
+    // bbport (visy 0.8.3 f0640b438, Mrsuss60 32892b5a by intent): the last resort once nothing more could be freed:
+    // host-visible memory (integrated GPUs expose it for optimal images; a discrete GPU says no and the game stops
+    // as before). BB_IMAGE_OOM_RETRY=0: off.
+    static const bool oom_host = [] {
+        const char* env = std::getenv("BB_IMAGE_OOM_RETRY");
+        return !(env && env[0] == '0');
+    }();
+    if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY && oom_host) {
+        const VmaAllocationCreateInfo host_ci = {
+            .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT,
+            .usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+            .requiredFlags = 0,
+            .preferredFlags = 0,
+            .pool = VK_NULL_HANDLE,
+            .pUserData = nullptr,
+        };
+        result = vmaCreateImage(allocator, &image_ci_unsafe, &host_ci, &unsafe_image, &allocation, &alloc_info);
+        if (result != VK_SUCCESS) {
+            allocation = {}; // a discrete GPU cannot back an optimal image with host memory (FEATURE_NOT_PRESENT)
+        }
+        std::printf("GPU: video memory full: a %ux%u image %s\n", image_ci.extent.width, image_ci.extent.height,
+                    result == VK_SUCCESS ? "is made in host-visible memory" : "finds no host-visible memory either");
+        std::fflush(stdout);
+    }
     ASSERT_MSG(result == VK_SUCCESS, "Failed allocating image with error {}",
                vk::to_string(vk::Result{result}));
     image = vk::Image{unsafe_image};
