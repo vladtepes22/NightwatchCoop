@@ -18,6 +18,7 @@ enum class AskKind : std::uint8_t {
     InviteHost,   // a hosting player accepts an invite: bring the guests along (count)?
     ComeAlong,    // a guest: its host moves to another party (who -> target); come along?
     Unreachable,  // the guest after its title wait: the host can't be reached; ask the host to move to the VPN?
+    Moved,        // a notice, not a question: the host moved the party (who); this game restarts into the join
 };
 
 inline AskKind ParseAskKind(const std::string& s) {
@@ -27,6 +28,7 @@ inline AskKind ParseAskKind(const std::string& s) {
     if (s == "invite_host") return AskKind::InviteHost;
     if (s == "come_along") return AskKind::ComeAlong;
     if (s == "unreachable") return AskKind::Unreachable;
+    if (s == "moved") return AskKind::Moved;
     return AskKind::None;
 }
 
@@ -38,6 +40,7 @@ inline const char* AskKindName(AskKind k) {
     case AskKind::InviteHost: return "invite_host";
     case AskKind::ComeAlong: return "come_along";
     case AskKind::Unreachable: return "unreachable";
+    case AskKind::Moved: return "moved";
     default: return "none";
     }
 }
@@ -132,6 +135,12 @@ inline std::string QuestionRussian(const Ask& a) {
                "\nДА: попросить.  НЕТ: играть офлайн.";
     default: return {};
     }
+}
+
+/// The notice of AskKind::Moved (the party alert, first line its title): the guest's request was answered while it
+/// played alone; the launcher closes the game cleanly a few seconds later and starts it again into the join.
+inline std::string MovedNoticeEnglish(const std::string& host) {
+    return CleanName(host) + " moved the party to " + std::string(kVpnName) + ".\nJoining...";
 }
 
 /// The title's login dialog after the guest waited for the host in vain (OK = 2 / CANCEL = 3, friends.md F 3):

@@ -26,8 +26,11 @@ static Ask MakeAsk(const char* id, AskKind k, const char* who = "Ann") {
 int main() {
     // kinds round-trip; unknown refused
     for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
-                      AskKind::Unreachable})
+                      AskKind::Unreachable, AskKind::Moved})
         CHECK(ParseAskKind(AskKindName(k)) == k);
+    // the moved notice: the party alert's title line names the host, then the body
+    CHECK(MovedNoticeEnglish("Ann") == "Ann moved the party to the Nightwatch VPN.\nJoining...");
+    CHECK(MovedNoticeEnglish("").find("A player moved") == 0);
     CHECK(ParseAskKind("rm -rf") == AskKind::None);
     // ids: 8..32 lowercase hex only (they are echoed into a file)
     CHECK(ValidId("0123abcd"));

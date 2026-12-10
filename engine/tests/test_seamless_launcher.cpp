@@ -43,6 +43,16 @@ int main() {
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     SeamlessLauncher::Poll();
     assert(quit_requests==1);
+    // online features: the "moved" notice is the party alert (not a question), answered at once in party_requests.json
+    std::ofstream(root/"party_command.json") << "{\"action\":\"ask\",\"id\":\"0123abcd0123abcd\",\"kind\":\"moved\",\"who\":\"Ann\"}";
+    std::this_thread::sleep_for(std::chrono::milliseconds(550));
+    SeamlessLauncher::Poll();
+    assert(Snapshot().alert=="Ann moved the party to the Nightwatch VPN.\nJoining...");
+    {
+        std::ifstream requests(root/"party_requests.json");
+        const std::string r{std::istreambuf_iterator<char>(requests),{}};
+        assert(r.find("\"id\":\"0123abcd0123abcd\",\"type\":\"answer\",\"kind\":\"moved\",\"answer\":\"yes\"")!=std::string::npos);
+    }
     status.close(); fs::remove_all(root);
-    puts("PASS: live roster serialization, member removal and graceful quit command");
+    puts("PASS: live roster serialization, member removal, graceful quit command and the moved notice");
 }
