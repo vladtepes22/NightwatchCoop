@@ -239,8 +239,8 @@ public sealed class DemoLobbyTransport : ILobbyTransport
     /// <summary>Invented area names for the demo rows (the launcher has none of its own).</summary>
     public static readonly IReadOnlyDictionary<uint, string> Areas = new Dictionary<uint, string>
     {
-        [0x0101] = "Old Town", [0x0102] = "Lantern Square", [0x0103] = "Upper Cathedral Steps", [0x0104] = "Forbidden Grove",
-        [0x0105] = "Moonlit Lake", [0x0106] = "Clocktower Ward",
+        [0x0101] = "Old Town", [0x0102] = "Lantern Square", [0x0103] = "Hill Chapel", [0x0104] = "Fen Road",
+        [0x0105] = "Still Water", [0x0106] = "Bell Quarter",
     };
 
     public static DemoLobbyTransport Create(string? prefix = null)
