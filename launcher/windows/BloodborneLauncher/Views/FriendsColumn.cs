@@ -551,7 +551,7 @@ namespace BloodborneLauncher.Views
             Outlined,
         }
 
-        internal static RequestLook RequestButtons = RequestLook.FilledSquares;
+        internal static RequestLook RequestButtons = RequestLook.Outlined;
 
         internal enum RequestAnswer { Accept, Decline, Block }
 
