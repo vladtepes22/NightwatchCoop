@@ -66,6 +66,12 @@ internal static class MoveE2E
             _commands = new GameCommandFake(UserDir);
         }
 
+        private readonly object _writeLock = new();
+
+        /// <summary>Writes party_status.json as the game does (temp file, then a replace). The test thread and the fake games'
+        /// loop both call it: one writer at a time (two on one temp file threw and the loop's throw stopped every fake game),
+        /// and a replace refused while the launcher reads the file is skipped like the game skips it (the next write, at
+        /// most a second later, carries the same state).</summary>
         public void Write()
         {
             var status = new JsonObject
@@ -75,8 +81,15 @@ internal static class MoveE2E
             };
             lock (_commands) _commands.Ack(status);
             var path = Path.Combine(UserDir, "party_status.json");
-            File.WriteAllText(path + ".tmp", status.ToJsonString());
-            File.Move(path + ".tmp", path, true);
+            lock (_writeLock)
+            {
+                try
+                {
+                    File.WriteAllText(path + ".tmp", status.ToJsonString());
+                    File.Move(path + ".tmp", path, true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
 
         private JsonArray Members()
@@ -273,7 +286,8 @@ internal static class MoveE2E
         Directory.CreateDirectory(config);
         var (primary, backup) = OnlineIdentity.Locations(config, true, root);
         var actions = new FakeActions(game, name[..1].ToUpperInvariant() + name[1..], tunnelCode);
-        var service = new OnlineService(new OnlineOptions(server, true, false, config, primary, backup)) { MoveActions = actions };
+        var service = new OnlineService(new OnlineOptions(server, true, false, config, primary, backup) { TestClientAddress = OnlineE2E.TestAddress() })
+            { MoveActions = actions };
         actions.Service = service;
         return (service, actions);
     }

@@ -12,6 +12,10 @@ namespace BloodborneLauncher.Core.Online;
 /// co-op rows on one PC); never outside test mode.</param>
 public sealed record OnlineOptions(Uri Server, bool TestMode, bool AllowLoopback, string ConfigDir, string IdentityPrimary, string IdentityBackup)
 {
+    /// <summary>Tests against a local Worker (wrangler dev with NW_DEV=1): the client address this launcher's calls count
+    /// under, so several launchers in one test process do not share one per-address budget. Ignored for any other server.</summary>
+    public string? TestClientAddress { get; init; }
+
     public const string DefaultServer = "https://api.nightwatchlauncher.com";
 
     /// <summary>An https base address with no path, query, fragment or user info; http only for a loopback host when
@@ -200,7 +204,7 @@ public sealed class OnlineService : IAsyncDisposable
         {
             Identity = await Task.Run(() => OnlineIdentity.LoadOrCreate(Options.IdentityPrimary, Options.IdentityBackup)).ConfigureAwait(false);
             IdentityLoaded?.Invoke(Identity.How);
-            Client = new OnlineClient(Options.Server, Identity);
+            Client = new OnlineClient(Options.Server, Identity) { DevAddress = Options.TestClientAddress };
             _pins = new HostPins(Path.Combine(Options.ConfigDir, "online-pins.json"));
             if (await Client.SupportsAsync(_stop.Token).ConfigureAwait(false) == false)
             {

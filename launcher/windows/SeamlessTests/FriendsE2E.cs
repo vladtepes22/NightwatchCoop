@@ -83,7 +83,7 @@ internal static class FriendsE2E
             {
                 Directory.CreateDirectory(args[i]);
                 var (primary, backup) = OnlineIdentity.Locations(args[i], true, args[i]);
-                var service = new OnlineService(new OnlineOptions(server, true, false, args[i], primary, backup));
+                var service = new OnlineService(new OnlineOptions(server, true, false, args[i], primary, backup) { TestClientAddress = OnlineE2E.TestAddress() });
                 service.Start();
                 var transport = new LiveFriendsTransport(new OnlineFriendsLink(service));
                 var friends = new FriendsService(transport);
