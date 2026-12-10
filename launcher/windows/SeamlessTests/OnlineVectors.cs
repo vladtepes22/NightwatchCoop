@@ -20,7 +20,7 @@ internal static class OnlineVectors
     internal static readonly string[] RequiredOps =
     {
         "key_id", "friend_code", "friend_code_parse", "dh_sig", "http_sig", "ws_sig", "high_s", "hello_sig", "mbox_own_sig",
-        "lobby_sess_sig", "hkdf", "hkdf_expand", "pbkdf2", "aad", "aead", "ecdh", "seal", "friend_key", "status", "mailbox", "gate",
+        "lobby_sess_sig", "hkdf", "hkdf_expand", "pbkdf2", "aad", "aead", "ecdh", "seal", "friend_key", "status", "mailbox", "gate", "work",
     };
 
     private static string X(ReadOnlySpan<byte> b) => Convert.ToHexString(b).ToLowerInvariant();
@@ -255,6 +255,25 @@ internal static class OnlineVectors
             }, new JsonObject { ["k_pw"] = X(kpw), ["answer"] = X(OnlineCrypto.GateAnswer(kpw, nonce, b.KeyId, rowId)) });
         }
 
+        // 1.13 registration work: counter 0, the first counters from 0 that prove 12 and 18 bits for A on a fixed day, and the
+        // 18-bit counter under B's key and on the next day
+        {
+            const long day = 20797;
+            void Work(string name, byte[] keyId, long d, byte[] counter)
+            {
+                var message = RegisterWork.Message(keyId, d, counter);
+                var hash = SHA256.HashData(message);
+                Add("work", name, new JsonObject { ["key_id"] = X(keyId), ["day"] = d, ["n"] = X(counter) },
+                    new JsonObject { ["message"] = X(message), ["hash"] = X(hash), ["bits"] = RegisterWork.ZeroBits(hash) });
+            }
+            var n18 = RegisterWork.First(a.KeyId, day, 18);
+            Work("counter 0", a.KeyId, day, new byte[RegisterWork.CounterLength]);
+            Work("12 bits", a.KeyId, day, RegisterWork.First(a.KeyId, day, 12));
+            Work("18 bits", a.KeyId, day, n18);
+            Work("the 18-bit counter under another key", b.KeyId, day, n18);
+            Work("the 18-bit counter on the next day", a.KeyId, day + 1, n18);
+        }
+
         var document = new JsonObject { ["schema"] = 1, ["producer"] = "cs", ["keys"] = keys, ["vectors"] = vectors };
         return document.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
             .Replace("\r\n", "\n") + "\n";
@@ -401,6 +420,15 @@ internal static class OnlineVectors
                     var kpw = OnlineCrypto.GateKey(S("password"), H(i["row_salt"]));
                     Check(X(kpw) == o["k_pw"]!.GetValue<string>(), "k_pw differs");
                     Check(OnlineCrypto.GateAnswerMatches(kpw, H(i["nonce"]), H(i["guest_key_id"]), H(i["row_id"]), H(o["answer"])), "answer differs");
+                    break;
+                }
+                case "work":
+                {
+                    var (keyId, day, counter) = (H(i["key_id"]), i["day"]!.GetValue<long>(), H(i["n"]));
+                    var message = RegisterWork.Message(keyId, day, counter);
+                    Check(X(message) == o["message"]!.GetValue<string>(), "message differs");
+                    Check(X(SHA256.HashData(message)) == o["hash"]!.GetValue<string>(), "hash differs");
+                    Check(RegisterWork.Bits(keyId, day, counter) == o["bits"]!.GetValue<int>(), "bits differ");
                     break;
                 }
                 default:

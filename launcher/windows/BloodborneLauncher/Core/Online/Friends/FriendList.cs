@@ -106,12 +106,21 @@ public sealed record FriendGroup(string Key, string Title, IReadOnlyList<FriendR
 
 public static class FriendRows
 {
-    /// <summary>The friend code's last group ("NWF-XXXX-XXXX-XXXX-7KQ2" -> "7KQ2"), shown beside names against look-alikes.</summary>
+    /// <summary>Symbols in a tag: the friend code's last two groups (40 bits, so a look-alike with the same name and tag
+    /// takes about 10^12 key pairs).</summary>
+    public const int TagSymbols = 8;
+
+    /// <summary>The friend code's last two groups ("NWF-XXXX-XXXX-1MB4-7KQ2" -> "1MB4-7KQ2"), shown beside names against
+    /// look-alikes (written "#1MB4-7KQ2").</summary>
     public static string Tail(string code)
     {
         var symbols = new string(code.Where(char.IsLetterOrDigit).ToArray());
-        return symbols.Length >= 4 ? symbols[^4..] : symbols;
+        return symbols.Length >= TagSymbols ? symbols[^TagSymbols..^4] + "-" + symbols[^4..] : symbols;
     }
+
+    /// <summary>The symbols of a typed or shown tag ("#1mb4-7kq2" -> "1MB4-7KQ2" without the dash: "1MB47KQ2").</summary>
+    public static string TagSymbolsOf(string text) =>
+        new string(text.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
 
     /// <summary>The one status line under a name.</summary>
     public static string Line(FriendStatus? status)

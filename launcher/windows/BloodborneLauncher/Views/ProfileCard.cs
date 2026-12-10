@@ -170,7 +170,7 @@ namespace BloodborneLauncher.Views
             _onlineCheck.Visibility = _service.Hidden ? Visibility.Hidden : Visibility.Visible;
             _hiddenCheck.Visibility = _service.Hidden ? Visibility.Visible : Visibility.Hidden;
             var symbols = new string(code.Where(char.IsLetterOrDigit).ToArray());
-            _codeTail.Text = symbols.Length >= 8 ? symbols[^8..^4] + "-" + symbols[^4..] : "";
+            _codeTail.Text = symbols.Length >= FriendRows.TagSymbols ? FriendRows.Tail(code) : "";
             if (_copyItem != null)
                 _copyItem.ToolTip = code.Length == 0 ? L.T("Copy your friend code: a friend pastes it in Add friend.")
                                                      : code + "\n" + L.T("Copy your friend code: a friend pastes it in Add friend.");

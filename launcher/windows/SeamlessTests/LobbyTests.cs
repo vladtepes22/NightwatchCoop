@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using BloodborneLauncher.Core;
 using BloodborneLauncher.Core.Online;
+using BloodborneLauncher.Core.Online.Friends;
 using BloodborneLauncher.Core.Online.Lobby;
 
 /// <summary>The public lobby (Core/Online/Lobby): row validation, the merge with the VPN lobby, filters, the host's row, the
@@ -121,7 +122,12 @@ internal static class LobbyTests
         var (good, host) = PublicRow();
         var parsed = Parse(good);
         Check(parsed is { Password: true, Players: 1, Max: 4, Route: LobbyRoute.Internet, Ng: 1, Phase: 3, Area: 0x0101 } && parsed.Name == "Tester" &&
-              parsed.Tail == host.FriendCode[^4..] && parsed.Rules.SequenceEqual(new[] { 1, 2, 3, 5 }), "a good row is read with its fields");
+              parsed.Tail == FriendRows.Tail(host.FriendCode) && parsed.Rules.SequenceEqual(new[] { 1, 2, 3, 5 }), "a good row is read with its fields");
+
+        // a Worker that sends 8 (or all 16) symbols is accepted; the tag shown is still the code's last 8
+        var plain = host.FriendCode.Replace("-", "")[^16..];
+        Check(Parse(With(good, "tail", plain[^8..]))?.Tail == FriendRows.Tail(host.FriendCode) && Parse(With(good, "tail", plain))?.Tail == FriendRows.Tail(host.FriendCode),
+              "a longer tail from the Worker gives the same tag");
 
         static JsonObject With(JsonObject row, string key, JsonNode? value)
         {
@@ -178,6 +184,9 @@ internal static class LobbyTests
             ("sess_sig by another key", badSig),
             ("tail of another host", With(good, "tail", other.FriendCode[^4..] == host.FriendCode[^4..] ? "0000" : other.FriendCode[^4..])),
             ("tail outside the alphabet", With(good, "tail", "ILOU")),
+            ("tail of 3", With(good, "tail", host.FriendCode[^3..])),
+            ("tail of 17", With(good, "tail", "0" + host.FriendCode.Replace("-", "")[^16..])),
+            ("tail of 8 that does not end the host's code", With(good, "tail", host.FriendCode.Replace("-", "")[^8..^1] + (host.FriendCode[^1] == '0' ? "1" : "0"))),
             ("host of another key", With(good, "host", B64u.Encode(other.KeyId))),
             ("sign_pub of another key", With(good, "sign_pub", B64u.Encode(other.SignPub))),
         };

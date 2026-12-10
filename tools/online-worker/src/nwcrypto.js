@@ -1,7 +1,7 @@
 // PROTOCOL.md section 1 in WebCrypto. Runs in the Workers runtime and in Node (scripts/vectors.mjs).
 // The Worker itself only verifies signatures and derives ids; the rest serves the tests and the shared vectors.
 
-import { concat, utf8, u64be, u16be, hex, b64uEncode } from "./bytes.js";
+import { concat, utf8, u64be, u32be, u16be, hex, b64uEncode } from "./bytes.js";
 
 const subtle = crypto.subtle;
 const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
@@ -50,6 +50,33 @@ export function parseFriendCode(text) {
   if (body.length !== 16) return null;
   for (const c of body) if (!CODE_ALPHABET.includes(c)) return null;
   return body;
+}
+
+// ---- registration work (1.13) ----
+
+export const workMessage = (keyId16, day, n8) => concat(utf8("nw-pow-v1"), keyId16, u32be(day), n8);
+
+// Leading zero bits of a hash.
+export function zeroBits(h) {
+  let bits = 0;
+  for (const b of h) {
+    if (b !== 0) return bits + Math.clz32(b) - 24;
+    bits += 8;
+  }
+  return bits;
+}
+
+// The work a counter proves for a key id and day: the zero bits of one SHA-256.
+export async function workBits(keyId16, day, n8) {
+  return zeroBits(await sha256(workMessage(keyId16, day, n8)));
+}
+
+// Tests and scripts: the first counter from `start` upwards (u64be) that proves `bits`.
+export async function workSolve(keyId16, day, bits, start = 0) {
+  for (let i = start; ; i++) {
+    const n = u64be(i);
+    if ((await workBits(keyId16, day, n)) >= bits) return n;
+  }
 }
 
 // ---- keys and signatures ----

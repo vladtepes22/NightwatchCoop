@@ -66,6 +66,9 @@ public sealed class DemoFriendsTransport : IFriendsTransport
         GuestCodes.EncodeParty(new PartyCodeInfo(false, password, false, new byte[] { 11, 0, (byte)n, 7 }, 9307 + n,
             password ? new byte[] { 1, 2, 3, (byte)n } : new byte[] { 1, 2, 3, 4, 5, (byte)n }, null));
 
+    /// <summary>Renders only: two friends with names of the full 24 elements.</summary>
+    public static bool LongNames { get; set; }
+
     private void Seed()
     {
         var t = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -90,6 +93,11 @@ public sealed class DemoFriendsTransport : IFriendsTransport
         Friend("Brannoch", new FriendStatus { State = FriendState.InParty, Host = "Ashwyn" });
         Friend("Sefa", new FriendStatus { State = FriendState.Launcher });
         Friend("Odric", new FriendStatus { State = FriendState.Alone, Area = "Old Town" });
+        if (LongNames)  // renders: the longest names a row has to fit beside the tag, the markers and the Join button
+        {
+            Friend("Maximilian the Unbroken VI", Hosting("Cathedral Ward", 2, 4, 1, 7) with { World = world });
+            Friend("Ottoline of the Long Name", Hosting("Old Town", 1, 4, 0, 8) with { Mods = "nocturne@1.2" });
+        }
         Friend("Wrenna", null);
         Friend("Garrick", null);
         Friend("Linnet", null);

@@ -52,7 +52,7 @@ namespace BloodborneLauncher.Core
             ["dlc_enabled"] = true,
             ["online_password"] = "",
             // Online features (friends, lobby browser, automatic guest codes): Core/Online/OnlineService. Off = no contact
-            // with the Worker at all. online_server: an https address the update check delivered ("" = built-in default).
+            // with the Worker at all. online_server: an address inside the project's domain that the update check delivered ("" = built-in default).
             [Online.OnlineService.SettingKey] = true,
             [Online.OnlineService.ServerSettingKey] = "",
             // This launcher.

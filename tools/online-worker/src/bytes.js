@@ -99,6 +99,10 @@ export function u16be(n) {
   return new Uint8Array([(n >> 8) & 255, n & 255]);
 }
 
+export function u32be(n) {
+  return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+}
+
 export function hex(bytes) {
   let s = "";
   for (const b of bytes) s += b.toString(16).padStart(2, "0");

@@ -3,8 +3,11 @@
 // Prints Worker requests, Durable Object calls, Hub socket frames and player-statistics writes per scenario (from
 // GET /v1/dev/counters).
 // Client addresses are synthetic labels sent in NW-Dev-IP (accepted only with NW_DEV=1).
+// New identities bring the registration work the Worker asks for (PROTOCOL.md 1.13); for a load run start the Worker
+// with a small floor (`npx wrangler dev --var NW_DEV:1 --var NW_POW_BITS:0`), or the 1000 registrations take minutes.
 
-import { b64uEncode, b64uExact, utf8, randomBytes, concat } from "../src/bytes.js";
+import { createHash } from "node:crypto";
+import { b64uEncode, b64uExact, utf8, randomBytes, concat, u64be } from "../src/bytes.js";
 import * as C from "../src/nwcrypto.js";
 
 const BASE = process.env.NW_BASE || "http://127.0.0.1:8917";
@@ -91,6 +94,22 @@ async function signed(id, path, body) {
   return { status: r.status, json: await r.json().catch(() => null) };
 }
 
+// Register the way a launcher does: without work first, then with what the refusal names.
+async function register(id) {
+  const body = { dh_pub: b64uEncode(id.dh.pub), dh_sig: b64uEncode(id.dhSig) };
+  let r = await signed(id, "/v1/id/register", body);
+  for (let round = 0; round < 3 && r.status === 428 && r.json?.pow; round++) {
+    const { bits, day } = r.json.pow;
+    let n;
+    for (let i = 0; ; i++) {
+      n = u64be(i);
+      if (C.zeroBits(createHash("sha256").update(C.workMessage(id.keyId, day, n)).digest()) >= bits) break;
+    }
+    r = await signed(id, "/v1/id/register", { ...body, pow: { day, n: b64uEncode(n) } });
+  }
+  return r;
+}
+
 async function post(path, body, ip) {
   const r = await fetch(BASE + path, {
     method: "POST",
@@ -167,7 +186,7 @@ const ipOf = (i) => `${RUN}-load-ip-${Math.floor(i / 5)}`;
 
 await scenario(`register ${N} identities (5 per address)`, async () => {
   for (let i = 0; i < N; i++) ids.push(await identity(ipOf(i)));
-  const st = await pool(ids, 50, (id) => signed(id, "/v1/id/register", { dh_pub: b64uEncode(id.dh.pub), dh_sig: b64uEncode(id.dhSig) }));
+  const st = await pool(ids, 50, register);
   return { answers: tally(st.map((r) => r.status)) };
 });
 
@@ -295,7 +314,7 @@ await scenario("200 sockets from one IPv6 /64 (200 interface ids)", async () => 
 await scenario("100 new identities from one IPv6 /56 (100 /64s)", async () => {
   const fresh = [];
   for (let i = 0; i < 100; i++) fresh.push(await identity(`2001:db8:6:${(0x100 + i).toString(16)}::1`));
-  const st = await pool(fresh, 20, (id) => signed(id, "/v1/id/register", { dh_pub: b64uEncode(id.dh.pub), dh_sig: b64uEncode(id.dhSig) }));
+  const st = await pool(fresh, 20, register);
   return { answers: tally(st.map((r) => r.status)) };
 });
 
