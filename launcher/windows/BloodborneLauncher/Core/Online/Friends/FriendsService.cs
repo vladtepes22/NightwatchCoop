@@ -7,8 +7,9 @@ public sealed record OwnState(bool GameRunning, string Role, string Area, int Pl
 public static class OwnStatus
 {
     /// <summary>My status from my state: in the launcher (no game), hosting (the party_status role "host"), in a party
-    /// ("guest"), else playing alone. The code and password only while "Friends can see and join my party" is on. T and Seq
-    /// are set when it is published.</summary>
+    /// ("guest"), else playing alone. Open to friends (always under Online, the switch under VPN / LAN): the code when the
+    /// party has no password, else only the lock; the password never goes out in a status (friends type it, user 10 Dec).
+    /// T and Seq are set when it is published.</summary>
     public static FriendStatus Build(OwnState s)
     {
         var name = NameRules.Clean(s.Name);
@@ -16,17 +17,25 @@ public static class OwnStatus
         if (s.Role == "host")
         {
             var open = s.OpenToFriends && s.Code.Length > 0;
+            var locked = s.Password.Length > 0;
             return new FriendStatus
             {
                 State = FriendState.Hosting, Name = name, Area = NameRules.CleanLabel(s.Area),
                 Players = Math.Clamp(s.Players, 0, FriendStatus.MaxPlayers), Max = Math.Clamp(s.Max, 0, FriendStatus.MaxPlayers),
                 Ng = s.Ng, Build = s.Build, Mods = s.Mods, World = s.World, Route = s.Route,
-                Code = open ? s.Code : "", Password = open ? s.Password : "",
+                Code = open && !locked ? s.Code : "", Locked = open && locked,
             };
         }
         if (s.Role == "guest") return new FriendStatus { State = FriendState.InParty, Name = name, Host = s.HostName.Length > 0 ? NameRules.Clean(s.HostName) : "" };
         return new FriendStatus { State = FriendState.Alone, Name = name, Area = NameRules.CleanLabel(s.Area) };
     }
+
+    /// <summary>The party an invite carries: the hosting status with the code and the password, whatever the friends rule
+    /// says, so the invited player joins at once without typing it. Null when not hosting with a code.</summary>
+    public static FriendStatus? BuildInvite(OwnState s) =>
+        s.GameRunning && s.Role == "host" && s.Code.Length > 0
+            ? Build(s with { OpenToFriends = true, Password = "" }) with { Code = s.Code, Password = s.Password, Locked = false }
+            : null;
 
     /// <summary>The same content (time and sequence aside): no new status is sent.</summary>
     public static bool Same(FriendStatus? a, FriendStatus? b) => a != null && b != null && (a with { T = 0, Seq = 0 }) == (b with { T = 0, Seq = 0 });
@@ -333,11 +342,11 @@ public sealed class FriendsService : IDisposable
 
     // ---------------------------------------------------------------- invites
 
-    /// <summary>Invite a friend to my party (I am hosting): the invite carries my hosting status with the code, whatever
-    /// "Friends can see and join my party" says.</summary>
-    public async Task<string?> InviteAsync(string keyId, FriendStatus hosting)
+    /// <summary>Invite a friend to my party (I am hosting): the invite carries my hosting status with the code and the
+    /// password (<see cref="OwnStatus.BuildInvite"/>), so the friend joins without typing it.</summary>
+    public async Task<string?> InviteAsync(string keyId, FriendStatus? hosting)
     {
-        if (hosting.State != FriendState.Hosting || hosting.Code.Length == 0) return L.T("Host a party first.");
+        if (hosting is not { State: FriendState.Hosting, Code.Length: > 0 }) return L.T("Host a party first.");
         if (!_friends.TryGetValue(keyId, out var friend) || !friend.Online) return L.T("This friend is offline.");
         try { await _transport.SendInviteAsync(keyId, Invite.Create(hosting, _clock().ToUnixTimeMilliseconds())); }
         catch (FriendsException e) { return e.Code == "invite_limit" ? L.T("Too many invites for now. Try again in a few minutes.") : FriendErrors.Text(e.Code); }

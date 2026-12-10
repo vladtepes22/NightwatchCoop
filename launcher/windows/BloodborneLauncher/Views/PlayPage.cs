@@ -64,8 +64,10 @@ public sealed partial class PlayPage : LauncherPage
         _hostVpnBar = VpnBar(host: true);
         host.Children.Add(_hostVpnBar);  // the VPN and the connection check sit right above the password
         host.Children.Add(_hostChecks);
-        _hostPassword = PasswordRow(host, () => S.PartyPassword, v => { S.PartyPassword = v; UpdateInvite(); },
-            L.T("Optional. Without a password, anyone who sees the party can join."), L.T("Password (optional)"));
+        // Who can join (user, 10 Dec 2026): an Online party is always listed and open to friends (CoopHostMode); the password
+        // is the one gate, typed by everyone, friends too; only an invite skips it. No warning about the IP (P2P games never
+        // warn): the tooltip says it calmly.
+        _hostPassword = PasswordRow(host, () => S.PartyPassword, v => { S.PartyPassword = v; UpdateInvite(); }, PasswordInfo, L.T("Password (optional)"));
         var hostOptions = new Grid();
         hostOptions.ColumnDefinitions.Add(new ColumnDefinition());
         hostOptions.ColumnDefinitions.Add(new ColumnDefinition());
@@ -76,14 +78,10 @@ public sealed partial class PlayPage : LauncherPage
         hostOptions.Children.Add(sizeRows); hostOptions.Children.Add(showRows);
         _hostSize = (System.Windows.Controls.ComboBox)ComboRow(SymbolRegular.People24, L.T("Player limit"), null,
             PartySizes(), PartySize, v => S.Set("party_max", v), sizeRows, width: 90);
+        // VPN / LAN only: its LAN and VPN lobbies, as before (an Online party is always listed: CoopHostMode.Listed).
         ToggleRow(SymbolRegular.People24, L.T("Show my party in the lobby browser"), null,
-            () => Ini.Get("party_discovery", "1") == "1", v => { ApplyHostMode(IsPublic, v); UpdateInvite(); }, showRows);
-        // Nightwatch Online with the party not shown: the host hands out its code by hand.
-        _onlineCodeButton = SmallButton(L.T("Copy code"), SymbolRegular.Copy24, (_, _) => { if (_onlineCode.Length > 0) Copy(_onlineCode); });
-        _onlineCodeButton.HorizontalAlignment = HorizontalAlignment.Right;
-        _onlineCodeButton.Margin = new Thickness(0, 0, 14, 4);
-        _onlineCodeButton.Visibility = Visibility.Collapsed;
-        showRows.Children.Add(_onlineCodeButton);
+            () => CoopHostMode.LanListed(S), v => { S.Set(CoopHostMode.LanListedKey, v ? "1" : "0"); ApplyHostMode(IsPublic); UpdateInvite(); },
+            Rows(m => Hosting(m) && IsLan, showRows));
         BuildLobbyHostLine(showRows);
         // visy 0.7.8 invasions (engine/docs/party/invasions.md): bbport.ini party_invaders, read live by the game; only the
         // host's value counts. The lobby lists an invadable host, and an invader needs no password.
@@ -113,11 +111,9 @@ public sealed partial class PlayPage : LauncherPage
         ShowGameMode();
         ModsPage.SwitchChanged += ShowGameMode; // the choice while it downloads, then the result
         AddFriendsRows(host);  // friends.md D: "Friends can see and join my party", "New party code" (only with the friends features)
-        _privateCodes = Rows(m => Hosting(m) && !IsPublic);
-        // One code line per party type, beside its Copy button, as text that can be clicked (copies it) or selected: Online
-        // the party code (the Internet code), VPN / LAN the LAN / VPN code.
-        _internetCard = Add(Card(SymbolRegular.Link24, L.T("Party code"), L.T("Friends paste this code in Join, or find the party in the lobby browser."),
-            CodeLine(L.T("Copy party code"), out _internetButton, out _internetBox), out _internetHint, wide: true), _privateCodes);
+        // The party code is VPN / LAN's only (user, 10 Dec 2026): an Online party is found in the lobby or joined by invite. Its
+        // line, beside its Copy button, is text that can be clicked (copies it) or selected.
+        _privateCodes = Rows(m => Hosting(m) && IsLan);
         _lanCard = Add(Card(SymbolRegular.Link24, L.T("Party code"), L.T("Friends on your VPN or your local network paste this code in Join."),
             CodeLine(L.T("Copy LAN / VPN code"), out _lanButton, out _lanBox), out _lanHint, wide: true), _privateCodes);
         var found = Rows(Joining);
@@ -126,7 +122,7 @@ public sealed partial class PlayPage : LauncherPage
         // The lobbies box holds the Nightwatch VPN bar above the search.
         var joinVpn = VpnBar();
         joinVpn.Margin = new Thickness(0, 4, 0, 10);
-        Add(Card(SymbolRegular.People24, L.T("Lobbies available to me, through Nightwatch Online / VPN / LAN"), null,
+        Add(Card(SymbolRegular.People24, L.T("Lobby"), null,
             new StackPanel { Children = { joinVpn, WrapRow(_searchBox, LobbyFilter(L.T("Hide full parties"), "lobby_hide_full"), LobbyFilter(L.T("Hide different builds"), "lobby_hide_wrong_build"), LobbyFilter(L.T("No password"), "lobby_no_password"), SmallButton(L.T("Refresh"), SymbolRegular.ArrowClockwise24, (_, _) => RefreshLists())) } },
             out _partiesHint, wide: true), found);
         found.Children.Add(_lobbyHint);
@@ -144,12 +140,13 @@ public sealed partial class PlayPage : LauncherPage
         _worldBuild.Children.Add(_worldBuildText);
         _worldBuild.Children.Add(_worldBuildBar);
         found.Children.Add(_worldBuild);
-        _lobbyList = new StackPanel { Margin = new Thickness(0, 0, 14, 0) }; // room for the scroll bar, which draws over the rows
-        _lobbyScroll = new ScrollViewer { Content = _lobbyList, MaxHeight = 324,
+        // One lobby list (review 10 Dec): the public lobby's rows (Internet and VPN, PlayPage.Lobby.cs), then the games of the
+        // VPN lobby on the tunnel, in one scroll; rows on the VPN say "VPN". Room on the right for the scroll bar.
+        _lobbyList = new StackPanel();
+        _lobbyScroll = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(0, 0, 14, 0), Children = { _publicList, _lobbyList } }, MaxHeight = 324,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         // The wheel at the list's ends: PageScroll (the page scrolls only after a pause, not in the same swipe).
         found.Children.Add(_lobbyScroll);
-        _publicScroll = BuildPublicLobby(found);  // the public lobby (PlayPage.Lobby.cs): only with online features on
         _partyList = new StackPanel(); found.Children.Add(_partyList);
         Rows(Joining).Children.Add(_joinChecks);  // right above the password in the fold below
         var byCode = Fold(L.T("Join by host code or address"), Joining);
@@ -369,7 +366,6 @@ public sealed partial class PlayPage : LauncherPage
             SmallButton(L.T("Copy to offline"), SymbolRegular.Copy24, async (_, _) => await CopyPartyToOffline()), out _));
 
         _timer.Tick += (_, _) => {
-            RefreshPublic();
             UpdateInvite();
             if (++_ticks % 5 == 0) RefreshRoute();
             RefreshLobby();
@@ -377,7 +373,7 @@ public sealed partial class PlayPage : LauncherPage
             RefreshPublicLobby();
             UpdateVpn();
         };
-        Loaded += (_, _) => { _timer.Start(); RefreshPublic(); RefreshRoute(); StartListener(); RunCheck(); };
+        Loaded += (_, _) => { _timer.Start(); RefreshRoute(); StartListener(); RunCheck(); };
         Unloaded += (_, _) => { _timer.Stop(); _listener?.Dispose(); _listener = null; _lobby?.Dispose(); _lobby = null; _publicBrowser.Forget(); };
         ShowMode();
     }
@@ -519,8 +515,10 @@ public sealed partial class PlayPage : LauncherPage
     internal static string OnlineTypeNote => L.T("Direct: the router's port (UPnP), hole punching and IPv6. The Nightwatch VPN only when friends can't reach you, and only if you say yes.");
     internal static string LanTypeNote => L.T("Your own VPN (Radmin, Hamachi, Tailscale, ZeroTier) or a local network.");
     private readonly TextBlock _hostTypeNote;
-    private readonly SettingRow _internetCard, _lanCard;
-    private readonly TextBlock _internetHint, _lanHint, _vpnRowHint;
+    /// <summary>The host's password tooltip (user, 10 Dec 2026): who it keeps out, and the IP, said once and calmly.</summary>
+    internal static string PasswordInfo => L.T("Without a password your party is open to everyone in the lobby. With one, it shows a lock and everyone types it, friends too; players you invite join without it. As in any P2P game, players in your party can see your IP address.");
+    private readonly SettingRow _lanCard;
+    private readonly TextBlock _lanHint, _vpnRowHint;
     private readonly Wpf.Ui.Controls.Button _vpnRowConnect, _vpnRowUninstall;
     private Wpf.Ui.Controls.Button _hostDirect = null!;
     private VpnUi _hostVpnUi = null!;
@@ -700,7 +698,7 @@ public sealed partial class PlayPage : LauncherPage
     {
         if (on) { S.Set(HostTypes.TypeKey, HostTypes.Online); S.Set(HostTypes.WhyKey, why); }
         S.Set(HostTypes.RouteKey, on ? "1" : "0");
-        ApplyHostMode(on, Ini.Get("party_discovery", "1") == "1");
+        ApplyHostMode(on);
         _hostMode.Select(IsLan ? 1 : 0, notify: false);
         ShowHostTypeNote();
         Ws.SaveSoon(); ShowMode(); UpdateInvite(); UpdateVpn();
@@ -1433,11 +1431,10 @@ public sealed partial class PlayPage : LauncherPage
         var signature = result.Total + "|" + result.Hidden + "|" + _searchBox.Text + "|" + up + "|" + (_lobby?.Answered == true) + "|" + local + "|" +
                         (offered == null ? "-" : string.Join(",", offered)) + "|" +
                         string.Join(";", games.Select(g => $"{g.Name}/{g.Ip}/{g.Port}/{g.Players}/{g.Max}/{g.Build}/{g.Password}/{g.Invaders}/{g.Mods}"));
+        _vpnRows = up && _lobby?.Answered == true ? (result.Total, result.Hidden, games.Count) : default;
+        ShowLobbyLines();  // one status line for the whole list (PlayPage.Lobby.cs)
         if (signature == _lobbySignature) return;
         _lobbySignature = signature;
-        SetHint(_lobbyHint, !up ? L.T("Connect to the Nightwatch VPN to see its games.") : !(_lobby?.Answered == true) ? L.T("Waiting for the lobby…") :
-            result.Total == 0 ? (_searchBox.Text.Trim().Length > 0 ? L.T("No matching parties.") : L.T("No games on the Nightwatch VPN right now.")) : "");
-        SetHint(_lobbyCount, string.Format(L.T("{0} lobbies, {1} hidden"), result.Total, result.Hidden));
         var offset = _lobbyScroll.VerticalOffset;
         _lobbyList.Children.Clear();
         foreach (var game in games)
@@ -1482,7 +1479,7 @@ public sealed partial class PlayPage : LauncherPage
             var hostWorld = CuratedMods.WorldOf(CuratedMods.ModsPart(game.Mods), out _) != null;
             var hostMods = hostWorld ? " · " + L.T("Randomized world") + (CuratedMods.NocturneOf(game.Mods) is { } wv ? " (Nocturne " + wv + ")" : "")
                 : CuratedMods.NocturneOf(game.Mods) is { } hv ? " · Nocturne " + hv : CuratedMods.ModsPart(game.Mods).Length > 0 ? " · " + L.T("Modded") : "";
-            SetHint(hint, L.T("Nightwatch Online") + " · " + game.Players + " / " + game.Max + " · " + VpnLobby.VersionOf(game.Build) + hostMods +
+            SetHint(hint, "VPN · " + game.Players + " / " + game.Max + " · " + VpnLobby.VersionOf(game.Build) + hostMods +
                           (sameVersion ? "" : "\n" + L.T("This host runs another version of the co-op: update the launcher or ask the host to.")));
             if (sameVersion && hint.Parent is Panel details)
                 foreach (var note in ModsNotes(advice, hint.FontSize).Reverse())
@@ -1605,7 +1602,7 @@ public sealed partial class PlayPage : LauncherPage
         var parties = _book.Snapshot(now).Where(p => !own.Contains(p.Ip) && CoopHostMode.MatchesSearch(p.Info.Name, _searchBox.Text)).ToList();
         var prefix = PartyDiscovery.BuildPrefix(Updater.ReleaseVersion());
         var waited = now - _listenSinceMs > ListenGraceMs;
-        var lobbyRows = _lobbyList.Children.Count > 0;
+        var lobbyRows = _lobbyList.Children.Count + _publicList.Children.Count > 0;
         var saved = S.Str("party_code");
         var listen = ListenLine();
         var signature = _searchBox.Text + "|" + _joinNote + "|" + _listener?.Error + "|" + waited + "|" + saved + "|" + listen + "|" + lobbyRows + "|" +
@@ -1628,7 +1625,7 @@ public sealed partial class PlayPage : LauncherPage
             _listener?.Error.Length > 0 ? L.T("Could not listen for parties: ") + _listener?.Error + L.T(". Paste the host's code below instead.") :
             parties.Count > 0 || lobbyRows ? "" : _searchBox.Text.Trim().Length > 0 ? L.T("No matching parties.") :
             !waited ? L.T("Looking for parties…") :
-            L.T("No party found yet. Check that:") + "\n• " + L.T("the host has Show my party in the lobby browser on and has started the game") +
+            L.T("No party found yet. Check that:") + "\n• " + L.T("the host has started the game (a VPN / LAN host with Show my party in the lobby browser on)") +
             "\n• " + L.T("you are both on the same VPN or local network") + "\n• " + L.T("Windows Firewall allows Nightwatch Co-op on Public networks too (VPN adapters often count as Public)")).TrimEnd('\n'));
         foreach (var party in parties)
         {
@@ -1670,14 +1667,9 @@ public sealed partial class PlayPage : LauncherPage
         }
     }
 
-    private readonly Wpf.Ui.Controls.Button _internetButton, _lanButton, _guestButton, _onlineCodeButton;
-    private readonly System.Windows.Controls.TextBox _internetBox, _lanBox, _guestBox;
-    private string _onlineCode = "";
+    private readonly Wpf.Ui.Controls.Button _lanButton, _guestButton;
+    private readonly System.Windows.Controls.TextBox _lanBox, _guestBox;
     private readonly TextBlock _guestHint;
-    private string? _publicIp;
-    private string _publicKey = "";
-    private DateTime _publicAt;
-    private bool _publicLooking;
     private readonly System.Windows.Controls.ComboBox _vpnPick;
     private readonly FrameworkElement _vpnPickRow;
     private readonly Border _hostVpnBar;
@@ -1720,34 +1712,23 @@ public sealed partial class PlayPage : LauncherPage
         UpdateVpn();
     }
 
-    /// <summary>The Invite friends card: the code for the way friends join (Internet code, or the local network / VPN code).
-    /// While the game hosts it is the engine's own (party_code.txt: UPnP, IPv6); before that it is made here from the saved
-    /// secret, the password, the port and the address (PartyCodes), so it can be copied without starting the game.</summary>
+    /// <summary>VPN / LAN's code line (the only party code on the Host tab: user, 10 Dec 2026). While the game hosts it is the
+    /// engine's own (party_code.txt); before that it is made here from the saved secret, the password, the port and the
+    /// LAN / VPN address (PartyCodes), so it can be copied without starting the game.</summary>
     private void UpdateInvite()
     {
-        _privateCodes.Visibility = S.Str("party_mode") == "host" && !IsPublic ? Visibility.Visible : Visibility.Collapsed;
-        _internetCard.Visibility = IsLan ? Visibility.Collapsed : Visibility.Visible;
-        _lanCard.Visibility = IsLan ? Visibility.Visible : Visibility.Collapsed;
-        UpdateOnlineCode();
+        _privateCodes.Visibility = S.Str("party_mode") == "host" && IsLan ? Visibility.Visible : Visibility.Collapsed;
         UpdateGuestCode();
-        if (S.Str("party_mode") != "host" || IsPublic) { ShowCode(_internetBox, _internetButton, ""); ShowCode(_lanBox, _lanButton, ""); return; }
+        if (S.Str("party_mode") != "host" || !IsLan) { ShowCode(_lanBox, _lanButton, ""); return; }
         var password = S.PartyPassword.Length > 0;
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
-        var file = Ws.Game.Running ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)) : (Internet: "", Lan: "");
+        var lan = Ws.Game.Running ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Lan : "";
         var secret = PartyCodes.HostSecret(GameEnvironment.UserDir(S), password, save: !Ws.Game.Running && _previewPublic == null);
-        var internet = file.Internet;
-        var lan = file.Lan;
-        if (internet.Length == 0 && _publicIp != null && IPAddress.TryParse(_publicIp, out var ip))
-        {
-            internet = PartyCodes.Encode(false, password, ip.GetAddressBytes(), port, secret);
-        }
         var route = NetworkRoute.Choose(_adapters, Ini.Get("party_vpn", "auto") == "off" ? "auto" : Ini.Get("party_vpn", "auto"), port);
         if (lan.Length == 0 && IPAddress.TryParse(route.Address.Split(':')[0], out var local))
             lan = PartyCodes.Encode(true, password, local.GetAddressBytes(), port, secret);
-        ShowCode(_internetBox, _internetButton, internet);
         ShowCode(_lanBox, _lanButton, lan);
         // Only what is missing, and why; the code itself is on its line.
-        SetHint(_internetHint, internet.Length == 0 ? L.T("Party code unavailable until your public address is known.") : null);
         SetHint(_lanHint, lan.Length == 0 ? L.T("LAN code unavailable: no VPN or local network found.") : null);
     }
 
@@ -1760,48 +1741,6 @@ public sealed partial class PlayPage : LauncherPage
         SetHint(_guestHint, code.Length > 0 ? null
             : Ws.Game.Running ? L.T("Not made yet: it shows here a few seconds after your game starts joining.")
             : L.T("Shown here while your game is joining a party."));
-    }
-
-    /// <summary>Nightwatch Online with "Show my party" off: the party is not listed, so its code (made for this PC's tunnel
-    /// address) is copied by hand. Needs the tunnel up, because the address is in the code.</summary>
-    private void UpdateOnlineCode()
-    {
-        var wanted = S.Str("party_mode") == "host" && IsPublic && Ini.Get("party_discovery", "1") != "1";
-        _onlineCodeButton.Visibility = wanted ? Visibility.Visible : Visibility.Collapsed;
-        _onlineCode = "";
-        if (wanted && VpnLobby.TunnelIp(_adapters) is { } tunnel && IPAddress.TryParse(tunnel, out var address))
-        {
-            var password = S.PartyPassword.Length > 0;
-            var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
-            var secret = PartyCodes.HostSecret(GameEnvironment.UserDir(S), password, save: !Ws.Game.Running && _previewPublic == null);
-            _onlineCode = PartyCodes.Encode(true, password, address.GetAddressBytes(), port, secret);
-        }
-        _onlineCodeButton.IsEnabled = _onlineCode.Length > 0;
-        _onlineCodeButton.ToolTip = _onlineCode.Length > 0 ? null : L.T("Connect to the Nightwatch VPN first.");
-    }
-
-    /// <summary>Looks up this PC's public address for the Internet code (the Host public address, else STUN) off the UI
-    /// thread: when the page opens, when those settings change, every few minutes, and again soon after a failure.</summary>
-    private async void RefreshPublic()
-    {
-        if (_publicLooking || S.Str("party_mode") != "host" || IsPublic) return;
-        var over = S.Str("party_public_addr").Trim();
-        var stun = S.Str("party_stun").Trim();
-        var age = DateTime.UtcNow - _publicAt;
-        if (over + "|" + stun == _publicKey && age < (_publicIp != null ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(30))) return;
-        _publicLooking = true;
-        UpdateInvite();
-        string? found = null;
-        // A best-effort lookup: whatever goes wrong (no network, a mistyped server) is "not found", never a crash.
-        try { found = await PartyCodes.PublicAddressAsync(over, stun).ConfigureAwait(false); }
-        catch (Exception e) when (e is not OutOfMemoryException) { }
-        await Dispatcher.InvokeAsync(() => {
-            _publicIp = found;
-            _publicKey = over + "|" + stun;
-            _publicAt = DateTime.UtcNow;
-            _publicLooking = false;
-            UpdateInvite();
-        });
     }
 
     /// <summary>The host's start-up rules (the game reads them once; a guest must have the host's values).</summary>
@@ -1933,8 +1872,9 @@ public sealed partial class PlayPage : LauncherPage
         RunCheck();
     }
 
-    private void ApplyHostMode(bool isPublic, bool show) =>
-        CoopHostMode.Apply(isPublic, show, Ini.Get("party_vpn", "auto"), (k, v) => Ini.Set(k, v));
+    /// <summary>The ini keys of the party type: Online always listed, VPN / LAN by its switch (CoopHostMode.Listed).</summary>
+    private void ApplyHostMode(bool isPublic) =>
+        CoopHostMode.Apply(isPublic, CoopHostMode.Listed(S), Ini.Get("party_vpn", "auto"), (k, v) => Ini.Set(k, v));
 
     /// <summary>The Party type switch: Online starts direct (no VPN route); VPN / LAN first ends a Nightwatch VPN connection
     /// of this launcher's, after asking.</summary>
@@ -1959,7 +1899,7 @@ public sealed partial class PlayPage : LauncherPage
             }
             S.Set(HostTypes.TypeKey, lan ? HostTypes.Lan : HostTypes.Online);
             S.Set(HostTypes.RouteKey, "0");
-            ApplyHostMode(false, Ini.Get("party_discovery", "1") == "1");
+            ApplyHostMode(false);
             Ws.SaveSoon(); ShowMode(); UpdateInvite();
         }
         finally { _changingHost = false; _hostMode.IsEnabled = true; ShowHostTypeNote(); UpdateVpn(); RunCheck(); }
@@ -1985,7 +1925,6 @@ public sealed partial class PlayPage : LauncherPage
         MoveTo(_checkPanel, Joining(mode) ? _joinChecks : _hostChecks);
         SyncSharedRows();
         UpdateRoute();
-        RefreshPublic();
         StartListener();
     }
     // Party rules from engine/gpu/shim/bbport_game_menu_pages.cpp; My party descriptions from

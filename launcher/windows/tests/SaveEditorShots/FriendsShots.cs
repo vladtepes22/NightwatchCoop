@@ -95,9 +95,12 @@ internal static class FriendsShots
             Save(Frame(card, Colors.Transparent, pad: 16), 332, 150, Path.Combine(output, $"invite-notice-{look}.png")); shots++;
             notice.Close();
 
-            // The Host tab with "Friends can see and join my party" and "New party code".
+            // The Host tab with "Friends can see and join my party" and "New party code": VPN / LAN's (an Online party is always
+            // open to friends and shows no code: user, 10 Dec 2026).
+            Workspace.Current.Settings.Set(HostTypes.TypeKey, HostTypes.Lan);
             var page = new PlayPage(false);
             HostTab(output, $"host-tab-{look}.png", shade, page); shots++;
+            Workspace.Current.Settings.Set(HostTypes.TypeKey, HostTypes.Online);
 
             // The column over the Play page, as it slides out from the right edge.
             var scenePage = new PlayPage(false);

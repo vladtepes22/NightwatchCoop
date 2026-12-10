@@ -294,8 +294,8 @@ internal static class FriendsTests
         public Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default) { Calls.Add("invite"); return Task.CompletedTask; }
     }
 
-    private static OwnState Own(bool running = false, string role = "", bool open = true) =>
-        new(running, role, "Old Town", 2, 4, 1, Prefix + "x", "", "", PartyRoute.Direct, DemoFriendsTransport.DemoCode(1, true), "pw", open, "Ashwyn", "Me");
+    private static OwnState Own(bool running = false, string role = "", bool open = true, string password = "pw") =>
+        new(running, role, "Old Town", 2, 4, 1, Prefix + "x", "", "", PartyRoute.Direct, DemoFriendsTransport.DemoCode(1, password.Length > 0), password, open, "Ashwyn", "Me");
 
     private static async Task Service()
     {
@@ -318,9 +318,12 @@ internal static class FriendsTests
         Check(t.Published.Count == before + 1 && t.Published[^1].State == FriendState.Launcher, "same content is not sent again");
         await s.UpdateOwnAsync(Own(running: true, role: "host"));
         var hosting = t.Published[^1];
-        Check(hosting.State == FriendState.Hosting && hosting.Code.Length > 0 && hosting.Password == "pw" && hosting.Seq > t.Published[^2].Seq, "hosting, open: code and password");
+        // A password (user, 10 Dec): friends type it too, so the status carries the lock, never the code or the password.
+        Check(hosting is { State: FriendState.Hosting, Code: "", Password: "", Locked: true } && hosting.Seq > t.Published[^2].Seq, "hosting with a password: the lock only");
+        await s.UpdateOwnAsync(Own(running: true, role: "host", password: ""));
+        Check(t.Published[^1] is { State: FriendState.Hosting, Password: "", Locked: false, Code.Length: > 0 }, "hosting without a password: the code");
         await s.UpdateOwnAsync(Own(running: true, role: "host", open: false));
-        Check(t.Published[^1] is { Code: "", Password: "", State: FriendState.Hosting }, "Friends can see and join my party off: no code");
+        Check(t.Published[^1] is { Code: "", Password: "", Locked: false, State: FriendState.Hosting }, "VPN / LAN's Friends can see and join my party off: no code, no lock");
         await s.UpdateOwnAsync(Own(running: true, role: "guest"));
         Check(t.Published[^1] is { State: FriendState.InParty, Host: "Ashwyn" }, "in a party");
         await s.UpdateOwnAsync(Own(running: true));

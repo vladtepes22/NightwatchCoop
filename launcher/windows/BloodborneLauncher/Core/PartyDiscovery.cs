@@ -163,11 +163,12 @@ public static class PartyDiscovery
 
     public static string? PartySize(int max) => max is >= 2 and <= 6 ? max.ToString() : null;
 
-    /// <summary>How a heard party is reached: "Nightwatch Online" on the tunnel, "VPN" on another VPN's network, else "LAN".</summary>
+    /// <summary>How a heard party is reached: "VPN" on the Nightwatch VPN's tunnel or another VPN's network, else "LAN" (rows
+    /// on the VPN route say "VPN": DECISIONS 10 Dec).</summary>
     public static string Tag(FoundParty party, IEnumerable<NetAdapter> adapters)
     {
         var ip = NetworkRoute.Parse(party.Ip);
-        if (VpnLobby.IsTunnelAddress(ip)) return "Nightwatch Online";
+        if (VpnLobby.IsTunnelAddress(ip)) return "VPN";
         var onNet = adapters.FirstOrDefault(a => a.Ip != 0 && a.Mask != 0 && (a.Ip & a.Mask) == (ip & a.Mask));
         return onNet != null && NetworkRoute.KindOf(onNet) != VpnKind.None ? "VPN" : "LAN";
     }

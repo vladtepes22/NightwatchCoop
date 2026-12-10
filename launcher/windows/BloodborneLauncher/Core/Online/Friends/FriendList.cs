@@ -59,8 +59,9 @@ public enum FriendJoin
 }
 
 /// <summary>A Join decision: the button's label, why (a blocked or doubtful join), whether it goes over the Nightwatch VPN,
-/// and the checked code to join with.</summary>
-public sealed record JoinVerdict(FriendJoin Kind, string Label, string? Why, bool Vpn, string? Code)
+/// and the checked code to join with. <paramref name="Password"/>: a passworded party (no code in the status): Join asks
+/// the password through the host's lobby row, as for anyone (user, 10 Dec: only an invite skips it).</summary>
+public sealed record JoinVerdict(FriendJoin Kind, string Label, string? Why, bool Vpn, string? Code, bool Password = false)
 {
     public bool CanJoin => Kind is FriendJoin.Join or FriendJoin.JoinAnyway;
 }
@@ -74,16 +75,18 @@ public static class JoinGate
     {
         if (status is not { State: FriendState.Hosting }) return new JoinVerdict(FriendJoin.None, "", null, false, null);
         var vpn = status.Route == PartyRoute.Vpn;
-        if (status.Code.Length == 0) return new JoinVerdict(FriendJoin.Closed, "", L.T("Not open to friends"), vpn, null);
-        if (FriendStatus.AcceptJoinCode(status.Code, status.Route) is not { } code)
+        if (status.Code.Length == 0 && !status.Locked) return new JoinVerdict(FriendJoin.Closed, "", L.T("Not open to friends"), vpn, null);
+        var ask = status.Code.Length == 0;
+        string? code = null;
+        if (!ask && (code = FriendStatus.AcceptJoinCode(status.Code, status.Route)) == null)
             return new JoinVerdict(FriendJoin.Blocked, L.T("Can't join"), L.T("The party code is not valid."), vpn, null);
         if (status.Build.Length > 0 && !PartyDiscovery.BuildMatches(status.Build, ownBuildPrefix))
             return new JoinVerdict(FriendJoin.Blocked, L.T("Different version"), L.T("This friend plays another Nightwatch version: both need the same one."), vpn, null);
         if (status.Max > 0 && status.Players >= status.Max)
             return new JoinVerdict(FriendJoin.Blocked, L.T("Full"), L.T("The party is full."), vpn, null);
         var doubt = status.Build.Length == 0 ? L.T("The host's version is not known.") : modsDoubt?.Invoke(status);
-        if (doubt != null) return new JoinVerdict(FriendJoin.JoinAnyway, L.T("Join anyway"), doubt, vpn, code);
-        return new JoinVerdict(FriendJoin.Join, vpn ? L.T("Connect and play") : L.T("Join"), null, vpn, code);
+        if (doubt != null) return new JoinVerdict(FriendJoin.JoinAnyway, L.T("Join anyway"), doubt, vpn, code, ask);
+        return new JoinVerdict(FriendJoin.Join, vpn ? L.T("Connect and play") : L.T("Join"), null, vpn, code, ask);
     }
 }
 

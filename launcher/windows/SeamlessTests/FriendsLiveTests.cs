@@ -312,8 +312,8 @@ internal static class FriendsLiveTests
         var guest = new SeamlessSession.Member("Ash", true, true, false, 40, "Old Town");
         var away = new SeamlessSession.Member("Cy", false, false, false, 0, "");
         var host = new SeamlessSession.Member("Bree", true, true, false, 30, "Chapel");
-        OwnInputs In(bool running, SeamlessSession.Status? game, bool open = true, bool vpn = false, string? tunnel = null, string mods = "") =>
-            new(running, game, code, vpn, tunnel, 9307, "pw", open, 4, "nightwatch-coop-9.9.9-", mods, "Me");
+        OwnInputs In(bool running, SeamlessSession.Status? game, bool open = true, bool vpn = false, string? tunnel = null, string mods = "", string password = "") =>
+            new(running, game, code, vpn, tunnel, 9307, password, open, 4, "nightwatch-coop-9.9.9-", mods, "Me");
         string[] Keys(OwnInputs i) => System.Text.Json.Nodes.JsonNode.Parse(OwnStatus.Build(OwnStateReader.From(i)).ToJson())!.AsObject()
             .Select(p => p.Key).Where(k => k is not ("v" or "t" or "id" or "seq")).OrderBy(k => k, StringComparer.Ordinal).ToArray();
         void Row(string what, OwnInputs i, string state, params string[] keys)
@@ -325,18 +325,23 @@ internal static class FriendsLiveTests
         }
         string[] hostKeys = { "area", "players", "max", "build", "route" };
         Row("launcher", In(false, Game("host", "hosting", me)), "launcher");
-        Row("hosting, open", In(true, Game("host", "hosting", me, guest, away)), "hosting", hostKeys.Concat(new[] { "code", "password" }).ToArray());
+        Row("hosting, open", In(true, Game("host", "hosting", me, guest, away)), "hosting", hostKeys.Append("code").ToArray());
+        Row("hosting with a password: the lock, no code or password", In(true, Game("host", "hosting", me), password: "pw"), "hosting", hostKeys.Append("lock").ToArray());
         Row("hosting, friends can't join", In(true, Game("host", "hosting", me, guest), open: false), "hosting", hostKeys);
         Row("host still starting", In(true, Game("host", "starting", me)), "alone", "area");
         Row("guest in the party", In(true, Game("guest", "joined", me, host)), "in_party", "host");
         Row("guest still connecting", In(true, Game("guest", "connecting", me)), "alone", "area");
         Row("no party", In(true, Game("off", "off", me)), "alone", "area");
         Row("VPN route, tunnel down: no code", In(true, Game("host", "hosting", me), vpn: true), "hosting", hostKeys);
-        Row("VPN route, tunnel up", In(true, Game("host", "hosting", me), vpn: true, tunnel: "10.8.1.5"), "hosting", hostKeys.Concat(new[] { "code", "password" }).ToArray());
+        Row("VPN route, tunnel up", In(true, Game("host", "hosting", me), vpn: true, tunnel: "10.8.1.5"), "hosting", hostKeys.Append("code").ToArray());
+        Row("VPN route, tunnel up, a password", In(true, Game("host", "hosting", me), vpn: true, tunnel: "10.8.1.5", password: "pw"), "hosting", hostKeys.Append("lock").ToArray());
 
         var hosting = OwnStatus.Build(OwnStateReader.From(In(true, Game("host", "hosting", me, guest, away))));
-        Check(hosting.Players == 2 && hosting.Max == 4 && hosting.Area == "Old Town" && hosting.Code == code && hosting.Password == "pw" && hosting.Route == PartyRoute.Direct,
-            "hosting: players count the connected members and me, area is mine, code and password");
+        Check(hosting.Players == 2 && hosting.Max == 4 && hosting.Area == "Old Town" && hosting.Code == code && hosting.Password == "" && hosting.Route == PartyRoute.Direct,
+            "hosting: players count the connected members and me, area is mine, the code");
+        var invite = OwnStatus.BuildInvite(OwnStateReader.From(In(true, Game("host", "hosting", me), password: "pw")));
+        Check(invite is { Code.Length: > 0, Password: "pw", Locked: false } && invite.Code == code, "an invite carries the code and the password (it joins without typing it)");
+        Check(OwnStatus.BuildInvite(OwnStateReader.From(In(true, Game("host", "starting", me)))) == null, "no invite before the party hosts");
         var vpn = OwnStatus.Build(OwnStateReader.From(In(true, Game("host", "hosting", me), vpn: true, tunnel: "10.8.1.5")));
         Check(vpn.Route == PartyRoute.Vpn && FriendStatus.AcceptJoinCode(vpn.Code, PartyRoute.Vpn) == "10.8.1.5:9307", "VPN route: the tunnel address is the code");
         // checklist A5: the NG cycle from party_status.json ("ng"); out of range or missing = unknown
