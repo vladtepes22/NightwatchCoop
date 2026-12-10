@@ -647,6 +647,12 @@ add_executable(party-online-signals-test EXCLUDE_FROM_ALL ../tests/test_online_s
 target_include_directories(party-online-signals-test PRIVATE shim)
 target_compile_options(party-online-signals-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-signals-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The launcher -> game command file: numbered, claimed, acknowledged (shim/party/online_commands_rules.h, review T2).
+add_executable(party-online-commands-test EXCLUDE_FROM_ALL ../tests/test_online_commands.cpp shim/party/online_commands_rules.cpp
+    shim/net/json.cpp)
+target_include_directories(party-online-commands-test PRIVATE shim)
+target_compile_options(party-online-commands-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-commands-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)
@@ -698,7 +704,7 @@ add_dependencies(seamless-tests atomic-save-test)
 set_tests_properties(party-link-test PROPERTIES TIMEOUT 180)
 set_tests_properties(party-security-test PROPERTIES TIMEOUT 90)
 
-add_executable(seamless-launcher-test EXCLUDE_FROM_ALL ../tests/test_seamless_launcher.cpp shim/seamless_launcher.cpp shim/party/party_status.cpp shim/party/online_ask_queue.cpp shim/net/json.cpp)
+add_executable(seamless-launcher-test EXCLUDE_FROM_ALL ../tests/test_seamless_launcher.cpp shim/seamless_launcher.cpp shim/party/party_status.cpp shim/party/online_ask_queue.cpp shim/party/online_commands_rules.cpp shim/net/json.cpp)
 target_include_directories(seamless-launcher-test PRIVATE shim)
 target_compile_options(seamless-launcher-test PRIVATE -UNDEBUG)
 add_test(NAME seamless-launcher-test COMMAND seamless-launcher-test)

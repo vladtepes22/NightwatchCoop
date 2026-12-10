@@ -42,10 +42,14 @@ internal static class OnlineE2E
         public readonly string UserDir;
         public volatile string Role = "off", State = "off", GuestCode = "", Network = "";
 
+        private readonly GameCommandFake _commands;
+        private readonly Queue<(string Action, string Name)> _taken = new();
+
         public FakeGame(string root, string name)
         {
             UserDir = Path.Combine(root, name, "user");
             Directory.CreateDirectory(UserDir);
+            _commands = new GameCommandFake(UserDir);
         }
 
         public void Write()
@@ -55,23 +59,22 @@ internal static class OnlineE2E
                 ["role"] = Role, ["state"] = State, ["detail"] = "", ["network"] = Network, ["event"] = "", ["alert"] = "",
                 ["guest_code"] = GuestCode, ["reach"] = "", ["members"] = new JsonArray(),
             };
+            lock (_commands) _commands.Ack(status);
             var path = Path.Combine(UserDir, "party_status.json");
             File.WriteAllText(path + ".tmp", status.ToJsonString());
             File.Move(path + ".tmp", path, true);
         }
 
-        /// <summary>Reads and deletes party_command.json as the game does: (action, name) or null.</summary>
+        /// <summary>The next command the game takes from party_command.json (claimed, numbered, acked as the game does):
+        /// (action, name) or null.</summary>
         public (string Action, string Name)? TakeCommand()
         {
-            var path = Path.Combine(UserDir, PartyCommandWriter.FileName);
-            try
+            lock (_commands)
             {
-                if (!File.Exists(path)) return null;
-                var o = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-                File.Delete(path);
-                return ((string)o["action"]!, (string)o["name"]!);
+                if (_taken.Count == 0)
+                    foreach (var o in _commands.Poll()) _taken.Enqueue(((string)o["action"]!, (string?)o["name"] ?? ""));
+                return _taken.Count > 0 ? _taken.Dequeue() : null;
             }
-            catch (IOException) { return null; }
         }
     }
 

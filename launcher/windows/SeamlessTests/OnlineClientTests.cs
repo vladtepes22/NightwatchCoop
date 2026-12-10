@@ -199,14 +199,17 @@ internal static class OnlineClientTests
         Directory.CreateDirectory(user);
         try
         {
+            var game = new GameCommandFake(user);
             PartyCommandWriter.AddGuestCodes(user, intake.TakeBatch());
-            var command = JsonNode.Parse(File.ReadAllText(Path.Combine(user, PartyCommandWriter.FileName)))!.AsObject();
+            var command = game.Poll().Single();
             Check((string?)command["action"] == "add_guest_code" && ((string)command["name"]!).Split(',').Length == 9, "batched command wrong");
             PartyCommandWriter.AddRelayCodes(user, new[] { G4("8.8.8.8", 41000), G4("8.8.8.8", 41000), G4("1.1.1.1", 41000) });
-            command = JsonNode.Parse(File.ReadAllText(Path.Combine(user, PartyCommandWriter.FileName)))!.AsObject();
+            command = game.Poll().Single();
             Check((string?)command["action"] == "add_relay_code" && ((string)command["name"]!).Split(',').Length == 2, "relay command wrong");
             PartyCommandWriter.Write(user, PartyAction.NewCode);
-            Check(File.ReadAllText(Path.Combine(user, PartyCommandWriter.FileName)) == "{\"action\":\"new_code\",\"name\":\"\"}", "new_code command wrong");
+            command = game.Poll().Single();
+            command.Remove("seq");
+            Check(command.ToJsonString() == "{\"action\":\"new_code\",\"name\":\"\"}", "new_code command wrong");
             var secretBefore = PartyCodes.HostSecret(user, false, true);
             var renewed = PartyCodes.RenewSecret(user, false);
             Check(!renewed.SequenceEqual(secretBefore) && PartyCodes.HostSecret(user, false, false).SequenceEqual(renewed), "party secret not renewed");

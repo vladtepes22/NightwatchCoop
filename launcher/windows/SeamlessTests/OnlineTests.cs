@@ -718,14 +718,22 @@ internal static class OnlineTests
         Directory.CreateDirectory(dir);
         try
         {
+            // what the game takes from the queue's file, without the seq
+            var game = new GameCommandFake(dir);
+            string Taken()
+            {
+                var list = game.Poll();
+                if (list.Count != 1) return "count " + list.Count;
+                list[0].Remove("seq");
+                return list[0].ToJsonString();
+            }
             var guest = EndpointRules.AcceptGuestCode("bbg1-0208-0g29-rg4a", EndpointScope.Internet)!;
             PartyCommandWriter.AddGuestCode(dir, guest);
-            Check(File.ReadAllText(Path.Combine(dir, PartyCommandWriter.FileName)) == "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A\"}" &&
-                  !File.Exists(Path.Combine(dir, PartyCommandWriter.FileName + ".tmp")), "guest code command file (canonical code, no temp left)");
+            Check(!File.Exists(Path.Combine(dir, PartyCommandWriter.FileName + ".tmp")) && Taken() == "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A\"}",
+                "guest code command (canonical code, no temp left)");
             var six = GuestCodes.DecodeGuest6("BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20")!;
             PartyCommandWriter.AddGuestCodes(dir, new[] { guest, six, guest });
-            Check(File.ReadAllText(Path.Combine(dir, PartyCommandWriter.FileName)) ==
-                  "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A,BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20\"}", "several guest codes in one command");
+            Check(Taken() == "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A,BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20\"}", "several guest codes in one command");
             threw = false;
             try
             {
@@ -734,7 +742,7 @@ internal static class OnlineTests
             catch (ArgumentException) { threw = true; }
             Check(threw, "more than 32 guest codes in one command");
             PartyCommandWriter.AddRelayCode(dir, guest);
-            Check(File.ReadAllText(Path.Combine(dir, PartyCommandWriter.FileName)) == "{\"action\":\"add_relay_code\",\"name\":\"BBG1-0208-0G29-RG4A\"}", "relay command file");
+            Check(Taken() == "{\"action\":\"add_relay_code\",\"name\":\"BBG1-0208-0G29-RG4A\"}", "relay command");
             threw = false;
             try { PartyCommandWriter.AddRelayCode(dir, GuestCodes.DecodeGuest6("BBG6-4R34-E027-0000-0000-0000-000H-24J5-Q20")!); } catch (ArgumentException) { threw = true; }
             Check(threw, "a BBG6 code was written as a relay code");

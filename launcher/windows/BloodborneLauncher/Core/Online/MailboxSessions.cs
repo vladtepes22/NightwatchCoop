@@ -11,8 +11,8 @@ public enum HostHelloState { Starting, Live, Polling, SlotTaken, Stopped }
 /// Internet route it holds its party's mailbox. A fresh session ECDH key per hosting session; the signed hello is posted
 /// over the mailbox socket (again every 60 s, so guests always find one younger than their 300 s window, and after
 /// "resync"); guest codes sealed to the session key are pushed to it, opened, checked (strict decoder, endpoint rules,
-/// replay guard), deduplicated and capped (<see cref="GuestCodeIntake"/>) and handed to the game in one
-/// party_command.json per batch, only while the previous command has been read. A guest that is not a member yet is
+/// replay guard), deduplicated and capped (<see cref="GuestCodeIntake"/>) and handed to the game, one command per
+/// batch through its command queue (<see cref="GameCommandQueue"/>). A guest that is not a member yet is
 /// answered with relay candidates (<see cref="RelayPlanner"/>). Without a socket for 20 s (16 places taken, network) the
 /// hello goes by HTTP and the blobs are taken every 5 s until the socket is back. "slot_taken" stops everything and
 /// raises <see cref="HostHelloState.SlotTaken"/>.</summary>
@@ -231,10 +231,10 @@ public sealed class MailboxHost : IAsyncDisposable
         }
     }
 
-    /// <summary>One command per batch, and only once the game has read (and deleted) the previous one.</summary>
+    /// <summary>One command per batch, into the game's command queue (acknowledged by the game, sent again until then).</summary>
     private void HandOver()
     {
-        if (HandOverPaused || _intake.Waiting == 0 || File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
+        if (HandOverPaused || _intake.Waiting == 0) return;
         var batch = _intake.TakeBatch();
         try { PartyCommandWriter.AddGuestCodes(_userDir, batch); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -496,7 +496,7 @@ public sealed class MailboxGuest : IAsyncDisposable
 
     private void HandRelays()
     {
-        if (_relayWaiting.Count == 0 || File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
+        if (_relayWaiting.Count == 0) return;
         try { PartyCommandWriter.AddRelayCodes(_userDir, _relayWaiting); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
         foreach (var c in _relayWaiting) _relayHanded.Add(c.Code);

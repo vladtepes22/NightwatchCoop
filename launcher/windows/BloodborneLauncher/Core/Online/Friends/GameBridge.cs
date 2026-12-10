@@ -19,9 +19,8 @@ public sealed record GameFriend(string Id, string Name, string State, string Lin
 ///   {"v":1,"friends":[{"id":"&lt;32 hex key id&gt;","name":"...","state":"online|hosting|in_party|offline","line":"...","can_invite":true}]}
 ///   online friends first, at most 50; written to a temp file and moved over the old one.
 /// - party_requests.json, game -> launcher: {"v":1,"seq":n,"items":[...]}; each id is acted on once.
-/// - questions in game: party_command.json "ask" / "cancel_ask" (<see cref="PartyCommandWriter.SerializeAsk"/>), queued
-///   while the game has not taken the previous command yet (the file is one slot: a second write before the game reads it
-///   would replace the first).
+/// - questions in game: "ask" / "cancel_ask" (<see cref="PartyCommandWriter.SerializeAsk"/>) through the game's command
+///   queue (<see cref="GameCommandQueue"/>), owned by this bridge: taken back when the game stops.
 /// </summary>
 public sealed class GameBridge
 {
@@ -31,7 +30,6 @@ public sealed class GameBridge
     private readonly string _userDir;
     private byte[]? _written;
     private readonly HashSet<string> _handled = new(StringComparer.Ordinal);
-    private readonly Queue<byte[]> _commands = new();
     private DateTime _requestsStamp;
 
     public GameBridge(string userDir) => _userDir = userDir;
@@ -92,7 +90,7 @@ public sealed class GameBridge
     public void GameStopped()
     {
         _written = null;
-        _commands.Clear();
+        GameCommandQueue.For(_userDir).Clear(this);
         try { File.Delete(Path.Combine(_userDir, FriendsFile)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -169,28 +167,18 @@ public sealed class GameBridge
 
     // ---------------------------------------------------------------- questions
 
-    /// <summary>Queues a YES / NO question in game (written by <see cref="Pump"/>).</summary>
+    /// <summary>A YES / NO question in game, into the game's command queue.</summary>
     public void Ask(string id, string kind, string who, string target = "", int count = 0, bool install = false) =>
-        _commands.Enqueue(PartyCommandWriter.SerializeAsk(id, kind, who, target, count, install));
+        PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeAsk(id, kind, who, target, count, install), this);
 
-    public void CancelAsk(string id) => _commands.Enqueue(PartyCommandWriter.SerializeCancelAsk(id));
+    public void CancelAsk(string id) => PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeCancelAsk(id), this);
 
-    /// <summary>Queues another command for the same slot (e.g. new_code), so it never overwrites a question not read yet.</summary>
-    public void Command(PartyAction action) => _commands.Enqueue(PartyCommandWriter.Serialize(action, ""));
+    /// <summary>Another command through the same queue (e.g. new_code); not the bridge's: it stays when the bridge stops.</summary>
+    public void Command(PartyAction action) => PartyCommandWriter.Write(_userDir, action);
 
-    public int Queued => _commands.Count;
+    /// <summary>The commands not acknowledged by the game yet (all writers').</summary>
+    public int Queued => GameCommandQueue.For(_userDir).Count;
 
-    /// <summary>Writes the next queued command when the game has taken the last one (the file is gone). True when it wrote.</summary>
-    public bool Pump()
-    {
-        if (_commands.Count == 0) return false;
-        try
-        {
-            if (File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return false;
-            PartyCommandWriter.WriteBytes(_userDir, _commands.Peek());
-            _commands.Dequeue();
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
+    /// <summary>Drops what the game acknowledged, sends again what it lost (the queue's timer does this too). True when it wrote.</summary>
+    public bool Pump() => GameCommandQueue.For(_userDir).Pump();
 }
