@@ -142,6 +142,21 @@ public static class PartyDiscovery
         return env;
     }
 
+    /// <summary>The options of the heard party a typed host code or address points at, or null when none or more than one
+    /// does. An address is compared whole; a party code by its port and its address (a LAN code carries only the last part
+    /// of the address). The code's secret is not checked: these are only the options the game starts with, and a host
+    /// that has others still refuses and tells its own.</summary>
+    public static Dictionary<string, string>? HeardOptions(string code, IEnumerable<FoundParty> heard)
+    {
+        var text = code.Trim();
+        Func<FoundParty, bool> same = p => Selected(p, text);
+        if (Online.GuestCodes.DecodeParty(text) is { } party)
+            same = p => p.Info.Port == party.Port && System.Net.IPAddress.TryParse(p.Ip, out var ip) && ip.GetAddressBytes() is { Length: 4 } b &&
+                        (party.Lan ? b[3] == party.Ipv4[3] : b.AsSpan().SequenceEqual(party.Ipv4));
+        var found = heard.Where(same).Take(2).ToList();
+        return found.Count == 1 ? AdoptEnv(found[0].Info, found[0].Rules) : null;
+    }
+
     /// <summary>party_adopt.txt, written by the game after a refused join: only known keys with their allowed values.</summary>
     public static Dictionary<string, string> ParseAdopt(string text)
     {

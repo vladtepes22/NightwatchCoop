@@ -119,7 +119,7 @@ namespace BloodborneLauncher.Core
 
         /// <param name="applyMods">false: only the environment, without writing mods.json for the game mode first
         /// (<see cref="PartyHashes"/> fingerprints it on every lobby refresh).</param>
-        public static Dictionary<string, string> Build(LauncherSettings s, bool applyMods = true)
+        public static Dictionary<string, string> Build(LauncherSettings s, bool applyMods = true, bool forStart = false)
         {
             var fps = Fps(s);
             // The game mode decides which mods the game loads: mods.json is written for it before every start.
@@ -290,7 +290,7 @@ namespace BloodborneLauncher.Core
                 env["BB_CAPTURE_DIR"] = artifacts;
                 env["BB_DUMP_DIR"] = artifacts;
             }
-            SeamlessSettings.Apply(s, env);
+            SeamlessSettings.Apply(s, env, forStart);
             return env;
         }
 

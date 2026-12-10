@@ -9,6 +9,12 @@ if ((args.Length == 2 || args.Length == 3) && args[0] == "--render-ui")
     UiRender.Check(args[1]);
     return;
 }
+// --render-online-ui <folder>: the Host tab's lobby line and the connection check's router tip, off-screen.
+if (args.Length == 2 && args[0] == "--render-online-ui")
+{
+    UiRenderOnline.Run(args[1]);
+    return;
+}
 // --lobby: the public lobby's tests alone (LobbyTests), for quick runs while working on it.
 if (args.Length == 1 && args[0] == "--lobby")
 {
@@ -960,6 +966,7 @@ OnlineFuzzTests.Run();
 HostCheckTests.Run();
 HostTypeTests.Run();
 OnlineHostTests.Run();
+JoinOptionsTests.Run();
 ProfileNameTests.Run();
 LobbyTests.Run();
 MoveTests.Run();

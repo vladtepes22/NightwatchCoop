@@ -93,9 +93,7 @@ public sealed partial class PlayPage
             Core.Online.OnlineService.ExpectHost(code, expect);
             SeamlessSettings.PendingJoin = (code, password);
             Core.Online.Move.MoveEnv.PendingHostName = name;  // the title's VPN question names the host (friends.md F)
-            var hostOptions = new Dictionary<string, string>();
-            if (PartyDiscovery.PartySize(party.Max) is { } size) hostOptions["BB_PARTY_MAX"] = size;
-            SeamlessSettings.PendingHostOptions = hostOptions.Count > 0 ? hostOptions : null;
+            SeamlessSettings.PendingHostOptions = JoinOptions.OfParty(party);
             try { await MainWindow.Instance!.PlayOrStopAsync(); }
             finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingHostOptions = null; }
         }

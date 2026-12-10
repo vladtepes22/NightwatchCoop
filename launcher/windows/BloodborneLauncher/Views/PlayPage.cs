@@ -373,7 +373,12 @@ public sealed partial class PlayPage : LauncherPage
             RefreshPublicLobby();
             UpdateVpn();
         };
-        Loaded += (_, _) => { _timer.Start(); RefreshRoute(); StartListener(); RunCheck(); };
+        Loaded += (_, _) =>
+        {
+            _timer.Start(); RefreshRoute(); StartListener(); RunCheck();
+            // Play with a typed code: the options of the heard party it points at (its player limit above all)
+            SeamlessSettings.HeardHostOptions = code => _listener == null ? null : PartyDiscovery.HeardOptions(code, _book.Snapshot(PartyDiscovery.NowMs));
+        };
         Unloaded += (_, _) => { _timer.Stop(); _listener?.Dispose(); _listener = null; _lobby?.Dispose(); _lobby = null; _publicBrowser.Forget(); };
         ShowMode();
     }
@@ -740,7 +745,7 @@ public sealed partial class PlayPage : LauncherPage
     public async Task<bool> CheckBeforeHosting()
     {
         if (!HostCheck.Applies(S.Str("party_mode") == "host", IsLan || IsPublic, Ini.Get("party_vpn", "auto"), S.Str("party_public_addr"),
-                NetworkRoute.VpnLabels(_adapters).Count, NightwatchVpn.Shipped != null))
+                NightwatchVpn.Shipped != null))
             return true;
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
         var stun = S.Str("party_stun");
@@ -751,7 +756,7 @@ public sealed partial class PlayPage : LauncherPage
             if (HostCheck.Cached(record, DateTime.UtcNow) is { } cached) return (record?.FailedNow(DateTime.UtcNow) == true, cached);
             var nat = await NatCheck.RunAsync(port, stun, tryPartyPort: !running);
             if (nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, null);
-            return (record?.FailedNow(DateTime.UtcNow) == true, nat.Kind);
+            return (record?.FailedNow(DateTime.UtcNow) == true, HostCheck.Follow(nat.Kind, HostCheck.GameReach(record, DateTime.UtcNow)));
         });
         if (HostCheck.Question(kind, failedHere, ConnectionCheck.LocalProblem(_problems)) is not { } question) return true;
         var pick = Prompt.Choose(question.Title, question.Text, question.No, question.Yes);
@@ -811,6 +816,8 @@ public sealed partial class PlayPage : LauncherPage
             var stun = S.Str("party_stun");
             var running = Ws.Game.Running;
             var local = NetworkRoute.SelectLan(_adapters)?.IpText ?? "";
+            // The hosting game's own measurement, from the party port the check cannot use while it runs: the check follows it.
+            var live = running ? SeamlessSession.Read(S) : null;
             var lines = await Task.Run(async () =>
             {
                 var natTask = NatCheck.RunAsync(port, stun, tryPartyPort: !running);
@@ -818,9 +825,12 @@ public sealed partial class PlayPage : LauncherPage
                 var upnp = running ? new UpnpReport(UpnpState.Skipped, "") : await UpnpCheck.RunAsync(port, local, TimeSpan.FromSeconds(8));
                 var nat = await natTask;
                 var outside = NatCheck.ClassifyOutside(upnp.ExternalIp, nat.Public?.Address.ToString() ?? "");
+                var now = DateTime.UtcNow;
+                NetworkMemory.NoteGame(live, now);
                 if (nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, upnp.State);
                 var (known, record) = NetworkMemory.Current();
-                return HostCheck.Lines(nat, upnp, outside, known, record?.FailedNow(DateTime.UtcNow) == true);
+                var reach = NetworkMemory.ReachOf(live) ?? HostCheck.GameReach(record, now);
+                return HostCheck.Lines(nat, upnp, outside, known, record?.FailedNow(now) == true, reach, port);
             });
             Prompt.Tell(L.T("Check my connection"), string.Join("\n", lines));
         }
@@ -1272,9 +1282,7 @@ public sealed partial class PlayPage : LauncherPage
         SeamlessSettings.PendingJoin = (game.JoinCode, password);
         SeamlessSettings.PendingInvade = invade;
         // The lobby tells the slots, and the host's start-up rules when it relays them (type 15): the join is not refused for them.
-        var hostOptions = new Dictionary<string, string>(game.Rules ?? new Dictionary<string, string>());
-        if (PartyDiscovery.PartySize(game.Max) is { } size) hostOptions["BB_PARTY_MAX"] = size;
-        if (hostOptions.Count > 0) SeamlessSettings.PendingHostOptions = hostOptions;
+        SeamlessSettings.PendingHostOptions = JoinOptions.OfLobbyGame(game);
         try { await MainWindow.Instance!.PlayOrStopAsync(); }
         finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingInvade = false; SeamlessSettings.PendingHostOptions = null; }
     }
@@ -1874,7 +1882,7 @@ public sealed partial class PlayPage : LauncherPage
 
     /// <summary>The ini keys of the party type: Online always listed, VPN / LAN by its switch (CoopHostMode.Listed).</summary>
     private void ApplyHostMode(bool isPublic) =>
-        CoopHostMode.Apply(isPublic, CoopHostMode.Listed(S), Ini.Get("party_vpn", "auto"), (k, v) => Ini.Set(k, v));
+        CoopHostMode.Apply(isPublic, CoopHostMode.Listed(S), Ini.Get("party_vpn", "auto"), (k, v) => Ini.Set(k, v), vpnLobby: !CoopHostMode.HiddenHost(S));
 
     /// <summary>The Party type switch: Online starts direct (no VPN route); VPN / LAN first ends a Nightwatch VPN connection
     /// of this launcher's, after asking.</summary>
