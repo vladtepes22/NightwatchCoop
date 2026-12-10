@@ -146,6 +146,24 @@ namespace BloodborneLauncher.Core
             return newest;
         }
 
+        /// <summary>The online features' server address a release may name (optional): a line of its notes reading
+        /// "&lt;!-- nw-online-server: https://... --&gt;" (an HTML comment, so GitHub does not show it). Https only, no path;
+        /// null when the notes have none or it is not a valid address. The launcher keeps it in settings (online_server) and
+        /// uses it from the next start; BB_ONLINE_SERVER still wins.</summary>
+        public static string? OnlineServerFrom(string? notes)
+        {
+            if (string.IsNullOrEmpty(notes)) return null;
+            foreach (var raw in notes.Split('\n'))
+            {
+                var line = raw.Trim();
+                const string start = "<!-- nw-online-server:", end = "-->";
+                if (!line.StartsWith(start, StringComparison.Ordinal) || !line.EndsWith(end, StringComparison.Ordinal)) continue;
+                var value = line[start.Length..^end.Length].Trim();
+                return Online.OnlineOptions.ParseServer(value, allowLocalHttp: false)?.GetLeftPart(UriPartial.Authority);
+            }
+            return null;
+        }
+
         /// <summary>Every published release, stable and beta, newest first (the version selector).</summary>
         public static async Task<IReadOnlyList<Release>> AllAsync()
         {

@@ -184,6 +184,12 @@ namespace BloodborneLauncher.Core
                 var beta = Updater.BetaChannel(Settings);
                 Latest = await Updater.LatestAsync(beta);
                 CheckedAt = DateTime.Now;
+                // The online server a release names (optional): used from the next start.
+                if (Updater.OnlineServerFrom(Latest?.Notes) is { } online && online != Settings.Str(Online.OnlineService.ServerSettingKey))
+                {
+                    Settings.Set(Online.OnlineService.ServerSettingKey, online);
+                    SaveSoon();
+                }
                 // On stable with a beta installed, the latest stable release is offered even when it is
                 // older: that is the way back.
                 Update = Latest != null && (Latest.IsNewerThan(Updater.Current, Updater.CurrentBeta) ||

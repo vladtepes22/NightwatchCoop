@@ -32,6 +32,7 @@ namespace BloodborneLauncher
             ws.GameStateChanged += UpdatePlayButton;
             ws.GameCrashed += OnGameCrashed;
             ws.Initialise();
+            SyncOnlineFeatures();  // off: nothing contacts the online server
             // A guest the host refused for its start-up rules takes the host's values and restarts the game to join
             // (SeamlessSettings.TakeHostStartupRules), whichever page is open.
             var hostRules = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };

@@ -112,6 +112,18 @@ public static class PartyCodes
         return secret;
     }
 
+    /// <summary>A new random secret in the profile's party_secret.txt (the game is not hosting; while it hosts, its own
+    /// "new_code" command does this): the next Host start has a new party code and so a new mailbox.</summary>
+    public static byte[] RenewSecret(string userDir, bool password)
+    {
+        var secret = FitSecret(null, password);
+        Directory.CreateDirectory(userDir);
+        var path = Path.Combine(userDir, "party_secret.txt");
+        File.WriteAllText(path + ".tmp", Convert.ToHexString(secret).ToLowerInvariant() + "\n");
+        File.Move(path + ".tmp", path, true);
+        return secret;
+    }
+
     /// <summary>The code lines of the engine's party_code.txt ("internet=...", "lan=...") while hosting; "" for a missing one.</summary>
     public static (string Internet, string Lan) ReadFile(string userDir)
     {

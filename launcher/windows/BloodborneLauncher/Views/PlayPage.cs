@@ -175,6 +175,11 @@ public sealed partial class PlayPage : LauncherPage
             L.T("Enter the host's party password if needed."), L.T("Password (optional)"));
 
         var network = Fold(L.T("Advanced networking and troubleshooting"), InParty);
+        // The master switch of the online features (friends.md Principles): off = no contact with the online server at all.
+        var onlineInfo = L.T("Guests' connection codes reach the host's launcher by themselves; later also friends and the lobby browser. While this is on, Cloudflare (which runs the server) sees this PC's IP address, and the server knows which players are friends with each other (never names). Off: no contact with the server at all; pasted codes, LAN and VPN work as before.");
+        var online = SettingToggle(SymbolRegular.Globe24, L.T("Online features (friends, lobby browser, ...)"), onlineInfo,
+            Core.Online.OnlineService.SettingKey, Rows(InParty, network), () => MainWindow.Instance?.SyncOnlineFeatures());
+        online.ToolTip = onlineInfo;
         _vpnPick = new System.Windows.Controls.ComboBox { Width = 220, VerticalAlignment = VerticalAlignment.Center };
         _vpnPick.SelectionChanged += (_, _) => {
             if (_syncingVpn || _vpnPick.SelectedItem is not string label) return;

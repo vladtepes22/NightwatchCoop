@@ -1,0 +1,466 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json.Nodes;
+
+namespace BloodborneLauncher.Core.Online;
+
+/// <summary>The host's mailbox as its launcher sees it.</summary>
+public enum HostHelloState { Starting, Live, Polling, SlotTaken, Stopped }
+
+/// <summary>Piece A + B, host side (friends.md A, B; PROTOCOL.md 1.8, 1.9, 3.3): while this launcher's game hosts on an
+/// Internet route it holds its party's mailbox. A fresh session ECDH key per hosting session; the signed hello is posted
+/// over the mailbox socket (again every 60 s, so guests always find one younger than their 300 s window, and after
+/// "resync"); guest codes sealed to the session key are pushed to it, opened, checked (strict decoder, endpoint rules,
+/// replay guard), deduplicated and capped (<see cref="GuestCodeIntake"/>) and handed to the game in one
+/// party_command.json per batch, only while the previous command has been read. A guest that is not a member yet is
+/// answered with relay candidates (<see cref="RelayPlanner"/>). Without a socket for 20 s (16 places taken, network) the
+/// hello goes by HTTP and the blobs are taken every 5 s until the socket is back. "slot_taken" stops everything and
+/// raises <see cref="HostHelloState.SlotTaken"/>.</summary>
+public sealed class MailboxHost : IAsyncDisposable
+{
+    public static TimeSpan HelloEvery { get; set; } = TimeSpan.FromSeconds(60);
+    public static TimeSpan TakeEvery { get; set; } = TimeSpan.FromSeconds(5);
+    public static TimeSpan SocketGrace { get; set; } = TimeSpan.FromSeconds(20);
+
+    private readonly OnlineClient _client;
+    private readonly MailboxKeys _box;
+    private readonly string _userDir;
+    private readonly Func<GuestEndpoint, bool> _accept;
+    private readonly byte[] _sessPriv, _sessPub;
+    private readonly GuestCodeIntake _intake;
+    private readonly RelayPlanner _planner = new();
+    private readonly ReplayGuard _guard = new();
+    private readonly Dictionary<string, byte[]> _relaySlots = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<byte[]> _incoming = new();
+    private readonly ConcurrentDictionary<BlobRefusal, int> _refused = new();
+    private readonly CancellationTokenSource _stop = new();
+    private OnlineSocket? _socket;
+    private Task? _loop;
+    private volatile bool _helloNow = true;
+    private volatile HostHelloState _state = HostHelloState.Starting;
+    private int _handed;
+
+    public HostHelloState State => _state;
+    public event Action<HostHelloState>? StateChanged;
+    /// <summary>A batch of guest codes was written for the game (the count).</summary>
+    public event Action<int>? CodesHanded;
+    public int Handed => Volatile.Read(ref _handed);
+    public int RelayAnswers { get; private set; }
+    public IReadOnlyDictionary<BlobRefusal, int> Refused => _refused;
+    internal byte[] MailboxId => _box.Id;
+
+    public MailboxHost(OnlineClient client, MailboxKeys box, int maxPlayers, string userDir, Func<GuestEndpoint, bool> accept)
+    {
+        _client = client;
+        _box = box;
+        _userDir = userDir;
+        _accept = accept;
+        (_sessPriv, _sessPub) = P256.Current.NewKeyPair();
+        _intake = new GuestCodeIntake(maxPlayers);
+    }
+
+    public void Start()
+    {
+        if (_loop != null) return;
+        _socket = new OnlineSocket(_client, "mailbox", "/v1/ws/mbox",
+            () => new JsonObject { ["sign_pub"] = B64u.Encode(_client.Identity.SignPub) }, ("NW-Mbox", B64u.Encode(_box.Id)));
+        _socket.Ready += _ => _helloNow = true;
+        _socket.Frame += OnFrame;
+        _socket.Start();
+        _loop = Task.Run(LoopAsync);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        if (_socket != null) await _socket.DisposeAsync().ConfigureAwait(false);
+        if (_loop != null)
+        {
+            try { await _loop.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(_sessPriv);
+        SetState(HostHelloState.Stopped);
+    }
+
+    private void SetState(HostHelloState state)
+    {
+        if (_state == state || _state == HostHelloState.Stopped) return;
+        if (_state == HostHelloState.SlotTaken && state != HostHelloState.Stopped) return;
+        _state = state;
+        StateChanged?.Invoke(state);
+    }
+
+    private void OnFrame(ServerFrame frame)
+    {
+        switch (frame.Type)
+        {
+            case "blob" when frame.Str("to") == "host" && frame.Bytes("blob") is { } blob:
+                if (_incoming.Count < 256) _incoming.Enqueue(blob);
+                break;
+            case "hello_ok":
+                SetState(HostHelloState.Live);
+                break;
+            case "resync":
+                _helloNow = true;
+                break;
+            case "error" when frame.Str("code") == "slot_taken":
+                SetState(HostHelloState.SlotTaken);
+                break;
+        }
+    }
+
+    private async Task LoopAsync()
+    {
+        var started = DateTime.UtcNow;
+        DateTime lastSocket = started, helloAt = DateTime.MinValue, takeAt = DateTime.MinValue;
+        while (!_stop.IsCancellationRequested)
+        {
+            try { await Task.Delay(250, _stop.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+            if (_state == HostHelloState.SlotTaken)
+            {
+                if (_socket != null) { await _socket.DisposeAsync().ConfigureAwait(false); _socket = null; }
+                continue;
+            }
+            var now = DateTime.UtcNow;
+            try
+            {
+                if (_socket is { IsReady: true } socket)
+                {
+                    lastSocket = now;
+                    if (_helloNow || now - helloAt >= HelloEvery)
+                    {
+                        _helloNow = false;
+                        helloAt = now;
+                        var blob = MailboxCrypto.HelloBlob(_box, _client.Identity, _sessPub, _client.NowMs);
+                        if (!await socket.SendAsync(new JsonObject { ["type"] = "hello", ["blob"] = B64u.Encode(blob) }).ConfigureAwait(false))
+                            _helloNow = true;
+                    }
+                }
+                else if (now - lastSocket >= SocketGrace)
+                {
+                    // no socket: the hello over HTTP, the blobs by take
+                    if (_helloNow || now - helloAt >= HelloEvery)
+                    {
+                        helloAt = now;
+                        var blob = MailboxCrypto.HelloBlob(_box, _client.Identity, _sessPub, _client.NowMs);
+                        var answer = await _client.OwnerAsync("/v1/mbox/hello", _box.Id, blob, _stop.Token).ConfigureAwait(false);
+                        _helloNow = !answer.Ok;
+                        if (answer.Status == 409 && answer.Error == "slot_taken") { SetState(HostHelloState.SlotTaken); continue; }
+                        if (answer.Ok) SetState(HostHelloState.Polling);
+                    }
+                    if (now - takeAt >= TakeEvery && !_helloNow)
+                    {
+                        takeAt = now;
+                        var answer = await _client.OwnerAsync("/v1/mbox/take", _box.Id, null, _stop.Token).ConfigureAwait(false);
+                        if (answer.Ok && answer.Body!.Raw("blobs") is { } list && ServerFrames.BlobList(list) is { } blobs)
+                            foreach (var b in blobs) _incoming.Enqueue(b.Blob);
+                    }
+                }
+                while (_incoming.TryDequeue(out var blob)) await HandleAsync(blob).ConfigureAwait(false);
+                HandOver();
+            }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task HandleAsync(byte[] blob)
+    {
+        var nowMs = _client.NowMs;
+        var message = MailboxCrypto.OpenGuestCode(_box, _sessPriv, blob, _guard, nowMs, _accept, out var why);
+        if (message == null)
+        {
+            _refused.AddOrUpdate(why, 1, (_, n) => n + 1);
+            return;
+        }
+        _planner.Note(message.Tag, message.Code, message.Member, nowMs);
+        if (message.Member) return;  // already in: only a relay candidate
+        _intake.Offer(message.Code, nowMs);
+        if (_planner.AnswerFor(message.Tag, nowMs) is not { } codes) return;
+        var key = B64u.Encode(message.Tag);
+        if (!_relaySlots.TryGetValue(key, out var slot))
+        {
+            if (_relaySlots.Count >= 64) _relaySlots.Remove(_relaySlots.Keys.First());
+            _relaySlots[key] = slot = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        }
+        var answer = await _client.PostAsync("/v1/mbox/put", new JsonObject
+        {
+            ["mbox"] = B64u.Encode(_box.Id),
+            ["to"] = key,
+            ["blob"] = B64u.Encode(MailboxCrypto.RelayBlob(_box, message.JoinPub, codes, nowMs)),
+            ["slot"] = B64u.Encode(slot),
+        }, _stop.Token).ConfigureAwait(false);
+        if (answer.Ok)
+        {
+            _planner.Answered(message.Tag, codes, nowMs);
+            RelayAnswers++;
+        }
+    }
+
+    /// <summary>One command per batch, and only once the game has read (and deleted) the previous one.</summary>
+    private void HandOver()
+    {
+        if (_intake.Waiting == 0 || File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
+        var batch = _intake.TakeBatch();
+        try { PartyCommandWriter.AddGuestCodes(_userDir, batch); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _intake.Return(batch);
+            return;
+        }
+        Interlocked.Add(ref _handed, batch.Count);
+        CodesHanded?.Invoke(batch.Count);
+    }
+}
+
+/// <summary>How the guest's side of the mailbox stands.</summary>
+public enum GuestJoinState { WaitingForHost, Sent, InParty, HostChanged, WrongHost, Stopped }
+
+/// <summary>Piece A + B, guest side: from the moment the game joins with an Internet party code. Fetches the mailbox every
+/// 2 s while the link is not up (the hello, and relay candidates for this join's tag); checks the hello (a friend's or lobby
+/// row's expected key, else the pin of this code: the first hello is trusted, a later other identity is reported and nothing
+/// is sent until <see cref="TrustHost"/>); seals the game's guest code with a per-join key J to the hello's session key and
+/// posts it with one stable slot, again every 20 s and whenever the game's code changes. Relay candidates go to the game
+/// (add_relay_code). Once the link is up the fetching stops; the member then holds a mailbox socket for its tag (relay
+/// answers, later the host's party messages) and posts its code as a member on a change or every 5 minutes.</summary>
+public sealed class MailboxGuest : IAsyncDisposable
+{
+    public static TimeSpan FetchEvery { get; set; } = TimeSpan.FromSeconds(2);
+
+    private readonly OnlineClient _client;
+    private readonly MailboxKeys _box;
+    private readonly string _userDir;
+    private readonly Func<GuestEndpoint, bool> _accept;
+    private readonly HostPins? _pins;
+    private readonly byte[]? _expectedHost;
+    private readonly byte[] _joinPriv, _joinPub, _tag, _slot;
+    private readonly ReplayGuard _helloGuard = new(), _blobGuard = new();
+    private readonly HashSet<string> _relayHanded = new(StringComparer.Ordinal);
+    private readonly List<GuestEndpoint> _relayWaiting = new();
+    private readonly ConcurrentQueue<(string Type, byte[]? Owner, byte[] Blob)> _pushed = new();
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _loop;
+    private OnlineSocket? _memberSocket;
+    private volatile SeamlessSession.Status? _status;
+    private HostHello? _hello;
+    private byte[]? _helloBlob;
+    private byte[]? _distrusted;  // the key id we were told about and not (yet) trusted
+    private HostHello? _pending;  // its hello, used once the player trusts it
+    private volatile bool _trust;
+    private string? _postedCode;
+    private bool _postedMember;
+    private long _postedAt;
+    private volatile GuestJoinState _state = GuestJoinState.WaitingForHost;
+
+    public GuestJoinState State => _state;
+    public event Action<GuestJoinState>? StateChanged;
+    /// <summary>The key id of the host identity that answered (for the friends / lobby steps).</summary>
+    public byte[]? HostKeyId => _hello?.KeyId;
+    public int Posts { get; private set; }
+    public int RelayCodesHanded => _relayHanded.Count;
+    public byte[] Tag => _tag;
+
+    public MailboxGuest(OnlineClient client, MailboxKeys box, string userDir, Func<GuestEndpoint, bool> accept, HostPins? pins,
+        byte[]? expectedHostKeyId = null)
+    {
+        _client = client;
+        _box = box;
+        _userDir = userDir;
+        _accept = accept;
+        _pins = pins;
+        _expectedHost = expectedHostKeyId;
+        (_joinPriv, _joinPub) = P256.Current.NewKeyPair();
+        _tag = OnlineCrypto.Tag(_joinPub);
+        _slot = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+    }
+
+    /// <summary>The game's latest party_status.json (null when there is none).</summary>
+    public void Update(SeamlessSession.Status? status) => _status = status;
+
+    public void Start() => _loop ??= Task.Run(LoopAsync);
+
+    /// <summary>The player trusts the host identity that replaced the pinned one: pin it and send.</summary>
+    public void TrustHost() => _trust = true;
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        if (_memberSocket != null) await _memberSocket.DisposeAsync().ConfigureAwait(false);
+        if (_loop != null)
+        {
+            try { await _loop.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(_joinPriv);
+        SetState(GuestJoinState.Stopped);
+    }
+
+    private void SetState(GuestJoinState state)
+    {
+        if (_state == state || _state == GuestJoinState.Stopped) return;
+        _state = state;
+        StateChanged?.Invoke(state);
+    }
+
+    private async Task LoopAsync()
+    {
+        var fetchAt = DateTime.MinValue;
+        while (!_stop.IsCancellationRequested)
+        {
+            try { await Task.Delay(250, _stop.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+            var status = _status;
+            var member = PartyStates.InParty(status?.role, status?.state);
+            try
+            {
+                if (_trust)
+                {
+                    _trust = false;
+                    if (_pending is { } trusted && _expectedHost == null)
+                    {
+                        _pins?.Set(_box.Id, trusted.KeyId);
+                        _distrusted = null;
+                        _pending = null;
+                        Use(trusted);
+                        SetState(GuestJoinState.WaitingForHost);
+                    }
+                }
+                if (!member && DateTime.UtcNow - fetchAt >= FetchEvery)
+                {
+                    fetchAt = DateTime.UtcNow;
+                    await FetchAsync().ConfigureAwait(false);
+                }
+                if (member && _memberSocket == null) OpenMemberSocket();
+                while (_pushed.TryDequeue(out var item))
+                {
+                    if (item.Type == "hello") ReadHello(item.Owner!, item.Blob);
+                    else ReadRelay(item.Blob);
+                }
+                if (member && _state is GuestJoinState.Sent or GuestJoinState.WaitingForHost) SetState(GuestJoinState.InParty);
+                await PostAsync(status, member).ConfigureAwait(false);
+                HandRelays();
+            }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task FetchAsync()
+    {
+        var answer = await _client.PostAsync("/v1/mbox/fetch",
+            new JsonObject { ["mbox"] = B64u.Encode(_box.Id), ["tag"] = B64u.Encode(_tag) }, _stop.Token).ConfigureAwait(false);
+        if (!answer.Ok) return;
+        var hello = ServerFrames.FetchHello(answer.Body!, out var blobs, out var ok);
+        if (!ok) return;
+        if (hello is { } h) ReadHello(h.OwnerPub, h.Blob);
+        foreach (var b in blobs!) ReadRelay(b.Blob);
+    }
+
+    private void ReadHello(byte[] ownerPub, byte[] blob)
+    {
+        var nowMs = _client.NowMs;
+        if (_helloBlob != null && blob.AsSpan().SequenceEqual(_helloBlob))
+        {
+            if (_hello != null && nowMs - _hello.T > 300_000) _hello = null;  // the host stopped refreshing it
+            return;
+        }
+        var hello = MailboxCrypto.OpenHello(_box, ownerPub, blob, _helloGuard, nowMs);
+        if (hello == null) return;
+        _helloBlob = blob;
+        if (_expectedHost != null)
+        {
+            if (!OnlineCrypto.Same(hello.KeyId, _expectedHost)) { _hello = null; SetState(GuestJoinState.WrongHost); return; }
+        }
+        else if (_pins != null)
+        {
+            var pinned = _pins.Get(_box.Id);
+            if (pinned == null) _pins.Set(_box.Id, hello.KeyId);
+            else if (!OnlineCrypto.Same(pinned, hello.KeyId))
+            {
+                _hello = null;
+                _pending = hello;
+                if (_distrusted == null || !OnlineCrypto.Same(_distrusted, hello.KeyId))
+                {
+                    _distrusted = hello.KeyId;
+                    _state = GuestJoinState.WaitingForHost;
+                    SetState(GuestJoinState.HostChanged);
+                }
+                return;
+            }
+        }
+        if (_hello != null && !OnlineCrypto.Same(_hello.KeyId, hello.KeyId) && _expectedHost == null && _pins == null)
+        {
+            // no pin store: another identity within one join is still a change
+            _hello = null;
+            _distrusted = hello.KeyId;
+            _pending = hello;
+            SetState(GuestJoinState.HostChanged);
+            return;
+        }
+        Use(hello);
+    }
+
+    private void Use(HostHello hello)
+    {
+        var newSession = _hello == null || !hello.SessPub.AsSpan().SequenceEqual(_hello.SessPub);
+        _hello = hello;
+        if (newSession) _postedCode = null;  // a new hosting session: send again now
+    }
+
+    private void ReadRelay(byte[] blob)
+    {
+        var codes = MailboxCrypto.OpenRelay(_box, _joinPriv, blob, _blobGuard, _client.NowMs, _accept);
+        if (codes == null) return;
+        foreach (var code in codes)
+            if (_relayHanded.Count + _relayWaiting.Count < 16 && !_relayHanded.Contains(code.Code) && !_relayWaiting.Contains(code))
+                _relayWaiting.Add(code);
+    }
+
+    private async Task PostAsync(SeamlessSession.Status? status, bool member)
+    {
+        if (_hello == null || status == null || status.role != "guest") return;
+        if (!member && !PartyStates.Joining(status.role, status.state)) return;
+        if (GuestCodes.DecodeGuest(status.guest_code) is not { } code || !_accept(code)) return;
+        var nowMs = _client.NowMs;
+        if (!GuestPostRules.Due(code.Code, _postedCode, _postedMember, _postedAt, member, nowMs)) return;
+        var blob = MailboxCrypto.GuestCodeBlob(_box, _hello.SessPub, code, _joinPub, member, nowMs);
+        var answer = await _client.PostAsync("/v1/mbox/put", new JsonObject
+        {
+            ["mbox"] = B64u.Encode(_box.Id),
+            ["to"] = "host",
+            ["blob"] = B64u.Encode(blob),
+            ["slot"] = B64u.Encode(_slot),
+        }, _stop.Token).ConfigureAwait(false);
+        _postedAt = nowMs;  // also after a refusal: no tight retry loop
+        if (!answer.Ok) return;
+        _postedCode = code.Code;
+        _postedMember = member;
+        Posts++;
+        if (!member) SetState(GuestJoinState.Sent);
+    }
+
+    private void HandRelays()
+    {
+        if (_relayWaiting.Count == 0 || File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
+        try { PartyCommandWriter.AddRelayCodes(_userDir, _relayWaiting); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+        foreach (var c in _relayWaiting) _relayHanded.Add(c.Code);
+        _relayWaiting.Clear();
+    }
+
+    private void OpenMemberSocket()
+    {
+        _memberSocket = new OnlineSocket(_client, "mailbox", "/v1/ws/mbox",
+            () => new JsonObject { ["sign_pub"] = B64u.Encode(_client.Identity.SignPub), ["tag"] = B64u.Encode(_tag) },
+            ("NW-Mbox", B64u.Encode(_box.Id)));
+        _memberSocket.Frame += frame =>
+        {
+            if (_pushed.Count >= 64) return;
+            if (frame.Type == "hello" && frame.Bytes("owner_pub", P256.PublicLength) is { } owner && frame.Bytes("blob") is { } h)
+                _pushed.Enqueue(("hello", owner, h));
+            else if (frame.Type == "blob" && frame.Str("to") == B64u.Encode(_tag) && frame.Bytes("blob") is { } b)
+                _pushed.Enqueue(("blob", null, b));
+        };
+        _memberSocket.Start();
+    }
+}

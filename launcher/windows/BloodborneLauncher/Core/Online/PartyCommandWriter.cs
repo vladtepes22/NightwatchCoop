@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace BloodborneLauncher.Core.Online;
 
 /// <summary>The commands the game takes from party_command.json (engine/gpu/shim/seamless_launcher.cpp Poll).</summary>
-public enum PartyAction { Leave, Rejoin, Quit, Kick, AddGuestCode, AddRelayCode }
+public enum PartyAction { Leave, Rejoin, Quit, Kick, AddGuestCode, AddRelayCode, NewCode }
 
 /// <summary>Writes party_command.json, the launcher -> game command file: {"action": fixed name, "name": value}, serialised by
 /// System.Text.Json (never built from strings), written to a temp file and renamed over the old one so the game never reads
@@ -26,6 +26,7 @@ public static class PartyCommandWriter
         PartyAction.Kick => "kick",
         PartyAction.AddGuestCode => "add_guest_code",
         PartyAction.AddRelayCode => "add_relay_code",
+        PartyAction.NewCode => "new_code",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 
@@ -82,6 +83,21 @@ public static class PartyCommandWriter
     {
         if (member.Kind != CodeKind.Guest4) throw new ArgumentException("a relay code is a BBG1 code");
         Write(userDir, PartyAction.AddRelayCode, member.Code);
+    }
+
+    /// <summary>Guest: several checked relay codes in one command (the game splits the value at commas,
+    /// party_netroute.cpp AddRelayText). Duplicates dropped; BBG1 only; at most <see cref="MaxCodesPerCommand"/>.</summary>
+    public static void AddRelayCodes(string userDir, IEnumerable<GuestEndpoint> members)
+    {
+        var codes = new List<string>();
+        foreach (var member in members)
+        {
+            if (member.Kind != CodeKind.Guest4) throw new ArgumentException("a relay code is a BBG1 code");
+            if (!codes.Contains(member.Code)) codes.Add(member.Code);
+        }
+        if (codes.Count == 0) return;
+        if (codes.Count > MaxCodesPerCommand) throw new ArgumentException("too many relay codes for one command");
+        Write(userDir, PartyAction.AddRelayCode, string.Join(",", codes));
     }
 
     // property order and names are the file format: action first, then name

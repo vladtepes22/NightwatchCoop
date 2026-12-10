@@ -16,6 +16,12 @@ if (args.Length == 2 && args[0] == "--online-vectors")
     Console.WriteLine("wrote " + Path.GetFileName(args[1]));
     return;
 }
+// --online-e2e <http://127.0.0.1:port>: the online client (step 3) end to end against a local Worker (npm run dev), no game.
+if (args.Length == 2 && args[0] == "--online-e2e")
+{
+    Environment.Exit(await OnlineE2E.Run(args[1]));
+    return;
+}
 // --vpn enroll|renew|ready|connect|disconnect|lobby <host:port> <pin> <folder>: the launcher's VPN client against a service
 // and OpenVPN GUI; prints only the outcome, never the host, an address or a key.
 if (args.Length == 5 && args[0] == "--vpn")
@@ -909,6 +915,7 @@ VpnTests.Run();
 ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
 OnlineTests.Run();
+OnlineClientTests.Run();
 HostCheckTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).

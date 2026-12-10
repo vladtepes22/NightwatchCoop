@@ -103,6 +103,7 @@ namespace BloodborneLauncher.Core
             info.WorkingDirectory = Paths.IsPortDir(Paths.PortDir) ? Paths.EngineDir : Environment.CurrentDirectory;
             foreach (var (key, value) in GameEnvironment.Build(s))
                 info.Environment[key] = value;
+            Online.OnlineService.NoteStart(info.Environment);  // the party run the online features watch (no network here)
             if (s.Bool("safe_mode_next"))
                 foreach (var variable in GameEnvironment.ExperimentalVariables)
                     info.Environment.Remove(variable);
