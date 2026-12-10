@@ -506,6 +506,8 @@ against its own 60 writes and 32 blobs.
 | `sess_pub` | 65 B | the host's session ECDH key for this row |
 | `sess_sig` | 64 B | `ECDSA-Sign(sign_priv, "nw-lobby-v1" \|\| row_id \|\| sess_pub)`, checked by the Worker |
 
+A dungeon host's `area` is `0x1d000000` (Chalice Dungeons, area 29) with the chalice's goods id in the low 24 bits (e.g. `0x1d001841` = 6209) when the host's game knows it; launchers that do not know the ids show "Chalice Dungeons". No field and no Worker rule is involved.
+
 A row lives while the socket that posted it is open. One row per identity (a new `row_id` replaces the old row), 2
 per address, 500 in all; errors `row_taken`, `lobby_ip_limit`, `lobby_full`, `not_registered`, or `bad_field` with
 `field`. Public row (in `GET /v1/lobby`): the fields above (`mods` cleaned) plus `host` (key id), `sign_pub`, `tail`

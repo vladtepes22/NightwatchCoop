@@ -119,6 +119,7 @@ void Poll() {
         item.set("local", member.local);
         item.set("ping_ms", member.ping_ms);
         item.set("area", member.area);
+        item.set("chalice", static_cast<double>(member.chalice));  // local member: the dungeon's chalice goods id, 0 unknown
         item.set("addr", member.addr);  // host: a connected member's address (the launcher's member check)
         members.push(std::move(item));
     }

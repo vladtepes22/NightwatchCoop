@@ -46,6 +46,7 @@ struct Member {
     std::string area;        // map / area text ("m24_01 Cathedral Ward"), may be empty
     bool local = false;      // this player
     std::string addr = "";   // host: a connected member's address (IPv4 / IPv6 text; "" local, lost or unknown)
+    std::uint32_t chalice = 0;  // local member only: the chalice goods id of the dungeon it is in (6109 ...); 0 none / unknown
 };
 
 struct Board {
@@ -87,6 +88,8 @@ void SetReach(const std::string& word);
 void SetLanCode(const std::string& code);
 void SetState(State state, const std::string& detail = {});
 void SetMembers(const std::vector<Member>& members);
+/// The chalice goods id of the dungeon the local game is in (0: none / unknown); Snapshot() puts it on the local member.
+void SetLocalChalice(std::uint32_t goods);
 /// A one-line event for the log line and the toast ("Hunter1 joined", "Travelling to ...").
 void SetLastEvent(const std::string& text);
 /// How long the toast shows `text`: 3 s plus 60 ms per character (UTF-8 code points), at most 10 s.

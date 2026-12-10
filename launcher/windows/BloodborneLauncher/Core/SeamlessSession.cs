@@ -7,8 +7,9 @@ namespace BloodborneLauncher.Core;
 public static class SeamlessSession
 {
     /// <summary>One member of party_status.json; addr: on the host, the address a connected member's link comes from ("" for
-    /// itself, a lost slot, or on a guest), the online features' member check (Online.MemberRules).</summary>
-    public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area, string addr = "");
+    /// itself, a lost slot, or on a guest), the online features' member check (Online.MemberRules); chalice: on the local member in a
+    /// Chalice Dungeon, the chalice's goods id when the game knows it (0: none or unknown).</summary>
+    public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area, string addr = "", uint chalice = 0);
     /// <summary>party_status.json as the game writes it every 500 ms (seamless_launcher.cpp); reach: the host's hosting check
     /// (open / cone / hard / blocked, "" unknown); ng: the NG cycle of the world this player is in (0 = NG, 1..7 = NG+n, -1
     /// unknown; a guest in the host's world reads the host's).</summary>

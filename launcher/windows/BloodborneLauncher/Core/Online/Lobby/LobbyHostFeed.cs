@@ -56,6 +56,14 @@ public static class LobbyHostFeed
 
     private static void OnChanged() => Changed?.Invoke();
 
+    /// <summary>The packed area of the row from the game's status: the local member's map (<see cref="AreaNames.PackedArea"/>), 0
+    /// when the game says none or the map has no name.</summary>
+    internal static uint AreaOf(SeamlessSession.Status? status)
+    {
+        var local = status?.members?.FirstOrDefault(m => m is { local: true });
+        return AreaNames.PackedArea(local?.area, local?.chalice ?? 0);
+    }
+
     /// <summary>The host's row and release for the party as it runs now, or null when it is not listed.</summary>
     internal static LobbyOffer? OfferOf(Workspace ws)
     {
@@ -94,8 +102,10 @@ public static class LobbyHostFeed
         var (mods, world) = LobbyHostRules.Labels(hostLabel);
         var rules = LobbyRows.RuleIdsOf(key => key == "party_start" ? s.Str(key) : ini.Get(key, ""));
         var name = SeamlessSettings.Name(s);
-        // the NG cycle from party_status.json (unknown: 0, "NG"); it names no area or time of day yet: 0 ("-")
+        // the NG cycle from party_status.json (unknown: 0, "NG"); the area is the host's own map (a dungeon: with its chalice, the
+        // same source as the friends line); no time of day yet: 0 ("-"). The row is re-posted by the Tick only when its text changes.
         var ng = Math.Clamp(status?.ng ?? 0, 0, LobbyRows.MaxNg);
-        return new LobbyOffer(r, released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, 0, 0, ng);
+        var area = AreaOf(status);
+        return new LobbyOffer(r, released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, area, 0, ng);
     }
 }
