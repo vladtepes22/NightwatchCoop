@@ -51,7 +51,7 @@ public sealed partial class PlayPage : LauncherPage
         _byMode.Add((Group(L.T("Party")), InParty));
         var party = Rows(InParty);
         var nameBox = TextRow(SymbolRegular.Person24, L.T("Your name"),
-            L.T("1–16 letters, numbers, underscores or hyphens.") + " " + L.T("Nightwatch Online lists your party under this name."), L.T("Hunter"),
+            L.T("1–16 letters, numbers, underscores or hyphens.") + " " + L.T("The lobby browser lists your party under this name."), L.T("Hunter"),
             () => SeamlessSettings.Name(S), v => S.Set("party_name", SeamlessSettings.SanitizeName(v)), party);
         nameBox.MaxLength = 16;
         nameBox.TextChanged += (_, _) =>
@@ -73,12 +73,15 @@ public sealed partial class PlayPage : LauncherPage
         _checkBanner = CheckBanner();
         _checkPanel.Children.Add(_checkBanner);
         var host = Rows(Hosting);
+        // The party types (user, 10 Dec 2026; work/renders/host-tab): Online (direct first; the Nightwatch VPN route only after a
+        // yes or Connect anyway) and VPN / LAN (the player's own VPN or a local network). HostTypes keeps the settings.
         _hostMode = (Segmented)ComboRow(SymbolRegular.People24, L.T("Party type"), null,
-            new[] { new Choice(L.T("Nightwatch Online"), "1"), new Choice(L.T("UPnP/VPN/LAN"), "0",
-                L.T("Your own connection: the router opens the port (UPnP), or play over a LAN or another VPN")) },
-            () => IsPublic ? "1" : "0", ChangeHostMode, host,
-            enabled: c => c.Value != "1" || NightwatchVpn.Shipped != null || _previewPublic != null, buttons: true);
-        _hostVpnBar = VpnBar();  // hidden in the UPnP/VPN/LAN type: no Nightwatch VPN controls there (user, 2 Nov)
+            new[] { new Choice(L.T("Online"), HostTypes.Online, OnlineTypeNote), new Choice(L.T("VPN / LAN"), HostTypes.Lan, LanTypeNote) },
+            () => IsLan ? HostTypes.Lan : HostTypes.Online, ChangeHostMode, host, changed: ShowHostTypeNote, buttons: true);
+        _hostTypeNote = (TextBlock)((SettingRow)host.Children[^1]).Tag;  // the line under the switch (ComboRow)
+        ShowHostTypeNote();
+        // Only while an Online party runs on the Nightwatch VPN route (no VPN controls in VPN / LAN: user, 2 Nov).
+        _hostVpnBar = VpnBar(host: true);
         host.Children.Add(_hostVpnBar);  // the VPN and the connection check sit right above the password
         host.Children.Add(_hostChecks);
         _hostPassword = PasswordRow(host, () => S.PartyPassword, v => { S.PartyPassword = v; UpdateInvite(); },
@@ -114,7 +117,7 @@ public sealed partial class PlayPage : LauncherPage
         invadeMods.Children.Add(invadeRows); invadeMods.Children.Add(modRows);
         System.Windows.Controls.ComboBox maxInvaders = null!;
         var invasions = ToggleRow(SymbolRegular.Shield24, L.T("Allow invasions"),
-            L.T("Other players can invade your world as a hostile phantom from the Nightwatch Online list, without the password. Co-op players still need it."),
+            L.T("Other players can invade your world as a hostile phantom from the lobby browser, without the password. Co-op players still need it."),
             () => Ini.Get("party_invaders", "0") == "1", v => Ini.Set("party_invaders", v ? "1" : "0"), invadeRows,
             () => maxInvaders.IsEnabled = Ini.Get("party_invaders", "0") == "1");
         // visy 0.7.9 (CL-7e748c): how many invaders at once, 1 or 2; the host's value, read live. Both count against Max players.
@@ -131,14 +134,12 @@ public sealed partial class PlayPage : LauncherPage
         ModsPage.SwitchChanged += ShowGameMode; // the choice while it downloads, then the result
         AddFriendsRows(host);  // friends.md D: "Friends can see and join my party", "New party code" (only with the friends features)
         _privateCodes = Rows(m => Hosting(m) && !IsPublic);
-        // Each code on its own line beside its Copy button, as text that can be clicked (copies it) or selected.
-        var codes = new StackPanel();
-        codes.Children.Add(CodeLine(L.T("Copy Internet code"), out _internetButton, out _internetBox));
-        var lanLine = CodeLine(L.T("Copy LAN / VPN code"), out _lanButton, out _lanBox);
-        lanLine.Margin = new Thickness(0, 12, 0, 0);
-        codes.Children.Add(lanLine);
-        Add(Card(SymbolRegular.Link24, L.T("Party codes"), L.T("UPnP uses the Internet code; a VPN or the local network uses the LAN / VPN code."),
-            codes, out _inviteHint, wide: true), _privateCodes);
+        // One code line per party type, beside its Copy button, as text that can be clicked (copies it) or selected: Online
+        // the party code (the Internet code), VPN / LAN the LAN / VPN code.
+        _internetCard = Add(Card(SymbolRegular.Link24, L.T("Party code"), L.T("Friends paste this code in Join, or find the party in the lobby browser."),
+            CodeLine(L.T("Copy party code"), out _internetButton, out _internetBox), out _internetHint, wide: true), _privateCodes);
+        _lanCard = Add(Card(SymbolRegular.Link24, L.T("Party code"), L.T("Friends on your VPN or your local network paste this code in Join."),
+            CodeLine(L.T("Copy LAN / VPN code"), out _lanButton, out _lanBox), out _lanHint, wide: true), _privateCodes);
         var found = Rows(Joining);
         _searchBox = new Wpf.Ui.Controls.TextBox { PlaceholderText = L.T("Search parties"), Width = 200, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         _searchBox.TextChanged += (_, _) => { RefreshLobby(); RefreshParties(); };
@@ -194,9 +195,19 @@ public sealed partial class PlayPage : LauncherPage
         Add(Card(SymbolRegular.Info24, L.T("Last session and firewall"), null,
             Row(SmallButton(L.T("Check"), SymbolRegular.Info24, (_, _) => CheckConnection()),
                 SmallButton(L.T("Fix firewall"), SymbolRegular.Wrench24, (_, _) => FixFirewall()), checkMine), out _), network);
+        // The Nightwatch VPN's own row for an Online host (it moved off the Party type): its state, Connect (after a question
+        // that suggests inviting a friend first) and Uninstall. While the party runs on the VPN route, Disconnect is on the
+        // bar under the Party type and this row has no Connect.
+        _vpnRowConnect = SmallButton(L.T("Connect"), SymbolRegular.Globe24, async (_, _) => await VpnRowClick());
+        _vpnRowUninstall = SmallButton(L.T("Uninstall"), SymbolRegular.Delete24, async (_, _) => await UninstallVpn());
+        Add(Card(SymbolRegular.Globe24, L.T("Nightwatch VPN"),
+            L.T("Used only when friends can't reach you directly and you say yes to it, or when you press Connect. Installed at first use; removed here."),
+            Row(_vpnRowConnect, _vpnRowUninstall), out _vpnRowHint),
+            Rows(m => Hosting(m) && !IsLan && (NightwatchVpn.Shipped != null || _previewPublic != null), network));
         party = Rows(InParty, network);
         TextRow(SymbolRegular.Router24, L.T("Party port"), L.T("TCP and UDP. Default: 9307."), "9307", () => S.Str("party_port"), v => S.Set("party_port", v), party, width: 120);
-        ToggleRow(SymbolRegular.Router24, L.T("UPnP"), L.T("Map the host's port automatically."), () => SeamlessSettings.Flag(S, "party_upnp"), v => S.Set("party_upnp", v), Rows(Hosting, network));
+        // The router's port is the Online type's (VPN / LAN has no UPnP row).
+        ToggleRow(SymbolRegular.Router24, L.T("UPnP"), L.T("Map the host's port automatically."), () => SeamlessSettings.Flag(S, "party_upnp"), v => S.Set("party_upnp", v), Rows(m => Hosting(m) && !IsLan, network));
         ToggleRow(SymbolRegular.Globe24, L.T("DHT rendezvous"), L.T("Optional NAT traversal through the public BitTorrent DHT. Enable on every PC to use it."),
             () => Ini.Get("party_rendezvous", "0") == "1", v => Ini.Set("party_rendezvous", v ? "1" : "0"), party);
         // Kept in bbport.ini like the game's System > Party network rows, so both show the same value.
@@ -386,7 +397,7 @@ public sealed partial class PlayPage : LauncherPage
             RefreshPublicLobby();
             UpdateVpn();
         };
-        Loaded += (_, _) => { _timer.Start(); DefaultHostType(); RefreshPublic(); RefreshRoute(); StartListener(); RunCheck(); };
+        Loaded += (_, _) => { _timer.Start(); RefreshPublic(); RefreshRoute(); StartListener(); RunCheck(); };
         Unloaded += (_, _) => { _timer.Stop(); _listener?.Dispose(); _listener = null; _lobby?.Dispose(); _lobby = null; _publicBrowser.Forget(); };
         ShowMode();
     }
@@ -520,7 +531,26 @@ public sealed partial class PlayPage : LauncherPage
     {
         if (S.Str("party_mode") != "host") _mode.Select(1, notify: true);
     }
-    private bool IsPublic => _previewPublic ?? (NightwatchVpn.Shipped != null && S.Str("party_host_public") != "0");
+    /// <summary>An Online party on the Nightwatch VPN route (HostTypes; the old Nightwatch Online type's way of hosting).</summary>
+    private bool IsPublic => _previewPublic ?? HostTypes.OnVpnRoute(S);
+    /// <summary>The VPN / LAN party type (else Online).</summary>
+    private bool IsLan => HostTypes.IsLan(S);
+
+    internal static string OnlineTypeNote => L.T("Direct: the router's port (UPnP), hole punching and IPv6. The Nightwatch VPN only when friends can't reach you, and only if you say yes.");
+    internal static string LanTypeNote => L.T("Your own VPN (Radmin, Hamachi, Tailscale, ZeroTier) or a local network.");
+    private readonly TextBlock _hostTypeNote;
+    private readonly SettingRow _internetCard, _lanCard;
+    private readonly TextBlock _internetHint, _lanHint, _vpnRowHint;
+    private readonly Wpf.Ui.Controls.Button _vpnRowConnect, _vpnRowUninstall;
+    private Wpf.Ui.Controls.Button _hostDirect = null!;
+    private VpnUi _hostVpnUi = null!;
+
+    /// <summary>The selected type's whole line under the Party type switch (ComboRow shortens a long note).</summary>
+    private void ShowHostTypeNote()
+    {
+        SetHint(_hostTypeNote, IsLan ? LanTypeNote : OnlineTypeNote);
+        _hostTypeNote.ToolTip = null;
+    }
 
     private PasswordBox _joinPassword = null!, _hostPassword = null!;
     private System.Windows.Controls.ComboBox _hostSize = null!;
@@ -684,53 +714,54 @@ public sealed partial class PlayPage : LauncherPage
         finally { SeamlessSettings.PendingHostOptions = null; }
     }
 
-    /// <summary>Party type: Nightwatch Online (true) or UPnP/VPN/LAN, with the host settings that go with it.</summary>
-    private void SetHostType(bool isPublic)
+    /// <summary>The Online party on the Nightwatch VPN route (true: after a yes to a fallback question or Connect anyway,
+    /// <paramref name="why"/> says which) or hosting directly again, with the host settings that go with it.</summary>
+    private void SetVpnRoute(bool on, string why = HostTypes.WhyAsked)
     {
-        S.Set("party_host_public", isPublic ? "1" : "0");
-        ApplyHostMode(isPublic, Ini.Get("party_discovery", "1") == "1");
-        _hostMode.Select(isPublic ? 0 : 1, notify: false);
-        Ws.SaveSoon(); ShowMode(); UpdateVpn();
+        if (on) { S.Set(HostTypes.TypeKey, HostTypes.Online); S.Set(HostTypes.WhyKey, why); }
+        S.Set(HostTypes.RouteKey, on ? "1" : "0");
+        ApplyHostMode(on, Ini.Get("party_discovery", "1") == "1");
+        _hostMode.Select(IsLan ? 1 : 0, notify: false);
+        ShowHostTypeNote();
+        Ws.SaveSoon(); ShowMode(); UpdateInvite(); UpdateVpn();
     }
 
-    /// <summary>Nightwatch Online is the default party type until the player picks one.</summary>
-    private void DefaultHostType()
+    /// <summary>Play with the VPN route chosen while the Nightwatch VPN is not installed (removed outside the launcher): the
+    /// party hosts directly again, and the player is told.</summary>
+    public static void HostDirectlyAgain(LauncherSettings s)
     {
-        if (_previewPublic == null && NightwatchVpn.Shipped != null && S.Str("party_host_public").Length == 0) SetHostType(true);
+        s.Set(HostTypes.RouteKey, "0");
+        Prompt.Tell(L.T("Nightwatch VPN"), L.T("The Nightwatch VPN is not installed any more, so your Online party hosts directly again."));
     }
 
-    /// <summary>The pointer to the Fix button, shown when Play finds Nightwatch Online without the VPN.</summary>
-    public static void TellVpnNeeded() => Prompt.Tell(L.T("Nightwatch Online"),
-        L.T("Nightwatch Online is optional. It needs our VPN, built on OpenVPN: press \"Install\" in the Nightwatch VPN box above the password. To play online without it, pick UPnP/VPN/LAN as the Party type (UPnP, port forwarding, Radmin or another VPN, or LAN)."));
-
-    /// <summary>A Nightwatch Online host with the VPN installed: Play checks the tunnel (<see cref="ReadyToHostOnline"/>).</summary>
+    /// <summary>An Online host on the VPN route with the VPN installed: Play checks the tunnel (<see cref="ReadyToHostOnline"/>).</summary>
     public static bool HostsOnline(LauncherSettings s) =>
-        s.Str("party_mode") == "host" && NightwatchVpn.Shipped != null && s.Str("party_host_public") != "0" && NightwatchVpn.Backend() != null;
+        s.Str("party_mode") == "host" && HostTypes.OnVpnRoute(s) && NightwatchVpn.Backend() != null;
 
-    /// <summary>Play as a Nightwatch Online host with the tunnel down: no one on Nightwatch Online could see the party, so the
-    /// player connects (their own press, VpnIdle's rule) or switches to UPnP/VPN/LAN; there is no "play anyway" (user, 4 Nov).
+    /// <summary>Play as a host on the VPN route with the tunnel down: no one could reach the party on it, so the player
+    /// connects (their own press, VpnIdle's rule) or hosts directly again; there is no "play anyway" (user, 4 Nov).
     /// True when the game may start now; false leaves the player on this page (the VPN bar says why a connect failed).</summary>
     public async Task<bool> ReadyToHostOnline()
     {
         while (_vpn.Busy || _vpnSetup) await Task.Delay(500);
         _adapters = await Task.Run(NetworkRoute.Enumerate);
         if (VpnLobby.TunnelIp(_adapters) != null) return true;
-        var pick = Prompt.Choose(L.T("Nightwatch Online"),
-            L.T("The Nightwatch VPN is not connected, so players on Nightwatch Online can't see or join your party. Connect, or switch to UPnP/VPN/LAN to host without it."),
-            L.T("Switch to UPnP/VPN/LAN"), L.T("Connect and play"));
-        if (pick == 0) SetHostType(false);
+        var pick = Prompt.Choose(L.T("Nightwatch VPN"),
+            L.T("This party runs on the Nightwatch VPN, which is not connected, so friends can't join it. Connect, or host directly."),
+            L.T("Host directly"), L.T("Connect and play"));
+        if (pick == 0) SetVpnRoute(false);
         if (pick != 1) return false;
         await ToggleVpn();
         return VpnLobby.TunnelIp(_adapters) != null;
     }
 
-    /// <summary>The Host connection check before the game starts (friends.md E), for a host of the Internet party type: a
+    /// <summary>The Host connection check before the game starts (friends.md E), for an Online host hosting directly: a
     /// recent result for this network or a new STUN check (~1.5 s). The Nightwatch VPN is offered only when UDP is certainly
     /// blocked or a join failed on this network before; an unclear result hosts directly. True when the game may start
     /// now (No hosts directly); false leaves the player on this page.</summary>
     public async Task<bool> CheckBeforeHosting()
     {
-        if (!HostCheck.Applies(S.Str("party_mode") == "host", IsPublic, Ini.Get("party_vpn", "auto"), S.Str("party_public_addr"),
+        if (!HostCheck.Applies(S.Str("party_mode") == "host", IsLan || IsPublic, Ini.Get("party_vpn", "auto"), S.Str("party_public_addr"),
                 NetworkRoute.VpnLabels(_adapters).Count, NightwatchVpn.Shipped != null))
             return true;
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
@@ -748,13 +779,13 @@ public sealed partial class PlayPage : LauncherPage
         var pick = Prompt.Choose(question.Title, question.Text, question.No, question.Yes);
         if (pick == 0) return true;
         if (pick != 1) return false;
-        return await SwitchToNightwatchVpn();
+        return await SwitchToNightwatchVpn(HostTypes.WhyAsked);
     }
 
-    /// <summary>Yes to a fallback question: today's switch to the Nightwatch VPN host mode (install on first use, connect,
-    /// then the Nightwatch Online party type). The type changes only once the tunnel is up; a failure leaves the player here
+    /// <summary>Yes to a fallback question, or Connect anyway: the Online party moves to the Nightwatch VPN route (install on
+    /// first use, connect, then the route). The route changes only once the tunnel is up; a failure leaves the player here
     /// with the reason.</summary>
-    private async Task<bool> SwitchToNightwatchVpn()
+    private async Task<bool> SwitchToNightwatchVpn(string why)
     {
         while (_vpn.Busy || _vpnSetup) await Task.Delay(500);
         _adapters = await Task.Run(NetworkRoute.Enumerate);
@@ -764,8 +795,31 @@ public sealed partial class PlayPage : LauncherPage
             if (_vpnNote.Length > 0) Prompt.Tell(L.T("Nightwatch VPN"), _vpnNote);
             return false;
         }
-        SetHostType(true);
+        SetVpnRoute(true, why);
         return true;
+    }
+
+    /// <summary>The question Connect in the Nightwatch VPN row asks first (user, 10 Dec 2026): a friend invited from the
+    /// friends column usually gets in directly. Its buttons: index 0 Connect anyway, 1 Go back and invite friend (the main one).</summary>
+    internal static (string Title, string Text, string[] Choices) ConnectQuestion => (L.T("Nightwatch VPN"),
+        L.T("Have you tried inviting a friend first? Try playing online with the VPN disconnected and inviting your friend."),
+        new[] { L.T("Connect anyway"), L.T("Go back and invite friend") });
+
+    /// <summary>The Nightwatch VPN row's button: Connect asks <see cref="ConnectQuestion"/> first; Disconnect (the tunnel up
+    /// while the party hosts directly) disconnects.</summary>
+    private async Task VpnRowClick()
+    {
+        if (_vpn.Busy || _vpnSetup || _changingHost) return;
+        if (VpnLobby.TunnelIp(_adapters) != null) { await ToggleVpn(); return; }
+        var (title, text, choices) = ConnectQuestion;
+        var pick = Prompt.Choose(title, text, choices);
+        if (pick == 1)
+        {
+            if (MainWindow.Instance is { FriendsAvailable: true } window) window.ShowFriends(true);
+            else Prompt.Tell(L.T("Friends"), L.T("Turn on Online features under Advanced networking and troubleshooting to invite friends."));
+            return;
+        }
+        if (pick == 0) await SwitchToNightwatchVpn(HostTypes.WhyPlayer);
     }
 
     /// <summary>"Check my connection": the STUN check, UPnP (a temporary mapping, removed again) and what this network's
@@ -795,15 +849,15 @@ public sealed partial class PlayPage : LauncherPage
         finally { button.IsEnabled = true; }
     }
 
-    /// <summary>True when the host's party type is Nightwatch Online and the VPN it needs is not installed.</summary>
+    /// <summary>True when the host's Online party is on the Nightwatch VPN route and the VPN is not installed.</summary>
     public static bool NeedsVpn(LauncherSettings s) =>
-        s.Str("party_mode") == "host" && NightwatchVpn.Shipped != null && s.Str("party_host_public") != "0" && NightwatchVpn.Backend() == null;
+        s.Str("party_mode") == "host" && HostTypes.OnVpnRoute(s) && NightwatchVpn.Backend() == null;
 
     /// <summary>One set of the Nightwatch VPN's controls: its state and its one button (Install, then Connect / Disconnect).
     /// Host shows the bar above the password, Join inside the lobbies card.</summary>
     private sealed record VpnUi(System.Windows.Shapes.Ellipse Dot, TextBlock Status, TextBlock Note, Wpf.Ui.Controls.ProgressRing Ring, Wpf.Ui.Controls.Button Button, Wpf.Ui.Controls.Button Uninstall, UIElement[] Shown);
 
-    private VpnUi NewVpnUi(Func<VpnUi, UIElement[]> shown)
+    private VpnUi NewVpnUi(Func<VpnUi, UIElement[]> shown, bool host = false)
     {
         var status = Text("", "RowTitle");
         status.VerticalAlignment = VerticalAlignment.Center;
@@ -811,7 +865,7 @@ public sealed partial class PlayPage : LauncherPage
         var note = Text("", "Faint");
         note.TextWrapping = TextWrapping.Wrap;
         var ring = new Wpf.Ui.Controls.ProgressRing { Width = 18, Height = 18, IsIndeterminate = true, Margin = new Thickness(0, 0, 10, 0), Visibility = Visibility.Collapsed };
-        var button = SmallButton(L.T("Install"), SymbolRegular.ArrowDownload24, async (_, _) => await VpnBarClick());
+        var button = SmallButton(L.T("Install"), SymbolRegular.ArrowDownload24, async (_, _) => await VpnBarClick(host));
         button.VerticalAlignment = VerticalAlignment.Center;
         var uninstall = SmallButton(L.T("Uninstall"), SymbolRegular.Delete24, async (_, _) => await UninstallVpn());
         uninstall.VerticalAlignment = VerticalAlignment.Center;
@@ -833,11 +887,21 @@ public sealed partial class PlayPage : LauncherPage
         return brush;
     }
 
-    private Border VpnBar()
+    /// <summary>The VPN bar: Join's inside the lobbies card; the host's under the Party type while an Online party runs on
+    /// the VPN route (Disconnect = host directly again; Uninstall is in the Nightwatch VPN row under Advanced).</summary>
+    private Border VpnBar(bool host = false)
     {
         Border? bar = null;
-        var ui = NewVpnUi(_ => new UIElement[] { bar! });
+        var ui = NewVpnUi(_ => new UIElement[] { bar! }, host);
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { ui.Ring, ui.Button, ui.Uninstall } };
+        if (host)
+        {
+            // The route chosen but the tunnel down (it went idle, or the launcher restarted): Connect, or this.
+            _hostDirect = SmallButton(L.T("Host directly"), SymbolRegular.ArrowHookUpLeft24, (_, _) => { if (!_vpn.Busy && !_vpnSetup) SetVpnRoute(false); });
+            _hostDirect.Margin = new Thickness(8, 0, 0, 0);
+            _hostDirect.Visibility = Visibility.Collapsed;
+            right.Children.Add(_hostDirect);
+        }
         DockPanel.SetDock(right, Dock.Right);
         bar = new Border
         {
@@ -848,20 +912,24 @@ public sealed partial class PlayPage : LauncherPage
         };
         bar.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         _vpnUis[^1] = ui with { Shown = new UIElement[] { bar } };
+        if (host) _hostVpnUi = _vpnUis[^1];
         return bar;
     }
 
-    private async Task VpnBarClick()
+    /// <summary>The bar's button. The host's bar on the VPN route: Disconnect hosts directly again once the tunnel is down.</summary>
+    private async Task VpnBarClick(bool host)
     {
         if (_vpn.Busy || _vpnSetup) return;
-        if (NightwatchVpn.Backend() == null) await InstallVpn(); else await ToggleVpn();
+        if (NightwatchVpn.Backend() == null) { await InstallVpn(); return; }
+        var wasUp = VpnLobby.TunnelIp(_adapters) != null;
+        await ToggleVpn();
+        if (host && wasUp && IsPublic && VpnLobby.TunnelIp(_adapters) == null) SetVpnRoute(false);
     }
 
-    /// <summary>Installs OpenVPN once the player agreed, then connects. A host is put on Nightwatch Online.</summary>
+    /// <summary>Installs OpenVPN once the player agreed, then connects (the Join side's Install, and the Co-op tab's offer).</summary>
     private async Task InstallVpn()
     {
         if (await SetUpOpenVpn() == null) { RunCheck(); return; }
-        if (S.Str("party_mode") == "host") SetHostType(true);
         if (VpnLobby.TunnelIp(_adapters) == null) await ToggleVpn();
         RunCheck();
     }
@@ -904,6 +972,8 @@ public sealed partial class PlayPage : LauncherPage
             OpenVpnSetupResult.Tampered or OpenVpnSetupResult.Missing => L.T("The OpenVPN installer in this package is damaged or missing. Reinstall Nightwatch Co-op, or play with UPnP, VPN or LAN."),
             _ => L.T("OpenVPN could not be removed. Try again, or remove it in Windows Settings, under Apps."),
         };
+        // Without the VPN the Online party hosts directly.
+        if (result == OpenVpnSetupResult.Installed && S.Str(HostTypes.RouteKey) == "1") SetVpnRoute(false);
         UpdateVpn();
         RunCheck();
     }
@@ -916,6 +986,8 @@ public sealed partial class PlayPage : LauncherPage
     private void OfferVpnSetup() => Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, async () =>
     {
         if (_previewPublic != null || NightwatchVpn.Shipped == null || NightwatchVpn.Backend() != null || _vpn.Busy || _vpnSetup) return;
+        // A host's Online party installs it at the first yes or Connect (it hosts directly first), so only Join offers it.
+        if (S.Str("party_mode") == "host") return;
         if (WineHost.IsWine) return;  // Linux: the player presses Install / Connect (it may need a terminal, so it is never a surprise)
         var version = BuildVersion();
         if (S.Str("party_vpn_offered") == version) return;
@@ -1136,11 +1208,14 @@ public sealed partial class PlayPage : LauncherPage
         _ => L.T("The VPN server refused the request."),
     };
 
+    /// <summary>The renders' VPN state (SaveEditorShots --host-tab): installed and connected, without a VPN on the PC.</summary>
+    internal (bool Installed, bool Up)? PreviewVpn { get; set; }
+
     private void UpdateVpn()
     {
-        var up = VpnLobby.TunnelIp(_adapters) != null;
+        var up = PreviewVpn?.Up ?? VpnLobby.TunnelIp(_adapters) != null;
         var busy = _vpn.Busy || _vpnSetup;
-        var installed = NightwatchVpn.Backend() != null;
+        var installed = PreviewVpn?.Installed ?? NightwatchVpn.Backend() != null;
         var shown = NightwatchVpn.Shipped != null || _previewPublic != null ? Visibility.Visible : Visibility.Collapsed;
         var note = _vpnNote.Length > 0 ? _vpnNote : _vpn.Phase == VpnPhase.Disconnecting ? L.T("Disconnecting…") : busy ? L.T("Connecting…") : "";
         foreach (var ui in _vpnUis)
@@ -1152,19 +1227,48 @@ public sealed partial class PlayPage : LauncherPage
             ui.Dot.Fill = up ? VpnUpDot : VpnDownDot;
             ui.Dot.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
             // A tunnel another launcher window or program holds is not ours to close (ToggleVpn refuses it too).
-            ui.Button.IsEnabled = !busy && !_changingHost && !(up && !NightwatchVpn.OwnedHere);
+            ui.Button.IsEnabled = !busy && !_changingHost && !(up && !NightwatchVpn.OwnedHere && PreviewVpn == null);
             ui.Uninstall.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
-            ui.Uninstall.IsEnabled = !busy && !_changingHost && !(up && !NightwatchVpn.OwnedHere);
+            ui.Uninstall.IsEnabled = !busy && !_changingHost && !(up && !NightwatchVpn.OwnedHere && PreviewVpn == null);
             ui.Ring.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             SetHint(ui.Note, note);
         }
-        // Hosting a UPnP/VPN/LAN party: no Nightwatch VPN connect / disconnect / uninstall controls (the Join side keeps its own).
-        var lanHost = S.Str("party_mode") == "host" && !IsPublic;
-        if (lanHost) _hostVpnBar.Visibility = Visibility.Collapsed;
+        UpdateHostVpn(up, busy, installed, note);
         if (NightwatchVpn.Shipped == null) return;
         // A tunnel of ours from before this launcher started (a crash) belongs to whoever closes it next.
         if (up && !NightwatchVpn.OwnedHere && !_vpn.Busy && File.Exists(NightwatchVpn.ProfilePath)) NightwatchVpn.TryOwn();
         if (up && !busy) _vpnNote = "";
+    }
+
+    /// <summary>The host's VPN controls (user, 10 Dec 2026): the bar under the Party type only while the Online party runs on
+    /// the VPN route (connected: the reason and Disconnect; down: Connect or Host directly), never Uninstall there; the
+    /// Nightwatch VPN row under Advanced with the state, Connect (hidden while the bar has Disconnect) and Uninstall.</summary>
+    private void UpdateHostVpn(bool up, bool busy, bool installed, string note)
+    {
+        var onRoute = S.Str("party_mode") == "host" && IsPublic;
+        if (!onRoute) _hostVpnBar.Visibility = Visibility.Collapsed;
+        var bar = _hostVpnUi;
+        bar.Uninstall.Visibility = Visibility.Collapsed;
+        _hostDirect.Visibility = onRoute && !up && !busy ? Visibility.Visible : Visibility.Collapsed;
+        _hostDirect.IsEnabled = !_changingHost;
+        if (onRoute && note.Length == 0)
+            SetHint(bar.Note, up
+                ? S.Str(HostTypes.WhyKey) == HostTypes.WhyPlayer
+                    ? L.T("You connected the Nightwatch VPN, so this party runs on it. Disconnect hosts directly again.")
+                    : L.T("Friends could not reach you directly, so this party runs on the Nightwatch VPN. Disconnect hosts directly again.")
+                : L.T("This party runs on the Nightwatch VPN: connect it, or host directly."));
+
+        var lockedElsewhere = up && !NightwatchVpn.OwnedHere && PreviewVpn == null;
+        _vpnRowConnect.Content = up ? L.T("Disconnect") : L.T("Connect");
+        _vpnRowConnect.Visibility = up && onRoute ? Visibility.Collapsed : Visibility.Visible;
+        _vpnRowConnect.IsEnabled = !busy && !_changingHost && !lockedElsewhere;
+        _vpnRowUninstall.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
+        _vpnRowUninstall.IsEnabled = !busy && !_changingHost && !lockedElsewhere;
+        SetHint(_vpnRowHint, note.Length > 0 ? note
+            : !installed ? L.T("Not installed. Online parties connect directly first.")
+            : up && onRoute ? L.T("Connected: this party runs on it (Disconnect is on the Party type above).")
+            : up ? L.T("Connected; this party still hosts directly.")
+            : L.T("Installed, not connected. Online parties connect directly first."));
     }
 
     /// <summary>Join in the VPN lobby's list: asks for the password, then starts the game as Play starts it. The address
@@ -1589,7 +1693,7 @@ public sealed partial class PlayPage : LauncherPage
     private readonly Wpf.Ui.Controls.Button _internetButton, _lanButton, _guestButton, _onlineCodeButton;
     private readonly System.Windows.Controls.TextBox _internetBox, _lanBox, _guestBox;
     private string _onlineCode = "";
-    private readonly TextBlock _inviteHint, _guestHint;
+    private readonly TextBlock _guestHint;
     private string? _publicIp;
     private string _publicKey = "";
     private DateTime _publicAt;
@@ -1642,6 +1746,8 @@ public sealed partial class PlayPage : LauncherPage
     private void UpdateInvite()
     {
         _privateCodes.Visibility = S.Str("party_mode") == "host" && !IsPublic ? Visibility.Visible : Visibility.Collapsed;
+        _internetCard.Visibility = IsLan ? Visibility.Collapsed : Visibility.Visible;
+        _lanCard.Visibility = IsLan ? Visibility.Visible : Visibility.Collapsed;
         UpdateOnlineCode();
         UpdateGuestCode();
         if (S.Str("party_mode") != "host" || IsPublic) { ShowCode(_internetBox, _internetButton, ""); ShowCode(_lanBox, _lanButton, ""); return; }
@@ -1660,11 +1766,9 @@ public sealed partial class PlayPage : LauncherPage
             lan = PartyCodes.Encode(true, password, local.GetAddressBytes(), port, secret);
         ShowCode(_internetBox, _internetButton, internet);
         ShowCode(_lanBox, _lanButton, lan);
-        // Only what is missing, and why; the codes themselves are on their lines.
-        var missing = new List<string>();
-        if (internet.Length == 0) missing.Add(L.T("Internet code unavailable until your public address is known."));
-        if (lan.Length == 0) missing.Add(L.T("LAN code unavailable: no VPN or local network found."));
-        SetHint(_inviteHint, string.Join("\n", missing));
+        // Only what is missing, and why; the code itself is on its line.
+        SetHint(_internetHint, internet.Length == 0 ? L.T("Party code unavailable until your public address is known.") : null);
+        SetHint(_lanHint, lan.Length == 0 ? L.T("LAN code unavailable: no VPN or local network found.") : null);
     }
 
     /// <summary>The guest's connection code while its game runs and joins (party_status.json; the game makes it once it
@@ -1852,30 +1956,33 @@ public sealed partial class PlayPage : LauncherPage
     private void ApplyHostMode(bool isPublic, bool show) =>
         CoopHostMode.Apply(isPublic, show, Ini.Get("party_vpn", "auto"), (k, v) => Ini.Set(k, v));
 
+    /// <summary>The Party type switch: Online starts direct (no VPN route); VPN / LAN first ends a Nightwatch VPN connection
+    /// of this launcher's, after asking.</summary>
     private async void ChangeHostMode(string value)
     {
-        if (_changingHost) { _hostMode.Select(IsPublic ? 0 : 1, notify: false); return; }
-        var isPublic = value == "1";
-        if (isPublic == IsPublic) return;
+        var lanBefore = IsLan;
+        if (_changingHost) { _hostMode.Select(lanBefore ? 1 : 0, notify: false); return; }
+        var lan = value == HostTypes.Lan;
+        if (lan == lanBefore) return;
         var up = VpnLobby.TunnelIp(_adapters) != null;
-        if (!isPublic && up && !Prompt.Confirm(L.T("UPnP/VPN/LAN"),
-            L.T("UPnP/VPN/LAN turns off the Nightwatch VPN. You can still play with friends over the internet, LAN or other VPNs."), L.T("Disconnect")))
-        { _hostMode.Select(0, notify: false); return; }
+        if (lan && up && !Prompt.Confirm(L.T("VPN / LAN"),
+            L.T("VPN / LAN turns off the Nightwatch VPN. You can still play with friends over your own VPN or a local network."), L.T("Disconnect")))
+        { _hostMode.Select(0, notify: false); ShowHostTypeNote(); return; }
         _changingHost = true;
         _hostMode.IsEnabled = false;
         try
         {
-            if (!isPublic && up)
+            if (lan && up)
             {
                 await ToggleVpn();
                 if (VpnLobby.TunnelIp(_adapters) != null) { _hostMode.Select(0, notify: false); return; }
             }
-            S.Set("party_host_public", isPublic ? "1" : "0");
-            ApplyHostMode(isPublic, Ini.Get("party_discovery", "1") == "1");
-            Ws.SaveSoon(); ShowMode();
-            if (isPublic && !up && NightwatchVpn.Backend() != null) await ToggleVpn();
+            S.Set(HostTypes.TypeKey, lan ? HostTypes.Lan : HostTypes.Online);
+            S.Set(HostTypes.RouteKey, "0");
+            ApplyHostMode(false, Ini.Get("party_discovery", "1") == "1");
+            Ws.SaveSoon(); ShowMode(); UpdateInvite();
         }
-        finally { _changingHost = false; _hostMode.IsEnabled = true; UpdateVpn(); RunCheck(); }
+        finally { _changingHost = false; _hostMode.IsEnabled = true; ShowHostTypeNote(); UpdateVpn(); RunCheck(); }
     }
 
     private static void MoveTo(Panel panel, Panel to)

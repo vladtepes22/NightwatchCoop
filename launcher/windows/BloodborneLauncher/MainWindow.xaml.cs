@@ -1091,7 +1091,7 @@ namespace BloodborneLauncher
             var s = ws.Settings;
             var ini = ws.Ini;
             if (s.Str("party_mode") == "host" &&
-                CoopHostMode.Repair(NightwatchVpn.Shipped != null && s.Str("party_host_public") != "0", (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v)))
+                CoopHostMode.Repair(HostTypes.OnVpnRoute(s), (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v)))
                 ini.Save();
             if (SeamlessSettings.Validate(s) is { } partyProblem)
             {
@@ -1106,7 +1106,8 @@ namespace BloodborneLauncher
             }
             if (Views.PlayPage.NeedsVpn(s))
             {
-                Views.PlayPage.TellVpnNeeded();
+                Views.PlayPage.HostDirectlyAgain(s);
+                ws.SaveSoon();
                 Show("seamless");
                 return;
             }

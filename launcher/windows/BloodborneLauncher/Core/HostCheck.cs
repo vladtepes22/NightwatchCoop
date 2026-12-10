@@ -14,12 +14,13 @@ public static class HostCheck
     /// <summary>A check made this recently on the same network is used again at Host instead of asking STUN once more.</summary>
     public static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
 
-    /// <summary>The check runs for a host of the Internet party type: not on the Nightwatch VPN type, not when the route is
+    /// <summary>The check runs for a host of the Online party type hosting directly: not on the VPN / LAN type nor on the
+    /// Nightwatch VPN route (<paramref name="notDirect"/>), not when the route is
     /// pinned to a VPN adapter, not with a public address typed by hand (own port forward or own VPN), not while another
     /// VPN of the player's is up (Radmin and the like: that is the VPN / LAN use), and only where the Nightwatch VPN ships
     /// (else there is nothing to offer).</summary>
-    public static bool Applies(bool hosting, bool nightwatchType, string vpnPref, string publicAddr, int ownVpnsUp, bool vpnShipped) =>
-        hosting && !nightwatchType && vpnShipped && NetworkRoute.HostOverOf(vpnPref) != HostOver.Vpn
+    public static bool Applies(bool hosting, bool notDirect, string vpnPref, string publicAddr, int ownVpnsUp, bool vpnShipped) =>
+        hosting && !notDirect && vpnShipped && NetworkRoute.HostOverOf(vpnPref) != HostOver.Vpn
         && publicAddr.Trim().Length == 0 && ownVpnsUp == 0;
 
     /// <summary>The question to ask before the game starts, or null to host directly. <paramref name="localProblem"/>: the

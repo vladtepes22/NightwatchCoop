@@ -20,10 +20,10 @@ public sealed partial class PlayPage
         return new VpnOutcome(false, _vpnNote.Length > 0 ? _vpnNote : L.T("The connection did not come up: the VPN server may be down, or a firewall blocks it."));
     }
 
-    /// <summary>A host that moves its party hosts on the VPN route (the Nightwatch Online party type), as the Host check's
-    /// Yes does (<see cref="SwitchToNightwatchVpn"/>).</summary>
+    /// <summary>A host that moves its party hosts its Online party on the Nightwatch VPN route, as the Host check's Yes does
+    /// (<see cref="SwitchToNightwatchVpn"/>).</summary>
     internal void UseNightwatchHostType()
     {
-        if (NightwatchVpn.Shipped != null && !IsPublic) SetHostType(true);
+        if (NightwatchVpn.Shipped != null && !IsPublic) SetVpnRoute(true, HostTypes.WhyAsked);
     }
 }
