@@ -16,7 +16,8 @@ using BloodborneLauncher.Core.Online.Move;
 /// guest's restarted game waits on its title (the engine's 60 s, scaled to 6 s here), then plays alone and re-sends its
 /// request until the host answers; the code then reaches it in the world: the moved notice, a clean close and the restart
 /// into the join. Keep playing: the waiting game plays alone and is not quit. Also: a move signed by another key is dropped
-/// at the member. Prints outcomes only (no codes, keys or addresses).</summary>
+/// at the member; come along; F2 rows 11 (a member's "drops" yes) and 10 (another member's "peer_lost" signal)
+/// bundled into one host question, the reporter asked as a member. Prints outcomes only (no codes, keys or addresses).</summary>
 internal static class MoveE2E
 {
     private static int _failures;
@@ -132,9 +133,15 @@ internal static class MoveE2E
         }
 
         /// <summary>The player's answer, written as the game writes party_requests.json.</summary>
-        public void Answer(string id, string kind, string answer)
+        public void Answer(string id, string kind, string answer) =>
+            Add(new JsonObject { ["id"] = id, ["type"] = "answer", ["kind"] = kind, ["answer"] = answer });
+
+        /// <summary>A connection signal, as the game writes it (F2 row 10: "peer_lost").</summary>
+        public void Signal(string id, string kind) => Add(new JsonObject { ["id"] = id, ["type"] = "signal", ["kind"] = kind });
+
+        private void Add(JsonObject item)
         {
-            _requests.Add(new JsonObject { ["id"] = id, ["type"] = "answer", ["kind"] = kind, ["answer"] = answer });
+            _requests.Add(item);
             var file = new JsonObject { ["v"] = 1, ["seq"] = ++_seq, ["items"] = new JsonArray(_requests.Select(r => (JsonNode)r.DeepClone()).ToArray()) };
             var path = Path.Combine(UserDir, "party_requests.json");
             File.WriteAllText(path + ".tmp", file.ToJsonString());
@@ -452,6 +459,54 @@ internal static class MoveE2E
             Report((string?)come["who"] == "Bringer" && (string?)come["target"] == "Target" && (bool?)come["install"] == false, "come along: names both hosts; a direct party needs no VPN");
             comeGame.Answer((string)come["id"]!, "come_along", "yes");
             Report(await Until(() => comerActs.Did("close") && comerActs.Did("join-party"), 20), "come along: yes -> closes cleanly, then joins the new party");
+
+            // ---- F2 rows 11 and 10 inside a party: two members of a third host; one's game says the connection keeps dropping
+            // (its own question, yes), the other's game says a party member is heard on no path (no question there)
+            var thirdCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 10 }, 9309, PartyCodes.FitSecret(null, false));
+            var thirdGame = new FakeGame(root, "third") { Role = "host", State = "hosting", Running = true };
+            File.WriteAllText(Path.Combine(thirdGame.UserDir, "party_code.txt"), "internet=" + thirdCode + "\nlan=\n");
+            thirdGame.Write();
+            lock (games) games.Add(thirdGame);
+            var (third, thirdActs) = Launcher(server, root, "third", thirdGame, tunnelCode);
+            services.Add(third);
+            third.SetRun(new PartyRun("host", "", "", 4, OnlineEnvelope.NowMs()));
+            third.Update(new GameView(true, thirdGame.UserDir));
+            third.Start();
+            Report(await Until(() => third.HostState == HostHelloState.Live, 30), "rows 10 / 11: the third host's hello is live");
+            async Task<(OnlineService, FakeActions, FakeGame)> Member(string name, byte last)
+            {
+                var g = new FakeGame(root, name) { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.5." + last), 40010 + last) };
+                g.Write();
+                lock (games) games.Add(g);
+                var (svc, acts) = Launcher(server, root, name, g);
+                services.Add(svc);
+                svc.SetRun(new PartyRun("join", thirdCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = AskIds.New(), HostName = "Third" });
+                svc.Update(new GameView(true, g.UserDir));
+                svc.Start();
+                await Until(() => svc.GuestState == GuestJoinState.Sent && svc.Guest?.Hello != null, 30);
+                g.State = "joined";
+                g.Write();
+                return (svc, acts, g);
+            }
+            var (_, dropActs, dropGame) = await Member("dropper", 1);
+            var (lostSvc, lostActs, lostGame) = await Member("reporter", 2);
+            Report(await Until(() => third.Host?.Members().Count == 2, 30), "rows 10 / 11: the host knows both members");
+            await Task.Delay(1500);
+            dropGame.Answer(AskIds.New(), "drops", "yes");
+            Report(await Until(() => dropActs.Did("close") && dropActs.Did("note-host"), 15), "row 11: yes in game -> the guest's move (closes cleanly, the host noted)");
+            Report(await Until(() => thirdGame.Asks("move_host") == 1, 20) && (string?)thirdGame.Ask("move_host")!["who"] == "Dropper",
+                "row 11: its request became the host's question, naming it");
+            lostGame.Signal(AskIds.New(), "peer_lost");
+            lostGame.Signal(AskIds.New(), "peer_lost");  // a second signal in the same run is not sent again
+            await Task.Delay(4000);
+            Report(lostGame.Asks("move_member") == 0 && !lostActs.Did("close"), "row 10: the reporting member is not asked yet and keeps playing");
+            thirdGame.Answer((string)thirdGame.Ask("move_host")!["id"]!, "move_host", "yes");
+            Report(await Until(() => thirdActs.Did("notice:HostMoving"), 15), "rows 10 / 11: the host said yes, the party moves");
+            Report(await Until(() => lostGame.Ask("move_member") != null, 20) && lostGame.Asks("move_member") == 1,
+                "row 10: the reporting member gets the host's move on its own join key and is asked once (move_member)");
+            Report(await Until(() => dropActs.Did("notice:Moving"), 20), "row 11: the guest that asked hears the host said yes");
+            Report(third.Moves?.HostFlow is { Moving: true } && thirdGame.Asks("move_host") == 1, "rows 10 / 11: one question at the host for both");
+            _ = lostSvc;
         }
         catch (Exception e)
         {

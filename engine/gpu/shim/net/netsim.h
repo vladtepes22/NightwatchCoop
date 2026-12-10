@@ -12,6 +12,8 @@
 // that loses IP fragments: one lost fragment loses the datagram). Counted in Stats::mtu_dropped.
 // Per-pair silence schedule (0.7.8): block=<ports>,block_at=<ms>,block_for=<ms>,block_every=<ms> repeats the
 // block window every `block_every` ms from `block_at` (e.g. 4.5 s of silence every 60 s for one pair).
+// No UDP (online features, F2 row 9 test aid): udp=0 drops every UDP datagram this instance sends while the party
+// link's TCP stream passes untouched (a network that lets the link through but blocks the game's UDP).
 // Only loopback destinations / peers (127.0.0.0/8) are simulated unless `any=1`: a test setting
 // that leaks into a real game never slows a real internet session.
 // Both transports: every UDP datagram the game sends (Queue, sender side) and the party link's TCP
@@ -65,6 +67,7 @@ struct Config {
     double block_at_ms = 0, block_for_ms = 0;
     double block_every_ms = 0;  // 0.7.8: > 0 repeats the block window (block_for > 0) every this many ms
     std::size_t mtu = 0;        // 0.7.8: > 0 drops datagrams with a larger UDP payload
+    bool udp_off = false;       // udp=0: every UDP datagram dropped, TCP untouched (F2 row 9)
 };
 // True when a datagram to `port_nbo` sent at `now` falls in the config's per-peer block window.
 bool blocked_at(const Config& c, Clock::time_point epoch, Clock::time_point now, std::uint16_t port_nbo);

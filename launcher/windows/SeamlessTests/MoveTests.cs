@@ -48,7 +48,37 @@ internal static class MoveTests
         Env();
         NetworkMark();
         Texts();
-        Console.WriteLine("PASS: party moves (kind 4 / 10 messages, guest / member / host / come-along flows, F2 rows 7 / 8 / 13, start variables)");
+        Signals();
+        Console.WriteLine("PASS: party moves (kind 4 / 10 messages, guest / member / host / come-along flows, F2 rows 7 / 8 / 9 / 10 / 11 / 13, start variables, come along from the column)");
+    }
+
+    // ---------------------------------------------------------------- F2 rows 9 / 10 / 11, come along from the column
+
+    private static void Signals()
+    {
+        GameRequest Answer(string kind, string answer) => new("0123456789abcdef", "answer", kind, answer, "");
+        var lost = new GameRequest("0123456789abcdef", "signal", "peer_lost", "", "");
+        Check(GameSignals.Action(Answer("no_traffic", "yes"), true, false, false) == SignalAction.GuestMove, "row 9 yes: the guest's move");
+        Check(GameSignals.Action(Answer("drops", "yes"), true, false, false) == SignalAction.GuestMove, "row 11 yes: the guest's move");
+        foreach (var a in new[] { "no", "closed" })
+            Check(GameSignals.Action(Answer("no_traffic", a), true, false, false) == SignalAction.None &&
+                  GameSignals.Action(Answer("drops", a), true, false, false) == SignalAction.None, "rows 9 / 11 " + a + ": nothing");
+        Check(GameSignals.Action(lost, true, false, false) == SignalAction.ReportToHost, "row 10: the host is asked");
+        Check(GameSignals.Action(lost, true, false, true) == SignalAction.None, "row 10: once per run");
+        Check(GameSignals.Action(Answer("drops", "yes"), false, false, false) == SignalAction.None &&
+              GameSignals.Action(lost, false, false, false) == SignalAction.None, "not hosting's or a solo game's signals");
+        Check(GameSignals.Action(Answer("no_traffic", "yes"), true, true, false) == SignalAction.None &&
+              GameSignals.Action(lost, true, true, false) == SignalAction.None, "a move under way takes no second one");
+        Check(GameSignals.Action(Answer("unreachable", "yes"), true, false, false) == SignalAction.None &&
+              GameSignals.Action(Answer("invite", "yes"), true, false, false) == SignalAction.None, "other kinds keep their own paths");
+        Check(PartyCommandWriter.AskKinds.Contains("no_traffic") && PartyCommandWriter.AskKinds.Contains("drops"), "the game's own kinds are known kinds");
+
+        // The column's Join while hosting: the reachable guests come along, unless YES in game already brought them
+        Check(ComeAlongPlan.BringOnJoin("host", 2, false, true), "hosting with guests: bring them");
+        Check(!ComeAlongPlan.BringOnJoin("host", 0, false, true), "hosting alone: join directly");
+        Check(!ComeAlongPlan.BringOnJoin("host", 2, true, true), "YES in game: brought already");
+        Check(!ComeAlongPlan.BringOnJoin("host", 2, false, false), "no online service: nobody to ask");
+        Check(!ComeAlongPlan.BringOnJoin("guest", 2, false, true) && !ComeAlongPlan.BringOnJoin(null, 2, false, true), "only a host brings guests");
     }
 
     // ---------------------------------------------------------------- messages

@@ -555,6 +555,10 @@ std::atomic<bool> g_nwd_armed{false};
 std::mutex g_nwd_mu;
 std::function<void(std::uint8_t, std::uint32_t)> g_nwd_ack;
 std::set<std::uint64_t> g_nwd_keys;  // peers whose alias is the direct path (a punch must not clear it)
+// Online features (online_signals.cpp): game datagrams sent, and the online id of each peer p2p_add_peer routed.
+std::atomic<std::uint64_t> g_game_tx{0};
+std::mutex g_peer_label_mu;
+std::map<std::uint64_t, std::string> g_peer_labels;
 
 udp::PeerPaths& paths() {
     static udp::PeerPaths* p = [] {
@@ -1511,6 +1515,7 @@ int dgram_send(int s, const void* buf, std::uint64_t len, int flags, const SceSo
     const sockfd_t fd = sock.port ? sock.port->fd : sock.fd;
     if (!sock_ok(fd)) return static_cast<int>(len);
     if (!to) return net_err(bsd::kEDESTADDRREQ);
+    if (sock.p2p) g_game_tx.fetch_add(1, std::memory_order_relaxed);
     if (sock.p2p && sock.port && len > 1232) {
         sock.port->sent_over_1232.fetch_add(1, std::memory_order_relaxed);
         if (len > 1400) sock.port->sent_over_1400.fetch_add(1, std::memory_order_relaxed);
@@ -3037,6 +3042,11 @@ void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host
     if (relay_port && relay_port == own) return;  // ourselves
     if (relay_port) g_relay.add_relay_port(relay_port);
     paths().add(addr, bswap16(port_host), relay_port, Clock::now());
+    if (label && *label) {
+        std::lock_guard<std::mutex> lk(g_peer_label_mu);
+        if (g_peer_labels.size() < 64 || g_peer_labels.count(source_key(addr, bswap16(port_host))))
+            g_peer_labels[source_key(addr, bswap16(port_host))] = std::string(label).substr(0, 32);
+    }
     {
         std::lock_guard<std::mutex> lk(g_peer6_mu);
         if (g_peer6.count(source_key(addr, bswap16(port_host))))
@@ -3558,6 +3568,43 @@ std::int64_t p2p_peer_silence_ms(std::uint32_t addr_nbo, std::uint16_t port_host
     }
     return np::sigalive::SourceAge(ages, addr_nbo, bswap16(port_host));
 }
+std::uint64_t p2p_game_tx_count() { return g_game_tx.load(std::memory_order_relaxed); }
+
+std::vector<std::pair<std::string, std::int64_t>> p2p_peer_heard() {
+    std::vector<std::pair<std::string, std::int64_t>> out;
+    std::shared_ptr<P2pPort> port;
+    {
+        std::lock_guard<std::mutex> lock(g_net_mu);
+        auto it = g_p2p_ports.find(g_bound_port.load());
+        if (it != g_p2p_ports.end()) port = it->second;
+    }
+    if (!port) return out;
+    std::map<std::uint64_t, std::string> labels;
+    {
+        std::lock_guard<std::mutex> lk(g_peer_label_mu);
+        labels = g_peer_labels;
+    }
+    const auto now = Clock::now();
+    for (const udp::PeerPaths::PeerView& v : paths().peers()) {
+        const std::uint64_t key = source_key(v.addr, v.port);
+        const auto l = labels.find(key);
+        if (l == labels.end()) continue;
+        std::uint32_t aa = v.addr;
+        std::uint16_t ap = v.port;
+        const bool aliased = aliases().outgoing(&aa, &ap);  // heard on its LAN address: the alias's key
+        std::int64_t age = -1;
+        std::lock_guard<std::mutex> lk(port->mu);
+        for (const std::uint64_t k : {key, aliased ? source_key(aa, ap) : key}) {
+            const auto h = port->heard.find(k);
+            if (h == port->heard.end()) continue;
+            const std::int64_t a = std::chrono::duration_cast<std::chrono::milliseconds>(now - h->second).count();
+            if (age < 0 || a < age) age = a;
+        }
+        out.emplace_back(l->second, age);
+    }
+    return out;
+}
+
 std::map<std::uint64_t, std::int64_t> p2p_heard(int sock) {
     std::map<std::uint64_t, std::int64_t> out;
     NetSock ns;

@@ -1,0 +1,13 @@
+// Nightwatch online features, game side: the connection signals of F2 rows 9, 10, 11 (work/briefs/friends.md), the
+// game's half. Rules: online_signals_rules.h. Only for a guest started with BB_ONLINE_HELP=1 (the launcher can move the
+// party: online features on, an Internet party with a mailbox).
+#pragma once
+
+namespace party::online::signals {
+
+/// Game main thread, once a frame (online::Tick): reads the party board, the socket layer's counters and the peers twice a
+/// second. Row 9 / 11 ask this player in game (kinds no_traffic / drops: YES = the launcher's "ask the host to move", as
+/// the title's unreachable YES); row 10 writes a "peer_lost" signal for the launcher. Each at most once per game.
+void Tick(double now, bool world_up);
+
+}  // namespace party::online::signals

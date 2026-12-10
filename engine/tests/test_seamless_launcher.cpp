@@ -26,6 +26,7 @@ int main() {
     json::Value value; std::string error;
     assert(json::parse(text,value,error));
     assert(json::str(value,"role")=="host");
+    assert(json::num(value,"ng")==-1);  // online features: unknown until the world is up
     const auto& members=json::arr(value,"members");
     assert(members.size()==2 && json::str(members[1],"name")=="Guest");
     assert(json::num(members[1],"ping_ms")==30 && !json::flag(members[1],"in_world"));

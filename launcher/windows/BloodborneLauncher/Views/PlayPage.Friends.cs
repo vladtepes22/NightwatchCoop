@@ -52,12 +52,23 @@ public sealed partial class PlayPage
         if (Ws.Game.Running)
         {
             var status = SeamlessSession.Read(S);
+            // Hosting with guests: they are asked to come along (friends.md D), as for an invite taken in game.
+            var moves = Core.Online.OnlineService.Current?.Moves;
+            var guests = moves?.ReachableGuests ?? 0;
+            var bring = Core.Online.Move.ComeAlongPlan.BringOnJoin(status?.role, guests, confirmed, moves != null);
             var text = status?.role == "guest" && WorldRejoin.HostName(status) is { Length: > 0 } current
                 ? string.Format(L.T("Leave {0}'s party and join {1}? Your game closes first."), current, name)
-                : status?.role == "host"
-                    ? string.Format(L.T("Close your party and join {0}? Your guests leave your world."), name)
-                    : string.Format(L.T("Close your game and join {0}?"), name);
-            if (!confirmed && !Prompt.Confirm(L.T("Join ") + name, text, L.T("Join"))) return;
+                : bring
+                    ? string.Format(L.T("Join {0} and bring your guests ({1})? Each guest is asked in game; your game closes first."), name, guests)
+                    : status?.role == "host"
+                        ? string.Format(L.T("Close your party and join {0}? Your guests leave your world."), name)
+                        : string.Format(L.T("Close your game and join {0}?"), name);
+            if (!confirmed && !Prompt.Confirm(L.T("Join ") + name, text, bring ? L.T("Join with guests") : L.T("Join"))) return;
+            if (bring && moves != null)
+            {
+                try { await moves.BringGuestsAsync(name, party); }
+                catch (Exception e) when (e is System.IO.IOException or InvalidOperationException or ArgumentException or OperationCanceledException) { }
+            }
             await Ws.StopGameAsync();
         }
         if (verdict.Vpn && !await ConnectVpnForJoin()) return;

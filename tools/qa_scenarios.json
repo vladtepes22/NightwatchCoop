@@ -445,5 +445,72 @@
         "cooperators 0 -> 1"
       ]
     ]
+  },
+  "nogametraffic": {
+    "about": "Online features, F2 row 9: the party link comes up over TCP but every UDP datagram is dropped on both games (BB_NET_SIM udp=0), so none of the game's data gets through and the join never reaches the host's world. The guest (started as the launcher starts a join with online features: BB_ONLINE_HELP=1) is asked in game about the Nightwatch VPN after 30 s of sending without an answer; the test aid answers YES and the answer goes to party_requests.json (kind no_traffic), which the launcher reads as the title's unreachable YES (SeamlessTests --move-e2e covers that half).",
+    "seconds": 300,
+    "no_join": true,
+    "host": "",
+    "guest": "",
+    "env": {
+      "BB_NET_SIM": "udp=0"
+    },
+    "guest_env": {
+      "BB_ONLINE_HELP": "1",
+      "BB_ONLINE_JOIN_ID": "0123456789abcdef",
+      "BB_ONLINE_HOST_NAME": "Host",
+      "BB_ONLINE_ASK_TEST": "yes",
+      "BB_ONLINE_SIGNAL_LOG": "1"
+    },
+    "expect": [
+      [
+        "guest",
+        "link: connected"
+      ],
+      [
+        "guest",
+        "Online: row 9: the party link is up but no game data came back"
+      ],
+      [
+        "guest",
+        "Online: no_traffic [0-9a-f]{16}: question open"
+      ],
+      [
+        "guest",
+        "Online: no_traffic [0-9a-f]{16}: yes"
+      ]
+    ]
+  },
+  "dropping": {
+    "about": "Online features, F2 row 11: the guest joins, then its network goes silent for 12 s every 45 s (BB_NET_SIM outage on the guest only: its received link bytes held, its UDP dropped), so its link drops and comes back again and again. After the third lost link within 10 minutes of a working session the guest (BB_ONLINE_HELP=1) is asked \"The connection keeps dropping. Move to the Nightwatch VPN?\"; the test aid answers YES and the answer goes to party_requests.json (kind drops).",
+    "seconds": 420,
+    "host": "",
+    "guest": "",
+    "guest_env": {
+      "BB_NET_SIM": "outage=12000,every=45000",
+      "BB_ONLINE_HELP": "1",
+      "BB_ONLINE_JOIN_ID": "0123456789abcdef",
+      "BB_ONLINE_HOST_NAME": "Host",
+      "BB_ONLINE_ASK_TEST": "yes",
+      "BB_ONLINE_SIGNAL_LOG": "1"
+    },
+    "expect": [
+      [
+        "host",
+        "cooperators 0 -> 1"
+      ],
+      [
+        "guest",
+        "Online: row 11: the party link dropped 3 times"
+      ],
+      [
+        "guest",
+        "Online: drops [0-9a-f]{16}: question open"
+      ],
+      [
+        "guest",
+        "Online: drops [0-9a-f]{16}: yes"
+      ]
+    ]
   }
 }

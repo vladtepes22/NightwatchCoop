@@ -19,6 +19,9 @@ enum class AskKind : std::uint8_t {
     ComeAlong,    // a guest: its host moves to another party (who -> target); come along?
     Unreachable,  // the guest after its title wait: the host can't be reached; ask the host to move to the VPN?
     Moved,        // a notice, not a question: the host moved the party (who); this game restarts into the join
+    // Asked by the game itself (online_signals.cpp, F2 rows 9 / 11), answered like Unreachable:
+    NoTraffic,    // the link is up but none of the game's data gets through (UDP blocked); ask the host to move?
+    Drops,        // the connection keeps dropping after a working session; ask the host to move?
 };
 
 inline AskKind ParseAskKind(const std::string& s) {
@@ -29,6 +32,8 @@ inline AskKind ParseAskKind(const std::string& s) {
     if (s == "come_along") return AskKind::ComeAlong;
     if (s == "unreachable") return AskKind::Unreachable;
     if (s == "moved") return AskKind::Moved;
+    if (s == "no_traffic") return AskKind::NoTraffic;
+    if (s == "drops") return AskKind::Drops;
     return AskKind::None;
 }
 
@@ -41,6 +46,8 @@ inline const char* AskKindName(AskKind k) {
     case AskKind::ComeAlong: return "come_along";
     case AskKind::Unreachable: return "unreachable";
     case AskKind::Moved: return "moved";
+    case AskKind::NoTraffic: return "no_traffic";
+    case AskKind::Drops: return "drops";
     default: return "none";
     }
 }
@@ -105,6 +112,12 @@ inline std::string QuestionEnglish(const Ask& a) {
     case AskKind::Unreachable:
         return "Can't reach " + w + ".\nUse " + vpn + " and ask " + w + " to switch?" + inst +
                "\nYES: ask.  NO: play offline.";
+    case AskKind::NoTraffic:
+        return "Connected to " + w + ", but the game's data does not get through.\nUse " + vpn + " and ask " + w +
+               " to switch?" + inst + "\nYES: ask.  NO: keep trying.";
+    case AskKind::Drops:
+        return "The connection keeps dropping.\nMove to " + vpn + "? " + w + " is asked to switch." + inst +
+               "\nYES: ask.  NO: keep playing.";
     default: return {};
     }
 }
@@ -133,6 +146,12 @@ inline std::string QuestionRussian(const Ask& a) {
     case AskKind::Unreachable:
         return "Не удаётся подключиться к " + w + ".\nИспользовать " + vpn + " и попросить " + w + " переключиться?" + inst +
                "\nДА: попросить.  НЕТ: играть офлайн.";
+    case AskKind::NoTraffic:
+        return "Связь с " + w + " есть, но данные игры не проходят.\nИспользовать " + vpn + " и попросить " + w +
+               " переключиться?" + inst + "\nДА: попросить.  НЕТ: пробовать дальше.";
+    case AskKind::Drops:
+        return "Соединение постоянно обрывается.\nПерейти в " + vpn + "? " + w + " получит просьбу переключиться." + inst +
+               "\nДА: попросить.  НЕТ: играть дальше.";
     default: return {};
     }
 }
@@ -187,13 +206,14 @@ inline std::string JsonEscape(const std::string& s) {
     return out;
 }
 
-/// What the game tells the launcher (user\party_requests.json): answers to asks, and requests the player made in
-/// game (an invite from the Friends page). The launcher reads the whole list and acts once per id; the game keeps
+/// What the game tells the launcher (user\party_requests.json): answers to asks, requests the player made in game (an
+/// invite from the Friends page), and connection signals (type "signal", kind "peer_lost": F2 row 10, a guest in the
+/// host's world with this one is heard on no path; the launcher asks the host to move the party). The launcher reads the whole list and acts once per id; the game keeps
 /// the newest kMaxItems.
 struct Item {
     std::string id;
-    std::string type;    // "answer" / "invite"
-    std::string kind;    // answer: the ask's kind
+    std::string type;    // "answer" / "invite" / "signal"
+    std::string kind;    // answer: the ask's kind; signal: what happened ("peer_lost")
     std::string answer;  // answer: "yes" / "no" / "closed"
     std::string to;      // invite: the friend's key id (as the launcher gave it)
 };

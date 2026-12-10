@@ -23,5 +23,9 @@ void Request(const Item& item);
 /// The request file's content and its sequence number (changes with every new item).
 std::uint64_t RequestsSeq();
 std::string RequestsJson();
+/// The NG cycle of the world this player is in (0 = the first playthrough, 1..7 = NG+n; -1 unknown), for
+/// party_status.json "ng" (the friends status line, the lobby row). Set by Tick in the world; kept after it.
+void SetNgCycle(int ng);
+int NgCycle();
 
 }  // namespace party::online

@@ -665,6 +665,12 @@ public static class ComeAlongPlan
         return (come, members.Skip(come.Count).ToList());
     }
 
+    /// <summary>The friends column's Join (or the launcher's invite pop-up) while this player hosts: the guests its mailbox can
+    /// reach are asked to come along first, as for an invite taken in game. Not when the player already said yes in game (that
+    /// path brought them, InviteRouting.OnInvite), not without guests and not without the online service.</summary>
+    public static bool BringOnJoin(string? role, int reachableGuests, bool confirmedInGame, bool movesOn) =>
+        role == "host" && reachableGuests > 0 && !confirmedInGame && movesOn;
+
     public static List<MoveEffect> Effects(IReadOnlyList<(byte[] Tag, byte[] JoinPub)> members, string ownName, string targetName, FriendStatus party,
         Func<byte[]> newRef)
     {
@@ -699,6 +705,30 @@ public static class JoinFailure
         if (role != "guest" || state != "error" || wasInParty) return null;
         var text = new string((detail ?? "").Where(c => !char.IsControl(c)).Take(200).ToArray()).Trim();
         return text;
+    }
+}
+
+/// <summary>What the launcher does with a connection signal of the guest's game (F2 rows 9 / 10 / 11, engine online_signals.cpp).</summary>
+public enum SignalAction { None, GuestMove, ReportToHost }
+
+/// <summary>
+/// F2 rows 9 / 10 / 11 on the guest's side. The game asks the player itself (row 9 "no_traffic": the link is up but none of
+/// the game's data gets through; row 11 "drops": the connection keeps dropping after a working session); YES is the title's
+/// "unreachable" YES: the join request to the host, the guest follows the move. Row 10 "peer_lost" (a guest in the host's
+/// world with this one is heard on no path) asks nobody here: the host is asked to move the party and every member, this one
+/// included, is asked by the host's move (the request goes out under this member's own join key, so the host's "move" for
+/// it reaches the member session that is listening). Only during a join run, once per run, and never while a move runs.
+/// </summary>
+public static class GameSignals
+{
+    public const string NoTraffic = "no_traffic", Drops = "drops", PeerLost = "peer_lost";
+
+    public static SignalAction Action(GameRequest r, bool joinRun, bool moveRunning, bool reportedThisRun)
+    {
+        if (!joinRun || moveRunning) return SignalAction.None;
+        if (r.Type == "answer" && r.Kind is NoTraffic or Drops) return r.Answer == "yes" ? SignalAction.GuestMove : SignalAction.None;
+        if (r.Type == "signal" && r.Kind == PeerLost && !reportedThisRun) return SignalAction.ReportToHost;
+        return SignalAction.None;
     }
 }
 

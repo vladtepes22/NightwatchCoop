@@ -92,7 +92,7 @@ public static class PartyCommandWriter
     // ---------------------------------------------------------------- in-game questions (online features)
 
     /// <summary>The ask kinds the game knows (engine/gpu/shim/party/online_ask_rules.h ParseAskKind).</summary>
-    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable", "moved" };
+    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable", "moved", "no_traffic", "drops" };
 
     /// <summary>The kinds an answer in party_requests.json may carry: the asks', plus the game's own "code_wait" (a restarted
     /// guest's wait for its code file ended without a code: it plays alone, party_runtime.cpp code_wait_alone).</summary>

@@ -86,7 +86,8 @@ public static class LobbyHostFeed
         var (mods, world) = LobbyHostRules.Labels(hostLabel);
         var rules = LobbyRows.RuleIdsOf(key => key == "party_start" ? s.Str(key) : ini.Get(key, ""));
         var name = SeamlessSettings.Name(s);
-        // party_status.json names no area, time of day or NG yet: 0 ("-" / "NG") until the game writes them
-        return new LobbyOffer(r, released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, 0, 0, 0);
+        // the NG cycle from party_status.json (unknown: 0, "NG"); it names no area or time of day yet: 0 ("-")
+        var ng = Math.Clamp(status?.ng ?? 0, 0, LobbyRows.MaxNg);
+        return new LobbyOffer(r, released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, 0, 0, ng);
     }
 }

@@ -112,7 +112,7 @@ public static class FriendRows
                 var s = status!;
                 var parts = new List<string> { s.Area.Length > 0 ? s.Area : L.T("Hosting") };
                 if (s.Max > 0) parts.Add($"{s.Players}/{s.Max}");
-                if (s.Ng >= 1) parts.Add("NG+" + s.Ng);
+                if (s.Ng >= 0) parts.Add(Lobby.LobbyText.Ng(s.Ng));  // "NG" / "NG+n"; unknown (-1): nothing
                 return string.Join(" - ", parts);
             case FriendState.InParty:
                 return status!.Host.Length > 0 ? string.Format(L.T("with {0}"), status.Host) : L.T("In a party");

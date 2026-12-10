@@ -1,11 +1,13 @@
 // Nightwatch online features, game side: the launcher's in-game questions (online_ask.h).
 #include "online_ask.h"
+#include "online_signals.h"
 
 #include "party_async_io.h"
 #include "party_split.h"
 #include "party_gather_rules.h"
 #include "test_newgame.h"
 #include "coop_hooks.h"
+#include "game_state.h"
 #include "../bbport_game_menu_pages.h"
 #include "../net/party_transport.h"
 
@@ -145,6 +147,13 @@ void TitleTick(double now, bool world_up) {
 void Tick(double now, bool world_up) {
     Open& o = g_open;
     TitleTick(now, world_up);
+    signals::Tick(now, world_up);  // F2 rows 9 / 10 / 11 (online_signals.h)
+    // party_status.json "ng": the world's NG cycle (in a summoned guest's game the host's, which is the party's)
+    static double ng_at = 0;
+    if (world_up && now >= ng_at) {
+        ng_at = now + 2.0;
+        if (const int ng = coop::NgCycleLive(); ng >= 0) SetNgCycle(ng);
+    }
     if (o.release_at > 0 && now >= o.release_at) {
         runtime_pad_director_press(0);
         o.release_at = 0;

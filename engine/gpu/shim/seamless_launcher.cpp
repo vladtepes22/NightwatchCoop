@@ -92,6 +92,7 @@ void Poll() {
     value.set("alert", board.alert);
     value.set("guest_code", board.guest_code);
     value.set("reach", board.reach);
+    value.set("ng", party::online::NgCycle());  // 0 = NG, 1..7 = NG+n, -1 unknown (online features)
     auto members = json::Value::make_array();
     for (const auto& member : board.members) {
         auto item = json::Value::make_object();

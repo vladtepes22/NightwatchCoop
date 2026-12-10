@@ -10,7 +10,8 @@ public sealed record OwnInputs(bool Running, SeamlessSession.Status? Game, strin
 /// <summary>This player's <see cref="OwnState"/> from what the launcher sees (friends.md D): hosting only while the game
 /// serves its party (party_status role "host" in a hosting state), in a party only while the guest's link is up, else
 /// playing alone; the party code of the route (the Internet code, or the tunnel address "10.8.x.y:port" on the Nightwatch
-/// VPN), the randomized world's code from the mods label, the players and area from the members. Whether the code and
+/// VPN), the randomized world's code from the mods label, the players and area from the members, the NG cycle from the game
+/// (party_status.json "ng", -1 unknown). Whether the code and
 /// password go out is <see cref="OwnStatus.Build"/>'s rule ("Friends can see and join my party").</summary>
 public static class OwnStateReader
 {
@@ -24,7 +25,8 @@ public static class OwnStateReader
         var members = game?.members ?? Array.Empty<SeamlessSession.Member>();
         var area = members.FirstOrDefault(m => m is { local: true })?.area ?? "";
         var players = Math.Max(1, members.Count(m => m is { connected: true } or { local: true }));
-        return new OwnState(i.Running, role, area, players, i.Max, -1, i.Build, mods, world, i.VpnRoute ? PartyRoute.Vpn : PartyRoute.Direct,
+        var ng = game?.ng is >= 0 and <= FriendStatus.MaxNg ? game.ng : -1;
+        return new OwnState(i.Running, role, area, players, i.Max, ng, i.Build, mods, world, i.VpnRoute ? PartyRoute.Vpn : PartyRoute.Direct,
             code, i.Password, i.OpenToFriends, role == "guest" ? WorldRejoin.HostName(game) ?? "" : "", i.Name);
     }
 }
