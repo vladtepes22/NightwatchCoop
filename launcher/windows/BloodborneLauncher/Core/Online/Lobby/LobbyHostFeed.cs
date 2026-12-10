@@ -50,6 +50,7 @@ public static class LobbyHostFeed
         }
         catch (Exception e) when (e is System.IO.IOException or InvalidOperationException or ArgumentException or System.Security.Cryptography.CryptographicException
                                       or System.Text.Json.JsonException or OperationCanceledException) { }
+        catch (Exception e) { OnlineFaults.Note("lobby host feed", e); }  // async void on the UI thread: nothing may escape (review T4)
         finally { _busy = false; }
     }
 
@@ -66,8 +67,11 @@ public static class LobbyHostFeed
         var ownVpnOrLan = HostTypes.IsLan(s) || NetworkRoute.HostOverOf(ini.Get("party_vpn", "auto")) == HostOver.Vpn || NetworkRoute.VpnLabels(adapters).Count > 0;
         var (_, record) = NetworkMemory.Current();
         NatKind? kind = record != null && Enum.TryParse<NatKind>(record.Kind, out var k) ? k : null;
+        // review S4: while someone else holds this party code's mailbox (slot_taken) the row is not posted: a guest from the
+        // lobby would reach the squatter's hello (it fails the row's key check, but the row would only waste their time)
+        var slotTaken = OnlineService.Current?.HostState == HostHelloState.SlotTaken;
         var route = LobbyHostRules.RouteFor(s.Str("party_mode") == "host", ws.Game.Running, onlineOn: true, ini.Get("party_discovery", "1") == "1",
-            nightwatchType, tunnel != null, ownVpnOrLan, kind, record?.FailedJoin == true);
+            nightwatchType, tunnel != null, ownVpnOrLan, kind, record?.FailedJoin == true, slotTaken);
         if (route is not { } r) return null;
         var password = s.PartyPassword;
         if (!LobbyPayloads.ValidPassword(password)) return null;

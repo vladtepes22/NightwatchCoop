@@ -6,7 +6,9 @@ namespace BloodborneLauncher.Core;
 
 public static class SeamlessSession
 {
-    public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area);
+    /// <summary>One member of party_status.json; addr: on the host, the address a connected member's link comes from ("" for
+    /// itself, a lost slot, or on a guest), the online features' member check (Online.MemberRules).</summary>
+    public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area, string addr = "");
     /// <summary>party_status.json as the game writes it every 500 ms (seamless_launcher.cpp); reach: the host's hosting check
     /// (open / cone / hard / blocked, "" unknown); ng: the NG cycle of the world this player is in (0 = NG, 1..7 = NG+n, -1
     /// unknown; a guest in the host's world reads the host's).</summary>
@@ -25,7 +27,7 @@ public static class SeamlessSession
             if (!info.Exists || info.Length > 64 * 1024 || DateTime.UtcNow - info.LastWriteTimeUtc > TimeSpan.FromSeconds(5)) return null;
             return JsonSerializer.Deserialize<Status>(File.ReadAllText(path));
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
+        catch (Exception) { return null; }  // any content: no status, never a throw (review T4)
     }
 
     public static void Command(LauncherSettings settings, string action, string name = "")

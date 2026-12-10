@@ -219,37 +219,80 @@ internal static class OnlineClientTests
 
     private static byte[] Tag(int n) => SHA256.HashData(BitConverter.GetBytes(n))[..16];
 
+    private static SeamlessSession.Status HostStatus(params string[] addrs) => new("host", "hosting", "", "", "", "", "",
+        new[] { new SeamlessSession.Member("Host", true, true, true, -1, "", "") }
+            .Concat(addrs.Select((a, i) => new SeamlessSession.Member("G" + i, true, true, false, 30, "", a))).ToArray());
+
     private static void Relays()
     {
         var planner = new RelayPlanner();
         var now = 5_000_000L;
-        planner.Note(Tag(1), G4("8.8.4.4", 40001), false, now);
+        void Note(int tag, GuestEndpoint code, long at, GuestEndpoint? code6 = null) => planner.Note(Tag(tag), code, code6, new byte[65], at);
+        Note(1, G4("8.8.4.4", 40001), now);
         Check(planner.AnswerFor(Tag(1), now) == null, "an answer without members");
-        planner.Note(Tag(2), G4("8.8.4.4", 40002), true, now + 1);
-        planner.Note(Tag(3), G6("2606:4700:4700::1111", 40003), true, now + 2);  // BBG6: no relay candidate
-        planner.Note(Tag(4), G4("8.8.4.4", 40004), false, now + 3);              // another guest, not a member
+        Note(2, G4("8.8.4.2", 40002), now + 1);
+        Note(3, G6("2606:4700:4700::1111", 40003), now + 2);  // BBG6: no relay candidate
+        Note(4, G4("8.8.4.9", 40004), now + 3);               // another guest, not in the game's party
+        // the senders' own word counts for nothing: only the game's party makes members (review S1)
+        Check(planner.AnswerFor(Tag(1), now + 10) == null && planner.Members(now + 10) == 0, "members without the game's word");
+        planner.SetGame(MemberRules.GameKeys(HostStatus("8.8.4.2", "2606:4700:4700:0:aaaa::1")));
         var first = planner.AnswerFor(Tag(1), now + 10);
         Check(first is { Count: 1 } && first[0].Port == 40002, "candidates: members with BBG1 codes only");
+        Check(planner.Members(now + 10) == 2 && planner.IsMember(Tag(3), now + 10), "an IPv6 member is matched by its /64");
         Check(planner.AnswerFor(Tag(2), now + 10) == null, "a member got relay candidates");
         Check(planner.AnswerFor(Tag(99), now + 10) == null, "an unknown tag got relay candidates");
+        Check(!planner.IsMember(Tag(4), now + 10) && planner.MemberKeys(now + 10).Count == 2, "a sender the game does not have is a member");
         planner.Answered(Tag(1), first!, now + 10);
         Check(planner.AnswerFor(Tag(1), now + 20) == null, "the same candidates sent twice");
-        for (var i = 5; i < 10; i++) planner.Note(Tag(i), G4("8.8.4.4", 40000 + i), true, now + 100 + i);
+        for (var i = 5; i < 10; i++) Note(i, G4("9.9.9." + i, 40000 + i), now + 100 + i);
+        planner.SetGame(MemberRules.GameKeys(HostStatus("8.8.4.2", "9.9.9.5", "9.9.9.6", "9.9.9.7", "9.9.9.8", "9.9.9.9")));
         var second = planner.AnswerFor(Tag(1), now + 200);
         Check(second is { Count: 4 } && second.All(c => c.Port is >= 40006 and <= 40009), "not the 4 newest members");
         planner.Answered(Tag(1), second!, now + 200);
-        planner.Note(Tag(10), G4("8.8.4.4", 40010), true, now + 300);
+        Note(10, G4("9.9.9.10", 40010), now + 300);
+        planner.SetGame(MemberRules.GameKeys(HostStatus("8.8.4.2", "9.9.9.5", "9.9.9.6", "9.9.9.7", "9.9.9.8", "9.9.9.9", "9.9.9.10")));
         var third = planner.AnswerFor(Tag(1), now + 300);
         Check(third != null, "third answer refused");
         planner.Answered(Tag(1), third!, now + 300);
-        planner.Note(Tag(11), G4("8.8.4.4", 40011), true, now + 400);
+        Note(11, G4("9.9.9.11", 40011), now + 400);
+        planner.SetGame(MemberRules.GameKeys(HostStatus("8.8.4.2", "9.9.9.6", "9.9.9.7", "9.9.9.8", "9.9.9.9", "9.9.9.10", "9.9.9.11")));
         Check(planner.AnswerFor(Tag(1), now + 400) == null, "a 4th answer within 10 minutes");
         Check(planner.AnswerFor(Tag(1), now + 10 * 60_000 + 11) != null, "the answer cap does not slide");
-        // a member's own code is never offered back, and old members drop out
-        planner.Note(Tag(20), G4("8.8.4.4", 40020), false, now + 500);
+        // old members drop out
         var later = now + RelayPlanner.MemberLifeMs + 1000;
-        planner.Note(Tag(21), G4("8.8.4.4", 40021), false, later);
+        Note(21, G4("8.8.4.21", 40021), later);
         Check(planner.AnswerFor(Tag(21), later) == null, "members older than 15 minutes offered");
+        Members();
+    }
+
+    /// <summary>Review S1: membership is the host's game's word, matched to each sender's code address; earlier senders win
+    /// an address; a code holder repeating a member's code (learned from a relay answer) gets nothing; flooding senders
+    /// never pushes a member out.</summary>
+    private static void Members()
+    {
+        Check(MemberRules.Key("8.8.4.4") == "4:8.8.4.4" && MemberRules.Key("::ffff:8.8.4.4") == "4:8.8.4.4" &&
+              MemberRules.Key("2001:db8:1:2:3::9") == MemberRules.Key("2001:db8:1:2:ffff::1") && MemberRules.Key("2001:db8:1:3::1") != MemberRules.Key("2001:db8:1:2::1") &&
+              MemberRules.Key("") == null && MemberRules.Key("not an address") == null && MemberRules.Key(new string('1', 200)) == null, "address keys");
+        var guestView = HostStatus("8.8.4.4") with { role = "guest" };
+        Check(MemberRules.GameKeys(guestView).Count == 0 && MemberRules.GameKeys(null).Count == 0, "a guest's status names members");
+        var lost = HostStatus() with { members = new[] { new SeamlessSession.Member("L", false, false, false, -1, "", "8.8.4.4"), new SeamlessSession.Member("Me", true, true, true, -1, "", "8.8.4.4") } };
+        Check(MemberRules.GameKeys(lost).Count == 0, "a lost slot or the host itself counts as a member");
+        var planner = new RelayPlanner();
+        var now = 1_000_000L;
+        planner.Note(Tag(1), G4("8.8.4.4", 40001), null, new byte[65], now);              // the member, while it joins
+        planner.SetGame(MemberRules.GameKeys(HostStatus("8.8.4.4")));
+        planner.Note(Tag(2), G4("8.8.4.4", 40001), null, new byte[65], now + 5000);       // a code holder repeats its code
+        Check(planner.IsMember(Tag(1), now + 6000) && !planner.IsMember(Tag(2), now + 6000), "a later sender took a member's place");
+        // two PCs behind one address: two members there, two senders
+        planner.SetGame(MemberRules.GameKeys(HostStatus("8.8.4.4", "8.8.4.4")));
+        Check(planner.IsMember(Tag(1), now + 6000) && planner.IsMember(Tag(2), now + 6000), "two members behind one NAT");
+        planner.SetGame(MemberRules.GameKeys(HostStatus("8.8.4.4")));
+        // a flood of senders never pushes the member out, and the member's join key stays
+        for (var i = 100; i < 100 + 2 * RelayPlanner.MaxSenders; i++) planner.Note(Tag(i), G4("9.9.9.9", 40000 + i), null, new byte[65], now + 10_000 + i);
+        Check(planner.IsMember(Tag(1), now + 20_000) && planner.MemberKeys(now + 20_000).Count == 1, "a flood pushed a member out");
+        // the game's party empties: nobody is a member
+        planner.SetGame(MemberRules.GameKeys(HostStatus()));
+        Check(planner.Members(now + 20_000) == 0, "a member after the game dropped it");
     }
 
     // ---------------------------------------------------------------- states, posting, outcomes, backoff

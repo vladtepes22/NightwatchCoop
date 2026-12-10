@@ -104,12 +104,8 @@ public sealed class GameBridge
     {
         var list = new List<GameRequest>();
         if (json.Length == 0 || json.Length > MaxRequestsBytes) return list;
-        JsonNode? node;
-        try { node = JsonNode.Parse(json.ToArray(), documentOptions: new JsonDocumentOptions { MaxDepth = 4 }); }
-        catch (JsonException) { return list; }
-        if (node is not JsonObject o || o["items"] is not JsonArray items) return list;
-        static string S(JsonObject item, string key) =>
-            item[key] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : "";
+        if (StrictJson.ParseNode(json, MaxRequestsBytes, 4) is not { } o || o["items"] is not JsonArray items) return list;
+        static string S(JsonObject item, string key) => StrictJson.NodeStr(item[key]) ?? "";
         foreach (var entry in items)
         {
             if (entry is not JsonObject item) continue;

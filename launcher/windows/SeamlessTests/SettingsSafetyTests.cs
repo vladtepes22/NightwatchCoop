@@ -23,6 +23,7 @@ internal static class SettingsSafetyTests
         try
         {
             Ini(dir);
+            Ipv6(dir);
             Json(dir);
         }
         finally
@@ -78,6 +79,27 @@ internal static class SettingsSafetyTests
             Check(File.ReadAllText(path).Contains("preset=5") && File.ReadAllText(path).Contains("game_only=7"), "The pending ini change was lost after a refused save");
         }
         finally { SettingsFile.Warned -= Hear; }
+    }
+
+    /// <summary>settings_rev 8: IPv6 on once for an older file (also over a 0 it held), on in a new file, and a file already
+    /// at rev 8 keeps its choice.</summary>
+    private static void Ipv6(string dir)
+    {
+        var path = Path.Combine(dir, "ipv6.ini");
+        Environment.SetEnvironmentVariable("BB_CONFIG", path);
+        File.WriteAllText(path, "settings_rev=7\nparty_ipv6=0\n");
+        var ini = new IniFile();
+        ini.Load();
+        Check(ini.MigrateRev() == 7 && ini.Get("party_ipv6", "") == "1" && File.ReadAllText(path).Contains("party_ipv6=1"), "settings_rev 8 did not turn IPv6 on");
+        File.WriteAllText(path, "settings_rev=8\nparty_ipv6=0\n");
+        ini = new IniFile();
+        ini.Load();
+        Check(ini.MigrateRev() == 8 && ini.Get("party_ipv6", "") == "0", "a player's IPv6 off was changed again at rev 8");
+        File.Delete(path);
+        ini = new IniFile();
+        ini.Load();
+        ini.MigrateRev();
+        Check(ini.Get("party_ipv6", "") == "1", "a new bbport.ini has IPv6 off");
     }
 
     private static void Json(string dir)

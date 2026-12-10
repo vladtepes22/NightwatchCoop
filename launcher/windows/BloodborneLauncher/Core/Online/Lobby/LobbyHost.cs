@@ -142,6 +142,7 @@ public sealed class LobbyHost : IDisposable
             finally { _update.Release(); }
         }
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception e) { OnlineFaults.Note("lobby host ready", e); }  // async void: nothing may escape (review T4)
     }
 
     private void OnFrame(string text) => _ = HandleAsync(text);
@@ -171,6 +172,7 @@ public sealed class LobbyHost : IDisposable
             }
         }
         catch (Exception e) when (e is CryptographicException or ArgumentException or InvalidOperationException or OperationCanceledException) { }
+        catch (Exception e) { OnlineFaults.Note("lobby host frame", e); }  // that frame only (review T4)
     }
 
     private async Task OnAsk(StrictJson frame)

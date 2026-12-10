@@ -250,6 +250,7 @@ public sealed class LiveFriendsTransport : IFriendsTransport
                 _link.OpenPresence();
             }
             catch (OperationCanceledException) { }
+            catch (Exception e) { OnlineFaults.Note("friends start", e); }
         });
     }
 
@@ -371,7 +372,7 @@ public sealed class LiveFriendsTransport : IFriendsTransport
             await Task.Delay(ReplayDelay).ConfigureAwait(false);
             List<KeyValuePair<string, FriendStatus>> kept;
             lock (_lock) kept = _latest.Where(p => _friends.ContainsKey(p.Key)).ToList();
-            foreach (var (sender, status) in kept) StatusReceived?.Invoke(sender, status);
+            foreach (var (sender, status) in kept) OnlineFaults.Guard("friends replay", () => StatusReceived?.Invoke(sender, status));
         });
     }
 
@@ -425,16 +426,24 @@ public sealed class LiveFriendsTransport : IFriendsTransport
     }
 
     private static string? S(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        e.TryGetProperty(name, out var v) ? StrictJson.ElementStr(v) : null;
 
     /// <summary>A friend or request entry of friends/list, checked, with the name from its note ("" when none opens).</summary>
     private (FriendKeys Keys, string Name)? Entry(JsonElement e)
     {
         if (e.ValueKind != JsonValueKind.Object) return null;
-        if (FriendCrypto.Check(Me, S(e, "key_id"), S(e, "sign_pub"), S(e, "dh_pub"), S(e, "dh_sig")) is not { } keys) return null;
-        var note = B64u.Decode(S(e, "note"));
-        var name = note != null ? FriendCrypto.OpenNote(Me, keys, note) ?? "" : "";
-        return (keys, name);
+        try
+        {
+            if (FriendCrypto.Check(Me, S(e, "key_id"), S(e, "sign_pub"), S(e, "dh_pub"), S(e, "dh_sig")) is not { } keys) return null;
+            var note = B64u.Decode(S(e, "note"));
+            var name = note != null ? FriendCrypto.OpenNote(Me, keys, note) ?? "" : "";
+            return (keys, name);
+        }
+        catch (Exception e2) when (e2 is not FriendsException)
+        {
+            OnlineFaults.Note("friends entry", e2);  // one bad entry is skipped, never the list (review T4)
+            return null;
+        }
     }
 
     private static IEnumerable<JsonElement> Items(StrictJson body, string name, int max) =>
@@ -453,7 +462,7 @@ public sealed class LiveFriendsTransport : IFriendsTransport
             .Select(e => e.ValueKind == JsonValueKind.Object ? B64u.Decode(S(e, "key_id"), OnlineCrypto.KeyIdLength) : null)
             .OfType<byte[]>().Select(b => FriendCrypto.Hex(b)).Distinct().ToList();
         var blocked = Items(body, "blocked", 4 * FriendLimits.MaxFriends)
-            .Select(e => e.ValueKind == JsonValueKind.String ? B64u.Decode(e.GetString(), OnlineCrypto.KeyIdLength) : null)
+            .Select(e => B64u.Decode(StrictJson.ElementStr(e), OnlineCrypto.KeyIdLength))
             .OfType<byte[]>().Select(b => FriendCrypto.Hex(b)).Distinct().ToList();
         List<FriendIdentity> outgoing;
         var opened = new List<(string, FriendStatus)>();
