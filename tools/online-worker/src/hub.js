@@ -87,6 +87,7 @@ export class Hub extends DurableObject {
     this.sql.exec("CREATE INDEX IF NOT EXISTS ids_day ON ids (day); CREATE INDEX IF NOT EXISTS ids_seen ON ids (seen);");
     this.sql.exec("UPDATE ids SET seen = ? WHERE seen = 0", month(Date.now()));
     this.clock = 0;
+    this.hold = 0; // test hook: ms to wait after each signature check (NW_TEST only)
     this.nonces = new Map(); // "key.nonce" -> expiry, registered keys only (begin)
     this.nonceCap = L.NONCE_CAP;
     this.nonceFullSweep = 0;
@@ -612,9 +613,12 @@ export class Hub extends DurableObject {
     const p = this.pub(key);
     if (!p) return this.drop(ws, a, CLOSE.NOT_REGISTERED, "not_registered");
     const nonce = b64uExact(a.n, 32);
-    if (!(await verifySig(b64uExact(p.sign_pub, 65), f.sig, wsSigMessage(nonce, f.key_id)))) {
-      return this.drop(ws, a, CLOSE.AUTH_FAILED, "auth_failed");
-    }
+    const good = await verifySig(b64uExact(p.sign_pub, 65), f.sig, wsSigMessage(nonce, f.key_id));
+    await this.held();
+    // Closed (or timed out) during the check, or another auth frame on this socket got in first: nothing to index,
+    // else a presence entry with no socket would keep its key "online" and its real socket's close never says offline.
+    if (!this.live(a) || !this.pending.has(a.s)) return;
+    if (!good) return this.drop(ws, a, CLOSE.AUTH_FAILED, "auth_failed");
     if ((this.bans.get(`k:${key}`) ?? 0) > now) return this.drop(ws, a, CLOSE.POLICY, "banned");
     this.touch(key, p);
     const mine = [...(this.byKey.get(key) ?? [])]
@@ -642,6 +646,16 @@ export class Hub extends DurableObject {
     // Statistics: a new identity online may raise the day's peak; the player counts once per day and week.
     if (this.byKey.get(key).size === 1) this.players.notePeak(now);
     await this.players.count(key, now);
+  }
+
+  // The socket is still open and known (not dropped, closed or errored). Checked after every await that precedes a
+  // state change tied to the socket: its close event can run during the await.
+  live(a) {
+    return !!a && !this.closed.has(a.s) && this.bySid.has(a.s);
+  }
+
+  async held() {
+    if (this.hold) await new Promise((r) => setTimeout(r, this.hold));
   }
 
   // Closes a socket and forgets it at once (the close event may come later or not at all).
@@ -785,9 +799,12 @@ export class Hub extends DurableObject {
     if (row.pw !== !!row.salt) return e("bad_field", "salt");
     const p = this.pub(a.k);
     if (!p) return e("not_registered");
-    if (!(await verifySig(b64uExact(p.sign_pub, 65), row.sess_sig, lobbySessMessage(row.row_id, row.sess_pub)))) {
-      return e("bad_field", "sess_sig");
-    }
+    const good = await verifySig(b64uExact(p.sign_pub, 65), row.sess_sig, lobbySessMessage(row.row_id, row.sess_pub));
+    await this.held();
+    // The socket closed during the check: no row (it would stay listed with no host until the Hub loses memory).
+    if (!this.live(a)) return;
+    if (!good) return e("bad_field", "sess_sig");
+    a = ws.deserializeAttachment() ?? a; // frames handled during the check may have changed it
     const id = b64uEncode(row.row_id);
     const taken = this.rows.get(id);
     if (taken && taken.host !== a.k) return e("row_taken");
@@ -927,6 +944,7 @@ export class Hub extends DurableObject {
     else if (op === "state")
       return { sockets: this.ctx.getWebSockets().length, keys: this.byKey.size, rows: this.rows.size, asks: this.asks.size, statuses: this.status.size, nonces: this.nonces.size };
     else if (op === "nonceCap") this.nonceCap = arg ?? L.NONCE_CAP;
+    else if (op === "hold") this.hold = arg ?? 0;
     else if (op === "sql") return this.sql.exec(arg).toArray();
     else if (op === "regCount") this.regDay = arg === null ? null : { day: day(this.now()), n: arg };
     return null;

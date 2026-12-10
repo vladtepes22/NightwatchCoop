@@ -7,7 +7,7 @@ import worker from "../src/index.js";
 import { addrKeys, parseV6, isLoopback } from "../src/ip.js";
 import {
   hub, mboxStub, raw, post, call, register, registered, newIdentity, presence, mboxSocket, ownerBody, lobbyRow, note, blob,
-  Sock, freshIp, b64uEncode, randomBytes,
+  Sock, freshIp, b64uEncode, b64uExact, randomBytes, makeFriends, statusFrame, C,
 } from "./helpers.js";
 
 const MIN = 60_000;
@@ -490,6 +490,122 @@ describe("replay memory (review P4)", () => {
     } finally {
       await hub().testHook("clock", 0);
       await hub().testHook("nonceCap", null);
+    }
+  });
+});
+
+// Second pass P3: a socket that closes while its signature is checked leaves nothing behind. The `hold` test hook
+// makes the object wait after the check, so the close event runs in that gap.
+describe("a socket closed during a signature check (review P3)", () => {
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Sends `frame` with the object holding after its check, closes the socket during the hold, waits it out.
+  async function closeDuring(stub, s, frame) {
+    await stub.testHook("hold", 300);
+    try {
+      s.send(frame);
+      await pause(60);
+      s.close();
+      await s.waitClose(500);
+      await pause(400);
+    } finally {
+      await stub.testHook("hold", 0);
+    }
+  }
+
+  it("presence auth: the key is not left online, so its friends still get offline", async () => {
+    const a = await registered();
+    const b = await registered();
+    await makeFriends(a, b);
+    const sb = await presence(b);
+    const keys = (await hub().testHook("state")).keys;
+    const s1 = await Sock.open("/v1/ws/presence", a.ip);
+    const ch = await s1.next("challenge");
+    const sig = await C.sign(a.sign.priv, C.wsSigMessage(b64uExact(ch.nonce, 32), a.keyId));
+    await closeDuring(hub(), s1, { type: "auth", key_id: a.key, sig: b64uEncode(sig) });
+    expect((await hub().testHook("state")).keys).toBe(keys);
+    const s2 = await presence(a);
+    s2.send(statusFrame([b]));
+    expect((await sb.next("status")).from).toBe(a.key);
+    s2.close();
+    expect((await sb.next("offline")).from).toBe(a.key);
+    sb.close();
+  });
+
+  it("lobby_set: no row is listed for the closed socket", async () => {
+    const h = await registered();
+    const s = await presence(h);
+    const rows = (await hub().testHook("state")).rows;
+    const row = await lobbyRow(h);
+    await closeDuring(hub(), s, { type: "lobby_set", row });
+    expect((await hub().testHook("state")).rows).toBe(rows);
+    expect((await hub().lobbyList()).rows.find((r) => r.row_id === row.row_id)).toBeUndefined();
+  });
+
+  it("mailbox socket hello: no hello is posted for an owner that is gone", async () => {
+    const host = await registered();
+    const mbox = randomBytes(16);
+    const s = await mboxSocket(host, mbox);
+    await closeDuring(mboxStub(mbox), s, { type: "hello", blob: blob() });
+    expect((await mboxStub(mbox).testHook("state")).hello).toBe(false);
+  });
+});
+
+// Mailbox replay memory: the same rule as the Hub's (P4), per mailbox.
+describe("mailbox replay memory", () => {
+  const nonces = async (mbox) => (await mboxStub(mbox).testHook("state")).nonces;
+  const hello = (who, mbox, opts) => ownerBody(who, mbox, { blob: blob() }, opts).then((b) => post("/v1/mbox/hello", b));
+  const take = (who, mbox, opts) => ownerBody(who, mbox, {}, opts).then((b) => post("/v1/mbox/take", b));
+
+  it("a flood from keys that do not own the slot records no nonce", async () => {
+    const host = await registered();
+    const mbox = randomBytes(16);
+    // nobody owns the slot yet: a take records nothing
+    expect((await take(await newIdentity(), mbox)).json.error).toBe("not_owner");
+    expect(await nonces(mbox)).toBe(0);
+    expect((await hello(host, mbox)).status).toBe(200);
+    expect(await nonces(mbox)).toBe(1);
+    for (let i = 0; i < 15; i++) {
+      const stranger = await newIdentity();
+      expect((await hello(stranger, mbox)).json.error).toBe("slot_taken");
+      expect((await take(stranger, mbox)).json.error).toBe("not_owner");
+    }
+    expect(await nonces(mbox)).toBe(1);
+  });
+
+  it("the owner's calls record their nonces and a replay is refused", async () => {
+    const host = await registered();
+    const mbox = randomBytes(16);
+    const nonce = randomBytes(16);
+    const ts = Date.now();
+    expect((await hello(host, mbox, { nonce, ts })).status).toBe(200);
+    expect((await hello(host, mbox, { nonce, ts })).json.error).toBe("replay");
+    const tn = randomBytes(16);
+    expect((await take(host, mbox, { nonce: tn, ts })).status).toBe(200);
+    expect((await take(host, mbox, { nonce: tn, ts })).json.error).toBe("replay");
+    expect(await nonces(mbox)).toBe(2);
+  });
+
+  it("at the cap: a retryable 429, replays still refused, nothing evicted", async () => {
+    const host = await registered();
+    const mbox = randomBytes(16);
+    const nonce = randomBytes(16);
+    const ts = Date.now();
+    expect((await hello(host, mbox, { nonce, ts })).status).toBe(200);
+    expect((await take(host, mbox)).status).toBe(200);
+    await mboxStub(mbox).testHook("nonceCap", 2);
+    try {
+      for (const r of [await hello(host, mbox), await take(host, mbox)]) expect([r.status, r.json.error]).toEqual([429, "rate_limited"]);
+      expect((await hello(host, mbox, { nonce, ts })).json.error).toBe("replay");
+      expect((await hello(await newIdentity(), mbox)).json.error).toBe("slot_taken");
+      expect((await take(await newIdentity(), mbox)).json.error).toBe("not_owner");
+      expect(await nonces(mbox)).toBe(2);
+      // the expiry sweep frees the memory; the slot is still reserved for the host
+      await mboxStub(mbox).testHook("clock", 241_000);
+      expect((await hello(host, mbox)).status).toBe(200);
+      expect(await nonces(mbox)).toBe(1);
+    } finally {
+      await mboxStub(mbox).testHook("clock", 0);
+      await mboxStub(mbox).testHook("nonceCap", null);
     }
   });
 });
