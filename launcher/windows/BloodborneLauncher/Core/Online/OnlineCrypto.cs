@@ -341,6 +341,14 @@ public static class OnlineCrypto
 
     internal static byte[] MailboxMaster(ReadOnlySpan<byte> secret, int port, string? password, int iterations = Pbkdf2Iterations)
     {
+        var input = MailboxInput(secret, port, password);
+        try { return Pbkdf2(input, Ascii("nightwatch/mailbox/v1"), iterations, 32); }
+        finally { CryptographicOperations.ZeroMemory(input); }
+    }
+
+    /// <summary>P = u8(len(secret)) || secret || u16be(port) || u16be(len(pw)) || pw, pw = UTF-8 of NFC(password).</summary>
+    internal static byte[] MailboxInput(ReadOnlySpan<byte> secret, int port, string? password)
+    {
         if (secret.Length is not (4 or 6)) throw new ArgumentException("a party code's secret is 4 or 6 bytes");
         if (port is < 1 or > 65535) throw new ArgumentException("port out of range");
         var pw = PasswordBytes(password);
@@ -351,12 +359,8 @@ public static class OnlineCrypto
         BinaryPrimitives.WriteUInt16BigEndian(input.AsSpan(1 + secret.Length), (ushort)port);
         BinaryPrimitives.WriteUInt16BigEndian(input.AsSpan(3 + secret.Length), (ushort)pw.Length);
         pw.CopyTo(input, 5 + secret.Length);
-        try { return Pbkdf2(input, Ascii("nightwatch/mailbox/v1"), iterations, 32); }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(input);
-            CryptographicOperations.ZeroMemory(pw);
-        }
+        CryptographicOperations.ZeroMemory(pw);
+        return input;
     }
 
     /// <summary>UTF-8 of NFC(password); "" for none. A password with a lone surrogate cannot be normalised: refused.</summary>
@@ -381,6 +385,14 @@ public static class OnlineCrypto
     {
         if (mbox.Length != 16 || nonce.Length != 16) throw new ArgumentException("owner proof fields have the wrong length");
         return Concat(Ascii("nw-mbox-own-v1"), mbox.ToArray(), U64(ts), nonce.ToArray());
+    }
+
+    /// <summary>The lobby row's session key signature (the Worker's lobby, PROTOCOL section 5 as its nwcrypto.js has it; not
+    /// in section 1): "nw-lobby-v1" || row_id(16) || sess_pub(65).</summary>
+    public static byte[] LobbySessionSignedBytes(ReadOnlySpan<byte> rowId, ReadOnlySpan<byte> sessPub)
+    {
+        if (rowId.Length != 16 || sessPub.Length != P256.PublicLength) throw new ArgumentException("lobby fields have the wrong length");
+        return Concat(Ascii("nw-lobby-v1"), rowId.ToArray(), sessPub.ToArray());
     }
 
     // ---------------------------------------------------------------- 1.10 signed HTTP calls
