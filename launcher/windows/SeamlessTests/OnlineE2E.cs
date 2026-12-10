@@ -178,7 +178,10 @@ internal static class OnlineE2E
             // ---- guest B cannot reach the host: it gets guest A as a relay candidate through the host
             var guestB = Launcher(server, root, "guestB");
             services.Add(guestB);
-            var gameB = new FakeGame(root, "guestB") { Role = "guest", State = "connecting", GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 40001) };
+            // the game's guest code with its IPv6 code beside it, as party_status.json writes it
+            var codeB4 = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 40001);
+            var codeB6 = GuestCodes.EncodeGuest6(IPAddress.Parse("2606:4700:4700::1111"), 40001);
+            var gameB = new FakeGame(root, "guestB") { Role = "guest", State = "connecting", GuestCode = codeB4 + ", " + codeB6 };
             gameB.Write();
             lock (games) games.Add(gameB);
             guestB.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()));
@@ -187,7 +190,8 @@ internal static class OnlineE2E
             (string Action, string Name)? relay = null;
             Report(await Until(() => (relay = gameB.TakeCommand()) != null, 40) && relay?.Action == "add_relay_code" && relay?.Name == gameA.GuestCode,
                 "guest B: guest A's code arrived as a relay candidate (add_relay_code)");
-            Report(await Until(() => (command = hostGame.TakeCommand()) != null, 20) && command?.Name == gameB.GuestCode, "host: guest B's code handed over too");
+            Report(await Until(() => (command = hostGame.TakeCommand()) != null, 20) && command?.Name == codeB4 + "," + codeB6,
+                "host: guest B's BBG1 and BBG6 codes handed over in one command");
             Report(mailbox.RelayAnswers == 1, "host: one relay answer");
 
             // ---- a second identity on the same party code

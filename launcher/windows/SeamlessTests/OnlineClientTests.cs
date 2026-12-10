@@ -100,11 +100,11 @@ internal static class OnlineClientTests
 
         // guest code: the good one, then every refusal
         var guard = new ReplayGuard();
-        var blob = MailboxCrypto.GuestCodeBlob(box, sessPub, guest, joinPub, false, now);
+        var blob = MailboxCrypto.GuestCodeBlob(box, sessPub, guest, null, joinPub, false, now);
         var opened = MailboxCrypto.OpenGuestCode(box, sessPriv, blob, guard, now, Internet, out _);
         Check(opened is { Member: false } && opened.Code == guest && opened.Tag.AsSpan().SequenceEqual(OnlineCrypto.Tag(joinPub)), "guest code does not open");
         Check(MailboxCrypto.OpenGuestCode(box, sessPriv, blob, guard, now, Internet, out var why) == null && why == BlobRefusal.Replay, "replayed guest code accepted");
-        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, MailboxCrypto.GuestCodeBlob(box, sessPub, guest, joinPub, true, now), new ReplayGuard(), now, Internet, out _)
+        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, MailboxCrypto.GuestCodeBlob(box, sessPub, guest, null, joinPub, true, now), new ReplayGuard(), now, Internet, out _)
             is { Member: true }, "member flag lost");
         var garbage = RandomNumberGenerator.GetBytes(200);
         Check(MailboxCrypto.OpenGuestCode(box, sessPriv, garbage, new ReplayGuard(), now, Internet, out why) == null && why == BlobRefusal.Outer, "forged blob accepted");
@@ -142,6 +142,23 @@ internal static class OnlineClientTests
         member["member"] = "yes";
         Check(MailboxCrypto.OpenGuestCode(box, sessPriv, Inner(member), new ReplayGuard(), now, Internet, out why) == null && why == BlobRefusal.Json, "string member flag accepted");
         Check(MailboxCrypto.OpenGuestCode(box, sessPriv, Inner(Fields(guest.Code + "0")), new ReplayGuard(), now, Internet, out why) == null && why == BlobRefusal.Code, "damaged code accepted");
+        // the game's "BBG1-..., BBG6-..." guest code: both travel, each checked
+        var six = G6("2606:4700:4700::1111", 40000);
+        var both = MailboxCrypto.GuestCodeBlob(box, sessPub, guest, six, joinPub, false, now);
+        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, both, new ReplayGuard(), now, Internet, out _) is { } pair && pair.Code6 == six && pair.All.Count() == 2,
+            "BBG6 beside BBG1 lost");
+        var docSix = Fields(guest.Code);
+        docSix["guest_code6"] = GuestCodes.EncodeGuest6(IPAddress.Parse("2001:db8::7"), 40000);
+        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, Inner(docSix), new ReplayGuard(), now, Internet, out why) == null && why == BlobRefusal.Code, "documentation BBG6 beside BBG1 accepted");
+        var sixFirst = Fields(six.Code);
+        sixFirst["guest_code6"] = six.Code;
+        Check(MailboxCrypto.OpenGuestCode(box, sessPriv, Inner(sixFirst), new ReplayGuard(), now, Internet, out _) == null, "guest_code6 beside a BBG6 code accepted");
+        Check(MailboxCrypto.OwnCodes(guest.Code + ", " + six.Code, Internet) is { } own && own.Code == guest && own.Code6 == six, "own codes: BBG1 and BBG6");
+        Check(MailboxCrypto.OwnCodes(six.Code, Internet) is { } only6 && only6.Code == six && only6.Code6 == null, "own codes: BBG6 only");
+        Check(MailboxCrypto.OwnCodes(GuestCodes.EncodeGuest4(IPAddress.Parse("192.168.0.4"), 40000) + ", " + six.Code, Internet) is { Code6: null } p6 && p6.Code == six,
+            "own codes: a private BBG1 posted");
+        Check(MailboxCrypto.OwnCodes("", Internet) == null && MailboxCrypto.OwnCodes("BBG1-nonsense", Internet) == null &&
+              MailboxCrypto.OwnCodes(GuestCodes.EncodeGuest4(IPAddress.Parse("10.1.1.1"), 40000), Internet) == null, "own codes from nothing");
         // loopback only in the local test policy
         var loop = Inner(Fields(GuestCodes.EncodeGuest4(IPAddress.Loopback, 47913)));
         Check(MailboxCrypto.OpenGuestCode(box, sessPriv, loop, new ReplayGuard(), now, CodePolicy.Internet(true), out _) != null, "loopback refused in the test policy");

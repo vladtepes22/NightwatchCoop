@@ -16,6 +16,35 @@ if not ARTIFACTS.anchor or not Path(ARTIFACTS.anchor).exists():
     ARTIFACTS = REPO / 'work' / 'artifacts'  # as tools/smoke-game.py
 
 
+WORKER = REPO / 'tools' / 'online-worker'
+WATCHER = REPO / 'launcher' / 'windows' / 'SeamlessTests' / 'bin' / 'Debug' / 'net8.0-windows' / 'SeamlessTests.exe'
+
+
+def start_worker(port, artifacts):
+    """A row with "online": true: the local Worker (wrangler dev, state under the run's artifacts) for the launchers'
+    online services beside the games. Returns (process, server address)."""
+    if not (WORKER / 'node_modules').is_dir():
+        raise RuntimeError('Online row: run "npm ci" in tools/online-worker first.')
+    if not WATCHER.exists():
+        raise RuntimeError('Online row: build the launcher tests first (dotnet build launcher/windows/SeamlessTests).')
+    log = (artifacts / 'worker.log').open('w', encoding='utf-8')
+    worker = subprocess.Popen(['npx.cmd', 'wrangler', 'dev', '--var', 'NW_DEV:1', '--port', str(port), '--ip', '127.0.0.1',
+                               '--persist-to', str(artifacts / 'worker-state')],
+                              cwd=WORKER, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
+    server = f'http://127.0.0.1:{port}'
+    import urllib.request
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline and worker.poll() is None:
+        try:
+            with urllib.request.urlopen(server + '/v1/info', timeout=2) as answer:
+                if b'"versions":[1' in answer.read():
+                    return worker, server
+        except OSError:
+            time.sleep(1)
+    subprocess.run(['taskkill', '/PID', str(worker.pid), '/T', '/F'], capture_output=True)
+    raise RuntimeError('Online row: the local Worker did not start (worker.log).')
+
+
 def read_status(path):
     try:
         return json.loads(path.read_text(encoding='utf-8-sig'))
@@ -200,6 +229,7 @@ def main():
     artifacts.mkdir(parents=True)
     code = artifacts / 'host-code.txt'
     children = []
+    helpers = []  # an online row's Worker and the launchers' online services beside the games
     logs = []
     states = {}
     offsets = {}
@@ -209,6 +239,11 @@ def main():
     env.update(scenario.get('env', {}))  # a row's own switches (e.g. a progress clear for a boss fight)
     env.update(pairs(args.env))
     try:
+        online = None
+        if scenario.get('online'):
+            worker, online = start_worker(args.port_base + 50, artifacts)
+            helpers.append(worker)
+            print(f'Local Worker for the online services: {online}', flush=True)
         players = [('host', 'host', args.port_base)] + [('join', seed, args.port_base + 1 + i) for i, seed in enumerate(guests)]
         for role, seed, port in players:
             name = f'{run}-{seed}'
@@ -258,6 +293,14 @@ def main():
             child = subprocess.Popen(command, env=child_env, cwd=REPO, stdout=output, stderr=output,
                                      creationflags=subprocess.CREATE_NO_WINDOW)
             children.append(child)
+            if online:
+                # The launcher's online service beside this game: hello / sealed guest codes / relay candidates.
+                watch_log = (artifacts / f'{seed}-online.log').open('w', encoding='utf-8')
+                logs.append(watch_log)
+                helpers.append(subprocess.Popen(
+                    [str(WATCHER), '--online-watch', online, 'host' if role == 'host' else 'join', str(user),
+                     str(artifacts / f'{seed}-online-config'), str(code), str(args.seconds + 200)],
+                    stdout=watch_log, stderr=watch_log, cwd=REPO, creationflags=subprocess.CREATE_NO_WINDOW))
             if role == 'host':
                 deadline = time.monotonic() + 90
                 while not code.exists() and child.poll() is None and time.monotonic() < deadline:
@@ -366,7 +409,7 @@ def main():
             print('\n'.join(note), flush=True)
         return 0 if success else 1
     finally:
-        for child in children:
+        for child in children + helpers:
             if child.poll() is None:
                 subprocess.run(['taskkill', '/PID', str(child.pid), '/T', '/F'], capture_output=True)
                 child.wait(timeout=15)

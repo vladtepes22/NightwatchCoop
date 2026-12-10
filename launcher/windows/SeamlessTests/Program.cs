@@ -22,6 +22,13 @@ if (args.Length == 2 && args[0] == "--online-e2e")
     Environment.Exit(await OnlineE2E.Run(args[1]));
     return;
 }
+// --online-watch <http://127.0.0.1:port> host|join <user> <config> <code file> <seconds>: the online service beside a headless
+// game (tools/smoke-coop.py rows with "online": true).
+if (args.Length == 7 && args[0] == "--online-watch")
+{
+    Environment.Exit(await OnlineWatch.Run(args));
+    return;
+}
 // --vpn enroll|renew|ready|connect|disconnect|lobby <host:port> <pin> <folder>: the launcher's VPN client against a service
 // and OpenVPN GUI; prints only the outcome, never the host, an address or a key.
 if (args.Length == 5 && args[0] == "--vpn")

@@ -176,7 +176,7 @@ public sealed class MailboxHost : IAsyncDisposable
         }
         _planner.Note(message.Tag, message.Code, message.Member, nowMs);
         if (message.Member) return;  // already in: only a relay candidate
-        _intake.Offer(message.Code, nowMs);
+        foreach (var code in message.All) _intake.Offer(code, nowMs);
         if (_planner.AnswerFor(message.Tag, nowMs) is not { } codes) return;
         var key = B64u.Encode(message.Tag);
         if (!_relaySlots.TryGetValue(key, out var slot))
@@ -420,10 +420,11 @@ public sealed class MailboxGuest : IAsyncDisposable
     {
         if (_hello == null || status == null || status.role != "guest") return;
         if (!member && !PartyStates.Joining(status.role, status.state)) return;
-        if (GuestCodes.DecodeGuest(status.guest_code) is not { } code || !_accept(code)) return;
+        if (MailboxCrypto.OwnCodes(status.guest_code, _accept) is not { } own) return;
+        var text = own.Code.Code + (own.Code6 is { } six ? "," + six.Code : "");
         var nowMs = _client.NowMs;
-        if (!GuestPostRules.Due(code.Code, _postedCode, _postedMember, _postedAt, member, nowMs)) return;
-        var blob = MailboxCrypto.GuestCodeBlob(_box, _hello.SessPub, code, _joinPub, member, nowMs);
+        if (!GuestPostRules.Due(text, _postedCode, _postedMember, _postedAt, member, nowMs)) return;
+        var blob = MailboxCrypto.GuestCodeBlob(_box, _hello.SessPub, own.Code, own.Code6, _joinPub, member, nowMs);
         var answer = await _client.PostAsync("/v1/mbox/put", new JsonObject
         {
             ["mbox"] = B64u.Encode(_box.Id),
@@ -433,7 +434,7 @@ public sealed class MailboxGuest : IAsyncDisposable
         }, _stop.Token).ConfigureAwait(false);
         _postedAt = nowMs;  // also after a refusal: no tight retry loop
         if (!answer.Ok) return;
-        _postedCode = code.Code;
+        _postedCode = text;
         _postedMember = member;
         Posts++;
         if (!member) SetState(GuestJoinState.Sent);
