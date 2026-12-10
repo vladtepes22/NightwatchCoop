@@ -172,8 +172,10 @@ public static class ConnectionCheck
         {
             // One socket on the party port (the game's own when it runs: then another port, said in the report).
             var nat = await NatCheck.RunAsync(port, stun, tryPartyPort: !gameRunning && !facts.PortBusy).ConfigureAwait(false);
-            facts = facts with { Nat = nat, Internet = InternetOf(nat.Kind) };
             if (start.Hosting && nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, null);
+            // A host's banner follows the game's own recent measurement on this network where the two differ (HostCheck.Follow).
+            var kind = start.Hosting ? HostCheck.Follow(nat.Kind, HostCheck.GameReach(NetworkMemory.Current().Record, DateTime.UtcNow)) : nat.Kind;
+            facts = facts with { Nat = nat with { Kind = kind }, Internet = InternetOf(nat.Kind) };
         }
         return facts;
     }
