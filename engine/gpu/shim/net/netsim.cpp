@@ -102,6 +102,14 @@ bool parse(const char* spec, Config* out, std::string* error) {
             }
             continue;
         }
+        if (key == "drop_member") {  // a player name: not a number
+            if (value.empty()) {
+                if (error) *error = "netsim: drop_member needs a player name";
+                return false;
+            }
+            out->drop_member = value;
+            continue;
+        }
         char* rest = nullptr;
         const double v = std::strtod(value.c_str(), &rest);
         if (value.empty() || (rest && *rest) || v < 0) {
@@ -159,6 +167,7 @@ std::string describe(const Config& c) {
     }
     if (c.mtu > 0) s += ",mtu=" + std::to_string(c.mtu);
     if (c.udp_off) s += ",udp=0";
+    if (!c.drop_member.empty()) s += ",drop_member=" + c.drop_member;
     if (c.any_addr) s += ",any=1";
     if (c.nat) s += c.nat_kind == NatKind::PortRestricted ? std::string(",nat=1") : std::string(",nat=") + nat_kind_name(c.nat_kind);
     return s;
@@ -236,6 +245,17 @@ bool applies_to(const Config& c, std::uint32_t addr_net_order) {
     if (!c.enabled) return false;
     const auto* b = reinterpret_cast<const std::uint8_t*>(&addr_net_order);
     return c.any_addr || b[0] == 127;
+}
+
+bool drops_member(const Config& c, const std::string& label) {
+    if (!c.enabled || c.drop_member.empty() || label.empty()) return false;
+    // p2p_add_peer keeps the first 32 characters of a label: a longer name matches by those.
+    const std::string want = c.drop_member.substr(0, 32), have = label.substr(0, 32);
+    if (want.size() != have.size()) return false;
+    for (std::size_t i = 0; i < want.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(want[i])) != std::tolower(static_cast<unsigned char>(have[i])))
+            return false;
+    return true;
 }
 
 StreamDelay::StreamDelay(const Config& c, Clock::time_point epoch, std::uint64_t salt)
