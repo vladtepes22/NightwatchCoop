@@ -146,7 +146,10 @@ namespace BloodborneLauncher.Core
             }
 
             Ini.Load();
-            Ini.MigrateRev();
+            // settings_rev 8 (user, 10 Dec 2026): the Host tab's party types became "Online" and "VPN / LAN", once per player.
+            if (Ini.MigrateRev() < HostTypes.Rev &&
+                HostTypes.MigrateSettings(Settings, Ini.Get("party_vpn", "auto"), NightwatchVpn.Shipped != null, GameRunner.SessionLog))
+                SaveSoon();
             // The DLSS model moved from the launcher's settings to bbport.ini (dlss_preset), where the
             // in-game menu changes it live: an older launcher's choice is carried over once.
             if (Paths.IsPortDir(Paths.PortDir) && Settings.Str("dlss_preset") is { Length: > 0 } dlss && dlss != "k")
