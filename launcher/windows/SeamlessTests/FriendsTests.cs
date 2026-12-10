@@ -1,0 +1,554 @@
+using System.IO;
+using System.Text;
+using BloodborneLauncher.Core;
+using BloodborneLauncher.Core.Online;
+using BloodborneLauncher.Core.Online.Friends;
+
+/// <summary>The friends logic (Core/Online/Friends): groups and counts, status lines and markers, the status schema and its
+/// freshness rule, the Join gate, invites (expiry, replace, mute, block) and their routing, the friend and request caps, the
+/// service's publish-on-change, the friends crypto, and the two game files byte for byte.</summary>
+internal static class FriendsTests
+{
+    private const string Prefix = "nightwatch-coop-9.9.9-";
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("friends: " + message);
+    }
+
+    internal static void Run()
+    {
+        StatusSchema();
+        Freshness();
+        Lines();
+        Groups();
+        Gate();
+        InviteBookRules();
+        Routing();
+        Caps();
+        Service().GetAwaiter().GetResult();
+        Crypto();
+        GameFiles();
+        Commands();
+        RowNames();
+        Demo();
+        Console.WriteLine("PASS: friends: groups, lines, status schema and freshness, Join gate, invites and routing, caps, service, crypto, game files");
+    }
+
+    private static Friend F(string name, FriendStatus? status, string? code = null)
+    {
+        var (id, fake) = DemoFriendsTransport.Fake(name);
+        return new Friend { KeyId = id, Code = code ?? fake, NoteName = name, Status = status };
+    }
+
+    private static FriendStatus Hosting(string area = "Old Town", int players = 2, int max = 4, int ng = 1) => new()
+    {
+        State = FriendState.Hosting, Area = area, Players = players, Max = max, Ng = ng, Build = Prefix + "abc",
+        Code = DemoFriendsTransport.DemoCode(1, false), T = 1, Seq = 1,
+    };
+
+    // ---------------------------------------------------------------- the status
+
+    private static void StatusSchema()
+    {
+        var world = WorldCode.Encode(7, WorldCode.Defaults())!;
+        var s = Hosting() with { Name = "Ashwyn", Mods = "nocturne@1.2", World = world, Password = "pw", Route = PartyRoute.Direct, T = 1700000000000, Seq = 5 };
+        var back = FriendStatus.Parse(s.ToJson());
+        Check(back == s, "a hosting status round-trips");
+        var id = new byte[16];
+        Check(Encoding.UTF8.GetString((s with { World = "" }).ToJson(id)) ==
+              "{\"v\":1,\"t\":1700000000000,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"seq\":5,\"state\":\"hosting\",\"name\":\"Ashwyn\",\"area\":\"Old Town\"," +
+              "\"players\":2,\"max\":4,\"ng\":1,\"build\":\"" + Prefix + "abc\",\"mods\":\"nocturne@1.2\",\"route\":\"direct\",\"code\":\"" + s.Code + "\",\"password\":\"pw\"}",
+            "the status JSON, key for key");
+        // Not hosting: no party fields leak into the JSON.
+        var guest = new FriendStatus { State = FriendState.InParty, Host = "Ashwyn", Name = "Pell", T = 2, Seq = 3, Code = "x", Password = "y", Area = "z" };
+        var json = Encoding.UTF8.GetString(guest.ToJson(id));
+        Check(!json.Contains("code") && !json.Contains("password") && !json.Contains("area") && json.Contains("\"host\":\"Ashwyn\""), "in a party carries only the host");
+        Check(FriendStatus.Parse(guest.ToJson()) is { State: FriendState.InParty, Host: "Ashwyn", Code: "" }, "in a party parses");
+        // Refused or cleaned fields.
+        Check(FriendStatus.Parse("{\"t\":1,\"seq\":1}"u8) == null, "a status needs a state");
+        Check(FriendStatus.Parse("{\"t\":1,\"state\":\"launcher\"}"u8) == null, "a status needs a seq");
+        Check(FriendStatus.Parse("{\"v\":2,\"t\":1,\"seq\":1,\"state\":\"launcher\"}"u8) == null, "another version is refused");
+        Check(FriendStatus.Parse("{\"t\":1,\"seq\":1,\"state\":\"dancing\"}"u8) == null, "an unknown state is refused");
+        Check(FriendStatus.Parse("[1]"u8) == null && FriendStatus.Parse("not json"u8) == null, "not an object");
+        var odd = FriendStatus.Parse(Encoding.UTF8.GetBytes(
+            "{\"t\":1,\"seq\":1,\"state\":\"hosting\",\"players\":9,\"max\":0,\"ng\":\"1\",\"mods\":\"<b>\",\"world\":\"R2-NOPE\",\"build\":\"a b\",\"code\":\"BBP3\\u0007\",\"extra\":{\"x\":1}}"))!;
+        Check(odd.Players == 0 && odd.Max == 0 && odd.Ng == -1 && odd.Mods == "" && odd.World == "" && odd.Build == "" && odd.Code == "",
+            "out-of-range or wrong-type fields are dropped, unknown keys ignored");
+        Check(FriendStatus.Parse("{\"t\":1,\"seq\":1,\"state\":\"hosting\",\"players\":5,\"max\":3}"u8)!.Players == 3, "players never above max");
+        // The join code: strict BBP3 with a public address, or a tunnel address on the VPN route.
+        Check(FriendStatus.AcceptJoinCode(DemoFriendsTransport.DemoCode(1, false), PartyRoute.Direct) != null, "a public party code is accepted");
+        Check(FriendStatus.AcceptJoinCode(DemoFriendsTransport.DemoCode(1, false), PartyRoute.Vpn) == null, "a public code on the VPN route is refused");
+        var tunnel = NetworkRoute.HostAddress(NetworkRoute.Text((10u << 24) | (8u << 16) | 12u), 9307);
+        Check(FriendStatus.AcceptJoinCode(tunnel, PartyRoute.Vpn) == tunnel, "a tunnel address on the VPN route");
+        Check(FriendStatus.AcceptJoinCode(tunnel, PartyRoute.Direct) == null, "a tunnel address is not an Internet code");
+        var lan = NetworkRoute.HostAddress(NetworkRoute.Text((192u << 24) | (168u << 16) | 5u), 9307);
+        Check(FriendStatus.AcceptJoinCode(lan, PartyRoute.Vpn) == null && FriendStatus.AcceptJoinCode("x:1", PartyRoute.Vpn) == null, "other addresses are refused");
+    }
+
+    private static void Freshness()
+    {
+        var f = new StatusFreshness();
+        Check(f.Accept("a", 5, 100), "first status");
+        Check(!f.Accept("a", 5, 100), "the same (seq, t) again is not newer");
+        Check(!f.Accept("a", 4, 999), "a lower seq is old whatever its t");
+        Check(f.Accept("a", 5, 101), "same seq, later t");
+        Check(f.Accept("a", 6, 1), "a higher seq wins over an earlier t");
+        Check(f.Accept("b", 1, 1), "senders are separate");
+        f.Forget("a");
+        Check(f.Accept("a", 1, 1), "a new friendship starts over");
+        var seq = new StatusSequencer();
+        var one = seq.Next(1000);
+        var two = seq.Next(1000);
+        var three = seq.Next(500);
+        Check(one == 1000 && two == 1001 && three == 1002 && seq.Next(5000) == 5000, "own seq grows with the clock, never back");
+    }
+
+    private static void Lines()
+    {
+        Check(FriendRows.Line(Hosting()) == "Old Town - 2/4 - NG+1", "hosting line");
+        Check(FriendRows.Line(Hosting(ng: 0)) == "Old Town - 2/4", "no NG on the first journey");
+        Check(FriendRows.Line(Hosting(area: "", ng: -1)) == "Hosting - 2/4", "no area: Hosting");
+        Check(FriendRows.Line(new FriendStatus { State = FriendState.InParty, Host = "Ashwyn" }) == "with Ashwyn", "in a party");
+        Check(FriendRows.Line(new FriendStatus { State = FriendState.InParty }) == "In a party", "in a party, host unknown");
+        Check(FriendRows.Line(new FriendStatus { State = FriendState.Launcher }) == "In the launcher", "launcher");
+        Check(FriendRows.Line(new FriendStatus { State = FriendState.Alone }) == "Playing alone", "alone");
+        Check(FriendRows.Line(null) == "Offline", "offline");
+        var world = WorldCode.Encode(7, WorldCode.Defaults())!;
+        Check(FriendRows.Markers(Hosting() with { Mods = "nocturne@1.2" }).SequenceEqual(new[] { "Nocturne" }), "Nocturne marker");
+        Check(FriendRows.Markers(Hosting() with { World = world }).SequenceEqual(new[] { "Randomizer" }), "Randomizer marker");
+        Check(FriendRows.Markers(Hosting() with { Route = PartyRoute.Vpn }).SequenceEqual(new[] { "VPN" }), "VPN marker (Open 6)");
+        Check(FriendRows.Markers(Hosting() with { Route = PartyRoute.Vpn, Mods = "nocturne@1.2" }).SequenceEqual(new[] { "Nocturne", "VPN" }), "mode then VPN");
+        Check(FriendRows.Markers(new FriendStatus { State = FriendState.Alone }).Count == 0, "no marker when not hosting");
+        Check(FriendRows.Tail("NWF-0123-4567-89AB-CDEF") == "CDEF", "code tail");
+    }
+
+    private static void Groups()
+    {
+        var friends = new List<Friend>
+        {
+            F("Ashwyn", Hosting()), F("Corvane", Hosting() with { Route = PartyRoute.Vpn }),
+            F("Brannoch", new FriendStatus { State = FriendState.InParty, Host = "Ashwyn" }),
+            F("Sefa", new FriendStatus { State = FriendState.Launcher }), F("Odric", new FriendStatus { State = FriendState.Alone }),
+            F("Wrenna", null), F("Garrick", null), F("Linnet", null),
+        };
+        var groups = FriendRows.Groups(friends, Prefix, selfHosting: false);
+        Check(groups.Select(g => g.Title).SequenceEqual(new[] { "Hosting - 2", "In a party - 1", "Online - 2", "Offline - 3/8" }),
+            "group titles and counts: " + string.Join(" | ", groups.Select(g => g.Title)));
+        Check(groups[0].Rows.Select(r => r.Name).SequenceEqual(new[] { "Ashwyn", "Corvane" }), "rows by name");
+        Check(groups[3].Rows.Select(r => r.Name).SequenceEqual(new[] { "Garrick", "Linnet", "Wrenna" }), "offline by name");
+        var found = FriendRows.Groups(friends, Prefix, false, "ash");
+        Check(found.Count == 2 && found[0].Title == "Hosting - 1" && found[1].Title == "Offline - 0/1", "search filters and recounts");
+        var tail = friends[5].Tail;
+        Check(FriendRows.Groups(friends, Prefix, false, tail.ToLowerInvariant()).SelectMany(g => g.Rows).Any(r => r.Name == "Wrenna"), "search by code tail");
+        Check(FriendRows.Groups(Array.Empty<Friend>(), Prefix, false).Count == 0, "no friends, no groups");
+        Check(FriendRows.Groups(new[] { F("Sefa", new FriendStatus { State = FriendState.Launcher }) }, Prefix, false)
+            .Select(g => g.Title).SequenceEqual(new[] { "Online - 1", "Offline - 0/1" }), "Offline stays with a count of 0");
+        // Invite: only while I host, to an online friend not in a party.
+        var hostingRows = FriendRows.Groups(friends, Prefix, selfHosting: true).SelectMany(g => g.Rows).ToDictionary(r => r.Name);
+        Check(hostingRows["Sefa"].CanInvite && hostingRows["Odric"].CanInvite && hostingRows["Ashwyn"].CanInvite, "invite online friends");
+        Check(!hostingRows["Wrenna"].CanInvite && !hostingRows["Brannoch"].CanInvite, "no invite to offline or in-party friends");
+        Check(!FriendRows.Groups(friends, Prefix, false).SelectMany(g => g.Rows).Any(r => r.CanInvite), "no invite when not hosting");
+    }
+
+    private static void Gate()
+    {
+        var ok = JoinGate.Decide(Hosting(), Prefix);
+        Check(ok.Kind == FriendJoin.Join && ok.Label == "Join" && ok.Code == DemoFriendsTransport.DemoCode(1, false), "a plain join");
+        var tunnel = NetworkRoute.HostAddress(NetworkRoute.Text((10u << 24) | (8u << 16) | 12u), 9307);
+        var vpn = JoinGate.Decide(Hosting() with { Route = PartyRoute.Vpn, Code = tunnel }, Prefix);
+        Check(vpn.Kind == FriendJoin.Join && vpn.Vpn && vpn.Label == "Connect and play", "VPN route: Connect and play");
+        Check(JoinGate.Decide(Hosting() with { Code = "" }, Prefix).Kind == FriendJoin.Closed, "not open to friends: no Join");
+        Check(JoinGate.Decide(new FriendStatus { State = FriendState.Launcher }, Prefix).Kind == FriendJoin.None, "not hosting: no Join");
+        Check(JoinGate.Decide(null, Prefix).Kind == FriendJoin.None, "offline: no Join");
+        // Guaranteed failures block.
+        var other = JoinGate.Decide(Hosting() with { Build = "nightwatch-coop-0.0.1-x" }, Prefix);
+        Check(other.Kind == FriendJoin.Blocked && other.Label == "Different version" && !other.CanJoin, "another version blocks");
+        Check(JoinGate.Decide(Hosting() with { Build = Prefix + "beta.1-x" }, Prefix).Kind == FriendJoin.Blocked, "a beta of the version blocks a stable");
+        Check(JoinGate.Decide(Hosting(players: 4, max: 4), Prefix) is { Kind: FriendJoin.Blocked, Label: "Full" }, "a full party blocks");
+        Check(JoinGate.Decide(Hosting() with { Code = "BBP3-NOPE" }, Prefix) is { Kind: FriendJoin.Blocked, Code: null }, "a code that does not decode blocks");
+        // Doubt offers Join anyway.
+        var unknown = JoinGate.Decide(Hosting() with { Build = "" }, Prefix);
+        Check(unknown.Kind == FriendJoin.JoinAnyway && unknown.Label == "Join anyway" && unknown.Why != null && unknown.CanJoin, "unknown version: Join anyway");
+        var mods = JoinGate.Decide(Hosting() with { Mods = "mods:12345678" }, Prefix, s => s.Mods.Length > 0 ? "Other mods" : null);
+        Check(mods.Kind == FriendJoin.JoinAnyway && mods.Why == "Other mods", "mods that may differ: Join anyway");
+        var vpnDoubt = JoinGate.Decide(Hosting() with { Route = PartyRoute.Vpn, Code = tunnel, Build = "" }, Prefix);
+        Check(vpnDoubt.Kind == FriendJoin.JoinAnyway && vpnDoubt.Vpn, "a doubtful VPN party still connects first");
+    }
+
+    // ---------------------------------------------------------------- invites
+
+    private static Invite Inv(long t, string id = "AAAAAAAAAAAAAAAAAAAAAA") => new(id, t, Hosting() with { T = t, Seq = 0 });
+
+    private static void InviteBookRules()
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var ms = now.ToUnixTimeMilliseconds();
+        var book = new InviteBook();
+        var a = book.Receive("a", "Ashwyn", Inv(ms), now, InviteRoute.Popup, out var replaced);
+        Check(a != null && replaced == null && a.Expires == now.AddMinutes(5) && book.Current == a, "an invite waits 5 minutes");
+        Check(book.Receive("a", "Ashwyn", Inv(ms), now, InviteRoute.Popup, out _) == null, "the same id is taken once");
+        Check(book.Expire(now.AddMinutes(4.9)) == null && book.Current == a, "not expired yet");
+        Check(book.Expire(now.AddMinutes(5)) == a && book.Current == null, "expired after 5 minutes");
+        // Newer replaces older.
+        var b = book.Receive("b", "Corvane", Inv(ms, "AQAAAAAAAAAAAAAAAAAAAA"), now, InviteRoute.Popup, out _)!;
+        var c = book.Receive("c", "Mireth", Inv(ms, "AgAAAAAAAAAAAAAAAAAAAA"), now, InviteRoute.Popup, out replaced)!;
+        Check(replaced == b && book.Current == c, "a newer invite replaces the older");
+        // Host stopped hosting.
+        Check(book.HostStopped("b") == null && book.HostStopped("c") == c && book.Current == null, "the invite goes when its host stops");
+        // Ignore = mute 1 minute.
+        var d = book.Receive("d", "Odric", Inv(ms, "AwAAAAAAAAAAAAAAAAAAAA"), now, InviteRoute.Popup, out _)!;
+        book.Ignore(d, now);
+        Check(book.Current == null && book.IsMuted("d", now.AddSeconds(59)) && !book.IsMuted("d", now.AddSeconds(60)), "Ignore mutes for exactly a minute");
+        Check(book.Receive("d", "Odric", Inv(ms + 1000, "BAAAAAAAAAAAAAAAAAAAAA"), now.AddSeconds(30), InviteRoute.Popup, out _) == null, "muted inviter dropped");
+        Check(book.Receive("d", "Odric", Inv(ms + 61000, "BQAAAAAAAAAAAAAAAAAAAA"), now.AddSeconds(61), InviteRoute.Popup, out _) != null, "after the minute it comes through");
+        Check(book.IsMuted("e", now) == false, "others are not muted");
+        // Block = permanent.
+        book.Block("d");
+        Check(book.Current == null && book.IsBlocked("d"), "block drops the current invite");
+        Check(book.Receive("d", "Odric", Inv(ms + 3_600_000, "BgAAAAAAAAAAAAAAAAAAAA"), now.AddHours(1), InviteRoute.Popup, out _) == null, "blocked for good");
+        book.Unblock("d");
+        Check(!book.IsBlocked("d"), "unblock");
+        // Age rules of kind 8.
+        Check(book.Receive("f", "Sefa", Inv(ms - 301_000, "BwAAAAAAAAAAAAAAAAAAAA"), now, InviteRoute.Popup, out _) == null, "older than 300 s is dropped");
+        Check(book.Receive("f", "Sefa", Inv(ms + 121_000, "CAAAAAAAAAAAAAAAAAAAAA"), now, InviteRoute.Popup, out _) == null, "more than 120 s ahead is dropped");
+        var late = book.Receive("f", "Sefa", Inv(ms - 60_000, "CQAAAAAAAAAAAAAAAAAAAA"), now, InviteRoute.Popup, out _)!;
+        Check(late.Expires == now.AddMinutes(4), "the 5 minutes count from the invite's time");
+        // Names in invites are cleaned.
+        var bidi = book.Receive("g", "Ev‮il‬", Inv(ms, "CgAAAAAAAAAAAAAAAAAAAA"), now, InviteRoute.Popup, out _)!;
+        Check(bidi.FromName == "Evil", "an inviter's name is cleaned");
+        Check(bidi.AskId.Length == 32 && PartyCommandWriter.ValidAskId(bidi.AskId), "the ask id is 32 hex");
+        // An invite plaintext round-trips and needs a code.
+        var inv = Invite.Create(Hosting(), ms);
+        Check(Invite.Parse(inv.ToJson()) is { } parsed && parsed.Id == inv.Id && parsed.T == ms && parsed.Party.Code == inv.Party.Code, "invite JSON round trip");
+        Check(Invite.Parse((Hosting() with { Code = "" }).ToJson()) == null, "an invite without a code is refused");
+        Check(Invite.Parse(new FriendStatus { State = FriendState.Launcher, T = 1 }.ToJson()) == null, "an invite is a hosting status");
+    }
+
+    private static void Routing()
+    {
+        Check(InviteRouting.Route(true, LauncherView.Visible) == InviteRoute.InGame, "game running, launcher visible: in game only");
+        Check(InviteRouting.Route(true, LauncherView.Minimized) == InviteRoute.InGame, "game running, minimized: in game");
+        Check(InviteRouting.Route(true, LauncherView.Hidden) == InviteRoute.InGame, "game running, hidden: in game");
+        Check(InviteRouting.Route(false, LauncherView.Visible) == InviteRoute.Popup, "launcher visible: pop-up");
+        Check(InviteRouting.Route(false, LauncherView.Minimized) == InviteRoute.Notification, "minimized: Windows notification");
+        Check(InviteRouting.Route(false, LauncherView.Hidden) == InviteRoute.Notification, "hidden: Windows notification");
+    }
+
+    private static void Caps()
+    {
+        Check(FriendLimits.CanAdd(199) && !FriendLimits.CanAdd(200), "200 friends at most");
+        var now = DateTimeOffset.UtcNow;
+        Check(FriendLimits.RequestCap(Enumerable.Repeat(now.AddMinutes(-5), 9), now) == null, "9 requests this hour: one more fits");
+        Check(FriendLimits.RequestCap(Enumerable.Repeat(now.AddMinutes(-5), 10), now) == "request_limit", "10 an hour");
+        Check(FriendLimits.RequestCap(Enumerable.Repeat(now.AddHours(-2), 49), now) == null, "49 today: one more fits");
+        Check(FriendLimits.RequestCap(Enumerable.Repeat(now.AddHours(-2), 50), now) == "request_limit", "50 a day");
+        Check(FriendLimits.RequestCap(Enumerable.Repeat(now.AddHours(-25), 50), now) == null, "yesterday's do not count");
+    }
+
+    // ---------------------------------------------------------------- the service
+
+    private sealed class Recording : IFriendsTransport
+    {
+        public readonly List<FriendStatus> Published = new();
+        public int Hidden;
+        public FriendListSnapshot List = new(Array.Empty<FriendIdentity>(), Array.Empty<FriendIdentity>(), Array.Empty<FriendIdentity>(), Array.Empty<string>());
+        public readonly List<string> Calls = new();
+        public string OwnCode => "NWF-0000-0000-0000-0000";
+        public string OwnKeyId => new('0', 32);
+        public bool Connected { get; set; } = true;
+        public event Action<string, FriendStatus>? StatusReceived;
+        public event Action<string>? FriendOffline;
+        public event Action<string, Invite>? InviteReceived;
+        public event Action? FriendsChanged;
+        public event Action<bool>? ConnectionChanged;
+        public event Action<int>? SocketsChanged;
+        public void Status(string from, FriendStatus s) => StatusReceived?.Invoke(from, s);
+        public void Offline(string from) => FriendOffline?.Invoke(from);
+        public void Invite(string from, Invite i) => InviteReceived?.Invoke(from, i);
+        public void Touch() { FriendsChanged?.Invoke(); ConnectionChanged?.Invoke(true); SocketsChanged?.Invoke(2); }
+        public void Start() { }
+        public void Stop() { }
+        public void Dispose() { }
+        public Task RegisterAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task<FriendIdentity> LookupAsync(string friendCode, CancellationToken ct = default)
+        {
+            Calls.Add("lookup");
+            var (id, code) = DemoFriendsTransport.Fake(friendCode);
+            return Task.FromResult(new FriendIdentity(id, code, ""));
+        }
+        public Task<FriendListSnapshot> ListAsync(CancellationToken ct = default) => Task.FromResult(List);
+        public Task<bool> RequestAsync(FriendIdentity to, string myName, CancellationToken ct = default) { Calls.Add("request"); return Task.FromResult(false); }
+        public Task AcceptAsync(FriendIdentity from, string myName, CancellationToken ct = default) { Calls.Add("accept"); return Task.CompletedTask; }
+        public Task DeclineAsync(string keyId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RemoveAsync(string keyId, CancellationToken ct = default) { Calls.Add("remove"); return Task.CompletedTask; }
+        public Task BlockAsync(string keyId, CancellationToken ct = default) { Calls.Add("block"); return Task.CompletedTask; }
+        public Task UnblockAsync(string keyId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task PublishStatusAsync(FriendStatus status, CancellationToken ct = default) { Published.Add(status); return Task.CompletedTask; }
+        public Task PublishHiddenAsync(CancellationToken ct = default) { Hidden++; return Task.CompletedTask; }
+        public Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default) { Calls.Add("invite"); return Task.CompletedTask; }
+    }
+
+    private static OwnState Own(bool running = false, string role = "", bool open = true) =>
+        new(running, role, "Old Town", 2, 4, 1, Prefix + "x", "", "", PartyRoute.Direct, DemoFriendsTransport.DemoCode(1, true), "pw", open, "Ashwyn", "Me");
+
+    private static async Task Service()
+    {
+        var clock = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var t = new Recording();
+        var s = new FriendsService(t, () => clock);
+        var ash = DemoFriendsTransport.Fake("Ashwyn");
+        var sefa = DemoFriendsTransport.Fake("Sefa");
+        t.List = new FriendListSnapshot(new[] { new FriendIdentity(ash.KeyId, ash.Code, "Ash‮wyn"), new FriendIdentity(sefa.KeyId, sefa.Code, "Sefa") },
+            new[] { new FriendIdentity(DemoFriendsTransport.Fake("Quillan").KeyId, DemoFriendsTransport.Fake("Quillan").Code, "Quillan") },
+            Array.Empty<FriendIdentity>(), Array.Empty<string>());
+        await s.RefreshAsync();
+        Check(s.Friends.Count == 2 && s.Incoming.Count == 1 && s.Find(ash.KeyId)!.Name == "Ashwyn", "list applied, note names cleaned");
+        // My status: published on change only.
+        var before = t.Published.Count;
+        await s.UpdateOwnAsync(Own());
+        await s.UpdateOwnAsync(Own());
+        clock = clock.AddSeconds(5);
+        await s.UpdateOwnAsync(Own());
+        Check(t.Published.Count == before + 1 && t.Published[^1].State == FriendState.Launcher, "same content is not sent again");
+        await s.UpdateOwnAsync(Own(running: true, role: "host"));
+        var hosting = t.Published[^1];
+        Check(hosting.State == FriendState.Hosting && hosting.Code.Length > 0 && hosting.Password == "pw" && hosting.Seq > t.Published[^2].Seq, "hosting, open: code and password");
+        await s.UpdateOwnAsync(Own(running: true, role: "host", open: false));
+        Check(t.Published[^1] is { Code: "", Password: "", State: FriendState.Hosting }, "Friends can see and join my party off: no code");
+        await s.UpdateOwnAsync(Own(running: true, role: "guest"));
+        Check(t.Published[^1] is { State: FriendState.InParty, Host: "Ashwyn" }, "in a party");
+        await s.UpdateOwnAsync(Own(running: true));
+        Check(t.Published[^1].State == FriendState.Alone, "playing alone");
+        // Appear offline.
+        await s.SetHiddenAsync(true);
+        var count = t.Published.Count;
+        await s.UpdateOwnAsync(Own());
+        Check(t.Hidden == 1 && t.Published.Count == count, "hidden: no status goes out");
+        await s.SetHiddenAsync(false);
+        Check(t.Published.Count == count + 1, "back online: the status goes out at once");
+        // Statuses with the freshness rule.
+        t.Status(ash.KeyId, Hosting() with { Seq = 10, T = 10 });
+        t.Status(ash.KeyId, Hosting(area: "Older") with { Seq = 9, T = 99 });
+        Check(s.Find(ash.KeyId)!.Status!.Area == "Old Town", "an older status is ignored");
+        t.Status("ffffffffffffffffffffffffffffffff", Hosting());
+        Check(s.Find("ffffffffffffffffffffffffffffffff") == null, "a status from a stranger is ignored");
+        // Invites: arrive, are dropped when the host stops, and hidden players get none.
+        PendingInvite? shown = null, gone = null;
+        s.InviteArrived += p => shown = p;
+        s.InviteGone += p => gone = p;
+        s.RouteNow = () => InviteRoute.Notification;
+        t.Invite(ash.KeyId, Invite.Create(Hosting(), clock.ToUnixTimeMilliseconds()));
+        Check(shown is { Route: InviteRoute.Notification, FromName: "Ashwyn" }, "an invite arrives on its route");
+        t.Status(ash.KeyId, new FriendStatus { State = FriendState.Launcher, Seq = 11, T = 11 });
+        Check(gone == shown && s.Invites.Current == null, "the invite goes when the host stops hosting");
+        shown = null;
+        t.Invite(sefa.KeyId, Invite.Create(Hosting(), clock.ToUnixTimeMilliseconds()));
+        clock = clock.AddMinutes(5);
+        s.Tick();
+        Check(shown != null && gone == shown, "an invite expires on the tick after 5 minutes");
+        await s.SetHiddenAsync(true);
+        shown = null;
+        t.Invite(sefa.KeyId, Invite.Create(Hosting(), clock.ToUnixTimeMilliseconds()));
+        Check(shown == null, "appear offline: no invites");
+        await s.SetHiddenAsync(false);
+        // Sending an invite.
+        Check(await s.InviteAsync(sefa.KeyId, new FriendStatus { State = FriendState.Launcher }) != null, "invite only while hosting");
+        t.Status(sefa.KeyId, new FriendStatus { State = FriendState.Launcher, Seq = 1, T = 1 });
+        Check(await s.InviteAsync(sefa.KeyId, Hosting()) == null && t.Calls.Contains("invite"), "invite an online friend");
+        // Remove / block renew the party secret.
+        var renewals = 0;
+        s.SecretRenewalNeeded += () => renewals++;
+        t.List = t.List with { Friends = t.List.Friends.Where(f => f.KeyId != sefa.KeyId).ToList() };
+        await s.RemoveAsync(sefa.KeyId);
+        Check(renewals == 1 && s.Find(sefa.KeyId) == null, "remove: gone, secret renewed");
+        t.List = t.List with { Friends = Array.Empty<FriendIdentity>(), Blocked = new[] { ash.KeyId } };
+        await s.BlockAsync(ash.KeyId);
+        Check(renewals == 2 && s.Invites.IsBlocked(ash.KeyId), "block: secret renewed, invites stop");
+        // Add friend: strict code first, self, cap.
+        Check((await s.AddAsync("hello", "Me")).Error != null && !t.Calls.Contains("lookup"), "a bad code is refused before any call");
+        Check((await s.AddAsync(t.OwnCode, "Me")).Error == "That is your own friend code.", "own code");
+        var full = new List<FriendIdentity>();
+        for (var i = 0; i < FriendLimits.MaxFriends; i++)
+        {
+            var (id, code) = DemoFriendsTransport.Fake("cap" + i);
+            full.Add(new FriendIdentity(id, code, "F" + i));
+        }
+        t.List = t.List with { Friends = full };
+        await s.RefreshAsync();
+        Check(s.Friends.Count == FriendLimits.MaxFriends, "200 friends kept");
+        Check((await s.AddAsync(DemoFriendsTransport.Fake("new").Code, "Me")).Error!.Contains("200"), "the 201st friend is refused");
+        Check((await s.AcceptAsync(t.List.Incoming[0], "Me"))!.Contains("200"), "accepting at the cap is refused");
+        t.List = t.List with { Friends = full.Concat(new[] { new FriendIdentity(DemoFriendsTransport.Fake("over").KeyId, DemoFriendsTransport.Fake("over").Code, "Over") }).ToList() };
+        await s.RefreshAsync();
+        Check(s.Friends.Count == FriendLimits.MaxFriends, "a list above the cap is cut at 200");
+        t.List = t.List with { Friends = Array.Empty<FriendIdentity>() };
+        await s.RefreshAsync();
+        var fresh = DemoFriendsTransport.Fake("fresh").Code;
+        Check((await s.AddAsync(fresh, "Me")).Error == null && t.Calls.Contains("request"), "add friend sends a request");
+        t.Touch();
+        Check(s.OtherWindows == 1, "also open elsewhere");
+    }
+
+    // ---------------------------------------------------------------- crypto
+
+    private static void Crypto()
+    {
+        var a = OnlineIdentity.New();
+        var b = OnlineIdentity.New();
+        var bAtA = FriendCrypto.Check(a, B64u.Encode(b.KeyId), B64u.Encode(b.SignPub), B64u.Encode(b.DhPub), B64u.Encode(b.DhSig), b.FriendCode)!;
+        var aAtB = FriendCrypto.Check(b, B64u.Encode(a.KeyId), B64u.Encode(a.SignPub), B64u.Encode(a.DhPub), B64u.Encode(a.DhSig))!;
+        Check(bAtA.ChannelKey.AsSpan().SequenceEqual(aAtB.ChannelKey), "both sides get one channel key");
+        Check(bAtA.KeyIdHex == FriendCrypto.Hex(b.KeyId) && bAtA.Code == b.FriendCode, "key id and code");
+        Check(FriendCrypto.Check(a, B64u.Encode(b.KeyId), B64u.Encode(b.SignPub), B64u.Encode(b.DhPub), B64u.Encode(b.DhSig), a.FriendCode) == null, "another code is refused");
+        Check(FriendCrypto.Check(a, B64u.Encode(a.KeyId), B64u.Encode(b.SignPub), B64u.Encode(b.DhPub), B64u.Encode(b.DhSig)) == null, "a key id that is not the key's is refused");
+        Check(FriendCrypto.Check(a, B64u.Encode(b.KeyId), B64u.Encode(b.SignPub), B64u.Encode(a.DhPub), B64u.Encode(b.DhSig)) == null, "a dh key not signed by it is refused");
+        // Notes.
+        var note = FriendCrypto.SealNote(a, bAtA, "Ash‮wyn", 1);
+        Check(FriendCrypto.OpenNote(b, aAtB, note) == "Ashwyn", "a note opens and its name is cleaned");
+        Check(FriendCrypto.OpenNote(a, bAtA, note) == null, "a note does not open the other way round");
+        // Status with wraps.
+        var status = Hosting() with { Name = "A", T = 5, Seq = 5 };
+        var frame = FriendCrypto.SealStatus(a, status, new[] { bAtA });
+        var wrap = frame.Wraps[B64u.Encode(b.KeyId)];
+        Check(FriendCrypto.OpenStatus(b, aAtB, wrap, frame.Body) == status, "a status opens for the friend");
+        var packs = FriendCrypto.PackWraps(frame);
+        Check(packs.Count == 1 && B64u.Decode(packs[0])!.Length == 76, "one packed wrap entry of 76 bytes");
+        var many = Enumerable.Range(0, 150).Select(_ => bAtA with { KeyId = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16) }).ToList();
+        var big = FriendCrypto.PackWraps(FriendCrypto.SealStatus(a, status, many));
+        Check(big.Count == 2 && B64u.Decode(big[0])!.Length == 100 * 76 && B64u.Decode(big[1])!.Length == 50 * 76, "status + status_more above 100 friends");
+        // Invites.
+        var invite = Invite.Create(status, 7);
+        var blob = FriendCrypto.SealInvite(a, bAtA, invite);
+        Check(FriendCrypto.OpenInvite(b, aAtB, blob) is { } opened && opened.Id == invite.Id && opened.Party.Code == status.Code, "an invite opens for the friend");
+        Check(FriendCrypto.OpenInvite(a, bAtA, blob) == null, "an invite does not open for its sender");
+    }
+
+    // ---------------------------------------------------------------- game files
+
+    private static void GameFiles()
+    {
+        var friends = new List<Friend>
+        {
+            F("Wrenna", null), F("Sefa", new FriendStatus { State = FriendState.Launcher }),
+            F("Ashwyn", Hosting()), F("Brannoch", new FriendStatus { State = FriendState.InParty, Host = "Ashwyn" }),
+            F("Zoë", new FriendStatus { State = FriendState.Alone }),
+        };
+        var rows = GameBridge.Rows(friends, selfHosting: true);
+        Check(rows.Select(r => r.Name).SequenceEqual(new[] { "Ashwyn", "Brannoch", "Sefa", "Zoë", "Wrenna" }), "online friends first");
+        var bytes = GameBridge.SerializeFriends(rows);
+        var id = (string name) => DemoFriendsTransport.Fake(name).KeyId;
+        var expected = "{\"v\":1,\"friends\":[" +
+            "{\"id\":\"" + id("Ashwyn") + "\",\"name\":\"Ashwyn\",\"state\":\"hosting\",\"line\":\"Old Town - 2/4 - NG\\u002B1\",\"can_invite\":true}," +
+            "{\"id\":\"" + id("Brannoch") + "\",\"name\":\"Brannoch\",\"state\":\"in_party\",\"line\":\"with Ashwyn\",\"can_invite\":false}," +
+            "{\"id\":\"" + id("Sefa") + "\",\"name\":\"Sefa\",\"state\":\"online\",\"line\":\"In the launcher\",\"can_invite\":true}," +
+            "{\"id\":\"" + id("Zoë") + "\",\"name\":\"Zo\\u00EB\",\"state\":\"online\",\"line\":\"Playing alone\",\"can_invite\":true}," +
+            "{\"id\":\"" + id("Wrenna") + "\",\"name\":\"Wrenna\",\"state\":\"offline\",\"line\":\"Offline\",\"can_invite\":false}]}";
+        Check(Encoding.UTF8.GetString(bytes) == expected, "party_friends.json byte for byte:\n" + Encoding.UTF8.GetString(bytes));
+        Check(GameBridge.Rows(Enumerable.Range(0, 80).Select(i => F("p" + i, new FriendStatus { State = FriendState.Launcher })), false).Count == 50, "at most 50 rows");
+        Check(GameBridge.Rows(friends, selfHosting: false).All(r => !r.CanInvite), "no invite when not hosting");
+
+        var dir = Path.Combine(Path.GetTempPath(), "nw-friends-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var bridge = new GameBridge(dir);
+            Check(bridge.WriteFriends(rows) && File.ReadAllBytes(Path.Combine(dir, GameBridge.FriendsFile)).AsSpan().SequenceEqual(bytes), "written as serialized");
+            File.SetLastWriteTimeUtc(Path.Combine(dir, GameBridge.FriendsFile), new DateTime(2000, 1, 1));
+            Check(!bridge.WriteFriends(rows) && File.GetLastWriteTimeUtc(Path.Combine(dir, GameBridge.FriendsFile)).Year == 2000, "not written again when unchanged");
+            Check(bridge.WriteFriends(rows.Take(2)), "written when changed");
+            Check(!File.Exists(Path.Combine(dir, GameBridge.FriendsFile + ".tmp")), "no temp file left");
+            bridge.GameStopped();
+            Check(!File.Exists(Path.Combine(dir, GameBridge.FriendsFile)), "removed when the game stops");
+
+            // party_requests.json as the game writes it (online_ask_rules.h Requests::Json).
+            var to = id("Sefa");
+            var requests = "{\"v\":1,\"seq\":3,\"items\":[{\"id\":\"0123456789abcdef\",\"type\":\"invite\",\"to\":\"" + to + "\"}," +
+                           "{\"id\":\"00000000000000000000000000000001\",\"type\":\"answer\",\"kind\":\"invite\",\"answer\":\"yes\"}," +
+                           "{\"id\":\"BADID\",\"type\":\"invite\",\"to\":\"" + to + "\"}," +
+                           "{\"id\":\"0123456789abcde0\",\"type\":\"invite\",\"to\":\"nothex\"}," +
+                           "{\"id\":\"0123456789abcde1\",\"type\":\"answer\",\"kind\":\"invite\",\"answer\":\"maybe\"}," +
+                           "{\"id\":\"0123456789abcde2\",\"type\":\"answer\",\"kind\":\"dance\",\"answer\":\"no\"}," +
+                           "{\"id\":\"0123456789abcde3\",\"type\":\"shout\"}]}";
+            var parsed = GameBridge.ParseRequests(Encoding.UTF8.GetBytes(requests));
+            Check(parsed.Count == 2 && parsed[0] == new GameRequest("0123456789abcdef", "invite", "", "", to) &&
+                  parsed[1] == new GameRequest("00000000000000000000000000000001", "answer", "invite", "yes", ""), "party_requests.json: valid entries only");
+            var file = Path.Combine(dir, GameBridge.RequestsFile);
+            File.WriteAllText(file, requests);
+            Check(bridge.ReadNewRequests().Count == 2 && bridge.ReadNewRequests().Count == 0, "each request once");
+            File.WriteAllText(file, requests.Replace("]}", ",{\"id\":\"0123456789abcde4\",\"type\":\"answer\",\"kind\":\"come_along\",\"answer\":\"closed\"}]}"));
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+            var more = bridge.ReadNewRequests();
+            Check(more.Count == 1 && more[0].Kind == "come_along" && more[0].Answer == "closed", "a new entry after the file changed");
+            var fresh = new GameBridge(dir);
+            fresh.SkipExisting();
+            Check(fresh.ReadNewRequests().Count == 0, "a new game's bridge skips the old entries");
+            Check(GameBridge.ParseRequests("[]"u8).Count == 0 && GameBridge.ParseRequests("{"u8).Count == 0, "malformed request files");
+
+            // Questions go one at a time through the command slot.
+            bridge.Ask("00000000000000000000000000000002", "invite", "Ashwyn");
+            bridge.CancelAsk("00000000000000000000000000000002");
+            Check(bridge.Pump() && bridge.Queued == 1 && !bridge.Pump(), "the second command waits while the game has not taken the first");
+            var command = Path.Combine(dir, PartyCommandWriter.FileName);
+            Check(File.ReadAllText(command) == "{\"action\":\"ask\",\"id\":\"00000000000000000000000000000002\",\"kind\":\"invite\",\"who\":\"Ashwyn\",\"target\":\"\",\"count\":0,\"install\":false}",
+                "the ask command");
+            File.Delete(command);
+            Check(bridge.Pump() && File.ReadAllText(command) == "{\"action\":\"cancel_ask\",\"id\":\"00000000000000000000000000000002\"}", "then the cancel");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void Commands()
+    {
+        var ask = Encoding.UTF8.GetString(PartyCommandWriter.SerializeAsk("0123456789abcdef", "invite_host", "Ash‮wyn", "", 2, true));
+        Check(ask == "{\"action\":\"ask\",\"id\":\"0123456789abcdef\",\"kind\":\"invite_host\",\"who\":\"Ashwyn\",\"target\":\"\",\"count\":2,\"install\":true}", "ask bytes: " + ask);
+        var along = Encoding.UTF8.GetString(PartyCommandWriter.SerializeAsk("0123456789abcdef", "come_along", "Sefa", "Ashwyn"));
+        Check(along.Contains("\"who\":\"Sefa\",\"target\":\"Ashwyn\""), "come along names both");
+        foreach (var bad in new Action[]
+        {
+            () => PartyCommandWriter.SerializeAsk("0123456", "invite", "x"),
+            () => PartyCommandWriter.SerializeAsk("0123456789ABCDEF", "invite", "x"),
+            () => PartyCommandWriter.SerializeAsk("0123456789abcdef", "dance", "x"),
+            () => PartyCommandWriter.SerializeAsk("0123456789abcdef", "invite", "x", count: 9),
+            () => PartyCommandWriter.SerializeCancelAsk("not-hex!"),
+        })
+        {
+            var threw = false;
+            try { bad(); } catch (ArgumentException) { threw = true; }
+            Check(threw, "a bad ask is refused");
+        }
+        Check(Encoding.UTF8.GetString(PartyCommandWriter.Serialize(PartyAction.NewCode, "")) == "{\"action\":\"new_code\",\"name\":\"\"}", "new_code command");
+    }
+
+    private static void RowNames()
+    {
+        var evil = F("x", new FriendStatus { State = FriendState.Launcher, Name = "‮nimdA‬​   Real\nName" });
+        Check(evil.Name == "nimdA Real Name", "a status name is cleaned in rows: " + evil.Name);
+        var long_ = F("x", new FriendStatus { State = FriendState.Launcher, Name = new string('W', 40) });
+        Check(long_.Name.Length == 24, "names are cut at 24");
+        var empty = new Friend { KeyId = new string('a', 32), Code = "NWF-0000-0000-0000-0000", NoteName = "​​" };
+        Check(empty.Name == "Player", "an empty name reads Player");
+        var noted = new Friend { KeyId = new string('a', 32), Code = "NWF-0000-0000-0000-0000", NoteName = "Noted", Status = new FriendStatus { State = FriendState.Alone } };
+        Check(noted.Name == "Noted", "the note's name when the status has none");
+        var row = FriendRows.Groups(new[] { evil }, Prefix, false).SelectMany(g => g.Rows).Single();
+        Check(row.Name == "nimdA Real Name" && row.Tail.Length == 4, "a row carries the clean name and the tail");
+        Check(FriendStatus.Parse(Encoding.UTF8.GetBytes("{\"t\":1,\"seq\":1,\"state\":\"hosting\",\"area\":\"Old‮Town\"}"))!.Area == "OldTown", "area cleaned");
+    }
+
+    private static void Demo()
+    {
+        var demo = new DemoFriendsTransport(Prefix, TimeSpan.FromMilliseconds(1));
+        var list = demo.ListAsync().Result;
+        Check(list.Friends.Count >= 12 && list.Incoming.Count == 1 && list.Outgoing.Count == 1, "demo has friends and requests");
+        var friends = list.Friends.Select(f => new Friend { KeyId = f.KeyId, Code = f.Code, NoteName = f.Name, Status = demo.Statuses.GetValueOrDefault(f.KeyId) }).ToList();
+        var groups = FriendRows.Groups(friends, Prefix, false);
+        Check(groups.Count == 4, "every group in the demo");
+        var rows = groups.SelectMany(g => g.Rows).ToList();
+        Check(rows.Any(r => r.Markers.Contains("VPN") && r.Join.Kind == FriendJoin.Join && r.Join.Vpn), "a VPN row that joins");
+        Check(rows.Any(r => r.Markers.Contains("Nocturne")) && rows.Any(r => r.Markers.Contains("Randomizer")), "Nocturne and Randomizer rows");
+        Check(rows.Any(r => r.Join.Kind == FriendJoin.Closed) && rows.Any(r => r.Join.Kind == FriendJoin.Blocked), "a closed and a blocked party");
+        Check(rows.Count(r => r.Join.Kind == FriendJoin.Join) >= 3, "joinable parties");
+        foreach (var f in list.Friends.Concat(list.Incoming).Concat(list.Outgoing))
+            Check(OnlineCrypto.ParseFriendCode(f.Code) != null && FriendCrypto.KeyIdOf(f.KeyId) != null, "demo codes are well formed");
+    }
+}

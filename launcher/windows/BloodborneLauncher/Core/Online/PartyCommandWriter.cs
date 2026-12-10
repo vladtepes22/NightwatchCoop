@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace BloodborneLauncher.Core.Online;
 
 /// <summary>The commands the game takes from party_command.json (engine/gpu/shim/seamless_launcher.cpp Poll).</summary>
-public enum PartyAction { Leave, Rejoin, Quit, Kick, AddGuestCode, AddRelayCode }
+public enum PartyAction { Leave, Rejoin, Quit, Kick, AddGuestCode, AddRelayCode, NewCode }
 
 /// <summary>Writes party_command.json, the launcher -> game command file: {"action": fixed name, "name": value}, serialised by
 /// System.Text.Json (never built from strings), written to a temp file and renamed over the old one so the game never reads
@@ -26,6 +26,7 @@ public static class PartyCommandWriter
         PartyAction.Kick => "kick",
         PartyAction.AddGuestCode => "add_guest_code",
         PartyAction.AddRelayCode => "add_relay_code",
+        PartyAction.NewCode => "new_code",
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 
@@ -84,6 +85,49 @@ public static class PartyCommandWriter
         Write(userDir, PartyAction.AddRelayCode, member.Code);
     }
 
+    /// <summary>Host: a new party secret now (party_runtime.cpp new_code_impl: the new code is live at once, party_secret.txt
+    /// rewritten). Remove / block of a friend and the Host tab's "New party code" (friends-security.md 4 D).</summary>
+    public static void NewCode(string userDir) => Write(userDir, PartyAction.NewCode);
+
+    // ---------------------------------------------------------------- in-game questions (online features)
+
+    /// <summary>The ask kinds the game knows (engine/gpu/shim/party/online_ask_rules.h ParseAskKind).</summary>
+    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable" };
+
+    /// <summary>A request id the game accepts and echoes: 8 to 32 characters of [0-9a-f] (online_ask_rules.h ValidId).</summary>
+    public static bool ValidAskId(string? id) => id is { Length: >= 8 and <= 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    /// <summary>{"action":"ask","id","kind","who","target","count","install"}: a YES / NO question in game, answered in
+    /// party_requests.json. Names are the cleaned display names (the game cleans them again, at most 24 bytes).</summary>
+    public static byte[] SerializeAsk(string id, string kind, string who, string target = "", int count = 0, bool install = false)
+    {
+        if (!ValidAskId(id)) throw new ArgumentException("not an ask id");
+        if (!AskKinds.Contains(kind)) throw new ArgumentException("not an ask kind");
+        if (count is < 0 or > 8) throw new ArgumentOutOfRangeException(nameof(count));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new AskCommand("ask", id, kind, NameRules.Clean(who), target.Length == 0 ? "" : NameRules.Clean(target), count, install));
+        if (bytes.Length > MaxBytes) throw new ArgumentException("the command is too long for the game to read");
+        return bytes;
+    }
+
+    /// <summary>{"action":"cancel_ask","id"}: the question goes away (an invite expired or was taken elsewhere).</summary>
+    public static byte[] SerializeCancelAsk(string id)
+    {
+        if (!ValidAskId(id)) throw new ArgumentException("not an ask id");
+        return JsonSerializer.SerializeToUtf8Bytes(new CancelCommand("cancel_ask", id));
+    }
+
+    /// <summary>Writes prepared command bytes (an ask or a cancel) the same atomic way.</summary>
+    public static void WriteBytes(string userDir, byte[] bytes)
+    {
+        if (bytes.Length > MaxBytes) throw new ArgumentException("the command is too long for the game to read");
+        var path = Path.Combine(userDir, FileName);
+        var temp = path + ".tmp";
+        File.WriteAllBytes(temp, bytes);
+        File.Move(temp, path, true);
+    }
+
     // property order and names are the file format: action first, then name
     private sealed record Command(string action, string name);
+    private sealed record AskCommand(string action, string id, string kind, string who, string target, int count, bool install);
+    private sealed record CancelCommand(string action, string id);
 }
