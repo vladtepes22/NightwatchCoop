@@ -17,6 +17,10 @@ public sealed record NetworkRecord
     /// <summary>The last check's <see cref="UpnpState"/> name ("" when UPnP was not checked).</summary>
     public string Upnp { get; init; } = "";
     public DateTime? Checked { get; init; }
+    /// <summary>The hosting game's own measurement here (party_status.json "reach": open / cone / hard / blocked; "" before
+    /// the first) and when it was last seen: the check follows it while it is recent (<see cref="HostCheck.Follow"/>).</summary>
+    public string Game { get; init; } = "";
+    public DateTime? GameAt { get; init; }
     /// <summary>A friend could not reach this PC's party here (or this guest failed with two hosts): the next Host asks.</summary>
     public bool FailedJoin { get; init; }
     public DateTime? FailedAt { get; init; }
@@ -87,7 +91,8 @@ public sealed class NetworkBook
     {
         _networks[key] = record;
         // Bounded: the networks seen longest ago go first.
-        foreach (var old in _networks.OrderByDescending(n => n.Value.FailedAt > n.Value.Checked ? n.Value.FailedAt : n.Value.Checked)
+        static DateTime Seen(NetworkRecord r) => new[] { r.FailedAt, r.Checked, r.GameAt }.Max() ?? DateTime.MinValue;
+        foreach (var old in _networks.OrderByDescending(n => Seen(n.Value))
                      .Skip(MaxNetworks).Select(n => n.Key).ToList())
             _networks.Remove(old);
     }
@@ -135,6 +140,28 @@ public static class NetworkMemory
             if (CurrentKey(book) is not { } key) return;
             var old = book.Get(key) ?? new NetworkRecord();
             book.Put(key, old with { Kind = kind.ToString(), Upnp = upnp?.ToString() ?? old.Upnp, Checked = DateTime.UtcNow });
+            book.Save();
+        }
+    }
+
+    private static (string Word, DateTime At) _gameNoted;
+
+    /// <summary>The game's "reach" as a hosting game's status tells it (a guest's or an empty one tells nothing), or null.</summary>
+    public static string? ReachOf(SeamlessSession.Status? status) =>
+        status is { role: "host", reach: "open" or "cone" or "hard" or "blocked" } ? status.reach : null;
+
+    /// <summary>Keeps the hosting game's own measurement for the current network. Called every few seconds while the game
+    /// hosts: the file is written when the word changes and then every 5 minutes. Off the UI thread (ARP).</summary>
+    public static void NoteGame(SeamlessSession.Status? status, DateTime now)
+    {
+        if (ReachOf(status) is not { } word) return;
+        lock (Lock)
+        {
+            if (_gameNoted.Word == word && now - _gameNoted.At < TimeSpan.FromMinutes(5) && now >= _gameNoted.At) return;
+            _gameNoted = (word, now);
+            var book = NetworkBook.Load(Paths.ConfigDir);
+            if (CurrentKey(book) is not { } key) return;
+            book.Put(key, (book.Get(key) ?? new NetworkRecord()) with { Game = word, GameAt = now });
             book.Save();
         }
     }

@@ -54,11 +54,14 @@ internal sealed class MoveActions : IMoveActions
             Ws.SaveSoon();
         }
         SeamlessSettings.PendingJoin = (joinCode, password);
+        // the same host on another route: its player limit and rules as the join before the move had them
+        SeamlessSettings.PendingHostOptions = SeamlessSettings.HostOptionsOfLastJoin(joinCode);
         SeamlessSettings.PendingEnv = new Dictionary<string, string>(env);
         try { await MainWindow.Instance!.PlayOrStopAsync(); }
         finally
         {
             SeamlessSettings.PendingJoin = null;
+            SeamlessSettings.PendingHostOptions = null;
             SeamlessSettings.PendingEnv = null;
         }
         return Ws.Game.Running;

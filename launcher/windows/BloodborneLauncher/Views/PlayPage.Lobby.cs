@@ -64,16 +64,11 @@ public sealed partial class PlayPage
             SetHint(_lobbyHostLine, null);
             return;
         }
-        string text;
-        if (!host.Listed) text = host.RowError != null ? L.F($"Not in the lobby: the lobby server refused the row ({host.RowError}).")
-            : Ws.Game.Running ? L.T("Not in the lobby right now (your connection does not list it).") : L.T("Listed in the lobby while your game hosts.");
-        else
-        {
-            text = (host.Route == LobbyRoute.Vpn ? L.T("Listed in the lobby (VPN).") : L.T("Listed in the lobby.")) + " " +
-                   string.Format(L.T("{0} asked to join, {1} were let in."), host.Asks, host.Released);
-            if (host.GateClosed) text += "\n" + L.T("Too many wrong passwords: your party takes none for 15 minutes.");
-        }
-        SetHint(_lobbyHostLine, text);
+        var running = Ws.Game.Running;
+        var status = running ? SeamlessSession.Read(S) : null;
+        var role = running ? LobbyHostRules.GameRole(Core.Online.OnlineService.StartMode, status?.role) : "";
+        SetHint(_lobbyHostLine, LobbyHostRules.HostLine(running, role, role == "guest" ? WorldRejoin.HostName(status) : "", CoopHostMode.AppearOffline(S),
+            host.Listed, host.RowError, host.Route, host.Asks, host.Released, host.GateClosed));
     }
 
     /// <summary>Is the Join list on screen? (the page shown in Join mode, the window not minimised)</summary>
@@ -288,8 +283,7 @@ public sealed partial class PlayPage
     /// built or switched to as for the other lists.</summary>
     private void StartPublicJoin(LobbyRow row, LobbyRelease release, TextBlock? hint)
     {
-        var hostOptions = LobbyRows.RulesEnv(row.Rules);
-        if (PartyDiscovery.PartySize(row.Max) is { } size) hostOptions["BB_PARTY_MAX"] = size;
+        var hostOptions = JoinOptions.OfRow(row);
         if (release.World is { } world)
         {
             var advice = CuratedMods.JoinAdvice(world, CuratedMods.Local(S, GameEnvironment.ModsDir(S), _rowManifest),

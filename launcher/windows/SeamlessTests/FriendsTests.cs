@@ -28,12 +28,13 @@ internal static class FriendsTests
         Caps();
         Service().GetAwaiter().GetResult();
         Names().GetAwaiter().GetResult();
+        AppearOffline().GetAwaiter().GetResult();
         Crypto();
         GameFiles();
         Commands();
         RowNames();
         Demo();
-        Console.WriteLine("PASS: friends: groups, lines, status schema and freshness, Join gate, invites and routing, caps, service, crypto, game files");
+        Console.WriteLine("PASS: friends: groups, lines, status schema and freshness, Join gate, invites and routing, caps, service, appear offline (invisible host), crypto, game files");
     }
 
     private static Friend F(string name, FriendStatus? status, string? code = null)
@@ -311,7 +312,68 @@ internal static class FriendsTests
         public Task UnblockAsync(string keyId, CancellationToken ct = default) => Task.CompletedTask;
         public Task PublishStatusAsync(FriendStatus status, CancellationToken ct = default) { Published.Add(status); return Task.CompletedTask; }
         public Task PublishHiddenAsync(CancellationToken ct = default) { Hidden++; return Task.CompletedTask; }
-        public Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default) { Calls.Add("invite"); return Task.CompletedTask; }
+        public Invite? LastInvite;
+        public Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default) { Calls.Add("invite"); LastInvite = invite; return Task.CompletedTask; }
+    }
+
+    /// <summary>Appear offline = invisible host (user, 10 Dec): saved across restarts, nothing but the hidden state goes out,
+    /// no invite comes in, and the host's own invites still carry the code and the password.</summary>
+    private static async Task AppearOffline()
+    {
+        var clock = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var t = new Recording();
+        var saved = new List<bool>();
+        // a launcher that starts with the saved "appear offline"
+        var s = new FriendsService(t, () => clock, hidden: true);
+        s.HiddenChanged += saved.Add;
+        var sefa = DemoFriendsTransport.Fake("Sefa");
+        t.List = new FriendListSnapshot(new[] { new FriendIdentity(sefa.KeyId, sefa.Code, "Sefa") }, Array.Empty<FriendIdentity>(), Array.Empty<FriendIdentity>(), Array.Empty<string>());
+        Check(s.Hidden, "the saved state is there before anything is sent");
+        await s.RefreshAsync();
+        await s.UpdateOwnAsync(Own(running: true, role: "host"));
+        await s.UpdateOwnAsync(Own(running: true, role: "host", password: ""));
+        Check(t.Published.Count == 0 && t.Hidden >= 1, "started hidden: only the hidden state goes out, never a status (no code, no lock)");
+        // friends are still seen, and an invite to one carries what it needs: the code and the password
+        t.Status(sefa.KeyId, new FriendStatus { State = FriendState.Launcher, Seq = 1, T = 1 });
+        Check(s.Find(sefa.KeyId) is { Online: true }, "a hidden player still sees its friends online");
+        var hosting = Own(running: true, role: "host");
+        var party = OwnStatus.BuildInvite(hosting);
+        Check(await s.InviteAsync(sefa.KeyId, party) == null && t.LastInvite is { Party: { State: FriendState.Hosting, Password: "pw", Locked: false, Max: 4 } sent } &&
+              sent.Code == hosting.Code, "a hidden host's invite goes out with the code, the password and the player limit");
+        Check(JoinGate.Decide(t.LastInvite!.Party, Prefix) is { CanJoin: true, Password: false } gate && gate.Code == hosting.Code,
+            "the invited player joins at once: the password is not asked");
+        PendingInvite? shown = null;
+        s.InviteArrived += p => shown = p;
+        t.Invite(sefa.KeyId, Invite.Create(Hosting(), clock.ToUnixTimeMilliseconds()));
+        Check(shown == null, "no invite reaches a hidden player");
+        Check(saved.Count == 0, "nothing to save until the player switches");
+        // back online: the status goes out at once, and the switch is reported for saving
+        await s.SetHiddenAsync(false);
+        Check(saved.SequenceEqual(new[] { false }) && t.Published.Count == 1 && t.Published[^1].State == FriendState.Hosting, "online again: saved, and the hosting status goes out");
+        await s.SetHiddenAsync(false);
+        Check(saved.Count == 1, "the same state again saves nothing");
+        await s.SetHiddenAsync(true);
+        var count = t.Published.Count;
+        await s.UpdateOwnAsync(Own(running: true, role: "host", password: ""));
+        Check(saved.SequenceEqual(new[] { false, true }) && t.Published.Count == count, "appear offline: saved, and no status goes out");
+
+        // the setting: read back by the next launcher, and what the game is told at a host's start
+        var settings = new LauncherSettings();
+        Check(!CoopHostMode.AppearOffline(settings) && !CoopHostMode.HiddenHost(settings), "a new player is online");
+        settings.Set(CoopHostMode.AppearOfflineKey, "1");
+        Check(CoopHostMode.AppearOffline(settings) && !CoopHostMode.HiddenHost(settings), "appear offline without online features hides nothing (there is nothing to hide from)");
+        settings.Set(BloodborneLauncher.Core.Online.OnlineService.SettingKey, true);
+        Check(CoopHostMode.HiddenHost(settings), "a hidden host");
+        settings.Set(CoopHostMode.AppearOfflineKey, "0");
+        Check(!CoopHostMode.AppearOffline(settings), "online again");
+        var ini = new Dictionary<string, string>();
+        CoopHostMode.Apply(isPublic: true, show: true, "auto", (k, v) => ini[k] = v, vpnLobby: false);
+        Check(ini["party_vpn_lobby"] == "0" && ini["party_discovery"] == "1" && ini["party_open"] == "1", "a hidden host on the VPN route: not in the VPN's lobby");
+        Check(CoopHostMode.Repair(true, true, (k, d) => ini.GetValueOrDefault(k, d), (k, v) => ini[k] = v) && ini["party_vpn_lobby"] == "1",
+            "online again at the next start: in the VPN's lobby again");
+        Check(!CoopHostMode.Repair(true, true, (k, d) => ini.GetValueOrDefault(k, d), (k, v) => ini[k] = v), "and nothing left to repair");
+        Check(CoopHostMode.Repair(true, true, (k, d) => ini.GetValueOrDefault(k, d), (k, v) => ini[k] = v, vpnLobby: false) && ini["party_vpn_lobby"] == "0",
+            "hidden at the next start: out of it");
     }
 
     private static OwnState Own(bool running = false, string role = "", bool open = true, string password = "pw") =>
