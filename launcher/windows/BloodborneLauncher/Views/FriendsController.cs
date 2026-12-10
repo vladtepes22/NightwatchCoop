@@ -69,7 +69,7 @@ public sealed class FriendsController : IFriendsColumnHost
         Service.InviteArrived += Arrived;
         Service.InviteGone += Gone;
         Service.SecretRenewalNeeded += () => RenewPartyCode(privacy: true);
-        Popup.JoinClicked += (invite, verdict) => { Service.Take(invite); _ = JoinAsync(invite.FromName, invite.Invite.Party, verdict, confirmed: false); };
+        Popup.JoinClicked += (invite, verdict) => { Service.Take(invite); _ = JoinAsync(invite.From, invite.FromName, invite.Invite.Party, verdict, confirmed: false); };
         Popup.IgnoreClicked += invite => Service.Ignore(invite);
         InviteNotice.Opened += invite =>
         {
@@ -79,6 +79,17 @@ public sealed class FriendsController : IFriendsColumnHost
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         Service.Start();
+    }
+
+    /// <summary>The friends features went away (the "Online features" switch went off, or the window closed): the timer stops,
+    /// the transport closes, prompts go, and the game's Friends page file is removed.</summary>
+    public void Shutdown()
+    {
+        _timer.Stop();
+        if (Service.Invites.Current is { } open) Gone(open);
+        if (_gameWasRunning) _bridge?.GameStopped();
+        Service.Dispose();
+        if (Current == this) Current = null;
     }
 
     private static string OwnPrefix => PartyDiscovery.BuildPrefix(Updater.ReleaseVersion());
@@ -105,7 +116,7 @@ public sealed class FriendsController : IFriendsColumnHost
 
     public void Join(Friend friend, JoinVerdict verdict)
     {
-        if (friend.Status is { } party) _ = JoinAsync(friend.Name, party, verdict, confirmed: false);
+        if (friend.Status is { } party) _ = JoinAsync(friend.KeyId, friend.Name, party, verdict, confirmed: false);
     }
 
     public void Invite(Friend friend) => _ = InviteAsync(friend, fromGame: false);
@@ -124,6 +135,7 @@ public sealed class FriendsController : IFriendsColumnHost
 
     public void Copy(string text)
     {
+        if (text.Length == 0) return;  // the friend code is known once the identity is loaded
         if (ClipboardText.Set(text, out var holder)) Ws.Log(L.T("Friend code copied."), LogLevel.Good);
         else Prompt.Tell(L.T("Friends"), ClipboardText.Busy(holder));
     }
@@ -204,18 +216,13 @@ public sealed class FriendsController : IFriendsColumnHost
     private OwnState ReadOwnState(bool running)
     {
         var status = running ? SeamlessSession.Read(S) : null;
-        var role = status?.role ?? "";
-        var dir = GameEnvironment.UserDir(S);
+        var hosting = PartyStates.Hosting(status?.role, status?.state);
         var vpn = NightwatchVpn.Shipped != null && S.Str("party_host_public") != "0";
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
-        var code = role != "host" ? "" : vpn ? (_tunnelIp is { } ip ? NetworkRoute.HostAddress(ip, port) : "") : PartyCodes.ReadFile(dir).Internet;
-        var mods = _modsLabel == "-" ? "" : _modsLabel;
-        var world = CuratedMods.WorldOf(mods, out _) is { } w && WorldCode.Decode(w.Code) is { Kind: WorldCodeKind.Ok, Canonical: { } canonical } ? canonical : "";
+        var internet = hosting && !vpn ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Internet : "";
         var max = int.TryParse(PartyDiscovery.PartySize(int.TryParse(S.Str("party_max"), out var m) ? m : 0) ?? "3", out var size) ? size : 3;
-        var members = status?.members ?? Array.Empty<SeamlessSession.Member>();
-        return new OwnState(running, role, members.FirstOrDefault(x => x is { local: true })?.area ?? "", Math.Max(1, members.Count(x => x is { connected: true } or { local: true })),
-            max, -1, OwnPrefix, mods, world, vpn ? PartyRoute.Vpn : PartyRoute.Direct, code, SeamlessSettings.Password(S),
-            SeamlessSettings.Flag(S, OpenKey), WorldRejoin.HostName(status), SeamlessSettings.Name(S));
+        return OwnStateReader.From(new OwnInputs(running, status, internet, vpn, _tunnelIp, port, SeamlessSettings.Password(S),
+            SeamlessSettings.Flag(S, OpenKey), max, OwnPrefix, _modsLabel, SeamlessSettings.Name(S)));
     }
 
     // ---------------------------------------------------------------- invites
@@ -271,14 +278,16 @@ public sealed class FriendsController : IFriendsColumnHost
         {
             case "yes":
                 Service.Take(asked);
-                _ = JoinAsync(asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true);
+                _ = JoinAsync(asked.From, asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true);
                 break;
             case "no": Service.Ignore(asked); break;
             default: Service.Dismiss(asked); break;
         }
     }
 
-    private async Task JoinAsync(string name, FriendStatus party, JoinVerdict verdict, bool confirmed)
+    /// <summary>Join a friend's party. <paramref name="keyId"/>: the friend's key id, which the guest session expects to answer
+    /// for the party code (a hello from any other launcher is not trusted: friends-security.md 4 D).</summary>
+    private async Task JoinAsync(string keyId, string name, FriendStatus party, JoinVerdict verdict, bool confirmed)
     {
         if (!verdict.CanJoin)
         {
@@ -292,7 +301,7 @@ public sealed class FriendsController : IFriendsColumnHost
             return;
         }
         _window.ShowFriends(false);
-        await _window.FriendsPlayPage().JoinFriendAsync(name, party, verdict, confirmed);
+        await _window.FriendsPlayPage().JoinFriendAsync(name, party, verdict, confirmed, keyId);
     }
 
     // ---------------------------------------------------------------- party code

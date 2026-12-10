@@ -40,8 +40,10 @@ public sealed partial class PlayPage
     /// <summary>Join a friend's party (the column's Join, an invite's Join or YES in game): the same start as a pasted code,
     /// with the decrypted code and password for this start only. A running game closes first (asked, unless the player said
     /// yes in game already); the VPN route connects the Nightwatch VPN first; the host's Nocturne or world is set up as the
-    /// Join lists do. <paramref name="confirmed"/>: the player already agreed (YES in game).</summary>
-    public async Task JoinFriendAsync(string name, FriendStatus party, JoinVerdict verdict, bool confirmed = false)
+    /// Join lists do. <paramref name="confirmed"/>: the player already agreed (YES in game). <paramref name="hostKeyId"/>: the
+    /// friend's key id (32 hex): the launcher answering for this party code must be that friend's, or no connection code is
+    /// sent to it (OnlineService.ExpectHost; friends-security.md 4 D).</summary>
+    public async Task JoinFriendAsync(string name, FriendStatus party, JoinVerdict verdict, bool confirmed = false, string? hostKeyId = null)
     {
         if (!verdict.CanJoin || verdict.Code is not { } code) return;
         if (verdict.Kind == FriendJoin.JoinAnyway && !confirmed &&
@@ -66,6 +68,7 @@ public sealed partial class PlayPage
         }
         async void Start()
         {
+            Core.Online.OnlineService.ExpectHost(code, FriendCrypto.KeyIdOf(hostKeyId));
             SeamlessSettings.PendingJoin = (code, party.Password);
             var hostOptions = new Dictionary<string, string>();
             if (PartyDiscovery.PartySize(party.Max) is { } size) hostOptions["BB_PARTY_MAX"] = size;

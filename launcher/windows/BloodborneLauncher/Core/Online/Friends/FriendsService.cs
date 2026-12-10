@@ -180,8 +180,10 @@ public sealed class FriendsService : IDisposable
         if (up) _ = RefreshAsync();
         else
         {
-            // Nobody's status is known while the socket is closed.
+            // Nobody's status is known while the socket is closed; the Worker's cached copies after the next "ready" count
+            // again (they may repeat the (seq, t) last kept).
             foreach (var f in _friends.Values) f.Status = null;
+            _freshness.Clear();
             _lastPublished = null;
             _hiddenSent = false;
         }

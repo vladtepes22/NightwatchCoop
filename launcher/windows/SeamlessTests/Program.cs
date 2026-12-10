@@ -923,6 +923,7 @@ ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
 OnlineTests.Run();
 FriendsTests.Run();
+FriendsLiveTests.Run();
 OnlineClientTests.Run();
 HostCheckTests.Run();
 {

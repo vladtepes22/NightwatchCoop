@@ -202,6 +202,9 @@ public sealed class StatusFreshness
 
     /// <summary>The friendship ended: a new friendship with the same key starts over.</summary>
     public void Forget(string sender) => _last.Remove(sender);
+
+    /// <summary>The socket closed: every sender starts over.</summary>
+    public void Clear() => _last.Clear();
 }
 
 /// <summary>Our own status's seq: it must grow across launcher restarts too (a friend compares seq first), so it is the

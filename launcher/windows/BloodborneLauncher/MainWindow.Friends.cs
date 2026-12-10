@@ -10,19 +10,42 @@ namespace BloodborneLauncher
     public partial class MainWindow
     {
         private FriendsController? _friends;
+        private bool _friendsInit;
 
         private void InitFriends()
         {
-            _friends = FriendsController.Create(this);
-            if (_friends == null) return;
-            FriendsHost.Child = _friends.Column;
-            InviteLayer.Children.Add(_friends.Popup);
-            FriendsToggle.Visibility = Visibility.Visible;
-            FriendsChanged();
-            Closed += (_, _) => _friends.Service.Dispose();
+            _friendsInit = true;
+            SyncFriends();
+            Closed += (_, _) => { _friends?.Shutdown(); _friends = null; };
             // Test aid for windowed looks: BB_FRIENDS_OPEN=1 opens the column once the window is up.
             if (Environment.GetEnvironmentVariable("BB_FRIENDS_OPEN") == "1")
                 ContentRendered += (_, _) => ShowFriends(true);
+        }
+
+        /// <summary>The friends features follow the "Online features" switch at run time (SyncOnlineFeatures sets the transport
+        /// factory): on, the toggle and the column are there; off, they go and the transport closes.</summary>
+        internal void SyncFriends()
+        {
+            if (!_friendsInit) return;
+            if (FriendsController.Available && _friends == null)
+            {
+                _friends = FriendsController.Create(this);
+                if (_friends == null) return;
+                FriendsHost.Child = _friends.Column;
+                InviteLayer.Children.Add(_friends.Popup);
+                FriendsToggle.Visibility = Visibility.Visible;
+                FriendsChanged();
+            }
+            else if (!FriendsController.Available && _friends != null)
+            {
+                ShowFriends(false);
+                var gone = _friends;
+                _friends = null;
+                gone.Shutdown();
+                FriendsHost.Child = null;
+                InviteLayer.Children.Remove(gone.Popup);
+                FriendsToggle.Visibility = Visibility.Collapsed;
+            }
         }
 
         private void FriendsToggle_Click(object sender, RoutedEventArgs e) => ShowFriends(FriendsHost.Visibility != Visibility.Visible);

@@ -1,6 +1,7 @@
 using System.Windows.Threading;
 using BloodborneLauncher.Core;
 using BloodborneLauncher.Core.Online;
+using BloodborneLauncher.Core.Online.Friends;
 using BloodborneLauncher.Views;
 
 namespace BloodborneLauncher
@@ -16,7 +17,11 @@ namespace BloodborneLauncher
         internal void SyncOnlineFeatures()
         {
             var ws = Workspace.Current;
-            OnlineService.Sync(ws.Settings.Bool(OnlineService.SettingKey), MakeService);
+            var service = OnlineService.Sync(ws.Settings.Bool(OnlineService.SettingKey), MakeService);
+            // Friends over this service (friends.md D, step 5); without one the friends features are absent (the demo aside).
+            FriendsController.TransportFactory = service == null ? null
+                : () => OnlineService.Current is { } current ? new LiveFriendsTransport(new OnlineFriendsLink(current)) : null;
+            SyncFriends();
             if (_onlineTimer == null)
             {
                 _onlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };

@@ -86,6 +86,18 @@ public sealed class OnlineService : IAsyncDisposable
     /// <summary>GameRunner: the environment of a game start (the run this launcher watches).</summary>
     public static void NoteStart(IDictionary<string, string?> env) => _lastRun = PartyRun.From(env);
 
+    private sealed record ExpectedHost(string Code, byte[] KeyId);
+    private static volatile ExpectedHost? _expectedHost;
+
+    /// <summary>A join from the friends list or an invite (friends-security.md 4 D): the launcher answering for this party
+    /// code must be the friend's identity (its key id), so the guest session sends its connection code to no other hello
+    /// (<see cref="GuestJoinState.WrongHost"/>). Kept until the next call; a null key clears it. Pasted codes use the pins.</summary>
+    public static void ExpectHost(string? partyCode, byte[]? hostKeyId) =>
+        _expectedHost = partyCode is { Length: > 0 } && hostKeyId is { Length: OnlineCrypto.KeyIdLength } ? new(partyCode.Trim(), hostKeyId.ToArray()) : null;
+
+    /// <summary>The host key id a join of <paramref name="partyCode"/> expects, or null.</summary>
+    internal static byte[]? ExpectedHostFor(string partyCode) => _expectedHost is { } e && e.Code == partyCode.Trim() ? e.KeyId : null;
+
     public OnlineOptions Options { get; }
     public OnlineIdentity? Identity { get; private set; }
     public OnlineClient? Client { get; private set; }
@@ -293,7 +305,7 @@ public sealed class OnlineService : IAsyncDisposable
             var tag = MailboxKeys.InputsTag(code, run.Password);
             var keys = await KeysAsync(tag, code, run.Password).ConfigureAwait(false);
             if (!ReferenceEquals(_run, run)) return;
-            var guest = new MailboxGuest(Client!, keys, view.UserDir, CodePolicy.Internet(Options.AllowLoopback), _pins);
+            var guest = new MailboxGuest(Client!, keys, view.UserDir, CodePolicy.Internet(Options.AllowLoopback), _pins, ExpectedHostFor(run.Code));
             guest.StateChanged += s => GuestStateChanged?.Invoke(s);
             _guest = guest;
             guest.Start();
