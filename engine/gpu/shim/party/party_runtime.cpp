@@ -2241,6 +2241,10 @@ void start_host(LinkConfig cfg) {
     }
     // The mapper's messages start with "UPnP: " themselves.
     plog("UPnP: %s", upnp_msg.rfind("UPnP: ", 0) == 0 ? upnp_msg.c_str() + 6 : upnp_msg.c_str());
+    // Off for this session: a mapping an earlier session left in the router must not keep the port open.
+    // (With UPnP on but unused here, the Nightwatch direct path may still map the port itself.)
+    if (!lb && !UpnpMapper::enabled_by_env())
+        UpnpMapper::remove_leftover(port, [](const std::string& line) { plog("UPnP: %s", line.c_str()); });
 
     // The public address: loopback test / BB_PARTY_PUBLIC_ADDR / STUN from the game's port / UPnP.
     std::array<std::uint8_t, 4> pub{};
