@@ -18,7 +18,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 1 && !(args.Length == 2 && args[1] is "--coop" or "--randomizer" or "--merge" or "--host-tab" or "--friends" or "--lobby" or "--profile" or "--who-joins" or "--package2" or "--areas")) { Console.Error.WriteLine("Usage: SaveEditorShots <output-folder> [--coop | --randomizer | --merge | --host-tab | --friends | --lobby | --profile | --who-joins]"); return 2; }
+        if (args.Length != 1 && !(args.Length == 2 && args[1] is "--coop" or "--randomizer" or "--visy083" or "--merge" or "--host-tab" or "--friends" or "--lobby" or "--profile" or "--who-joins" or "--package2" or "--areas")) { Console.Error.WriteLine("Usage: SaveEditorShots <output-folder> [--coop | --randomizer | --merge | --host-tab | --friends | --lobby | --profile | --who-joins]"); return 2; }
         try
         {
             Directory.CreateDirectory(args[0]);
@@ -33,6 +33,7 @@ internal static class Program
             if (args.Length == 2 && args[1] == "--who-joins") { WhoJoinsShots.Run(args[0]); app.Shutdown(); return 0; }  // the real Host tab: Online (with / without password), VPN / LAN
             if (args.Length == 2 && args[1] == "--lobby") { LobbyShots.Run(args[0]); app.Shutdown(); return 0; }  // the public lobby (friends.md G)
             if (args.Length == 2 && args[1] == "--package2") { Package2Shots.Run(args[0]); app.Shutdown(); return 0; }  // the friends column's fixes of online test package 2
+            if (args.Length == 2 && args[1] == "--visy083") { VisyRowShots.Run(args[0]); app.Shutdown(); return 0; }  // the rows of visy 0.8.3 (cheat watch, Absolution, loading log)
             if (args.Length == 2 && args[1] == "--areas") { AreaShots.Run(args[0]); app.Shutdown(); return 0; }  // real area names in the lobby rows and the friends column
             if (args.Length == 2 && args[1] == "--profile") { ProfileShots.Run(args[0]); app.Shutdown(); return 0; }  // the profile chip mockups (work/renders/profile)
             if (args.Length == 2 && args[1] == "--merge") { MergeShots(args[0]); app.Shutdown(); return 0; }

@@ -173,6 +173,7 @@ namespace BloodborneLauncher.Core
             env["BB_BOSS_LOG"] = s.Bool("boss_log") ? "1" : "0";
             env["BB_PARTY_PERF"] = s.Bool("party_perf") ? "1" : "0";
             if (s.Bool("load_profile")) env["BB_SAMPLE_THREADS"] = "load";
+            if (s.Bool("load_trace")) env["BB_LOAD_TRACE"] = "1";
             if (s.Bool("fsr4_balanced")) env["BB_FSR4_MODEL"] = "balanced";
             // Experimental engine features: on by default, each can be turned off.
             env["BB_PRECISE_PACING"] = s.Bool("exp_frame_pacing") ? "1" : "0";

@@ -290,6 +290,17 @@ debugEnv = GameEnvironment.Build(debugSettings);
 Check(debugEnv["BB_BOSS_LOG"] == "1" && debugEnv["BB_PARTY_PERF"] == "1", "Enabled diagnostic logs missing");
 Check(!debugEnv.ContainsKey("BB_PARTY_GLYPH_LIST") && !debugEnv.ContainsKey("BB_SAVE_COMMIT_ASYNC"),
     "INI switches must not be overridden by launcher variables");
+// 0.8.3 switches: the loading log is an environment switch (unset when off); cheat watch and Absolution are bbport.ini
+// keys the engine reads (default off), never passed as variables and neither a host rule nor a start-up rule.
+Check(!debugEnv.ContainsKey("BB_LOAD_TRACE"), "The loading log must default off (variable unset)");
+debugSettings.Set("load_trace", true);
+Check(GameEnvironment.Build(debugSettings)["BB_LOAD_TRACE"] == "1", "The loading log switch did not reach the environment");
+debugSettings.Set("load_trace", false);
+Check(!GameEnvironment.Build(debugSettings).ContainsKey("BB_LOAD_TRACE"), "The loading log stayed on in the environment after switching it off");
+Check(!debugEnv.ContainsKey("BB_PARTY_CHEAT_WATCH") && !debugEnv.ContainsKey("BB_ABSOLUTION"), "Cheat watch and Absolution must come from bbport.ini, not variables");
+Check(!SeamlessSettings.GameSwitches.Any(o => o.Key is "party_cheat_watch" or "absolution") &&
+    !SeamlessSettings.OwnSwitches.Any(o => o is "party_cheat_watch" or "absolution") &&
+    !SeamlessSettings.StartupRules.Any(o => o.Key is "party_cheat_watch" or "absolution"), "Cheat watch and Absolution are neither host rules nor start-up rules");
 Check(!SeamlessSettings.OwnSwitches.Contains("party_glyph_list") &&
     !SeamlessSettings.StartupRules.Any(o => o.Key == "party_glyph_list"), "Glyph list must stay outside save and host start-up rules");
 var moveSettings = new LauncherSettings();
