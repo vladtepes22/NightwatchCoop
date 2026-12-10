@@ -5,7 +5,7 @@ using BloodborneLauncher.Views;
 
 namespace BloodborneLauncher
 {
-    /// <summary>The launcher window's friends parts (friends.md D): the toggle at the right end of the tab row, the column that
+    /// <summary>The launcher window's friends parts (friends.md D): the profile chip at the right end of the tab row, the column that
     /// slides out from the right edge over any page (Ctrl+Shift+F, Esc closes), and the invite pop-up's layer.</summary>
     public partial class MainWindow
     {
@@ -15,6 +15,7 @@ namespace BloodborneLauncher
         private void InitFriends()
         {
             _friendsInit = true;
+            InitProfile();
             SyncFriends();
             Closed += (_, _) => { _friends?.Shutdown(); _friends = null; };
             // Test aid for windowed looks: BB_FRIENDS_OPEN=1 opens the column once the window is up.
@@ -33,7 +34,6 @@ namespace BloodborneLauncher
                 if (_friends == null) return;
                 FriendsHost.Child = _friends.Column;
                 InviteLayer.Children.Add(_friends.Popup);
-                FriendsToggle.Visibility = Visibility.Visible;
                 FriendsChanged();
             }
             else if (!FriendsController.Available && _friends != null)
@@ -44,11 +44,9 @@ namespace BloodborneLauncher
                 gone.Shutdown();
                 FriendsHost.Child = null;
                 InviteLayer.Children.Remove(gone.Popup);
-                FriendsToggle.Visibility = Visibility.Collapsed;
+                SyncProfile();
             }
         }
-
-        private void FriendsToggle_Click(object sender, RoutedEventArgs e) => ShowFriends(FriendsHost.Visibility != Visibility.Visible);
 
         /// <summary>The friends column exists (the online features are on).</summary>
         internal bool FriendsAvailable => _friends != null;
@@ -57,6 +55,7 @@ namespace BloodborneLauncher
         public void ShowFriends(bool open)
         {
             if (_friends == null) return;
+            if (open) { CloseProfileCard(); HideProfileHint(); }
             if (!open)
             {
                 FriendsHost.Visibility = Visibility.Collapsed;
@@ -75,15 +74,8 @@ namespace BloodborneLauncher
                 System.Windows.Threading.DispatcherPriority.Input);
         }
 
-        /// <summary>The toggle's count of friends online, and a dot while a request waits.</summary>
-        internal void FriendsChanged()
-        {
-            if (_friends == null) return;
-            var online = _friends.Service.Friends.Count(f => f.Online);
-            FriendsCount.Text = online > 0 ? online.ToString() : "";
-            FriendsCount.Visibility = online > 0 ? Visibility.Visible : Visibility.Collapsed;
-            FriendsInviteDot.Visibility = _friends.Service.Incoming.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
+        /// <summary>The chip's count of friends online, its dot while a request waits, and the own status dot.</summary>
+        internal void FriendsChanged() => SyncProfile();
 
         /// <summary>The launcher back in front (a click on an invite's Windows notification).</summary>
         internal void BringToFront()

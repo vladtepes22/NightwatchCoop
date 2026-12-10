@@ -952,6 +952,7 @@ FriendsLiveTests.Run();
 OnlineClientTests.Run();
 HostCheckTests.Run();
 HostTypeTests.Run();
+ProfileNameTests.Run();
 LobbyTests.Run();
 MoveTests.Run();
 {

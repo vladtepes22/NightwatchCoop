@@ -49,27 +49,7 @@ public sealed partial class PlayPage : LauncherPage
         foreach (var tab in _tabPages) Body.Children.Add(tab);
         Target = _tabPages[0];
         _byMode.Add((Group(L.T("Party")), InParty));
-        var party = Rows(InParty);
-        var nameBox = TextRow(SymbolRegular.Person24, L.T("Your name"),
-            L.T("1–16 letters, numbers, underscores or hyphens.") + " " + L.T("The lobby browser lists your party under this name."), L.T("Hunter"),
-            () => SeamlessSettings.Name(S), v => S.Set("party_name", SeamlessSettings.SanitizeName(v)), party);
-        nameBox.MaxLength = 16;
-        nameBox.TextChanged += (_, _) =>
-        {
-            var clean = SeamlessSettings.SanitizeName(nameBox.Text);
-            if (clean == nameBox.Text) return;
-            var caret = nameBox.CaretIndex;
-            nameBox.Text = clean;
-            nameBox.CaretIndex = Math.Min(caret, clean.Length);
-        };
-        nameBox.LostFocus += (_, _) =>
-        {
-            if (nameBox.Text.Length == 0 || SeamlessSettings.HasLatin(nameBox.Text)) return;
-            var name = SeamlessSettings.HunterName();
-            nameBox.Text = name;
-            S.Set("party_name", name);
-            Prompt.Tell(L.T("Your name"), L.F($"A name needs at least one letter (A–Z) or digit. It is now {name}; change it here whenever you like."));
-        };
+        // "Your name" moved to the profile chip's card at the top right (user, 10 Dec 2026; Views/ProfileCard.cs).
         _checkBanner = CheckBanner();
         _checkPanel.Children.Add(_checkBanner);
         var host = Rows(Hosting);
@@ -204,7 +184,7 @@ public sealed partial class PlayPage : LauncherPage
             L.T("Used only when friends can't reach you directly and you say yes to it, or when you press Connect. Installed at first use; removed here."),
             Row(_vpnRowConnect, _vpnRowUninstall), out _vpnRowHint),
             Rows(m => Hosting(m) && !IsLan && (NightwatchVpn.Shipped != null || _previewPublic != null), network));
-        party = Rows(InParty, network);
+        var party = Rows(InParty, network);
         TextRow(SymbolRegular.Router24, L.T("Party port"), L.T("TCP and UDP. Default: 9307."), "9307", () => S.Str("party_port"), v => S.Set("party_port", v), party, width: 120);
         // The router's port is the Online type's (VPN / LAN has no UPnP row).
         ToggleRow(SymbolRegular.Router24, L.T("UPnP"), L.T("Map the host's port automatically."), () => SeamlessSettings.Flag(S, "party_upnp"), v => S.Set("party_upnp", v), Rows(m => Hosting(m) && !IsLan, network));
