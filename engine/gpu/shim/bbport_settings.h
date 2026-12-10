@@ -552,7 +552,7 @@ struct Values {
     std::atomic<float> camera_fov_scale{1.0f}, camera_distance_scale{1.0f}, camera_height_scale{1.0f};
     std::atomic<int> model_lod{0};
     /// texture_quality (BB_TEXTURE_QUALITY; after a restart): TextureQuality::Quality, auto = half
-    /// on cards with 3 GB or less (engine/texture_quality_rules.h; visy c55cd33d).
+    /// on cards with 4.25 GB or less (engine/texture_quality_rules.h; visy c55cd33d, 0.8.3 vram083).
     std::atomic<int> texture_quality{0};
     /// graphics_shadow_resolution / graphics_local_shadow_resolution (after a restart; 0 game, 1 high,
     /// 2 highest): the sun's shadow atlas 2048 -> 4096 / 8192 and the lamps' point and spotlight

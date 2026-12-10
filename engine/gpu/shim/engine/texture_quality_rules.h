@@ -61,11 +61,16 @@ inline uint32_t KeptMinLod(uint32_t min_lod, uint32_t skip) {
     return min_lod > skip * 256 ? min_lod - skip * 256 : 0;
 }
 
+/// Auto's limit (visy 0.8.3 vram083): half textures on cards whose own memory is at most 4352 MiB, the 3, 3.16,
+/// 3.87 and 4 GB cards of player logs (the old limit, 3 GB, left them at full textures: their video memory
+/// filled in busy areas and the driver moved the rest into system memory, 6-45 FPS). BB_AUTO_HALF_MAX_MB.
+constexpr uint64_t AutoHalfMax = 4352ull << 20;
+
 /// Levels the setting asks for: 0 full, 1 half, 2 quarter. Auto is half on a card whose own
-/// device-local memory is 3 GB or less, else full.
-inline uint32_t WantedSkip(int quality, uint64_t device_memory) {
+/// device-local memory is at most `half_max`, else full.
+inline uint32_t WantedSkip(int quality, uint64_t device_memory, uint64_t half_max = AutoHalfMax) {
     if (quality == Auto) {
-        quality = device_memory != 0 && device_memory <= (3ull << 30) ? Half : Full;
+        quality = device_memory != 0 && device_memory <= half_max ? Half : Full;
     }
     return quality == Quarter ? 2 : quality == Half ? 1 : 0;
 }

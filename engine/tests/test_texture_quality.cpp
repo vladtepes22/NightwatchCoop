@@ -12,7 +12,11 @@ int main() {
     // Auto: half on a card with 3 GB or less, full above; an unknown size (0) stays full.
     assert(WantedSkip(Auto, 2 * GB) == 1);
     assert(WantedSkip(Auto, 3 * GB) == 1);
-    assert(WantedSkip(Auto, 4 * GB) == 0);
+    assert(WantedSkip(Auto, 4 * GB) == 1);  // visy 0.8.3 vram083: up to 4352 MiB
+    assert(WantedSkip(Auto, 4352ull << 20) == 1);
+    assert(WantedSkip(Auto, 5 * GB) == 0);
+    assert(WantedSkip(Auto, 4 * GB, 3 * GB) == 0);  // BB_AUTO_HALF_MAX_MB=3072: the old limit
+    assert(WantedSkip(Auto, 2 * GB, 0) == 0);       // =0: never half in auto
     assert(WantedSkip(Auto, 0) == 0);
     assert(WantedSkip(Full, 1 * GB) == 0);
     assert(WantedSkip(Half, 16 * GB) == 1);
