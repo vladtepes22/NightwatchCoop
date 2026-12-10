@@ -530,6 +530,7 @@ struct CodeAddress {
     bool rendezvous = false;  // the DHT rendezvous runs
     bool has_ipv6 = false;    // F2 (0.7.1): the Internet code's IPv6 tail (party_netroute HostCodeIpv6)
     std::array<std::uint8_t, 16> ipv6{};
+    bool v4_port_open = false;  // what HostCodeIpv6 was asked with (the tail follows a later IPv6 check)
 };
 
 struct Runtime {
@@ -2116,7 +2117,7 @@ void start_host(LinkConfig cfg) {
                 bbnet::lobby::mods_label(env("BB_PARTY_MODS_LABEL"), !rr.cfg.mod_names.empty(), rr.cfg.mods_hash),
                 rr.cfg.patches_hash);
         }
-        // Listed under the party name ("Your name"), like LAN discovery, the party list, tags and chat.
+        // Listed under the party name (the launcher's profile name), like LAN discovery, the party list, tags and chat.
         const char* test_name = env("BB_PARTY_VPNLOBBY_NAME");  // tests only: a synthetic name, no character needed
         if (!(test_name && *test_name) && coop::CharacterName().empty()) return false;  // no character loaded yet: not listed
         a.name = bbnet::lobby::clean_name(test_name && *test_name ? std::string(test_name) : party_name);
@@ -2321,6 +2322,7 @@ void start_host(LinkConfig cfg) {
         r.codes.lb = lb;
         r.codes.has_ipv6 = has_code6;
         r.codes.ipv6 = code6;
+        r.codes.v4_port_open = v4_port_open;
     }
     std::string internet, lan;
     publish_codes(cfg.secret, &internet, &lan);
@@ -2440,6 +2442,58 @@ bool new_code_impl(std::string* message) {
     return true;
 }
 
+
+// This PC's IPv6 address came, went or changed after the start (party_netroute asks again: Env::ipv6_changed). Host:
+// the Internet code's IPv6 tail follows (same secret: the code given out before still works). Guest: the guest code's
+// IPv6 part follows, so the host punches towards the address that works now.
+void on_ipv6_changed() {
+    Runtime& r = R();
+    bool host, hosting;
+    CodeAddress c;
+    std::array<std::uint8_t, 8> secret{};
+    std::string guest_code;
+    {
+        std::lock_guard<std::mutex> lk(r.mu);
+        host = r.st.role == RuntimeRole::Host;
+        hosting = r.codes.on && r.codes.internet && !r.left && !r.stopping;
+        c = r.codes;
+        secret = r.secret;
+        guest_code = r.st.guest_code;
+    }
+    if (host) {
+        if (!hosting) return;
+        std::array<std::uint8_t, 16> code6{};
+        const bool has = netroute::HostCodeIpv6(c.v4_port_open, &code6);
+        if (has == c.has_ipv6 && (!has || code6 == c.ipv6)) return;
+        {
+            std::lock_guard<std::mutex> lk(r.mu);
+            r.codes.has_ipv6 = has;
+            r.codes.ipv6 = code6;
+        }
+        std::string internet, lan;
+        publish_codes(secret, &internet, &lan);
+        write_code_files(internet, lan);
+        plog("IPv6: the Internet code %s: %s", has ? "carries this PC's IPv6 address now" : "carries no IPv6 address any more",
+             internet.c_str());
+        return;
+    }
+    const std::size_t at = guest_code.find("BBG6-");
+    std::string own4 = at == std::string::npos ? guest_code : guest_code.substr(0, at);
+    while (!own4.empty() && (own4.back() == ' ' || own4.back() == ',')) own4.pop_back();
+    if (own4.empty()) return;  // no guest code yet: publish_guest_code makes the whole one
+    const std::string code6 = netroute::GuestCode6();
+    const std::string code = code6.empty() ? own4 : own4 + ", " + code6;
+    if (code == guest_code) return;
+    {
+        std::lock_guard<std::mutex> lk(r.mu);
+        r.st.guest_code = code;
+    }
+    bridge::OnGuestCode(code);
+    write_text_file(fs::path(user_dir()) / "party_guest_code.txt", code + "\n");
+    if (const char* f = env("BB_PARTY_GUEST_CODE_FILE")) write_text_file(f, code + "\n");
+    plog("guest code %s (its IPv6 part %s): give it to the host if it cannot open a port", code.c_str(),
+         code6.empty() ? "is gone" : "is new");
+}
 
 // ---- The party link's UDP path (party_rudp.h): hole punching, guest codes ----
 // The link's datagrams share the game's party UDP port (one NAT mapping for both).
@@ -3276,7 +3330,7 @@ void startup_main() {
                              }
                              bridge::OnNetwork(line);
                          },
-                         [] { return stopping(); }});
+                         [] { return stopping(); }, [] { on_ipv6_changed(); }});
     nwdirect::Configure({[] { return runtime_link(); }, [](const std::string& m) { plog("%s", m.c_str()); },
                          [] { return stopping(); }, [] {
                              std::lock_guard<std::mutex> lk(R().mu);

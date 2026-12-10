@@ -636,6 +636,13 @@ target_include_directories(party-ipv6-pick-test PRIVATE shim)
 target_compile_options(party-ipv6-pick-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-ipv6-pick-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
+# The source address of the party port's IPv6 datagrams (shim/net/party_ipv6_send.h), over this PC's own global
+# addresses; passes as skipped on a PC without one.
+add_executable(party-ipv6-send-test EXCLUDE_FROM_ALL ../tests/test_ipv6_send.cpp)
+target_include_directories(party-ipv6-send-test PRIVATE shim)
+target_compile_options(party-ipv6-send-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-ipv6-send-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
 # Online features: the launcher's in-game questions and the request file (shim/party/online_ask_rules.h).
 add_executable(party-online-ask-test EXCLUDE_FROM_ALL ../tests/test_online_ask.cpp shim/party/online_friends.cpp
     shim/party/online_ask_queue.cpp shim/net/json.cpp)

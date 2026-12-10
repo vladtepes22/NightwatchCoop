@@ -345,6 +345,24 @@ static void test_netsim_block() {
     CHECK(parse("dsl,drop_member=A Hunter With Spaces", &c, &err) && c.drop_member == "A Hunter With Spaces");
     const std::string long_name(40, 'h');
     CHECK(parse(("drop_member=" + long_name).c_str(), &c, &err) && drops_member(c, long_name.substr(0, 32)));
+    // drop_member=<name>,after=<ms>: the drop starts that long after the member was first learnt (both join first).
+    {
+        const auto learnt = Clock::now();
+        const auto ms = [](int v) { return std::chrono::milliseconds(v); };
+        CHECK(parse("drop_member=Member_B", &c, &err) && c.drop_member_after_ms == 0);
+        CHECK(member_drop_started(c, learnt, learnt) && member_drop_started(c, learnt, learnt + ms(1)));
+        CHECK(parse("drop_member=Member_B,after=60000", &c, &err) && c.drop_member == "Member_B" && c.drop_member_after_ms == 60000);
+        CHECK(describe(c).find(",drop_member=Member_B,after=60000") != std::string::npos);
+        CHECK(!member_drop_started(c, learnt, learnt) && !member_drop_started(c, learnt, learnt + ms(59999)));
+        CHECK(member_drop_started(c, learnt, learnt + ms(60000)) && member_drop_started(c, learnt, learnt + ms(300000)));
+        CHECK(parse("after=5000,drop_member=Member_B", &c, &err) && c.drop_member_after_ms == 5000);  // any order
+        CHECK(!parse("after=5000", &c, &err) && err.find("after needs drop_member") != std::string::npos);
+        CHECK(!parse("drop_member=Member_B,after=soon", &c, &err) && err.find("bad value for after") != std::string::npos);
+        CHECK(!member_drop_started(Config{}, learnt, learnt + ms(1000)));  // no drop_member: never
+        // The one-shot outage's `at` is another key and stays one.
+        CHECK(parse("outage=3000,at=20000,drop_member=Member_B,after=7000", &c, &err) && c.outage_at_ms == 20000 &&
+              c.drop_member_after_ms == 7000);
+    }
     std::printf("netsim block: ok\n");
 }
 
@@ -824,6 +842,40 @@ static void test_sockets(std::uint16_t party_port) {
 #endif
         std::printf("netsim drop_member: ok (%llu dropped)\n",
                     static_cast<unsigned long long>(bbnet::p2p_member_drops() - drops0));
+        // after=<ms>: a member learnt now is heard until the delay is over, then dropped like the one above.
+        bbnet::netsim::Config ac;
+        CHECK(bbnet::netsim::parse("lat=0,drop_member=Member_E,after=1500", &ac, &derr));
+        bbnet::netsim::reconfigure_for_tests(ac);
+        std::uint16_t pe = 0;
+        const int re = raw_udp(&pe);
+        bbnet::p2p_add_peer_for_tests("Member_E", htonl(0x7f000001), pe, 0);
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &one, 4) == 0);
+        const std::uint8_t from_e[] = {0xff, 0xc3, 40, 30, 'e', 'e'};
+        const std::uint64_t drops2 = bbnet::p2p_member_drops();
+        raw_send(re, from_e, sizeof(from_e), party_port);
+        CHECK(recv_wait(1000) == 2 && std::memcmp(buf, "ee", 2) == 0 && ntohs(from.port) == pe);
+        CHECK(bbnet::p2p_member_drops() == drops2);
+        std::int64_t age_e = -2;
+        for (const auto& [name, age] : bbnet::p2p_peer_heard())
+            if (name == "Member_E") age_e = age;
+        CHECK(age_e >= 0);  // heard before the drop starts
+        std::this_thread::sleep_for(std::chrono::milliseconds(1700));
+        raw_send(re, from_e, sizeof(from_e), party_port);
+        const auto late_until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (bbnet::p2p_member_drops() == drops2 && std::chrono::steady_clock::now() < late_until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(bbnet::p2p_member_drops() > drops2);
+        CHECK(recv_wait(100) < 0);
+        for (const auto& [name, age] : bbnet::p2p_peer_heard())
+            if (name == "Member_E") age_e = age;
+        CHECK(age_e >= 1500);  // its silence grows from the last datagram heard (row 10's input)
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &zero, 4) == 0);
+#if defined(_WIN32)
+        closesocket(static_cast<SOCKET>(re));
+#else
+        ::close(re);
+#endif
+        std::printf("netsim drop_member after: ok\n");
     }
     std::printf("status: %s\n", bbnet_status_line());
 

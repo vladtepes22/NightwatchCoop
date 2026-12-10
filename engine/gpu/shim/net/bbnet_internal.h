@@ -151,9 +151,9 @@ void p2p_peer_v6(std::uint32_t addr, std::uint16_t port_host, const udp::Ep6& e6
 bool p2p_send_wire(const udp::Wire& w);
 // Opens our IPv6 firewall towards a guest (its BBG6 code): probes from the party port for 10 s.
 void p2p_punch6(const char* label, const udp::Ep6& e6);
-// This PC's global IPv6 address (the shortest-lived preferred one: a temporary privacy address
-// where there is one; BB_PARTY_IPV6_ADDR
-// forces one, ::1 included, for loopback tests). False when there is none.
+// This PC's global IPv6 address for its party codes (party_ipv6_pick.h: the one Windows sends from; BB_PARTY_IPV6_ADDR
+// forces one, ::1 included, for loopback tests). False when there is none, or none Windows has a route to the IPv6
+// Internet from. Asked again each time: a route that comes up later is seen by the next call.
 bool local_ipv6(udp::Ip6* out, std::string* how = nullptr);
 // How long ago the party port last heard addr (network order) : port (host order), anything (a
 // probe's answer too), ms; -1: never (or no party port).

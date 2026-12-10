@@ -1259,7 +1259,8 @@ struct PartyLink::Impl {
             if (st == rudp::Stream::State::Failed || st == rudp::Stream::State::Closed) {
                 lose(c, c->phase == Phase::Connecting
                             ? "no UDP answer from the host (" + host_no_answer_hint(host ? -1 : since_host_gone_s(), cfg.auto_punch) + ")"
-                            : std::string("UDP link closed"));
+                            : std::string("UDP link closed") +
+                                  (st == rudp::Stream::State::Failed ? " (nothing heard over UDP for 15 s, or the other side reset it)" : " (the other side closed it)"));
                 continue;
             }
             if (c->phase == Phase::Connecting) {

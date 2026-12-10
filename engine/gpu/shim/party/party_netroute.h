@@ -37,6 +37,9 @@ struct Env {
     std::function<void(const std::string&)> log;
     std::function<void(const std::string&)> network;  // the Party page's Network line (and status)
     std::function<bool()> stopping;
+    // This PC's IPv6 address came, went or changed after the start (asked again when a guest's attempt fails, and
+    // every 30 s on the host): the IPv6 part of the party code / guest code follows.
+    std::function<void()> ipv6_changed;
 };
 void Configure(Env env);
 

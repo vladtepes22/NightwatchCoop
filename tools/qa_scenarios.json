@@ -535,13 +535,13 @@
     ]
   },
   "peerlost": {
-    "about": "Online features, F2 row 10: a host and two guests; the second guest (C) drops every datagram that comes from the first guest (B) on every path, direct or through the host relay (BB_NET_SIM drop_member=GuestSmoke on C only), while the host and its link stay untouched. Both guests reach the host's world; C never hears B and after 30 s together raises the peer_lost signal (party_requests.json) that makes the launcher ask the host to move the party to the VPN.",
-    "seconds": 300,
+    "about": "Online features, F2 row 10: a host and two guests; the second guest (C) drops every datagram that comes from the first guest (B) on every path, direct or through the host relay, starting 45 s after C's game first saw B (BB_NET_SIM drop_member=GuestSmoke,after=45000 on C only), so both guests reach the host's world first. The host and its link stay untouched. Once C has not heard B for 30 s while both are in the same area of the host's world, C raises the peer_lost signal (party_requests.json) that makes the launcher ask the host to move the party to the VPN.",
+    "seconds": 330,
     "guests": 2,
     "host": "",
     "guest": "",
     "guest2_env": {
-      "BB_NET_SIM": "drop_member=GuestSmoke",
+      "BB_NET_SIM": "drop_member=GuestSmoke,after=45000",
       "BB_ONLINE_HELP": "1",
       "BB_ONLINE_JOIN_ID": "0123456789abcdef",
       "BB_ONLINE_HOST_NAME": "Host",
@@ -558,11 +558,15 @@
       ],
       [
         "guest2",
-        "net sim: drop_member: everything from GuestSmoke is dropped"
+        "net sim: drop_member: everything from GuestSmoke is dropped on receipt"
       ],
       [
         "guest2",
-        "Online: row 10: GuestSmoke, in the host's world with us, was not heard on any path"
+        "net sim: drop_member: the first datagram from GuestSmoke dropped .every path; heard until now"
+      ],
+      [
+        "guest2",
+        "Online: row 10: GuestSmoke, in our area of the host's world, was not heard on any path"
       ]
     ],
     "forbid": [
