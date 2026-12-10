@@ -22,7 +22,14 @@ internal sealed class MoveActions : IMoveActions
 
     public bool VpnInstalled => NightwatchVpn.Shipped != null && NightwatchVpn.Backend() != null;
 
-    public string OwnName => Dispatcher.Invoke(() => SeamlessSettings.Name(Ws.Settings));
+    public string OwnName
+    {
+        get
+        {
+            try { return Dispatcher.CheckAccess() ? SeamlessSettings.Name(Ws.Settings) : Dispatcher.Invoke(() => SeamlessSettings.Name(Ws.Settings)); }
+            catch (TaskCanceledException) { return ""; }  // the window is closing
+        }
+    }
 
     /// <summary>The game's own clean quit first (the save is written), up to <see cref="PartyMoves.CloseWait"/>; then
     /// GameRunner's stop (which asks once more before it ends what is left).</summary>

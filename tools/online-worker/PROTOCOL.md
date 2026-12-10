@@ -577,6 +577,8 @@ the keys named (plus `t` and `id`, 1.4); a receiver refuses any other key, a mis
 | host hello | host -> mailbox (`hello` frame on its socket, or `mbox/hello`) | outer only | 1.9; posted again every 60 s and after `ready` / `resync` |
 | guest code | guest / member -> `"host"` (`mbox/put` with one `slot` per join) | kind 2 to the hello's `sess_pub` | `guest_code` (the game's BBG1 code, or its BBG6 one when it has none), `j` (65 B: the per-join key J), optional `guest_code6` (a BBG6 code beside a BBG1 one), optional `member: true` (sent once on entering the party, then on a change or every 5 min) |
 | relay candidates | host -> the guest's tag (`mbox/put` with a slot per guest) | kind 3 to J, recipient = tag | `relay`: 1-4 BBG1 codes of members (newest first; at most 3 answers per guest per 10 min, only when the set changed) |
+| to the host (piece F) | guest / member -> `"host"` (`mbox/put`, one slot per purpose) | kind 10 to the hello's `sess_pub` | `type` (`join`: a failed guest asks for the move; `follow` / `stay`: a member's answer to a move), `ref` (16 B: a join request's random id, or the move id answered), `name` (the sender's display name, cleaned), `j` (65 B: the sender's per-join key J; a join request makes a fresh one) |
+| party message (piece F, come along) | host -> one tag (`mbox/put` with a slot per tag and type) | kind 4 to J, recipient = tag | `msg` (b64u of the JSON message below, at most 1100 B), `sig` (64 B: ECDSA by the host's `sign_priv` over `"nw-pmsg-v1"`, mbox, tag, `u64be(t)`, `id`, `msg`, concatenated) |
 
 Only the host learns J (it travels inside the kind-2 seal), so a kind-3 blob that opens under J came from the host. The
 host hands each distinct guest code to its game once per hosting session (`add_guest_code`, comma-joined batch, written
@@ -585,3 +587,14 @@ only after the game has read the previous command), at most max players + 4 dist
 holds a mailbox socket with its tag once in the party. A member that relays does not need the guest's code from its own
 launcher: the host's game forwards every code it was given to the members over the party link (`kRelayPunchEvent`,
 `party_netroute.cpp` HostPunched), and they punch towards it.
+
+Piece F (friends.md F; `Core/Online/Move/`). The signed message `msg` has exactly its type's keys: `{"type":"move","ref",
+"host"}` (the party moves to the Nightwatch VPN; to a waiting guest it means the host said yes), `{"type":"code","ref",
+"code"}` (the host's VPN party code: a BBP3 code or `ip:port` that must point into the tunnel /22), `{"type":"stay","ref"}`
+(Keep playing, or the host's move failed), `{"type":"come_along","ref","host","target","party"}` (`party`: the new host's
+status object, schema of 1.7, hosting with a code) and `{"type":"no_room","ref","host","target"}`. A receiver opens it
+with its J, then checks `sig` against the host key it pinned at the join (the hello it trusted) and drops anything that
+does not verify, unseen; the 1.4 age and id rules apply to the outer `t` / `id`. The host takes at most 5 join requests a
+minute per party and asks its player at most once per 30 s (requests in between join that question); it posts the code
+again every 30 s for 10 minutes (a tag blob lives 120 s). Only the host learns a join request's J (it is sealed to the
+hosting session's key), so its answers reach that guest alone.

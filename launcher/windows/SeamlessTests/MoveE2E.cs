@@ -125,6 +125,11 @@ internal static class MoveE2E
             lock (Steps) return Steps.Contains(what);
         }
 
+        public int Count(string what)
+        {
+            lock (Steps) return Steps.Count(s => s == what);
+        }
+
         public bool VpnInstalled => false;
         public string OwnName => _name;
 
@@ -272,6 +277,25 @@ internal static class MoveE2E
                     "member: a move signed by another key is dropped and never asked");
             }
 
+            // ---- Keep playing: a guest's request, the host says no; the guest's waiting game quits
+            var staying = new FakeGame(root, "staying") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.6"), 40002) };
+            staying.Write();
+            lock (games) games.Add(staying);
+            var (stayer, stayerActs) = Launcher(server, root, "staying", staying);
+            services.Add(stayer);
+            const string stayId = "1111222233334444";
+            stayer.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = stayId, HostName = "Host" });
+            stayer.Update(new GameView(true, staying.UserDir));
+            stayer.Start();
+            Report(await Until(() => stayer.Guest?.Hello != null, 30), "guest 2: the host's hello is live");
+            await Task.Delay(1500);
+            staying.Answer(stayId, "unreachable", "yes");
+            Report(await Until(() => hostGame.Asks("move_host") == 1 && stayerActs.Did("start-guest"), 30), "guest 2: its request became the host's question; it waits on its code file");
+            hostGame.Answer((string)hostGame.Ask("move_host")!["id"]!, "move_host", "no");
+            Report(await Until(() => stayerActs.Did("notice:HostStaying") && stayerActs.Count("close") == 2, 20),
+                "guest 2: Keep playing -> \"<host> is staying on this connection\", its waiting game quits");
+            Report(!hostActs.Did("notice:HostMoving") && host.Moves?.HostFlow?.Phase == HostPhase.Idle, "host: no -> nothing moves");
+
             // ---- the guest: its join fails; the title asks; the player says yes
             var guestGame = new FakeGame(root, "guest") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.5"), 40001) };
             guestGame.Write();
@@ -289,7 +313,7 @@ internal static class MoveE2E
             Report(await Until(() => guestActs.Did("start-guest"), 15), "guest: the VPN connects and the game restarts on its code file");
 
             // ---- the host is asked in game, bundled; says yes
-            Report(await Until(() => hostGame.Ask("move_host") != null, 30), "host: the in-game question was written (move_host)");
+            Report(await Until(() => hostGame.Asks("move_host") == 2, 45), "host: the in-game question was written (move_host; 30 s after the last one)");
             var hostAsk = hostGame.Ask("move_host")!;
             Report((string?)hostAsk["who"] == "Guest" && (bool?)hostAsk["install"] == true, "host: the question names the guest and says the VPN is installed first");
             hostGame.Answer((string)hostAsk["id"]!, "move_host", "yes");
@@ -316,6 +340,42 @@ internal static class MoveE2E
             Report(guestActs.Did("notice:CodeArrived") && memberActs.Did("notice:CodeArrived"), "both are told the party is on the VPN");
             Report(hostGame.Running && host.Moves?.HostFlow?.Moving == true, "host: still serving the code (posted again every 30 s)");
             Report(!guestActs.Did("notice:VpnFailed") && !hostActs.Did("notice:VpnFailed") && !memberActs.Did("notice:VpnFailed"), "no VPN failure anywhere");
+
+            // ---- come along: another host with a member accepts an invite; the member is asked and joins the new party
+            var otherCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 9 }, 9308, PartyCodes.FitSecret(null, false));
+            var bringGame = new FakeGame(root, "bringer") { Role = "host", State = "hosting", Running = true };
+            File.WriteAllText(Path.Combine(bringGame.UserDir, "party_code.txt"), "internet=" + otherCode + "\nlan=\n");
+            bringGame.Write();
+            lock (games) games.Add(bringGame);
+            var (bringer, _) = Launcher(server, root, "bringer", bringGame);
+            services.Add(bringer);
+            bringer.SetRun(new PartyRun("host", "", "", 4, OnlineEnvelope.NowMs()));
+            bringer.Update(new GameView(true, bringGame.UserDir));
+            bringer.Start();
+            var comeGame = new FakeGame(root, "comer") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.7"), 40003) };
+            comeGame.Write();
+            lock (games) games.Add(comeGame);
+            var (comer, comerActs) = Launcher(server, root, "comer", comeGame);
+            services.Add(comer);
+            comer.SetRun(new PartyRun("join", otherCode, "", 4, OnlineEnvelope.NowMs()));
+            comer.Update(new GameView(true, comeGame.UserDir));
+            comer.Start();
+            Report(await Until(() => comer.GuestState == GuestJoinState.Sent, 30), "come along: the member's code reached its host");
+            comeGame.State = "joined";
+            comeGame.Write();
+            Report(await Until(() => bringer.Host?.Members().Count == 1, 30), "come along: its host knows the member");
+            var target = new FriendStatus
+            {
+                T = OnlineEnvelope.NowMs(), State = FriendState.Hosting, Name = "Target", Players = 1, Max = 4, Route = PartyRoute.Direct,
+                Code = PartyCodes.Encode(false, false, new byte[] { 1, 1, 1, 1 }, 9307, PartyCodes.FitSecret(null, false)), Password = "",
+            };
+            var asked = await bringer.Moves!.BringGuestsAsync("Target", target);
+            Report(asked == 1, "come along: the host asks its one guest (the new party has seats)");
+            Report(await Until(() => comeGame.Ask("come_along") != null, 20), "come along: the member is asked in game (come_along)");
+            var come = comeGame.Ask("come_along")!;
+            Report((string?)come["who"] == "Bringer" && (string?)come["target"] == "Target" && (bool?)come["install"] == false, "come along: names both hosts; a direct party needs no VPN");
+            comeGame.Answer((string)come["id"]!, "come_along", "yes");
+            Report(await Until(() => comerActs.Did("close") && comerActs.Did("join-party"), 20), "come along: yes -> closes cleanly, then joins the new party");
         }
         catch (Exception e)
         {

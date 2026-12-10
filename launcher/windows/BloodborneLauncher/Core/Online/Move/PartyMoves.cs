@@ -108,6 +108,9 @@ public sealed class PartyMoves : IAsyncDisposable
     {
         if (!ReferenceEquals(host, _hostBox)) return false;
         if (_hostFlow is { Moving: true }) return true;
+        // the question went with the game: the guests waiting on it hear Keep playing now, not after their 5 minutes
+        if (_hostFlow is { Phase: HostPhase.Asked } asked)
+            Apply(Owner.Host, asked.Answer(asked.AskId, "closed", Array.Empty<(byte[], byte[])>(), Client.NowMs));
         _hostBox = null;
         _hostFlow = null;
         return false;
@@ -128,7 +131,13 @@ public sealed class PartyMoves : IAsyncDisposable
             _bridge.SkipExisting();
             _commands.Clear();
         }
-        if (!running && _wasRunning) _commands.Clear();
+        if (!running && _wasRunning)
+        {
+            _commands.Clear();
+            // a question the game took with it counts as closed (the engine may not get to write that answer)
+            if (_follow is { Phase: FollowPhase.Asked } asked) Apply(Owner.Follow, asked.Answer("closed", now));
+            if (_come is { Phase: ComePhase.Asked } come) Apply(Owner.Come, come.Answer("closed", now));
+        }
         _wasRunning = running;
         Sync(run);
         while (_events.TryDequeue(out var e))
