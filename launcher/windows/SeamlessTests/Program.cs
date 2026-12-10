@@ -119,7 +119,23 @@ if (args.Length >= 4 && args[0] == "--world-generate")
 if (args.Length == 2 && args[0] == "--connection-check")
 {
     var checkedFacts = await ConnectionCheck.Gather(new CheckFacts { Hosting = true }, int.Parse(args[1]), "", false);
-    Console.WriteLine($"block={checkedFacts.FirewallBlock} allowMissing={checkedFacts.FirewallAllowMissing} busy={checkedFacts.PortBusy} internet={checkedFacts.Internet}");
+    Console.WriteLine($"block={checkedFacts.FirewallBlock} allowMissing={checkedFacts.FirewallAllowMissing} busy={checkedFacts.PortBusy} internet={checkedFacts.Internet} nat={checkedFacts.Nat.Kind}");
+    return;
+}
+// --host-check <port> [upnp]: the Host connection check on this PC (real STUN requests; with "upnp" a temporary UPnP mapping,
+// removed again). Prints only kinds and counts, never an address, MAC or network key.
+if ((args.Length == 2 || args.Length == 3 && args[2] == "upnp") && args[0] == "--host-check")
+{
+    var checkPort = int.Parse(args[1]);
+    var natTask = NatCheck.RunAsync(checkPort, "", tryPartyPort: true);
+    var upnpReport = args.Length == 3
+        ? await UpnpCheck.RunAsync(checkPort, NetworkRoute.SelectLan(NetworkRoute.Enumerate())?.IpText ?? "", TimeSpan.FromSeconds(8)) : null;
+    var nat = await natTask;
+    var outside = NatCheck.ClassifyOutside(upnpReport?.ExternalIp ?? "", nat.Public?.Address.ToString() ?? "");
+    Console.WriteLine($"nat={nat.Kind} answered={nat.Answered}/{nat.Asked} partyPort={nat.PartyPort} portChanged={nat.PortChanged} upnp={upnpReport?.State} outside={outside}");
+    Console.WriteLine($"gateway identified={NetworkMemory.GatewayMac() != null}");
+    Console.WriteLine("question: " + (HostCheck.Question(nat.Kind, false, false)?.Text ?? "none (host directly)"));
+    await UpnpCheck.WaitIdleAsync(TimeSpan.FromSeconds(10));
     return;
 }
 // --firewall-script <port> <exe>: prints FirewallFix's script for that exe (tools/firewall-block-check.ps1 runs it).
@@ -885,6 +901,7 @@ Console.WriteLine("PASS: mod nightwatch.json read with the engine's rules (good,
 VpnTests.Run();
 ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
+HostCheckTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).
     var tmp = Path.Combine(Path.GetTempPath(), "nw-import-" + Guid.NewGuid().ToString("N"));
