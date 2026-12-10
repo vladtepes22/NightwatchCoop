@@ -429,15 +429,15 @@ public sealed class LiveFriendsTransport : IFriendsTransport
         e.TryGetProperty(name, out var v) ? StrictJson.ElementStr(v) : null;
 
     /// <summary>A friend or request entry of friends/list, checked, with the name from its note ("" when none opens).</summary>
-    private (FriendKeys Keys, string Name)? Entry(JsonElement e)
+    private (FriendKeys Keys, string Name, long NameT)? Entry(JsonElement e)
     {
         if (e.ValueKind != JsonValueKind.Object) return null;
         try
         {
             if (FriendCrypto.Check(Me, S(e, "key_id"), S(e, "sign_pub"), S(e, "dh_pub"), S(e, "dh_sig")) is not { } keys) return null;
             var note = B64u.Decode(S(e, "note"));
-            var name = note != null ? FriendCrypto.OpenNote(Me, keys, note) ?? "" : "";
-            return (keys, name);
+            var named = note != null ? FriendCrypto.OpenNoteDated(Me, keys, note) : null;
+            return (keys, named?.Name ?? "", named?.T ?? 0);
         }
         catch (Exception e2) when (e2 is not FriendsException)
         {
@@ -452,10 +452,10 @@ public sealed class LiveFriendsTransport : IFriendsTransport
     public async Task<FriendListSnapshot> ListAsync(CancellationToken ct = default)
     {
         var body = await CallAsync("/v1/friends/list", new JsonObject(), ct, ListAnswerMax).ConfigureAwait(false);
-        var friends = new List<(FriendKeys Keys, string Name)>();
+        var friends = new List<(FriendKeys Keys, string Name, long NameT)>();
         foreach (var e in Items(body, "friends", FriendLimits.MaxFriends))
             if (Entry(e) is { } f && friends.All(x => x.Keys.KeyIdHex != f.Keys.KeyIdHex)) friends.Add(f);
-        var incoming = new List<(FriendKeys Keys, string Name)>();
+        var incoming = new List<(FriendKeys Keys, string Name, long NameT)>();
         foreach (var e in Items(body, "incoming", 4 * FriendLimits.MaxPendingToTarget))
             if (Entry(e) is { } r) incoming.Add(r);
         var outgoingIds = Items(body, "outgoing", 4 * FriendLimits.MaxFriends)
@@ -469,8 +469,8 @@ public sealed class LiveFriendsTransport : IFriendsTransport
         lock (_lock)
         {
             _friends.Clear();
-            foreach (var (keys, _) in friends) _friends[keys.KeyIdHex] = keys;
-            foreach (var (keys, _) in incoming) Remember(keys);
+            foreach (var (keys, _, _) in friends) _friends[keys.KeyIdHex] = keys;
+            foreach (var (keys, _, _) in incoming) Remember(keys);
             foreach (var gone in _latest.Keys.Where(k => !_friends.ContainsKey(k)).ToList()) _latest.Remove(gone);
             foreach (var (sender, frame) in _waiting.Where(p => _friends.ContainsKey(p.Key)).ToList())
             {
@@ -481,7 +481,7 @@ public sealed class LiveFriendsTransport : IFriendsTransport
         }
         ReplayLater();
         return new FriendListSnapshot(
-            friends.Select(f => new FriendIdentity(f.Keys.KeyIdHex, f.Keys.Code, f.Name)).ToList(),
+            friends.Select(f => new FriendIdentity(f.Keys.KeyIdHex, f.Keys.Code, f.Name, f.NameT)).ToList(),
             incoming.Select(r => new FriendIdentity(r.Keys.KeyIdHex, r.Keys.Code, r.Name)).ToList(),
             outgoing, blocked);
     }
@@ -513,6 +513,37 @@ public sealed class LiveFriendsTransport : IFriendsTransport
         catch (FriendsException) { throw new FriendsException("no_request"); }
         var note = FriendCrypto.SealNote(Me, keys, myName, OnlineEnvelope.NowMs());
         await CallAsync("/v1/friends/accept", new JsonObject { ["from"] = B64u.Encode(keys.KeyId), ["note"] = B64u.Encode(note) }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Notes per call and the room their JSON may take (the Worker: 32 a call, a body of 8192 bytes).</summary>
+    public const int NotesPerCall = 32, NotesBodyRoom = 7000;
+
+    public async Task<IReadOnlyList<string>> SendNotesAsync(IReadOnlyList<string> keyIds, string myName, CancellationToken ct = default)
+    {
+        var me = Me;
+        List<FriendKeys> friends;
+        lock (_lock) friends = keyIds.Distinct().Select(id => _friends.GetValueOrDefault(id)).OfType<FriendKeys>().ToList();
+        var sent = new List<string>();
+        var now = OnlineEnvelope.NowMs();
+        for (var at = 0; at < friends.Count;)
+        {
+            var notes = new JsonArray();
+            var batch = new List<string>();
+            var room = NotesBodyRoom;
+            for (; at < friends.Count && batch.Count < NotesPerCall; at++)
+            {
+                var entry = new JsonObject { ["to"] = B64u.Encode(friends[at].KeyId), ["note"] = B64u.Encode(FriendCrypto.SealNote(me, friends[at], myName, now)) };
+                var size = entry.ToJsonString().Length + 1;
+                if (batch.Count > 0 && size > room) break;
+                room -= size;
+                notes.Add(entry);
+                batch.Add(friends[at].KeyIdHex);
+            }
+            try { await CallAsync("/v1/friends/notes", new JsonObject { ["notes"] = notes }, ct).ConfigureAwait(false); }
+            catch (FriendsException) when (sent.Count > 0) { break; }  // the rest goes with the next try
+            sent.AddRange(batch);
+        }
+        return sent;
     }
 
     public Task DeclineAsync(string keyId, CancellationToken ct = default) =>

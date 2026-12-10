@@ -389,6 +389,26 @@ export class Hub extends DurableObject {
     return ok({ state: "friends" });
   }
 
+  // The caller's new note (its name after a rename) for friends: it replaces the note each named friend's list
+  // holds for the caller. Entries that name no friend are skipped. Nobody is told: a friend who is online has the
+  // name from the caller's status, and the note is what its next list shows while the caller is away.
+  notes(who) {
+    const e = this.begin(who);
+    if (e) return e;
+    const me = who.keyB64;
+    const now = this.now();
+    if (!this.windows.hit(`nt:${me}`, now, HOUR, L.NOTE_CALLS_PER_HOUR)) return err(429, "note_limit");
+    const mine = this.friends(me);
+    let updated = 0;
+    for (const n of who.body.notes) {
+      const to = b64uEncode(n.to);
+      if (!mine.has(to)) continue;
+      this.sql.exec("UPDATE edges SET note = ? WHERE owner = ? AND friend = ?", b64uEncode(n.note), to, me);
+      updated++;
+    }
+    return ok({ updated });
+  }
+
   decline(who) {
     const e = this.begin(who);
     if (e) return e;

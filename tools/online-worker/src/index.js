@@ -27,6 +27,12 @@ const ROUTES = {
   "POST /v1/friends/list": { auth: "sig", hub: "list", cap: L.BODY_CAP_LARGE, schema: {} },
   "POST /v1/friends/request": { auth: "sig", hub: "request", cap: L.BODY_CAP_LARGE, schema: { to: b16, note: noteBlob } },
   "POST /v1/friends/accept": { auth: "sig", hub: "accept", cap: L.BODY_CAP_LARGE, schema: { from: b16, note: noteBlob } },
+  "POST /v1/friends/notes": {
+    auth: "sig",
+    hub: "notes",
+    cap: L.BODY_CAP_LARGE,
+    schema: { notes: T.list(T.object({ to: b16, note: noteBlob }), L.NOTES_PER_CALL) },
+  },
   "POST /v1/friends/decline": { auth: "sig", hub: "decline", cap: L.BODY_CAP_LARGE, schema: { from: b16 } },
   "POST /v1/friends/remove": { auth: "sig", hub: "remove", cap: L.BODY_CAP_LARGE, schema: { key_id: b16 } },
   "POST /v1/friends/block": { auth: "sig", hub: "block", cap: L.BODY_CAP_LARGE, schema: { key_id: b16 } },

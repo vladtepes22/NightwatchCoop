@@ -2,8 +2,9 @@ namespace BloodborneLauncher.Core.Online.Friends;
 
 /// <summary>A friend, a request or a looked-up identity as the transport hands it over: already checked (the friend code
 /// recomputed from sign_pub, dh_sig verified, PROTOCOL 2.3 "lookup" / "friends/list"). <see cref="KeyId"/> is the key id as
-/// 32 lowercase hex (the form the game files use); <see cref="Name"/> the name from the decrypted note ("" none).</summary>
-public sealed record FriendIdentity(string KeyId, string Code, string Name);
+/// 32 lowercase hex (the form the game files use); <see cref="Name"/> the name from the decrypted note ("" none) and
+/// <see cref="NameT"/> that note's time (Unix ms, 0 unknown).</summary>
+public sealed record FriendIdentity(string KeyId, string Code, string Name, long NameT = 0);
 
 /// <summary>friends/list: the friends, the requests to me (oldest first), mine still pending, and the keys I blocked.</summary>
 public sealed record FriendListSnapshot(IReadOnlyList<FriendIdentity> Friends, IReadOnlyList<FriendIdentity> Incoming,
@@ -55,6 +56,12 @@ public interface IFriendsTransport : IDisposable
 
     /// <summary>POST /v1/friends/accept with my name in the note.</summary>
     Task AcceptAsync(FriendIdentity from, string myName, CancellationToken ct = default);
+
+    /// <summary>POST /v1/friends/notes: a new note carrying <paramref name="myName"/> for each of these friends (after a
+    /// rename), so their lists name me as I am called now, also while I am offline or appear offline. Returns the friends
+    /// whose note went out (a call that fails part-way returns those before it). Throws <see cref="FriendsException"/> when
+    /// nothing went out ("not_found": a server without this route).</summary>
+    Task<IReadOnlyList<string>> SendNotesAsync(IReadOnlyList<string> keyIds, string myName, CancellationToken ct = default);
 
     Task DeclineAsync(string keyId, CancellationToken ct = default);
     Task RemoveAsync(string keyId, CancellationToken ct = default);

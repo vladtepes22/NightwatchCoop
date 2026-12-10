@@ -183,6 +183,9 @@ public sealed class DemoFriendsTransport : IFriendsTransport
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<string>> SendNotesAsync(IReadOnlyList<string> keyIds, string myName, CancellationToken ct = default) =>
+        Task.FromResult(keyIds);
+
     public Task DeclineAsync(string keyId, CancellationToken ct = default)
     {
         _incoming.RemoveAll(r => r.KeyId == keyId);

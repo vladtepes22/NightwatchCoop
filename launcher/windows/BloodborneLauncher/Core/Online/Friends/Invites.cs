@@ -31,8 +31,9 @@ public sealed record Invite(string Id, long T, FriendStatus Party)
 /// <summary>Where an incoming invite is shown (friends.md D, "Invite notifications"): a game in a party (a fresh
 /// party_status.json says host or guest) -> only in game (the banner and the YES / NO question); otherwise (no game, or a
 /// game that is not in party mode and so never reads the question, review T3) launcher visible -> the launcher's pop-up,
-/// launcher minimized or hidden (--play) -> a Windows notification that opens the pop-up. One route per invite: never two
-/// prompts for it.</summary>
+/// launcher minimized or hidden (--play) -> a notification. One route per invite: never two prompts for it. How the last
+/// two come up is <see cref="PopupFront"/>'s: without a game the launcher returns to the front with its pop-up, with a
+/// game a small notice above it that opens the pop-up.</summary>
 public enum InviteRoute { InGame, Popup, Notification }
 
 public enum LauncherView { Visible, Minimized, Hidden }

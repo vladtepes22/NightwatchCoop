@@ -3,6 +3,66 @@ import { registered, call, note, makeFriends, hub, freshIp, newIdentity, registe
 
 const list = async (a) => (await call(a, "/v1/friends/list", {})).json;
 
+describe("friend notes after a rename", () => {
+  it("a new note replaces the one the friend's list returns; the other side's stays", async () => {
+    const a = await registered();
+    const b = await registered();
+    const first = note();
+    const bs = note();
+    await call(a, "/v1/friends/request", { to: b.key, note: first });
+    await call(b, "/v1/friends/accept", { from: a.key, note: bs });
+    const renamed = note();
+    const r = await call(a, "/v1/friends/notes", { notes: [{ to: b.key, note: renamed }] });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual({ updated: 1 });
+    expect((await list(b)).friends.map((f) => [f.key_id, f.note])).toEqual([[a.key, renamed]]);
+    expect((await list(a)).friends.map((f) => [f.key_id, f.note])).toEqual([[b.key, bs]]);
+  });
+
+  it("skips entries that name no friend and never makes an edge", async () => {
+    const a = await registered();
+    const b = await registered();
+    const stranger = await registered();
+    const pending = await registered();
+    await makeFriends(a, b);
+    await call(a, "/v1/friends/request", { to: pending.key, note: note() });
+    const renamed = note();
+    const r = await call(a, "/v1/friends/notes", {
+      notes: [{ to: stranger.key, note: note() }, { to: b.key, note: renamed }, { to: pending.key, note: note() }, { to: a.key, note: note() }],
+    });
+    expect(r.json).toEqual({ updated: 1 });
+    expect((await list(stranger)).friends).toEqual([]);
+    expect((await list(pending)).friends).toEqual([]);
+    expect((await list(a)).friends.map((f) => f.key_id)).toEqual([b.key]);
+    expect((await list(b)).friends[0].note).toBe(renamed);
+  });
+
+  it("refuses more than 32 notes, a short note, unknown keys and an unregistered caller", async () => {
+    const a = await registered();
+    const b = await registered();
+    await makeFriends(a, b);
+    const many = [];
+    for (let i = 0; i < 33; i++) many.push({ to: b.key, note: note() });
+    expect((await call(a, "/v1/friends/notes", { notes: many })).status).toBe(400);
+    expect((await call(a, "/v1/friends/notes", { notes: many.slice(0, 32) })).json).toEqual({ updated: 32 });
+    expect((await call(a, "/v1/friends/notes", { notes: [{ to: b.key, note: "AAAA" }] })).status).toBe(400);
+    expect((await call(a, "/v1/friends/notes", { notes: [{ to: b.key, note: note(), more: 1 }] })).status).toBe(400);
+    expect((await call(a, "/v1/friends/notes", {})).status).toBe(400);
+    const ghost = await newIdentity();
+    expect((await call(ghost, "/v1/friends/notes", { notes: [] })).json.error).toBe("not_registered");
+  });
+
+  it("the 31st call in an hour is refused", async () => {
+    const a = await registered();
+    const b = await registered();
+    await makeFriends(a, b);
+    for (let i = 0; i < 30; i++) expect((await call(a, "/v1/friends/notes", { notes: [{ to: b.key, note: note() }] })).status).toBe(200);
+    const r = await call(a, "/v1/friends/notes", { notes: [{ to: b.key, note: note() }] });
+    expect(r.status).toBe(429);
+    expect(r.json.error).toBe("note_limit");
+  });
+});
+
 describe("friend requests", () => {
   it("request, accept, list with keys and notes both ways", async () => {
     const a = await registered();

@@ -34,13 +34,20 @@ public sealed class Friend
 {
     public required string KeyId { get; init; }
     public required string Code { get; init; }
-    /// <summary>The name from the friend's request / accept note (cleaned); the status's own name wins when it has one.</summary>
+    /// <summary>The name from the friend's note (its request / accept, or the newer one it sent after a rename), cleaned, and
+    /// the note's time (Unix ms, 0 unknown); the status's own name wins when it has one.</summary>
     public string NoteName { get; set; } = "";
+    public long NoteT { get; set; }
+    /// <summary>The name of the friend's last status that carried one, and that status's time (<see cref="FriendNames"/>
+    /// keeps both across launcher starts): what an offline friend's row shows, unless the note is newer.</summary>
+    public string SeenName { get; set; } = "";
+    public long SeenT { get; set; }
     public FriendStatus? Status { get; set; }
 
     public bool Online => Status != null && Status.State != FriendState.Offline;
     public FriendState State => Status?.State ?? FriendState.Offline;
-    public string Name => NameRules.Clean(Status is { Name.Length: > 0 } s ? s.Name : NoteName);
+    /// <summary>The newest name this launcher knows: the live status's, else the last one seen or the note's, whichever is newer.</summary>
+    public string Name => NameRules.Clean(Status is { Name.Length: > 0 } s ? s.Name : SeenName.Length > 0 && SeenT >= NoteT ? SeenName : NoteName);
     public string Tail => FriendRows.Tail(Code);
 }
 
