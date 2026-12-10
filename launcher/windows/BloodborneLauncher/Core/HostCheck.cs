@@ -67,7 +67,7 @@ public static class HostCheck
                 UpnpState.Refused => L.T("UPnP: the router refused the mapping."),
                 UpnpState.NoRouter => L.T("UPnP: no router answered (UPnP may be off on it)."),
                 UpnpState.TimedOut => L.T("UPnP: the router did not answer in time."),
-                UpnpState.Skipped => L.T("UPnP: not checked while the game runs."),
+                UpnpState.Skipped => L.T("UPnP: not checked (the game holds the port, or no local network address was found)."),
                 _ => L.T("UPnP: not available on this PC."),
             });
         if (outside == RouterOutside.ProviderNat) lines.Add(L.T("The router itself is behind your provider's shared address (CGNAT): an open port on it does not reach the internet."));
