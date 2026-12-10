@@ -321,7 +321,8 @@ public sealed partial class PlayPage : LauncherPage
         party = Section(L.T("More"), InParty);
         IniToggles(party,
             ("party_nw_direct", L.T("Allow direct connection (lower ping, party members see your IP)"), false),
-            ("party_splitscreen", L.T("Splitscreen mode"), false));
+            ("party_splitscreen", L.T("Splitscreen mode"), false),
+            ("party_cheat_watch", L.T("Log suspicious party vitals (host)"), false));
 
         // Progress: every switch that reaches your own save (SeamlessSettings.OwnSwitches and the key item rows). Each
         // player's own choice, never compared with the host's (Key items for every player is: a start-up rule).
@@ -1984,6 +1985,7 @@ public sealed partial class PlayPage : LauncherPage
         "party_glow_off" => L.T("On: other hunters look like normal hunters on your screen. Off: the game's blue phantom glow."),
         "party_toasts" => L.T("A short notice in a top corner when a hunter joins, leaves or travels."),
         "party_item_notices" => L.T("A short notice when a key or unique item, a weapon or a rune is shared with the party. Never for ordinary pickups. Shows only while join, leave and travel notices are on."),
+        "party_cheat_watch" => L.T("Off by default. When you host: your log names a member whose level, max HP or max stamina no unmodified game shows (the player's name is in the line, and the logs you share). Report only: nobody is refused, kicked or banned."),
         "party_splitscreen" => L.T("For several game windows on one screen (the Nucleus Co-op splitscreen mod): the party HUD shows only the compass, with no name tags, and party messages are cut to errors only."),
         "party_messages" => L.T("Which party notices and message boxes show: all, only errors (connection lost or unstable, a refused or failed join, a desync), or none. Splitscreen mode turns All into Errors only."),
         "party_npc_talk" => L.T("See and hear the NPC conversations of companions near you (subtitles, choices, gifts)."),
