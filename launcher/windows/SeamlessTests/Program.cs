@@ -34,6 +34,12 @@ if (args.Length == 2 && args[0] == "--friends-e2e")
     Environment.Exit(FriendsE2E.Run(args[1]));
     return;
 }
+// --friends-pair <url> <config A> <name A> <config B> <name B> [<config C> <name C>]: two launcher identities made friends (looks).
+if (args.Length is 6 or 8 && args[0] == "--friends-pair")
+{
+    Environment.Exit(FriendsE2E.Pair(args));
+    return;
+}
 // --online-watch <http://127.0.0.1:port> host|join <user> <config> <code file> <seconds>: the online service beside a headless
 // game (tools/smoke-coop.py rows with "online": true).
 if (args.Length == 7 && args[0] == "--online-watch")

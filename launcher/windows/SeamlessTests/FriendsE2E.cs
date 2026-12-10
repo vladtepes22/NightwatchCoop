@@ -68,6 +68,52 @@ internal static class FriendsE2E
 
     internal static int Run(string url) => Pump.Run(() => RunAsync(url));
 
+    /// <summary>--friends-pair &lt;url&gt; &lt;config A&gt; &lt;name A&gt; &lt;config B&gt; &lt;name B&gt; [&lt;config C&gt; &lt;name C&gt;]: for windowed looks of two
+    /// launchers: the identities in those config folders (as BB_LAUNCHER_CONFIG_DIR gives them) become friends on the local
+    /// Worker; a third one, if given, leaves a pending request to A. Prints outcomes only.</summary>
+    internal static int Pair(string[] args) => Pump.Run(() => PairAsync(args));
+
+    private static async Task<int> PairAsync(string[] args)
+    {
+        var server = OnlineOptions.ParseServer(args[1], allowLocalHttp: true) ?? throw new ArgumentException("a local http server address is expected");
+        var people = new List<(OnlineService Service, FriendsService Friends, LiveFriendsTransport Transport, string Name)>();
+        try
+        {
+            for (var i = 2; i + 1 < args.Length; i += 2)
+            {
+                Directory.CreateDirectory(args[i]);
+                var (primary, backup) = OnlineIdentity.Locations(args[i], true, args[i]);
+                var service = new OnlineService(new OnlineOptions(server, true, false, args[i], primary, backup));
+                service.Start();
+                var transport = new LiveFriendsTransport(new OnlineFriendsLink(service));
+                var friends = new FriendsService(transport);
+                friends.Start();
+                people.Add((service, friends, transport, args[i + 1]));
+            }
+            Report(await Until(() => people.All(p => p.Friends.Connected), 30), "identities registered and connected");
+            var (a, b) = (people[0], people[1]);
+            if (a.Friends.Find(b.Transport.OwnKeyId) == null)
+            {
+                Report((await a.Friends.AddAsync(b.Friends.OwnCode, a.Name)).Error == null, "A asks B");
+                Report(await Until(() => b.Friends.Incoming.Any(r => r.KeyId == a.Transport.OwnKeyId), 15), "B sees the request");
+                Report(await b.Friends.AcceptAsync(b.Friends.Incoming.First(r => r.KeyId == a.Transport.OwnKeyId), b.Name) == null, "B accepts");
+            }
+            if (people.Count > 2)
+                Report((await people[2].Friends.AddAsync(a.Friends.OwnCode, people[2].Name)).Error == null, "C asks A");
+            Report(await Until(() => a.Friends.Find(b.Transport.OwnKeyId) != null && b.Friends.Find(a.Transport.OwnKeyId) != null, 15), "A and B are friends");
+        }
+        catch (Exception e) { Report(false, "unexpected " + e.GetType().Name + ": " + e.Message); }
+        finally
+        {
+            foreach (var p in people)
+            {
+                p.Friends.Dispose();
+                await p.Service.DisposeAsync();
+            }
+        }
+        return _failures == 0 ? 0 : 1;
+    }
+
     private static async Task<int> RunAsync(string url)
     {
         var server = OnlineOptions.ParseServer(url, allowLocalHttp: true) ?? throw new ArgumentException("a local http server address is expected");
