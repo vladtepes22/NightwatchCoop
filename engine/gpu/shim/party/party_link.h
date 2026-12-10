@@ -155,6 +155,11 @@ struct RosterEntry {
     std::uint32_t ping_ms = 0;  // as measured by the host
     std::string lost_why;       // host, on_member_left: why the connection went ("connection reset"...)
     bool invader = false;       // 0.7.8, host side only: this member joined as an invader (party_invade_rules.h)
+    // Host side only, never on the wire: where the member's connection comes from (its link's peer
+    // address, network order: an IPv6 peer's synthetic 240/5 key, a relayed guest's own address);
+    // 0 while lost. For the launcher's online features (who is in the party, party_status.json).
+    std::uint32_t peer_addr = 0;
+    std::uint16_t peer_port = 0;  // network order
 };
 
 // Party HUD (party_hud.h): one member's health and whereabouts, as its own game reads them.

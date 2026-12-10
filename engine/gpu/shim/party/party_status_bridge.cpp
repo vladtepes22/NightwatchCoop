@@ -392,7 +392,8 @@ Mapped MapState(const Facts& f) {
 }
 
 std::vector<status::Member> MapMembers(const std::vector<RosterEntry>& roster, const std::string& local_name,
-                                       bool host, const std::function<std::string(std::uint32_t)>& area) {
+                                       bool host, const std::function<std::string(std::uint32_t)>& area,
+                                       const std::function<std::string(std::uint32_t, std::uint16_t)>& addr) {
     std::vector<status::Member> out;
     out.reserve(roster.size());
     for (const RosterEntry& e : roster) {
@@ -409,6 +410,8 @@ std::vector<status::Member> MapMembers(const std::vector<RosterEntry>& roster, c
         if (!host && m.local) m.ping_ms = -1;
         m.area = area ? area(e.map_id) : AreaText(e.map_id);
         if (e.state == MemberState::Prologue) m.area += m.area.empty() ? "prologue" : " (prologue)";
+        // The launcher matches its mailbox senders to these (online features: who is in the party).
+        if (host && addr && !m.local && e.connected && e.peer_addr != 0) m.addr = addr(e.peer_addr, e.peer_port);
         out.push_back(std::move(m));
     }
     return out;
@@ -550,6 +553,14 @@ void OnLinkState(LinkState state, const std::string& detail, RejectCode reject, 
     }
 }
 
+std::mutex g_addr_mu;
+std::function<std::string(std::uint32_t, std::uint16_t)> g_addr_text;
+
+void SetAddressText(std::function<std::string(std::uint32_t, std::uint16_t)> text) {
+    std::lock_guard<std::mutex> lk(g_addr_mu);
+    g_addr_text = std::move(text);
+}
+
 void OnRoster(const std::vector<RosterEntry>& roster, int max_players) {
     Bridge& b = B();
     std::string name;
@@ -564,7 +575,12 @@ void OnRoster(const std::vector<RosterEntry>& roster, int max_players) {
         if (max_players > 0) b.f.max_players = max_players;
         PublishLocked(b);
     }
-    status::SetMembers(MapMembers(roster, name, host));
+    std::function<std::string(std::uint32_t, std::uint16_t)> addr;
+    {
+        std::lock_guard<std::mutex> lk(g_addr_mu);
+        addr = g_addr_text;
+    }
+    status::SetMembers(MapMembers(roster, name, host, {}, addr));
 }
 
 void OnOthersPrologue(const std::string& names) {

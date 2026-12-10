@@ -3161,6 +3161,7 @@ void startup_main() {
         r.st.port = s.party_port;
     }
     bridge::OnRuntimeStart(host, s.online_id);
+    if (host) bridge::SetAddressText(netroute::PeerAddressText);
     {
         const RestartInfo& ri = restart_info();  // before the marker below is rewritten
         {

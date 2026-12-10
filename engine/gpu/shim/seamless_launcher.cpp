@@ -102,6 +102,7 @@ void Poll() {
         item.set("local", member.local);
         item.set("ping_ms", member.ping_ms);
         item.set("area", member.area);
+        item.set("addr", member.addr);  // host: a connected member's address (the launcher's member check)
         members.push(std::move(item));
     }
     value.set("members", std::move(members));

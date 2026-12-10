@@ -70,8 +70,10 @@ struct Mapped {
 
 Mapped MapState(const Facts& f);
 /// The roster as the tab shows it; `area` names a map id (empty function / 0: no area).
+/// `addr` (host): a member's peer address as text (empty function: no addresses).
 std::vector<status::Member> MapMembers(const std::vector<RosterEntry>& roster, const std::string& local_name,
-                                       bool host, const std::function<std::string(std::uint32_t)>& area = {});
+                                       bool host, const std::function<std::string(std::uint32_t)>& area = {},
+                                       const std::function<std::string(std::uint32_t, std::uint16_t)>& addr = {});
 /// "kicked by the host", "the host ended the party", the host's mismatch text ...
 std::string RejectText(RejectCode code, const std::string& reason);
 /// A guest's own words for an Auth refusal, from what it knows: whether it joined with a BBP1 code
@@ -106,6 +108,8 @@ void OnRuntimeError(const std::string& error);
 void OnHostAddress(const std::string& address);
 void OnLinkState(LinkState state, const std::string& detail, RejectCode reject, const std::string& reason);
 void OnRoster(const std::vector<RosterEntry>& roster, int max_players);
+/// Host: how a member's peer address reads as text (party_netroute PeerAddressText; set by the runtime).
+void SetAddressText(std::function<std::string(std::uint32_t, std::uint16_t)> text);
 /// #19: the other connected members in their prologue ("" none; the director, on a change).
 void OnOthersPrologue(const std::string& names);
 void OnMemberJoined(const std::string& name, bool rejoined);
