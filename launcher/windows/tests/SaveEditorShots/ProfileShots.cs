@@ -70,6 +70,10 @@ internal static class ProfileShots
             var (column, columnCrop) = Window(Shot.Column, eldritch);
             Save(column, W, H, 1, null, Path.Combine(output, $"column-open-{look}.png")); shots++;
             Save(column, W, H, 2, columnCrop, Path.Combine(output, $"column-card-closeup-{look}.png")); shots++;
+            settings.Set("party_name", "Maximilian the Unbroken VI");  // 24 elements: the name beside an 8-symbol tag
+            var (longName, longCrop) = Window(Shot.Column, eldritch);
+            Save(longName, W, H, 2, longCrop, Path.Combine(output, $"column-card-long-name-{look}.png")); shots++;
+            settings.Set("party_name", Name);
             var (editing, editCrop) = Window(Shot.Editing, eldritch);
             Save(editing, W, H, 2, editCrop, Path.Combine(output, $"column-card-editing-{look}.png")); shots++;
             var (offline, offlineCrop) = Window(Shot.Offline, eldritch);

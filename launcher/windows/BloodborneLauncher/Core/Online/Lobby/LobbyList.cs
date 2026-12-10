@@ -55,8 +55,8 @@ public static class LobbyList
 
     private static bool Matches(string tail, string search)
     {
-        var s = search.Trim().TrimStart('#');
-        return s.Length > 0 && tail.Equals(s, StringComparison.OrdinalIgnoreCase);
+        var s = Friends.FriendRows.TagSymbolsOf(search);
+        return s.Length > 0 && Friends.FriendRows.TagSymbolsOf(tail) == s;
     }
 }
 

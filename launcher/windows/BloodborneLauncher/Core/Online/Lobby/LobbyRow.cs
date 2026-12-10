@@ -38,7 +38,7 @@ public static class LobbyRows
 {
     public const int MaxRows = 500, MaxListBytes = 1 << 20, MaxRowBytes = 2048;
     public const int MaxBuild = 64, MaxModsRaw = 256, MaxRules = 32, MaxPlayers = 8, MaxNg = 99, MaxPhase = 255;
-    public const int RowIdLength = 16, SaltLength = 16, TailLength = 4;
+    public const int RowIdLength = 16, SaltLength = 16, TailMin = 4, TailMax = 16;
     private const string FriendAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
     private static readonly string[] OwnRequired =
@@ -96,11 +96,13 @@ public static class LobbyRows
     {
         if (!KeysAre(json, OwnRequired.Concat(PublicExtra), OwnOptional)) return null;
         if (json.Bytes("host", OnlineCrypto.KeyIdLength) is not { } host || json.Bytes("sign_pub", P256.PublicLength) is not { } signPub ||
-            json.Str("tail") is not { Length: TailLength } tail || json.Int("since") is not { } since || since is < 0 or > 1L << 53) return null;
+            json.Str("tail") is not { Length: >= TailMin and <= TailMax } tail || json.Int("since") is not { } since || since is < 0 or > 1L << 53) return null;
         if (!tail.All(c => FriendAlphabet.Contains(c)) || !P256.IsValidPublic(signPub) || !OnlineCrypto.Same(OnlineCrypto.KeyId(signPub), host)) return null;
-        // The tail is the friend code's last 4 symbols ("NWF-XXXX-XXXX-XXXX-TAIL"), derived from sign_pub, never taken on trust.
-        if (!OnlineCrypto.FriendCode(signPub).EndsWith(tail, StringComparison.Ordinal)) return null;
-        var row = ParseFields(json, host, signPub, tail, since);
+        // The Worker's tail ends the friend code ("NWF-XXXX-XXXX-XXXX-XXXX"); it is only checked. The tag shown is the code's
+        // last 8 symbols, derived from sign_pub, never taken on trust.
+        var code = OnlineCrypto.FriendCode(signPub);
+        if (!code.Replace("-", "").EndsWith(tail, StringComparison.Ordinal)) return null;
+        var row = ParseFields(json, host, signPub, Friends.FriendRows.Tail(code), since);
         return row != null && SessionValid(row) ? row : null;
     }
 

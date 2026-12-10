@@ -120,7 +120,11 @@ internal static class FriendsTests
         Check(FriendRows.Markers(Hosting() with { Route = PartyRoute.Vpn }).SequenceEqual(new[] { "VPN" }), "VPN marker (Open 6)");
         Check(FriendRows.Markers(Hosting() with { Route = PartyRoute.Vpn, Mods = "nocturne@1.2" }).SequenceEqual(new[] { "Nocturne", "VPN" }), "mode then VPN");
         Check(FriendRows.Markers(new FriendStatus { State = FriendState.Alone }).Count == 0, "no marker when not hosting");
-        Check(FriendRows.Tail("NWF-0123-4567-89AB-CDEF") == "CDEF", "code tail");
+        Check(FriendRows.Tail("NWF-0123-4567-89AB-CDEF") == "89AB-CDEF", "code tail: the last two groups (8 symbols)");
+        Check(new Friend { KeyId = new string('a', 32), Code = "NWF-0123-4567-89AB-CDEF" }.Tail == "89AB-CDEF", "a friend added before this rule shows the 8-symbol tag from its stored code (nothing stored holds a tag)");
+        Check(FriendRows.Tail("NWF-0123-4567-89AB-CDEF").Length == 9 && FriendRows.TagSymbols == 8, "the tag is 8 symbols and a dash");
+        Check(FriendRows.TagSymbolsOf("#89ab-cdef") == "89ABCDEF" && FriendRows.TagSymbolsOf(FriendRows.Tail("NWF-0123-4567-89AB-CDEF")) == "89ABCDEF", "a typed tag, with or without # and dash, reads the same");
+        Check(FriendRows.Tail("NWF-0123-4567-89AB-CDEF") != FriendRows.Tail("NWF-0123-4567-89AB-CDE0") && FriendRows.Tail("NWF-0123-4567-01AB-CDEF") != FriendRows.Tail("NWF-0123-4567-89AB-CDEF"), "a look-alike differing in the 5th..8th symbol from the end has another tag");
     }
 
     private static void Groups()
@@ -560,7 +564,7 @@ internal static class FriendsTests
         var noted = new Friend { KeyId = new string('a', 32), Code = "NWF-0000-0000-0000-0000", NoteName = "Noted", Status = new FriendStatus { State = FriendState.Alone } };
         Check(noted.Name == "Noted", "the note's name when the status has none");
         var row = FriendRows.Groups(new[] { evil }, Prefix, false).SelectMany(g => g.Rows).Single();
-        Check(row.Name == "nimdA Real Name" && row.Tail.Length == 4, "a row carries the clean name and the tail");
+        Check(row.Name == "nimdA Real Name" && row.Tail.Length == 9, "a row carries the clean name and the tail");
         Check(FriendStatus.Parse(Encoding.UTF8.GetBytes("{\"t\":1,\"seq\":1,\"state\":\"hosting\",\"area\":\"Old‮Town\"}"))!.Area == "OldTown", "area cleaned");
     }
 

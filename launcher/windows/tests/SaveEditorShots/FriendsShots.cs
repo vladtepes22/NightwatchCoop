@@ -58,6 +58,14 @@ internal static class FriendsShots
             column.ShowActions(DemoFriendsTransport.Fake("Corvane").KeyId);
             Save(Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"column-vpn-hover-{look}.png")); shots++;
 
+            DemoFriendsTransport.LongNames = true;
+            (column, _, _) = Column(hosting: false);
+            Save(Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"column-long-names-{look}.png")); shots++;
+            (column, _, _) = Column(hosting: false);
+            column.ShowActions(DemoFriendsTransport.Fake("Maximilian the Unbroken VI").KeyId);
+            Save(Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"column-long-names-hover-{look}.png")); shots++;
+            DemoFriendsTransport.LongNames = false;
+
             (column, _, _) = Column(hosting: true);
             column.ShowActions(DemoFriendsTransport.Fake("Sefa").KeyId);
             Save(Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"column-hosting-invite-{look}.png")); shots++;
