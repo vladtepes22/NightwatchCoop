@@ -2,6 +2,7 @@
 #include "seamless_launcher.h"
 #include "party/party_status.h"
 #include "party/online_ask.h"
+#include "party/online_commands_rules.h"
 #include "net/json.h"
 #include <chrono>
 #include <cstdlib>
@@ -11,6 +12,61 @@
 extern "C" void bbgpu_request_quit(void);
 
 namespace SeamlessLauncher {
+// One command from the launcher (party_command.json; online_commands_rules.h).
+static void Apply(const json::Value& value) {
+    using namespace party::status;
+    const auto* action = value.find("action");
+    const auto* name = value.find("name");
+    if (action && action->type == json::Value::Type::String) {
+        if (action->string == "leave") RequestLeave();
+        else if (action->string == "rejoin") RequestRejoin();
+        else if (action->string == "quit") bbgpu_request_quit();
+        else if (action->string == "add_guest_code" && name && name->type == json::Value::Type::String)
+            RequestAddGuestCode(name->string);
+        else if (action->string == "add_relay_code" && name && name->type == json::Value::Type::String)
+            RequestAddRelayCode(name->string);
+        else if (action->string == "kick" && name && name->type == json::Value::Type::String)
+            KickMember(name->string);
+        else if (action->string == "new_code") RequestNewCode();
+        else if (action->string == "ask" || action->string == "cancel_ask") {
+            // Online features (party/online_ask.h): a YES / NO question in game; answered in party_requests.json.
+            auto text = [&](const char* key) {
+                const auto* v = value.find(key);
+                return v && v->type == json::Value::Type::String ? v->string : std::string();
+            };
+            if (action->string == "cancel_ask") {
+                party::online::Cancel(text("id"));
+            } else {
+                party::online::Ask a;
+                a.id = text("id");
+                a.kind = party::online::ParseAskKind(text("kind"));
+                a.who = text("who");
+                a.target = text("target");
+                const auto* n = value.find("count");
+                if (n && n->type == json::Value::Type::Number && n->number >= 0 && n->number <= 8)
+                    a.count = static_cast<int>(n->number);
+                const auto* inst = value.find("install");
+                a.install = inst && inst->type == json::Value::Type::Bool && inst->boolean;
+                if (a.kind == party::online::AskKind::Moved) {
+                    // A notice, not a question: the party alert (no input; on the title too), answered at once
+                    // so the launcher can close the game cleanly after the player had time to read it.
+                    if (party::online::ValidId(a.id)) {
+                        SetAlert(party::online::MovedNoticeEnglish(a.who));
+                        party::online::Item it;
+                        it.id = a.id;
+                        it.type = "answer";
+                        it.kind = "moved";
+                        it.answer = "yes";
+                        party::online::Request(it);
+                    }
+                } else {
+                    party::online::Enqueue(a);
+                }
+            }
+        }
+    }
+}
+
 void Poll() {
     using namespace party::status;
     static auto next = std::chrono::steady_clock::time_point{};
@@ -20,67 +76,34 @@ void Poll() {
     const char* user = std::getenv("BB_GPU_USER_DIR");
     if (!user || !*user) return;
     const std::filesystem::path root(user);
+    // Launcher -> game commands (party/online_commands_rules.h): the file is claimed by a rename before it is read, so a
+    // command the launcher writes meanwhile lands in a new file; the commands above the cursor are applied, and the cursor
+    // goes back as the ack in party_status.json. The first poll starts from the ack this game's previous process left.
+    namespace commands = party::online::commands;
+    static commands::Cursor cursor;
+    static bool cursor_loaded = false;
+    if (!cursor_loaded) {
+        cursor_loaded = true;
+        std::ifstream previous(root / "party_status.json", std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(previous), {}};
+        json::Value status;
+        std::string parse_error;
+        if (text.size() < commands::kMaxFileBytes && json::parse(text, status, parse_error)) cursor = commands::FromStatus(status);
+    }
     const auto command = root / "party_command.json";
+    const auto claimed = root / "party_command.claimed.json";
     std::error_code error;
-    if (std::filesystem::exists(command, error) && std::filesystem::file_size(command, error) < 4096) {
-        std::ifstream input(command, std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(input), {}};
-        input.close();
-        std::filesystem::remove(command, error);
+    if (MoveFileExW(command.c_str(), claimed.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        std::string text;
+        if (std::filesystem::file_size(claimed, error) <= commands::kMaxFileBytes && !error) {
+            std::ifstream input(claimed, std::ios::binary);
+            text.assign(std::istreambuf_iterator<char>(input), {});
+        }
+        std::filesystem::remove(claimed, error);
         json::Value value;
         std::string parse_error;
-        if (json::parse(text, value, parse_error)) {
-            const auto* action = value.find("action");
-            const auto* name = value.find("name");
-            if (action && action->type == json::Value::Type::String) {
-                if (action->string == "leave") RequestLeave();
-                else if (action->string == "rejoin") RequestRejoin();
-                else if (action->string == "quit") bbgpu_request_quit();
-                else if (action->string == "add_guest_code" && name && name->type == json::Value::Type::String)
-                    RequestAddGuestCode(name->string);
-                else if (action->string == "add_relay_code" && name && name->type == json::Value::Type::String)
-                    RequestAddRelayCode(name->string);
-                else if (action->string == "kick" && name && name->type == json::Value::Type::String)
-                    KickMember(name->string);
-                else if (action->string == "new_code") RequestNewCode();
-                else if (action->string == "ask" || action->string == "cancel_ask") {
-                    // Online features (party/online_ask.h): a YES / NO question in game; answered in party_requests.json.
-                    auto text = [&](const char* key) {
-                        const auto* v = value.find(key);
-                        return v && v->type == json::Value::Type::String ? v->string : std::string();
-                    };
-                    if (action->string == "cancel_ask") {
-                        party::online::Cancel(text("id"));
-                    } else {
-                        party::online::Ask a;
-                        a.id = text("id");
-                        a.kind = party::online::ParseAskKind(text("kind"));
-                        a.who = text("who");
-                        a.target = text("target");
-                        const auto* n = value.find("count");
-                        if (n && n->type == json::Value::Type::Number && n->number >= 0 && n->number <= 8)
-                            a.count = static_cast<int>(n->number);
-                        const auto* inst = value.find("install");
-                        a.install = inst && inst->type == json::Value::Type::Bool && inst->boolean;
-                        if (a.kind == party::online::AskKind::Moved) {
-                            // A notice, not a question: the party alert (no input; on the title too), answered at once
-                            // so the launcher can close the game cleanly after the player had time to read it.
-                            if (party::online::ValidId(a.id)) {
-                                SetAlert(party::online::MovedNoticeEnglish(a.who));
-                                party::online::Item it;
-                                it.id = a.id;
-                                it.type = "answer";
-                                it.kind = "moved";
-                                it.answer = "yes";
-                                party::online::Request(it);
-                            }
-                        } else {
-                            party::online::Enqueue(a);
-                        }
-                    }
-                }
-            }
-        }
+        if (!text.empty() && json::parse(text, value, parse_error))
+            for (const auto& one : commands::Take(value, cursor)) Apply(one);
     }
     const Board board = Snapshot();
     auto value = json::Value::make_object();
@@ -93,6 +116,7 @@ void Poll() {
     value.set("guest_code", board.guest_code);
     value.set("reach", board.reach);
     value.set("ng", party::online::NgCycle());  // 0 = NG, 1..7 = NG+n, -1 unknown (online features)
+    commands::Ack(value, cursor);
     auto members = json::Value::make_array();
     for (const auto& member : board.members) {
         auto item = json::Value::make_object();

@@ -20,6 +20,8 @@ int main() {
     SetRole(Role::Host);
     SetState(State::Hosting,"Waiting for guests");
     SetMembers({{"Host",true,true,0,0,"Dream",true},{"Guest",true,false,30,1,"Cathedral",false}});
+    // the ack a previous process of this game left (a party-loop restart): its commands are not applied again
+    std::ofstream(root/"party_status.json") << "{\"role\":\"host\",\"cmd_q\":\"00000000aaaaaaaa\",\"cmd_seq\":5}";
     SeamlessLauncher::Poll();
     std::ifstream status(root/"party_status.json");
     const std::string text{std::istreambuf_iterator<char>(status),{}};
@@ -54,6 +56,35 @@ int main() {
         const std::string r{std::istreambuf_iterator<char>(requests),{}};
         assert(r.find("\"id\":\"0123abcd0123abcd\",\"type\":\"answer\",\"kind\":\"moved\",\"answer\":\"yes\"")!=std::string::npos);
     }
-    status.close(); fs::remove_all(root);
-    puts("PASS: live roster serialization, member removal, graceful quit command and the moved notice");
+    status.close();  // the game's rename over party_status.json fails while a reader holds it open
+    // the launcher's queue (online_commands_rules.h): claimed by a rename, the commands above the ack in seq order, acked
+    auto poll=[&]{ std::this_thread::sleep_for(std::chrono::milliseconds(550)); SeamlessLauncher::Poll(); };
+    auto ack=[&]{
+        std::ifstream in(root/"party_status.json");
+        const std::string t{std::istreambuf_iterator<char>(in),{}};
+        json::Value v; std::string e;
+        assert(json::parse(t,v,e));
+        return json::str(v,"cmd_q")+"/"+std::to_string(static_cast<long long>(json::num(v,"cmd_seq")));
+    };
+    std::ofstream(root/"party_command.json") << "{\"v\":2,\"q\":\"00000000aaaaaaaa\",\"cmds\":["
+        "{\"seq\":5,\"action\":\"add_guest_code\",\"name\":\"BBG1-Old\"},{\"seq\":7,\"action\":\"add_guest_code\",\"name\":\"BBG1-Second\"},"
+        "{\"seq\":6,\"action\":\"add_guest_code\",\"name\":\"BBG1-First\"}]}";
+    poll();
+    assert(PopCommand(&command) && command.name=="BBG1-First");
+    assert(PopCommand(&command) && command.name=="BBG1-Second");
+    assert(!PopCommand(&command));
+    assert(!fs::exists(root/"party_command.json") && !fs::exists(root/"party_command.claimed.json"));
+    assert(ack()=="00000000aaaaaaaa/7");
+    // sent again (no ack seen yet) with a new one: only the new one
+    std::ofstream(root/"party_command.json") << "{\"v\":2,\"q\":\"00000000aaaaaaaa\",\"cmds\":["
+        "{\"seq\":7,\"action\":\"add_guest_code\",\"name\":\"BBG1-Second\"},{\"seq\":8,\"action\":\"add_guest_code\",\"name\":\"BBG1-Third\"}]}";
+    poll();
+    assert(PopCommand(&command) && command.name=="BBG1-Third" && !PopCommand(&command));
+    assert(ack()=="00000000aaaaaaaa/8");
+    // a new launcher run: its 1 is applied
+    std::ofstream(root/"party_command.json") << "{\"v\":2,\"q\":\"00000000bbbbbbbb\",\"cmds\":[{\"seq\":1,\"action\":\"quit\",\"name\":\"\"}]}";
+    poll();
+    assert(quit_requests==2 && ack()=="00000000bbbbbbbb/1");
+    fs::remove_all(root);
+    puts("PASS: live roster serialization, member removal, graceful quit command, the moved notice, the command queue (claim, order, ack, re-send)");
 }

@@ -33,17 +33,22 @@ public sealed record Invite(string Id, long T, FriendStatus Party)
     }
 }
 
-/// <summary>Where an incoming invite is shown (friends.md D, "Invite notifications"): game running -> only in game (the
-/// banner and the YES / NO question); launcher visible -> the launcher's pop-up; launcher minimized or hidden (--play) ->
-/// a Windows notification that opens the pop-up. One route per invite: never two prompts for it.</summary>
+/// <summary>Where an incoming invite is shown (friends.md D, "Invite notifications"): a game in a party (a fresh
+/// party_status.json says host or guest) -> only in game (the banner and the YES / NO question); otherwise (no game, or a
+/// game that is not in party mode and so never reads the question, review T3) launcher visible -> the launcher's pop-up,
+/// launcher minimized or hidden (--play) -> a Windows notification that opens the pop-up. One route per invite: never two
+/// prompts for it.</summary>
 public enum InviteRoute { InGame, Popup, Notification }
 
 public enum LauncherView { Visible, Minimized, Hidden }
 
 public static partial class InviteRouting
 {
-    public static InviteRoute Route(bool gameRunning, LauncherView view) =>
-        gameRunning ? InviteRoute.InGame : view == LauncherView.Visible ? InviteRoute.Popup : InviteRoute.Notification;
+    /// <param name="partyRole">the role in the game's fresh party_status.json (SeamlessSession.Read: null when there is
+    /// none or it is older than 5 s).</param>
+    public static InviteRoute Route(bool gameRunning, string? partyRole, LauncherView view) =>
+        gameRunning && partyRole is "host" or "guest" ? InviteRoute.InGame
+        : view == LauncherView.Visible ? InviteRoute.Popup : InviteRoute.Notification;
 }
 
 /// <summary>An invite waiting for an answer, with the one route it was shown on.</summary>

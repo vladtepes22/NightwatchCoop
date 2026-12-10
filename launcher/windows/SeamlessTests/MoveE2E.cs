@@ -55,10 +55,13 @@ internal static class MoveE2E
         private int _seq;
         private readonly List<JsonObject> _requests = new();
 
+        private readonly GameCommandFake _commands;
+
         public FakeGame(string root, string name)
         {
             UserDir = Path.Combine(root, name, "user");
             Directory.CreateDirectory(UserDir);
+            _commands = new GameCommandFake(UserDir);
         }
 
         public void Write()
@@ -68,24 +71,23 @@ internal static class MoveE2E
                 ["role"] = Role, ["state"] = State, ["detail"] = "", ["network"] = Network, ["event"] = "", ["alert"] = "",
                 ["guest_code"] = GuestCode, ["reach"] = "", ["members"] = new JsonArray(),
             };
+            lock (_commands) _commands.Ack(status);
             var path = Path.Combine(UserDir, "party_status.json");
             File.WriteAllText(path + ".tmp", status.ToJsonString());
             File.Move(path + ".tmp", path, true);
         }
 
-        /// <summary>Takes party_command.json as the game does (read, delete). The moved notice is the party alert: answered at once.</summary>
+        /// <summary>Takes party_command.json as the game does (claimed, numbered, acked). The moved notice is the party alert:
+        /// answered at once.</summary>
         public void Take()
         {
-            var path = Path.Combine(UserDir, PartyCommandWriter.FileName);
-            try
+            List<JsonObject> taken;
+            lock (_commands) taken = _commands.Poll();
+            foreach (var o in taken)
             {
-                if (!File.Exists(path)) return;
-                var o = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-                File.Delete(path);
                 lock (Commands) Commands.Add(o);
                 if ((string?)o["action"] == "ask" && (string?)o["kind"] == "moved") Answer((string)o["id"]!, "moved", "yes");
             }
-            catch (IOException) { }
         }
 
         /// <summary>A restart on a code file: waits as the engine does (BB_PARTY_CODE_WAIT, scaled).</summary>

@@ -533,20 +533,13 @@ public sealed class PartyMoves : IAsyncDisposable
 
     private static readonly object CommandLock = new();
 
-    /// <summary>The next question for the game, once it has taken the last command (the file is one slot).</summary>
+    /// <summary>The questions for the running game, into its command queue (<see cref="GameCommandQueue"/>: numbered,
+    /// acknowledged, sent again until the game has them).</summary>
     private void Pump()
     {
-        if (_commands.Count == 0) return;
+        if (_commands.Count == 0 || _userDir.Length == 0) return;
         lock (CommandLock)
-        {
-            try
-            {
-                if (File.Exists(Path.Combine(_userDir, PartyCommandWriter.FileName))) return;
-                PartyCommandWriter.WriteBytes(_userDir, _commands.Peek());
-                _commands.Dequeue();
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
+            while (_commands.TryDequeue(out var bytes)) PartyCommandWriter.WriteBytes(_userDir, bytes, this);
     }
 
     private async Task EndHostAsync()
