@@ -3,7 +3,7 @@ enable_testing()
 file(GLOB PARTY_NET_SOURCES CONFIGURE_DEPENDS shim/net/*.cpp)
 set(PARTY_LINK_SOURCES shim/party/party_link.cpp shim/party/party_options.cpp shim/party/party_rudp.cpp
     shim/party/party_code.cpp shim/party/party_addr.cpp shim/party/party_crypto.cpp
-    shim/party/party_lan.cpp shim/party/upnp_win.cpp shim/party/party_nat.cpp)
+    shim/party/party_lan.cpp shim/party/upnp_win.cpp shim/party/upnp_rules.cpp shim/party/party_nat.cpp)
 add_executable(party-net-test EXCLUDE_FROM_ALL ../tests/test_party_net.cpp ${PARTY_NET_SOURCES})
 
 target_compile_options(party-net-test PRIVATE -UNDEBUG -Wall -Wextra)
@@ -653,6 +653,19 @@ add_executable(party-online-commands-test EXCLUDE_FROM_ALL ../tests/test_online_
 target_include_directories(party-online-commands-test PRIVATE shim)
 target_compile_options(party-online-commands-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-commands-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
+# UPnP port mapping, the text side (shim/party/upnp_rules.h): SSDP, URLs, HTTP, the description, SOAP.
+add_executable(party-upnp-rules-test EXCLUDE_FROM_ALL ../tests/test_upnp_rules.cpp shim/party/upnp_rules.cpp)
+target_include_directories(party-upnp-rules-test PRIVATE shim)
+target_compile_options(party-upnp-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-upnp-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The same against the network's real router (maps a test port for a few seconds): run by hand, not a ctest.
+add_executable(upnp-live-check EXCLUDE_FROM_ALL ../tests/upnp_live_check.cpp shim/party/upnp_win.cpp
+    shim/party/upnp_rules.cpp shim/party/party_code.cpp shim/party/party_crypto.cpp third_party/monocypher/monocypher.c)
+target_include_directories(upnp-live-check PRIVATE shim)
+target_compile_options(upnp-live-check PRIVATE -UNDEBUG -Wall -Wextra)
+target_link_libraries(upnp-live-check PRIVATE ws2_32 iphlpapi crypt32 synchronization)
+set_target_properties(upnp-live-check PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)
