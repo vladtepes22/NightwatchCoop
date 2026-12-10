@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { env } from "cloudflare:workers";
 import { evictDurableObject } from "cloudflare:test";
 import worker from "../src/index.js";
-import { isoWeek } from "../src/stats.js";
+import { isoWeek, hllPos, hllEstimate } from "../src/stats.js";
 import { hub, raw, freshIp, registered, presence } from "./helpers.js";
 
 const TOKEN = env.STATS_TOKEN; // test-only value from vitest.config.js
@@ -75,10 +75,37 @@ describe("stats access", () => {
     }
   });
 
+  it("is off (404) without the player-counting secret STATS_SALT_KEY, even with the right token", async () => {
+    const ctx = { waitUntil() {}, passThroughOnException() {} };
+    for (const salt of [undefined, "", "short-salt"]) {
+      const req = new Request("https://api.test/v1/stats", { headers: { authorization: `Bearer ${TOKEN}` } });
+      const r = await worker.fetch(req, { ...env, STATS_SALT_KEY: salt }, ctx);
+      expect(r.status).toBe(404);
+    }
+  });
+
   it("keeps the old and other forms closed", async () => {
     expect((await raw("/v1/stats/joins", { headers: auth() })).status).toBe(404);
     expect((await raw("/v1/stats?x=1", { headers: auth() })).status).toBe(404);
     expect((await raw("/v1/stats", { method: "POST", headers: auth() })).status).toBe(404);
+  });
+});
+
+describe("sketch", () => {
+  it("estimates distinct players closely and ignores repeats", async () => {
+    const key = await crypto.subtle.importKey("raw", new Uint8Array(32).fill(7), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const regs = new Uint8Array(16384);
+    const add = async (i) => {
+      const { idx, rank } = hllPos(await crypto.subtle.sign("HMAC", key, new Uint8Array([i & 255, i >> 8, 1, 2])));
+      regs[idx] = Math.max(regs[idx], rank);
+    };
+    expect(hllEstimate(regs)).toBe(0);
+    for (let i = 0; i < 3; i++) await add(i);
+    expect(hllEstimate(regs)).toBe(3);
+    for (let i = 0; i < 3; i++) await add(i);
+    expect(hllEstimate(regs)).toBe(3);
+    for (let i = 3; i < 5000; i++) await add(i);
+    expect(Math.abs(hllEstimate(regs) - 5000)).toBeLessThan(100); // ~0.8 % standard error
   });
 });
 
@@ -125,45 +152,48 @@ describe("players", () => {
     let s1 = await presence(a);
     await closeAll(s1);
     const c1 = await hub().devCounters();
-    expect(c1.stat_inserts - c0.stat_inserts).toBe(1); // one statement
-    expect(c1.stat_rows - c0.stat_rows).toBe(2); // one day row + one week row
+    expect(c1.stat_writes - c0.stat_writes).toBe(1); // one statement
+    expect(c1.stat_rows - c0.stat_rows).toBe(2); // the day's and the week's sketch rows
     s1 = await presence(a);
     await closeAll(s1);
     const c2 = await hub().devCounters();
-    expect([c2.stat_inserts, c2.stat_rows]).toEqual([c1.stat_inserts, c1.stat_rows]); // counted in memory: no statement
+    expect([c2.stat_writes, c2.stat_rows]).toEqual([c1.stat_writes, c1.stat_rows]); // counted in memory: no statement
     s1 = await presence(b);
     let s = await closeAll(s1);
     expect(s.days.at(-1)).toMatchObject({ day: "2031-01-06", players: 2 });
     expect(s.weeks.at(-1)).toEqual({ week: "2031-W02", players: 2 });
-    const salts0 = await sql("SELECT period FROM period_salts ORDER BY period");
-    expect(salts0.map((r) => r.period)).toEqual(["d:2031-01-06", "w:2031-W02"]);
+    const sk0 = await sql("SELECT period, length(regs) AS n FROM period_sketch ORDER BY period");
+    expect(sk0).toEqual([
+      { period: "d:2031-01-06", n: 16384 },
+      { period: "w:2031-W02", n: 16384 },
+    ]);
 
-    // A restart forgets the memory: the repeat insert is ignored by SQLite (no row written).
+    // A restart forgets the memory: the repeat sets no register higher, so nothing is written.
     await evictDurableObject(hub());
     await at(MON + 60_000);
     s1 = await presence(a);
     s = await closeAll(s1);
-    expect(await hub().devCounters()).toMatchObject({ stat_inserts: 1, stat_rows: 0 });
+    expect(await hub().devCounters()).toMatchObject({ stat_writes: 0, stat_rows: 0 });
     expect(s.days.at(-1).players).toBe(2);
 
-    // Tuesday: Monday closes into the totals, its hashes and salt are gone; the week runs on.
+    // Tuesday: Monday closes into the totals and its sketch is deleted; the week runs on.
     await at(MON + DAY);
     s1 = await presence(a);
     s = await closeAll(s1);
     expect(s.days.at(-2)).toMatchObject({ day: "2031-01-06", players: 2 });
     expect(s.days.at(-1)).toMatchObject({ day: "2031-01-07", players: 1 });
     expect(s.weeks.at(-1)).toEqual({ week: "2031-W02", players: 2 });
-    expect(await sql("SELECT COUNT(*) AS n FROM period_seen WHERE period = 'd:2031-01-06'")).toEqual([{ n: 0 }]);
-    expect(await sql("SELECT period FROM period_salts ORDER BY period")).toEqual([{ period: "d:2031-01-07" }, { period: "w:2031-W02" }]);
+    expect(await sql("SELECT period FROM period_sketch ORDER BY period")).toEqual([{ period: "d:2031-01-07" }, { period: "w:2031-W02" }]);
     expect(await sql("SELECT day, players FROM daystats WHERE day = '2031-01-06'")).toEqual([{ day: "2031-01-06", players: 2 }]);
-    expect(await sql("SELECT COUNT(*) AS n FROM period_seen WHERE period = 'w:2031-W02'")).toEqual([{ n: 2 }]);
+    // the week's sketch: two registers set, nothing else
+    const regs = new Uint8Array((await sql("SELECT regs FROM period_sketch WHERE period = 'w:2031-W02'"))[0].regs);
+    expect(regs.filter((r) => r > 0).length).toBe(2);
 
     // Next Monday: the week closes the same way.
     await at(MON + 7 * DAY);
     s1 = await presence(b);
     s = await closeAll(s1);
-    expect(await sql("SELECT period FROM period_salts ORDER BY period")).toEqual([{ period: "d:2031-01-13" }, { period: "w:2031-W03" }]);
-    expect(await sql("SELECT COUNT(*) AS n FROM period_seen WHERE period IN ('w:2031-W02', 'd:2031-01-07')")).toEqual([{ n: 0 }]);
+    expect(await sql("SELECT period FROM period_sketch ORDER BY period")).toEqual([{ period: "d:2031-01-13" }, { period: "w:2031-W03" }]);
     expect(await sql("SELECT week, players FROM weekstats WHERE week = '2031-W02'")).toEqual([{ week: "2031-W02", players: 2 }]);
     expect(s.weeks.slice(-2)).toEqual([
       { week: "2031-W02", players: 2 },
@@ -177,6 +207,21 @@ describe("players", () => {
     const cols = async (t) => (await sql(`PRAGMA table_info(${t})`)).map((c) => c.name);
     expect(await cols("daystats")).toEqual(["day", "players", "peak_online"]);
     expect(await cols("weekstats")).toEqual(["week", "players"]);
+
+    // What storage holds for statistics after the periods closed: counts, the open periods' sketches (16 KiB of
+    // registers each, no key id, no salt, no per-player row); the old salt and hash tables are gone.
+    const tables = (await sql("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"))
+      .map((r) => r.name)
+      .filter((n) => !n.startsWith("_cf") && !n.startsWith("sqlite"));
+    expect(tables).toEqual(["blocks", "daystats", "edges", "ids", "joinstats", "period_sketch", "reqs", "stats_meta", "weekstats"]);
+    expect(await cols("period_sketch")).toEqual(["period", "regs"]);
+    for (const r of await sql("SELECT regs FROM period_sketch")) {
+      const bytes = new Uint8Array(r.regs);
+      expect(bytes.length).toBe(16384);
+      expect(Math.max(...bytes)).toBeLessThanOrEqual(65); // ranks only
+      expect(bytes.filter((x) => x > 0).length).toBeLessThanOrEqual(2);
+    }
+    expect((await sql("SELECT COUNT(*) AS n FROM period_sketch WHERE period IN ('d:2031-01-06', 'd:2031-01-07', 'w:2031-W02')"))[0].n).toBe(0);
   });
 
   it("counts a player online across midnight for the new day, and keeps the all-time highs", async () => {

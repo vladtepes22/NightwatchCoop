@@ -10,6 +10,7 @@ export const CLOSE = {
   AUTH_FAILED: 4001,
   AUTH_TIMEOUT: 4002,
   NOT_REGISTERED: 4003,
+  MBOX_SOCKETS: 4004, // the mailbox's 16 non-owner places are taken
 };
 
 export function newAttachment(now) {
