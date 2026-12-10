@@ -57,7 +57,10 @@ export class Mailbox extends DurableObject {
     this.resv = null; // { owner?, h, until, stored }: the slot's reservation (owner known only in memory)
     this.mbox = null; // b64u mailbox id, from the first call that names it
     this.writes = new Window();
-    this.nonces = new Map();
+    this.nonces = new Map(); // "key.nonce" -> expiry: the owner's calls and a new owner's claim only (begin)
+    this.nonceCap = L.MBOX_NONCE_CAP;
+    this.nonceFullSweep = 0;
+    this.hold = 0; // test hook: ms to wait after each await of a socket frame (NW_TEST only)
     this.bySid = new Map();
     this.closed = new Set();
     this.bans = new Map(); // source id -> until (memory only)
@@ -189,12 +192,44 @@ export class Mailbox extends DurableObject {
     await this.ctx.storage.deleteAll();
   }
 
-  checkNonce(key, nonce, now) {
-    if (this.nonces.size > 5000) for (const [k, exp] of this.nonces) if (exp < now) this.nonces.delete(k);
-    const k = `${key}.${nonce}`;
-    if ((this.nonces.get(k) ?? 0) > now) return false;
-    this.nonces.set(k, now + L.NONCE_TTL_MS);
-    return true;
+  // Replay memory, as the Hub's: entries go in with a constant TTL (a re-set one is deleted first), so the Map's order
+  // is expiry order and the sweep stops at the first live entry; a full pass at the cap (at most once a second) covers
+  // a clock that stepped back. A nonce is recorded only once the call is allowed (replay, then owner or a free slot,
+  // then the cap), so a flood from keys that do not own the slot leaves nothing; at the cap a call is refused
+  // (retryable 429) rather than a live nonce forgotten.
+  sweepNonces(now) {
+    for (const [k, exp] of this.nonces) {
+      if (exp > now) break;
+      this.nonces.delete(k);
+    }
+    if (this.nonces.size >= this.nonceCap && (now - this.nonceFullSweep >= 1000 || now < this.nonceFullSweep)) {
+      this.nonceFullSweep = now;
+      for (const [k, exp] of this.nonces) if (exp <= now) this.nonces.delete(k);
+    }
+  }
+
+  // 409 `replay` if this nonce is live (nothing recorded).
+  seenNonce(nk, now) {
+    this.sweepNonces(now);
+    return (this.nonces.get(nk) ?? 0) > now ? err(409, "replay") : null;
+  }
+
+  nonceFull() {
+    return this.nonces.size >= this.nonceCap ? err(429, "rate_limited") : null;
+  }
+
+  recordNonce(nk, now) {
+    this.nonces.delete(nk);
+    this.nonces.set(nk, now + L.NONCE_TTL_MS);
+  }
+
+  // The socket is still open and known: checked after every await that precedes a state change tied to it.
+  live(a) {
+    return !!a && !this.closed.has(a.s) && this.bySid.has(a.s);
+  }
+
+  async held() {
+    if (this.hold) await new Promise((r) => setTimeout(r, this.hold));
   }
 
   // A guest-side write (put, or a hello that would take a free slot) from one source.
@@ -216,16 +251,20 @@ export class Mailbox extends DurableObject {
 
   // ---------------- operations (HTTP and socket) ----------------
 
-  // h: resvHash(mbox, ownerPub), computed before (no await in here, so nothing changes in between).
-  doHello(ownerPub, blobB64, now, src, h) {
+  // h: resvHash(mbox, ownerPub), computed before (no await in here, so nothing changes in between). nk: the signed
+  // HTTP call's "key.nonce" (replay already checked), recorded only once the hello is allowed; null on a socket.
+  doHello(ownerPub, blobB64, now, src, h, nk = null) {
     const owner = this.owner(now);
     if (owner && owner !== ownerPub) return err(409, "slot_taken");
     if (!owner && !this.reservedFor(ownerPub, h, now)) return err(409, "slot_taken");
+    const full = nk !== null && this.nonceFull();
+    if (full) return full;
     // The owner (the live one, or the reservation's) refreshes on its own budget; a new claim counts as a guest write.
     const mine = owner === ownerPub || this.resv?.owner === ownerPub || (h !== null && this.resv?.h === h);
     if (mine ? !this.writes.hit("hello", now, MIN, L.MBOX_OWNER_HELLOS_PER_MIN) : !this.admitWrite(src, now)) {
       return err(429, "mbox_rate");
     }
+    if (nk !== null) this.recordNonce(nk, now);
     this.helloSlot = { owner: ownerPub, blob: blobB64, exp: now + L.MBOX_TTL_MS };
     this.reserve(ownerPub, h, now);
     for (const { ws, a } of this.authed()) {
@@ -315,8 +354,8 @@ export class Mailbox extends DurableObject {
     this.mbox ??= b64uEncode(body.mbox);
     const h = await resvHash(this.mbox, owner);
     const now = this.now();
-    if (!this.checkNonce(owner, b64uEncode(body.nonce), now)) return err(409, "replay");
-    return this.doHello(owner, b64uEncode(body.blob), now, src ?? "?", h);
+    const nk = `${owner}.${b64uEncode(body.nonce)}`;
+    return this.seenNonce(nk, now) ?? this.doHello(owner, b64uEncode(body.blob), now, src ?? "?", h, nk);
   }
 
   take({ body }) {
@@ -324,7 +363,13 @@ export class Mailbox extends DurableObject {
     this.mbox ??= b64uEncode(body.mbox);
     const now = this.now();
     const owner = b64uEncode(body.owner_pub);
-    if (!this.checkNonce(owner, b64uEncode(body.nonce), now)) return err(409, "replay");
+    const nk = `${owner}.${b64uEncode(body.nonce)}`;
+    const e = this.seenNonce(nk, now);
+    if (e) return e;
+    if (this.owner(now) !== owner) return err(403, "not_owner");
+    const full = this.nonceFull();
+    if (full) return full;
+    this.recordNonce(nk, now);
     return this.doTake(owner, now);
   }
 
@@ -417,6 +462,8 @@ export class Mailbox extends DurableObject {
     let r;
     if (t === "hello") {
       const h = await resvHash(this.mbox ?? a.m, a.p);
+      await this.held();
+      if (!this.live(a)) return; // closed meanwhile: no hello for an owner that is gone
       r = this.doHello(a.p, b64uEncode(f.blob), this.now(), a.src ?? "?", h);
     } else if (t === "put") {
       const owner = this.owner(now);
@@ -440,8 +487,10 @@ export class Mailbox extends DurableObject {
     }
     const pub = b64uEncode(f.sign_pub);
     const h = await resvHash(this.mbox ?? a.m, pub);
+    await this.held();
     const now = this.now();
-    if (this.closed.has(a.s)) return;
+    // Closed (or timed out) meanwhile, or another auth frame on this socket got in first.
+    if (!this.live(a) || !this.pending.has(a.s)) return;
     const owner = this.owner(now);
     // The owner: the live slot's key, or (no live owner) the key the slot is reserved for.
     const ow = owner ? owner === pub : !!this.reservation(now) && this.reservedFor(pub, h, now);
@@ -485,9 +534,18 @@ export class Mailbox extends DurableObject {
     if (this.env.NW_TEST !== "1") throw new Error("test hooks off");
     if (op === "clock") this.clock = arg;
     else if (op === "sweep") this.sweep();
+    else if (op === "nonceCap") this.nonceCap = arg ?? L.MBOX_NONCE_CAP;
+    else if (op === "hold") this.hold = arg ?? 0;
     else if (op === "state") {
       this.purge(this.now());
-      return { blobs: this.blobs.size, hello: !!this.helloSlot, sockets: this.ctx.getWebSockets().length, resv: !!this.reservation(this.now()) };
+      return {
+        blobs: this.blobs.size,
+        hello: !!this.helloSlot,
+        sockets: this.ctx.getWebSockets().length,
+        resv: !!this.reservation(this.now()),
+        nonces: this.nonces.size,
+        authed: this.authed().length,
+      };
     } else if (op === "storage") return Object.fromEntries(await this.ctx.storage.list());
     return null;
   }

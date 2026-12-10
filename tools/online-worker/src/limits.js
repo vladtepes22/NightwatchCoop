@@ -62,6 +62,9 @@ export const MBOX_OWNER_WRITES_PER_MIN = 60;
 export const MBOX_SOCKETS = 16; // non-owner places
 export const MBOX_SOCKETS_DOOR = 2; // extra unauthenticated places, so the owner gets in when strangers hold the 16
 export const MBOX_SOCKETS_PER_SRC = 4;
+// Replay memory per mailbox: the owner's signed hellos and takes (and one claim of a free slot). The owner's own key is
+// held to 60 signed calls a minute by the Worker, so at most ~300 live in 240 s; at the cap a call gets 429 `rate_limited`.
+export const MBOX_NONCE_CAP = 2000;
 
 // lobby
 export const LOBBY_ROWS = 500;

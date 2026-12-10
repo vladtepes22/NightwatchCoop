@@ -249,7 +249,9 @@ to 120; 64 guest blobs; the owner's socket has its own 60 writes and 32 blobs).
 
 **mbox/hello, mbox/take.** "owner" auth = 1.9's `owner_pub` + `sig` over `"nw-mbox-own-v1" || mbox || u64be(ts) ||
 nonce` in the body; the Worker checks the window (401 `stale`) and the signature (401 `bad_sig`), the mailbox the
-nonce (409 `replay`). hello: 409 `slot_taken` while another key owns the slot (the live hello's key, or the key of
+nonce (409 `replay`), then that the call is allowed (hello: the slot is the caller's or free; take: the caller owns it),
+then its nonce memory (**429** `rate_limited` at 2000 live, no live nonce dropped), and only then records the nonce,
+so calls from keys that do not own the slot leave nothing in its memory. hello: 409 `slot_taken` while another key owns the slot (the live hello's key, or the key of
 an open owner socket) or while the slot is reserved for another key (below); a hello lives 120 s after its last
 post, and as long as its owner holds a mailbox socket. The owner's hellos have their own budget (12 a minute) and
 never count against the guests' writes, so a flood of puts cannot crowd out the host's refresh. take: answers and
@@ -345,6 +347,8 @@ none). Presence: 429 `too_many_sockets` (8 live from one address: an IPv4 addres
   page in a visitor's browser, a CGNAT neighbour), so no address is ever banned.
 - The first server frame is `{"type":"challenge","nonce"}` (32 B). The first client frame must be `auth` (3.2, 3.3)
   within **10 s**. Wrong answer or any other frame: close 4001; too late: 4002.
+- A frame whose handling waits (a signature or hash check: `auth`, `lobby_set`, a mailbox `hello`) changes nothing
+  if its socket closed in the meantime: no presence, no lobby row, no hello for a socket that is gone.
 - A refused frame gets `{"type":"error","code","field"?,"ref"}` (`ref` = the refused frame's type); the socket stays.
 - `{"type":"resync"}` from the server: the object restarted and lost its memory (hibernation, eviction, deploy).
   Send your state again: presence, your status frame(s) and lobby row; mailbox owner, your hello. Asks are gone.
@@ -487,7 +491,7 @@ one) gets a fresh source per request, so local tests meet the per-target totals 
 | Join statistics, all clients | 60 / 60 s (`RL_GLOBAL` key `join`) | Worker, binding (per location) |
 | Socket upgrades with `Origin` | refused (403) | Worker |
 | Body | 4096 B; 8192 B on `/v1/friends/*`; depth 4 | Worker |
-| Signed call window, nonce memory | +-120 s, 240 s; the Hub keeps nonces of registered keys only, 50000 live at most (then 429 `rate_limited`, no live nonce dropped) | Worker, Hub / Mailbox |
+| Signed call window, nonce memory | +-120 s, 240 s; the Hub keeps nonces of registered keys only, 50000 live at most; a mailbox those of the slot owner's calls only, 2000 live at most (then 429 `rate_limited`, no live nonce dropped) | Worker, Hub / Mailbox |
 | New identities | 5 per source per UTC day; 2000 per UTC day in all | Hub (memory; the total re-read from SQLite after a restart) |
 | Identities | deleted after 12 full calendar months unseen (month of the last signed call or socket login) | Hub (SQLite, checked once a UTC day) |
 | Friends, pending requests | 200 per identity; 50 pending to one target, at most 10 of them from identities younger than 7 days; a request expires after 30 days | Hub (SQLite) |
@@ -533,7 +537,7 @@ the mailbox reservation do not.
 | `slot_taken` | 409 | another key owns the hello slot | "someone else is using your party code" + New party code |
 | `not_owner` | 403 | take by a non-owner | post the hello first |
 | `mbox_rate`, `mbox_full`, `mbox_sockets` | 429 | mailbox caps (close 4004 for `mbox_sockets` after `auth`) | back off 10-30 s; host: use `take` |
-| `rate_limited` | 429 | Worker binding, or the Hub's nonce memory is full | back off 60 s |
+| `rate_limited` | 429 | Worker binding, or the Hub's or a mailbox's nonce memory is full | back off 60 s |
 | `too_many_sockets`, `banned` | 429 | socket caps | back off; banned: 10 min |
 | `stats_limit` | 429 | statistics cap | drop the event |
 | `internal` | 500 | unexpected | back off, retry later |
