@@ -30,7 +30,7 @@ internal static class Program
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/Nightwatch Co-op;component/Themes/{file}.xaml") });
             if (args.Length == 2 && args[1] == "--friends") { FriendsShots.Run(args[0]); app.Shutdown(); return 0; }  // friends.md D
             if (args.Length == 2 && args[1] == "--host-tab") { HostTabShots.Run(args[0]); app.Shutdown(); return 0; }  // the Host tab's party types (real page)
-            if (args.Length == 2 && args[1] == "--who-joins") { WhoJoinsShots.Run(args[0]); app.Shutdown(); return 0; }  // mockup: one "Who can join" choice
+            if (args.Length == 2 && args[1] == "--who-joins") { WhoJoinsShots.Run(args[0]); app.Shutdown(); return 0; }  // the real Host tab: Online (with / without password), VPN / LAN
             if (args.Length == 2 && args[1] == "--lobby") { LobbyShots.Run(args[0]); app.Shutdown(); return 0; }  // the public lobby (friends.md G)
             if (args.Length == 2 && args[1] == "--merge") { MergeShots(args[0]); app.Shutdown(); return 0; }
             if (args.Length == 2 && args[1] == "--randomizer") { RandomizerShots(args[0]); app.Shutdown(); return 0; }
