@@ -98,6 +98,12 @@ export class Hub extends DurableObject {
       this.bySid.set(a.s, ws);
       if (a.k) this.index(a.k, a.s);
       else this.pending.set(a.s, a.o);
+      // A lobby row rides on its host's socket attachment (runtime memory, never storage), so a Hub that went idle and
+      // lost its memory still lists it on the request that wakes it. The address is not kept (per-IP row counts restart).
+      if (a.k && a.row) {
+        this.rows.set(a.row.row_id, { host: a.k, sid: a.s, ip: undefined, pub: a.row });
+        this.rowByHost.set(a.k, a.row.row_id);
+      }
     }
     this.needResync = existing > 0;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
@@ -630,6 +636,18 @@ export class Hub extends DurableObject {
     if (!r) return;
     this.rows.delete(id);
     if (this.rowByHost.get(r.host) === id) this.rowByHost.delete(r.host);
+    const ws = this.bySid.get(r.sid);
+    if (ws) {
+      try {
+        const a = ws.deserializeAttachment();
+        if (a && a.row && a.row.row_id === id) {
+          delete a.row;
+          ws.serializeAttachment(a);
+        }
+      } catch {
+        // the socket is closing: nothing to keep
+      }
+    }
   }
 
   async on_lobby_set(ws, a, f, now) {
@@ -681,6 +699,8 @@ export class Hub extends DurableObject {
     };
     this.rows.set(id, { host: a.k, sid: a.s, ip: this.wsIp.get(a.s), pub });
     this.rowByHost.set(a.k, id);
+    a.row = pub; // survives the Hub's idle shutdown with the socket (constructor)
+    ws.serializeAttachment(a);
     send(ws, { type: "lobby_ok", row_id: id });
   }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { exports } from "cloudflare:workers";
+import { evictDurableObject } from "cloudflare:test";
 import { registered, presence, lobbyRow, raw, hub, freshIp, blob, b64uEncode, b64uExact, randomBytes, utf8, C } from "./helpers.js";
 import { LOBBY_CACHE_KEY } from "../src/limits.js";
 
@@ -39,6 +40,17 @@ describe("lobby rows", () => {
     await s.waitClose(500);
     await new Promise((r) => setTimeout(r, 50));
     expect((await lobby()).find((r) => r.row_id === row.row_id)).toBeUndefined();
+  });
+
+  it("a row survives the Hub losing its memory (idle shutdown): the waking list request has it", async () => {
+    const { s, row } = await host();
+    await evictDurableObject(hub());
+    expect((await lobby()).find((r) => r.row_id === row.row_id)).toBeDefined();
+    s.send({ type: "lobby_clear" });
+    await s.next("lobby_ok");
+    await evictDurableObject(hub());
+    expect((await lobby()).find((r) => r.row_id === row.row_id)).toBeUndefined();
+    s.close();
   });
 
   it("one row per identity: a second row replaces the first", async () => {

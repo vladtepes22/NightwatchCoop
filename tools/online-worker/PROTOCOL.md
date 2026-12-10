@@ -464,7 +464,8 @@ All per-address and per-identity counters in memory restart when an object resta
 - **Stored** (Hub SQLite, readable for 30 days after deletion through point-in-time recovery): `ids` (key id,
   `sign_pub`, `dh_pub`, `dh_sig`, friend code, day of registration), `edges` (owner, friend, day, the friend's
   sealed note), `reqs` (pending requests: from, to, time, sealed note), `blocks`, `joinstats` (day, outcome, count).
-  Nothing else. **Memory only**: sockets and their attachments (socket id, key id, challenge, token bucket), statuses,
+  Nothing else. **Memory only**: sockets and their attachments (socket id, key id, challenge, token bucket, and the
+  host's public lobby row, so a Hub that went idle lists it again on the request that wakes it), statuses,
   lobby rows, asks, mailbox blobs and hellos, nonces, and every per-address counter (addresses are map keys only,
   never in an attachment, never stored, never logged).
 - **Logs**: invocation logs off (`observability.logs.invocation_logs = false`); the Worker writes one line
