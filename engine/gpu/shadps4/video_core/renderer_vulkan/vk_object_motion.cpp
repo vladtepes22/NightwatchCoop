@@ -97,6 +97,12 @@ ObjectMotion::ObjectMotion(const Instance& instance_, Scheduler& scheduler_)
         std::printf("Object motion: buffer creation failed, off\n");
         return;
     }
+    // Before the shaders can see the addresses: the pipeline selection reads it.
+    if (const char* face = std::getenv("BB_OBJECT_MOTION_FACE"); face && face[0] == '0') {
+        Motion::shared_palettes = false;
+        Motion::world_gate = false;
+        std::puts("Object motion: face vectors off (BB_OBJECT_MOTION_FACE=0)");
+    }
     params_mapped = static_cast<u32*>(mapped);
     std::memset(params_mapped, 0, 32);
     // Immutable until destruction, after scheduler.Finish(). Parameters and position history
@@ -165,6 +171,9 @@ ObjectMotion::ObjectMotion(const Instance& instance_, Scheduler& scheduler_)
     }();
     history.SetIncumbency(incumbency);
     index_ranges.spread = incumbency;
+    if (const char* log = std::getenv("BB_OBJECT_MOTION_LOG")) {
+        log_draws = log[0] == '1';
+    }
     enabled = true;
     std::printf("Object motion: on (%u vertices per frame, moved small skeletons held %u frames)\n",
                 PositionsPerFrame, hold);
@@ -275,11 +284,13 @@ void ObjectMotion::LogFill() {
 }
 
 u32 ObjectMotion::PrepareDraw(const DrawInfo& draw, u64 object, bool character) {
+    last_result = 0;
     if (!enabled || BbToggle::Disabled(1u << 29) || params_used >= ParamsPerFrame) {
         history.SkipGate();
         return 0;
     }
     const auto allocation = history.Prepare(draw, object, character);
+    last_result = allocation.load ? 2 : allocation.store ? 1 : 0;
     u32 flags = (allocation.store ? Shader::MotionVectors::FlagStore : 0) |
                 (allocation.load ? Shader::MotionVectors::FlagLoad : 0);
     if (!flags) {

@@ -54,6 +54,21 @@ public:
         return index_ranges.Get(key, frame, scan);
     }
 
+    /// BB_OBJECT_MOTION_LOG=1: whether this frame's motion draws are listed (every 120th frame),
+    /// and what the last PrepareDraw got (0 nothing, 1 stored only, 2 history loaded).
+    [[nodiscard]] bool LogFrame() const noexcept {
+        return log_draws && frame % 120 < 4; // frames in a row: what changed between them
+    }
+    [[nodiscard]] bool Logging() const noexcept {
+        return log_draws;
+    }
+    [[nodiscard]] u64 Frame() const noexcept {
+        return frame;
+    }
+    [[nodiscard]] u32 LastResult() const noexcept {
+        return last_result;
+    }
+
     /// Rendering of a motion pipeline: the motion attachment (render-target size).
     void Attach(RenderState& state, u32 width, u32 height);
 
@@ -140,6 +155,8 @@ private:
     vk::DescriptorSet address_set;
 
     u64 frame = 0;
+    bool log_draws = false;
+    u32 last_result = 0;
     u32 params_used = 0;
     void LogFill();
     std::chrono::steady_clock::time_point fill_start{};

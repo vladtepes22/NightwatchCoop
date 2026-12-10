@@ -98,7 +98,7 @@ void main() {
     imageStore(color_img, pixel, vec4(mix(current.rgb, mv_color, 0.75), current.a));
 #else
     vec2 result = any(isnan(motion)) || any(isinf(motion)) ? vec2(0.0) : clamp(motion, -4.0 * size, 4.0 * size);
-    if (mode == 1) {
+    if (mode >= 1) {
         const vec4 object_motion = texelFetch(object_tex, pixel, 0);
         // A later ordinary draw may have covered this pixel without touching the motion
         // target. Its final depth then differs from the depth stored with the vector.
@@ -109,6 +109,15 @@ void main() {
             !any(isnan(object_motion.rg)) &&
             !any(isinf(object_motion.rg))) {
             result = object_motion.rg;
+        }
+        if (mode == 2) {
+            // BB_OBJECT_MOTION_DEBUG=1: why a pixel has the camera's vector instead of its
+            // object's, as a code in x: 100 object vector used, 200 the motion target was never
+            // written here, 300 written without history, 400 covered by a later draw (depth).
+            const bool written = object_motion.a != 0.0 || object_motion.b != 0.0;
+            result = vec2(!written ? 200.0 : object_motion.b <= 0.99 ? 300.0 :
+                          abs(object_motion.a - depth) < depth_threshold ? 100.0 : 400.0,
+                          object_motion.a - depth);
         }
     }
     imageStore(motion_img, pixel, vec4(result, 0.0, 0.0));

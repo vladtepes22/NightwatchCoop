@@ -2195,22 +2195,31 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
             return value && value[0] == '1';
         }();
         bool gated = !all_motion;
+        bool characters = false;
         u64 palette = 0;
         // bbport (upstream v0.9.43): the object a draw belongs to (its skeleton palette) and
         // whether it is a character, for who keeps history when the positions buffer is full.
         u64 motion_object = 0;
         bool character = false;
+        const u8* model_constants = nullptr;
         for (const auto& resource : vs.buffers) {
             if (resource.IsSpecial()) continue;
             const auto buffer = resource.GetSharp(vs);
             const u32 size = buffer.GetSize();
             if (!buffer.Valid() || buffer.GetStride() != 16) continue;
+            if (size == Motion::ModelConstantsSize &&
+                memory->IsValidGpuMapping(buffer.base_address, 0) &&
+                memory->ClampRangeSize(buffer.base_address, size) == size) {
+                model_constants = reinterpret_cast<const u8*>(buffer.base_address);
+            }
             const auto role = Motion::ClassifyBuffer(size);
             if (role == Motion::BufferRole::Skeleton) {
+                // No break: the shared palette may come after another skeleton-size buffer.
                 gated = false;
+                if (!character) motion_object = buffer.base_address;
                 character = true;
-                motion_object = buffer.base_address;
-                break;
+                characters |= Motion::IsSharedPalette(size);
+                continue;
             }
             const VAddr address = buffer.base_address;
             if (role == Motion::BufferRole::SmallSkeleton && !motion_object) {
@@ -2228,7 +2237,16 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                                                palette);
             }
         }
+        // bbport (issue #42): the gate also opens when the mesh itself moved (its world matrix),
+        // not only its bones: a face's small palette holds the expression, the head moves it.
+        if (gated && model_constants && Motion::world_gate) {
+            palette = XXH3_64bits_withSeed(model_constants, Motion::WorldMatrixBytes, palette);
+        }
         push_data.motion_param = 0;
+        const bool skeleton = !gated;
+        bool prepared_motion = false;
+        Motion::VertexRange log_range{};
+        u64 log_topology = 0;
         if (!gated || object_motion->Moving({.shader = vs.pgm_hash,
                                              .geometry = motion_geometry,
                                              .indices = index_address,
@@ -2272,7 +2290,58 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                 .instances = regs.num_instances.NumInstances(),
                 .first_instance = first_instance,
                 .vertices = range,
+                .characters = characters,
             }, motion_object, character);
+            prepared_motion = true;
+            log_range = range;
+            log_topology = topology;
+        }
+        // BB_OBJECT_MOTION_LOG: which 16-byte rows of the model constants changed since the
+        // previous frame's draw of this mesh (bit N = row N).
+        u32 rows_changed = 0;
+        if (object_motion->Logging() && model_constants) {
+            static std::unordered_map<u64, std::array<u8, 416>> last_constants;
+            auto& last = last_constants[vs.pgm_hash ^ motion_geometry ^ (index_address << 1)];
+            for (u32 row = 0; row < 26; ++row) {
+                rows_changed |= std::memcmp(last.data() + row * 16, model_constants + row * 16, 16)
+                                    ? 1u << row : 0;
+            }
+            std::memcpy(last.data(), model_constants, 416);
+        }
+        if (object_motion->LogFrame()) {
+            std::printf("Motion draw: frame %llu vs %016llx geometry %016llx indices %llx x%u inst %u+%u "
+                        "topology %016llx vertices %u+%u: %s, %s\n",
+                        (unsigned long long)object_motion->Frame(),
+                        (unsigned long long)vs.pgm_hash, (unsigned long long)motion_geometry,
+                        (unsigned long long)index_address, regs.num_indices,
+                        regs.num_instances.NumInstances(), first_instance,
+                        (unsigned long long)log_topology, log_range.first, log_range.count,
+                        skeleton ? "skeleton" : rows_changed ? "gated*" : "gated",
+                        !prepared_motion ? "still (camera)"
+                        : object_motion->LastResult() == 2 ? "history"
+                        : object_motion->LastResult() == 1 ? "NO HISTORY (stored)" : "none");
+            // BB_OBJECT_MOTION_LOG_MESH=<index count>[,...]: these meshes' model constants.
+            static const std::vector<u32> log_meshes = [] {
+                std::vector<u32> list;
+                if (const char* value = std::getenv("BB_OBJECT_MOTION_LOG_MESH")) {
+                    for (const char* p = value; *p;) {
+                        char* end = nullptr;
+                        list.push_back(u32(std::strtoul(p, &end, 10)));
+                        p = *end ? end + 1 : end;
+                    }
+                }
+                return list;
+            }();
+            if (model_constants && std::ranges::find(log_meshes, regs.num_indices) != log_meshes.end()) {
+                std::string text;
+                const float* f = reinterpret_cast<const float*>(model_constants);
+                for (u32 i = 0; i < 104; ++i) {
+                    text += fmt::format("{}{:.4g}", i % 4 ? " " : " | ", f[i]);
+                }
+                std::printf("Motion constants: frame %llu vs %08x x%u changed %07x:%s\n",
+                            (unsigned long long)object_motion->Frame(), u32(vs.pgm_hash),
+                            regs.num_indices, rows_changed, text.c_str());
+            }
         }
     }
     if (capture_draw) {

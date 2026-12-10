@@ -590,6 +590,16 @@ struct CompileTimer {
         ++g_bb_compiles_total;
     }
 };
+
+// BB_COMPILE_LOG=1 (off by default): names every shader module and pipeline built after start-up with the
+// reason it was not in the cache (new program, new permutation of a loaded program, pipeline key never seen).
+bool CompileLogEnabled() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_COMPILE_LOG");
+        return env && env[0] == '1';
+    }();
+    return enabled;
+}
 } // namespace
 
 bool PipelineCache::PrepareGraphicsPipeline(PipelineSelection& worker_sel) {
@@ -721,6 +731,10 @@ const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectPar
     if (is_new) {
         const auto pipeline_hash = std::hash<GraphicsPipelineKey>{}(sel.graphics_key);
         LOG_INFO(Render_Vulkan, "Compiling graphics pipeline {:#x}", pipeline_hash);
+        if (CompileLogEnabled()) {
+            std::printf("Compile log: graphics pipeline %#llx (key not in cache, built on the draw)\n",
+                        (unsigned long long)pipeline_hash);
+        }
         CompileTimer timer;
 
         GraphicsPipeline::SerializationSupport sdata{};
@@ -754,6 +768,10 @@ const ComputePipeline* PipelineCache::GetComputePipeline() {
     if (is_new) {
         const auto pipeline_hash = std::hash<ComputePipelineKey>{}(compute_key);
         LOG_INFO(Render_Vulkan, "Compiling compute pipeline {:#x}", pipeline_hash);
+        if (CompileLogEnabled()) {
+            std::printf("Compile log: compute pipeline %#llx (key not in cache, built on the draw)\n",
+                        (unsigned long long)pipeline_hash);
+        }
         CompileTimer timer;
 
         ComputePipeline::SerializationSupport sdata{};
@@ -913,6 +931,43 @@ bool PipelineCache::RefreshGraphicsKey(PipelineSelection& sel) {
         }
         if (sel.motion && !RefreshGraphicsStages(sel)) {
             return false;
+        }
+    } else if (const auto* vs = sel.infos[static_cast<u32>(Shader::SwStage::Vertex)]) {
+        // BB_MOTION_SELECT_LOG=1: skinned draws outside the G-buffer rule (they get camera
+        // motion), once per shader and target layout.
+        static const bool select_log = [] {
+            const char* value = std::getenv("BB_MOTION_SELECT_LOG");
+            return value && value[0] == '1';
+        }();
+        if (select_log) {
+            std::string sizes;
+            bool skinned = false;
+            for (const auto& resource : vs->buffers) {
+                if (resource.IsSpecial()) continue;
+                const auto buffer = resource.GetSharp(*vs);
+                sizes += fmt::format(" {}/{}", buffer.GetSize(), buffer.GetStride());
+                skinned |= buffer.Valid() && buffer.GetStride() == 16 &&
+                           Motion::ClassifyBuffer(buffer.GetSize()) == Motion::BufferRole::Skeleton;
+            }
+            u32 mask = 0;
+            for (s32 cb = 0; cb < AmdGpu::NUM_COLOR_BUFFERS && !skip_cb_binding; ++cb) {
+                mask |= (regs.color_buffers[cb] && regs.color_target_mask.GetMask(cb)) ? 1u << cb : 0;
+            }
+            static std::mutex log_mutex;
+            static std::unordered_set<u64> logged;
+            std::scoped_lock lock{log_mutex};
+            if (skinned && logged.insert(vs->pgm_hash ^ std::hash<std::string>{}(sizes) ^
+                                         (u64(mask) << 40)).second) {
+                const auto* fs = sel.infos[static_cast<u32>(Shader::SwStage::Fragment)];
+                std::printf("Motion select: vs %016llx fs %016llx NOT G-BUFFER: targets 0x%x, depth %d "
+                            "write %d samples %u, clip off %d, stages 0x%x, buffers:%s\n",
+                            static_cast<unsigned long long>(vs->pgm_hash),
+                            static_cast<unsigned long long>(fs ? fs->pgm_hash : 0), mask,
+                            int(regs.depth_buffer.DepthValid()),
+                            int(regs.depth_control.depth_write_enable),
+                            u32(regs.depth_buffer.NumSamples()), int(regs.IsClipDisabled()),
+                            u32(regs.stage_enable.raw), sizes.c_str());
+            }
         }
     }
 
@@ -1114,6 +1169,14 @@ vk::ShaderModule PipelineCache::CompileModule(Shader::Info& info, Shader::Runtim
                                               Shader::Backend::Bindings& binding) {
     LOG_INFO(Render_Vulkan, "Compiling {} shader {:#x} {}", info.hw_stage, info.pgm_hash,
              perm_idx != 0 ? "(permutation)" : "");
+    if (CompileLogEnabled()) {
+        const auto found = program_cache.find(info.pgm_hash);
+        std::printf("Compile log: shader hw_stage %d hash %#llx perm %zu (%s, %zu modules held)\n",
+                    int(info.hw_stage), (unsigned long long)info.pgm_hash, perm_idx,
+                    found == program_cache.end() ? "program not in cache"
+                                                 : "permutation not in cache for a known program",
+                    found == program_cache.end() ? size_t(0) : found->second->modules.size());
+    }
     DumpShader(code, info.pgm_hash, info.hw_stage, perm_idx, "bin");
     CompileTimer timer;
 

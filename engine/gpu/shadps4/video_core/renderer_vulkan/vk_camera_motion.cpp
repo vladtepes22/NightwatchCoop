@@ -80,6 +80,9 @@ CameraMotion::CameraMotion(const Instance& instance_, Scheduler& scheduler_,
                            VideoCore::TextureCache& texture_cache_, Runtime& runtime_)
     : instance{instance_}, scheduler{scheduler_}, texture_cache{texture_cache_}, runtime{runtime_} {
     debug_overlay = DebugOverlayAsked();
+    if (const char* codes = std::getenv("BB_OBJECT_MOTION_DEBUG")) {
+        object_debug = codes[0] == '1';
+    }
     for_party = bb_party_enabled();
     for_upscaler = UpscalerPossible();
     const auto device = instance.GetDevice();
@@ -272,7 +275,7 @@ void CameraMotion::RecordMotion(vk::ImageView depth_view, vk::ImageView motion_v
         .size = {float(width), float(height)},
         .jitter = jitter,
         .previous_jitter = previous_jitter,
-        .mode = object_valid ? 1u : 0u,
+        .mode = object_valid ? (object_debug ? 2u : 1u) : 0u,
     };
     // bbport: everything the pass reads is captured: it may be recorded on a recording thread
     // while this thread goes on with the next frame's camera.
