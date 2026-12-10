@@ -228,7 +228,7 @@ public sealed class FriendsController : IFriendsColumnHost
     // ---------------------------------------------------------------- invites
 
     private InviteRoute RouteNow() =>
-        InviteRouting.Route(Ws.Game.Running, !_window.IsVisible ? LauncherView.Hidden : _window.WindowState == WindowState.Minimized ? LauncherView.Minimized : LauncherView.Visible);
+        InviteRouting.Route(Ws.Game.Running, Ws.Game.Running ? SeamlessSession.Read(S)?.role : null, !_window.IsVisible ? LauncherView.Hidden : _window.WindowState == WindowState.Minimized ? LauncherView.Minimized : LauncherView.Visible);
 
     private JoinVerdict Verdict(FriendStatus party) => JoinGate.Decide(party, OwnPrefix, ModsDoubt);
 

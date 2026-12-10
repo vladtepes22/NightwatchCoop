@@ -227,12 +227,17 @@ internal static class FriendsTests
 
     private static void Routing()
     {
-        Check(InviteRouting.Route(true, LauncherView.Visible) == InviteRoute.InGame, "game running, launcher visible: in game only");
-        Check(InviteRouting.Route(true, LauncherView.Minimized) == InviteRoute.InGame, "game running, minimized: in game");
-        Check(InviteRouting.Route(true, LauncherView.Hidden) == InviteRoute.InGame, "game running, hidden: in game");
-        Check(InviteRouting.Route(false, LauncherView.Visible) == InviteRoute.Popup, "launcher visible: pop-up");
-        Check(InviteRouting.Route(false, LauncherView.Minimized) == InviteRoute.Notification, "minimized: Windows notification");
-        Check(InviteRouting.Route(false, LauncherView.Hidden) == InviteRoute.Notification, "hidden: Windows notification");
+        Check(InviteRouting.Route(true, "host", LauncherView.Visible) == InviteRoute.InGame, "game hosting, launcher visible: in game only");
+        Check(InviteRouting.Route(true, "guest", LauncherView.Minimized) == InviteRoute.InGame, "game in a party, minimized: in game");
+        Check(InviteRouting.Route(true, "host", LauncherView.Hidden) == InviteRoute.InGame, "game hosting, hidden: in game");
+        Check(InviteRouting.Route(false, null, LauncherView.Visible) == InviteRoute.Popup, "launcher visible: pop-up");
+        Check(InviteRouting.Route(false, null, LauncherView.Minimized) == InviteRoute.Notification, "minimized: Windows notification");
+        Check(InviteRouting.Route(false, null, LauncherView.Hidden) == InviteRoute.Notification, "hidden: Windows notification");
+        // T3: a game that is not in a party never reads the question (no status, a stale one, or role off): the launcher's prompts
+        Check(InviteRouting.Route(true, null, LauncherView.Visible) == InviteRoute.Popup, "solo game (no fresh status), visible: pop-up");
+        Check(InviteRouting.Route(true, null, LauncherView.Hidden) == InviteRoute.Notification, "solo game, hidden: notification");
+        Check(InviteRouting.Route(true, "off", LauncherView.Minimized) == InviteRoute.Notification, "party off, minimized: notification");
+        Check(InviteRouting.Route(false, "host", LauncherView.Visible) == InviteRoute.Popup, "a status left by a closed game: pop-up");
     }
 
     private static void Caps()
