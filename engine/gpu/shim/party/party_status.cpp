@@ -133,6 +133,14 @@ void SetNetwork(const std::string& text) {
     }
 }
 
+void SetReach(const std::string& word) {
+    std::scoped_lock lock{mutex};
+    if (board.reach != word) {
+        board.reach = word;
+        ++board.version;
+    }
+}
+
 void SetGuestCode(const std::string& code) {
     std::scoped_lock lock{mutex};
     if (board.guest_code != code) {

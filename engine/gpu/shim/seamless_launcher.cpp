@@ -77,6 +77,7 @@ void Poll() {
     value.set("event", board.last_event);
     value.set("alert", board.alert);
     value.set("guest_code", board.guest_code);
+    value.set("reach", board.reach);
     auto members = json::Value::make_array();
     for (const auto& member : board.members) {
         auto item = json::Value::make_object();

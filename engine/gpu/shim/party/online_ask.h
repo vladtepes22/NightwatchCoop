@@ -11,6 +11,8 @@ namespace party::online {
 
 /// Any thread (the launcher command file): queue a question. False when refused (bad id / kind, full, repeated).
 bool Enqueue(const Ask& a);
+/// Any thread: the next waiting question (false: none). Used by Tick.
+bool PopAsk(Ask* out);
 /// Any thread: the launcher withdrew a question that has not opened yet (an expired invite).
 void Cancel(const std::string& id);
 /// Game main thread, once a frame (party director): opens the next question when the menu is free, reads the

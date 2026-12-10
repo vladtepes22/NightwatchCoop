@@ -29,10 +29,6 @@ void Log(const char* fmt, ...) {
     coop::asyncio::Print(std::string("Online: ") + line + "\n");
 }
 
-std::mutex g_mu;
-AskQueue g_queue;    // under g_mu
-Requests g_requests; // under g_mu
-
 // Main thread only.
 struct Open {
     Ask ask;
@@ -55,10 +51,7 @@ void Answer(const Ask& a, const char* answer) {
     it.type = "answer";
     it.kind = AskKindName(a.kind);
     it.answer = answer;
-    {
-        std::lock_guard<std::mutex> lk(g_mu);
-        g_requests.Add(std::move(it));
-    }
+    Request(it);
     Log("%s %s: %s", AskKindName(a.kind), a.id.c_str(), answer);
 }
 
@@ -149,33 +142,6 @@ void TitleTick(double now, bool world_up) {
 
 }  // namespace
 
-bool Enqueue(const Ask& a) {
-    std::lock_guard<std::mutex> lk(g_mu);
-    const bool ok = g_queue.Push(a);
-    Log("ask %s %s from the launcher: %s", AskKindName(a.kind), a.id.c_str(), ok ? "queued" : "refused");
-    return ok;
-}
-
-void Cancel(const std::string& id) {
-    std::lock_guard<std::mutex> lk(g_mu);
-    if (g_queue.Cancel(id)) Log("ask %s withdrawn by the launcher", id.c_str());
-}
-
-void Request(const Item& item) {
-    std::lock_guard<std::mutex> lk(g_mu);
-    g_requests.Add(item);
-}
-
-std::uint64_t RequestsSeq() {
-    std::lock_guard<std::mutex> lk(g_mu);
-    return g_requests.Seq();
-}
-
-std::string RequestsJson() {
-    std::lock_guard<std::mutex> lk(g_mu);
-    return g_requests.Json();
-}
-
 void Tick(double now, bool world_up) {
     Open& o = g_open;
     TitleTick(now, world_up);
@@ -185,12 +151,8 @@ void Tick(double now, bool world_up) {
     }
     if (!o.active) {
         if (!world_up) return;
-        {
-            std::lock_guard<std::mutex> lk(g_mu);
-            if (g_queue.Empty()) return;
-            o.ask = g_queue.Front();
-            g_queue.Pop();
-        }
+        if (!PopAsk(&o.ask)) return;
+        Log("ask %s %s from the launcher", AskKindName(o.ask.kind), o.ask.id.c_str());
         o.active = true;
         o.dialog = 0;
         o.asked_at = now;

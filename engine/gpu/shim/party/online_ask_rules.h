@@ -149,6 +149,16 @@ inline std::string TitleUnreachableRussian(const std::string& host, bool install
            "\nOK: да, попросить.  ОТМЕНА: играть офлайн.";
 }
 
+/// The host's reachability for party_status.json "reach" (friends.md E learning): "open" (a port open to the Internet),
+/// "cone" (no open port, endpoint-independent mapping: punching works), "hard" (symmetric mapping), "blocked" (no STUN
+/// answer at all), "" (not checked: a LAN / VPN host).
+inline const char* ReachWord(bool checked, bool port_open, bool stun_answered, bool symmetric) {
+    if (!checked) return "";
+    if (port_open) return "open";
+    if (!stun_answered) return "blocked";
+    return symmetric ? "hard" : "cone";
+}
+
 /// JSON string escaping for the request file (quotes, backslash, control characters).
 inline std::string JsonEscape(const std::string& s) {
     std::string out;

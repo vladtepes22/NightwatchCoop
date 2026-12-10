@@ -119,6 +119,12 @@ int main() {
         CHECK(r.Seq() == 42);
         CHECK(r.Json().find("a\\\"b") == std::string::npos);  // pushed out
     }
+    // reach words for the launcher
+    CHECK(std::string(ReachWord(false, true, true, false)).empty());
+    CHECK(std::string(ReachWord(true, true, false, true)) == "open");
+    CHECK(std::string(ReachWord(true, false, false, false)) == "blocked");
+    CHECK(std::string(ReachWord(true, false, true, true)) == "hard");
+    CHECK(std::string(ReachWord(true, false, true, false)) == "cone");
     std::puts("party-online-ask-test: ok");
     return 0;
 }

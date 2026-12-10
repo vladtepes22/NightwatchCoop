@@ -46,6 +46,7 @@
 #include "party_nwdirect.h"
 #include "party_connwarn.h"
 
+#include "online_ask_rules.h"
 #include "../net/bbnet_internal.h"
 #include "../net/np_hle.h"
 #include "../net/np_session.h"
@@ -2370,6 +2371,8 @@ void start_host(LinkConfig cfg) {
         }
         netroute::HostNetworkLine(adv);
         bridge::OnNetwork(adv);
+        status::SetReach(online::ReachWord(!internet.empty(), port_open, host_nat != nat::Type::Unknown,
+                                           host_nat == nat::Type::Symmetric));
         g_nat_announced.store(1);
         if (rdv_on) {
             {

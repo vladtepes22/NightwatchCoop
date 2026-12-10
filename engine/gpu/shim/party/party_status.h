@@ -56,6 +56,7 @@ struct Board {
     std::string lan_code;  // host: the LAN code (same network), when `code` is the Internet one
     std::string guest_code;  // guest: BBG1-... (its public UDP endpoint, for a host behind a NAT)
     std::string network;     // F2: NAT advice / the link's path ("Connected over UDP ...")
+    std::string reach;       // host: open / cone / hard / blocked from the hosting check ("" unknown; online features)
     std::vector<Member> members;
     // Display names (party_display_name.h) of members whose name is hateful, (real name, shown); filled by Snapshot().
     // The real name stays the identity (kick, matching): show ShownName(m.name).
@@ -80,6 +81,8 @@ void SetCode(const std::string& code);
 void SetGuestCode(const std::string& code);
 /// F2: the network line (NAT type advice / the path the party link took).
 void SetNetwork(const std::string& text);
+/// Host: how reachable this PC is (online_ask_rules.h ReachWord), for the launcher's per-network record.
+void SetReach(const std::string& word);
 void SetLanCode(const std::string& code);
 void SetState(State state, const std::string& detail = {});
 void SetMembers(const std::vector<Member>& members);
