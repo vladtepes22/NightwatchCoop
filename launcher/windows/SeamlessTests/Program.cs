@@ -189,6 +189,12 @@ if ((args.Length == 2 || args.Length == 3 && args[2] == "upnp") && args[0] == "-
     await UpnpCheck.WaitIdleAsync(TimeSpan.FromSeconds(10));
     return;
 }
+// --upnp-live <port>: the UPnP check against this network's real router (maps the port for a few seconds, removes it again).
+if (args.Length == 2 && args[0] == "--upnp-live")
+{
+    Environment.Exit(await UpnpTests.Live(int.Parse(args[1])));
+    return;
+}
 // --firewall-script <port> <exe>: prints FirewallFix's script for that exe (tools/firewall-block-check.ps1 runs it).
 if (args.Length == 3 && args[0] == "--firewall-script")
 {
@@ -958,6 +964,7 @@ FriendsLiveTests.Run();
 OnlineClientTests.Run();
 OnlineFuzzTests.Run();
 HostCheckTests.Run();
+UpnpTests.Run();
 HostTypeTests.Run();
 OnlineHostTests.Run();
 ProfileNameTests.Run();
