@@ -179,6 +179,7 @@ constexpr int kPickerTexts = 8;
 u32 picker_text[kPickerTexts] = {};  // visy 0.7.8: item menu Give pickers: run-time labels (members, amounts)
 u32 guest_gather_text[1] = {0};  // CL-a3a9e6: a guest gathers the party (run-time: who)
 u32 vote_text[1] = {0};  // 0.7.3: the travel vote's question (run-time: who, where)
+u32 online_text[1] = {0};  // online features: the launcher's questions (party/online_ask.cpp; run-time)
 u32 party_settings_text[2] = {0, 0};  // Nightwatch: the System menu's Party Settings item: name, help
 u32 game_settings_text[2] = {0, 0};   // Nightwatch: the System menu's Game Settings item: name, help
 Row auto_hide_hud_row;                // Nightwatch: Auto-Hide HUD, a row on the game's Environment screen
@@ -896,6 +897,7 @@ void DefineAll() {
     vote_text[0] = AddDynamic(DynamicCapacity - 1);
 
     guest_gather_text[0] = AddDynamic(DynamicCapacity - 1);
+    online_text[0] = AddDynamic(DynamicCapacity - 1);
     give_command_text[0] = AddText("Give", "Передать");
     give_command_text[1] = AddText("Give some of this item to a party member.",
                                    "Передать часть предмета члену группы.");
@@ -1641,6 +1643,16 @@ void SetGuestGatherQuestion(const std::string& who) {
     const std::u16string w = Utf16(who.c_str());
     SetDynamic16(guest_gather_text[0], w + u" gathers the party.\nYES: go to " + w + u" now.  NO: stay where you are.",
                  w + u" собирает группу.\nДА: перейти к игроку сейчас.  НЕТ: остаться здесь.");
+}
+
+u32 OnlineQuestionText() {
+    Define();
+    return online_text[0];
+}
+
+void SetOnlineQuestion(const std::string& english, const std::string& russian) {
+    Define();
+    SetDynamic(online_text[0], english, russian);
 }
 
 u32 TravelVoteQuestionText() {

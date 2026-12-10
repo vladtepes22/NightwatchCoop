@@ -136,6 +136,13 @@ public:
     const char* name() const override { return "remote-guest"; }
     // The PartyLink call; until it is set every rpc fails with "no party link".
     void set_rpc(RpcFn fn);
+    // Online features: true once a request waited the whole BB_PARTY_LOGIN_WAIT for the party link and it never came
+    // (the host cannot be reached); false again when the link is up.
+    bool link_wait_expired() const;
+    // While on, a request that comes after the wait ran out (the title's OK = log in again) is counted and waits up to
+    // 5 minutes for the link instead of failing (online features: the player said yes to the move).
+    void set_retry_holds(bool on);
+    std::uint32_t retries_after_wait() const;
     // The host's address and party UDP port as this guest reaches them (PartyLink's peer).
     void set_host_endpoint(std::uint32_t addr_nbo, std::uint16_t port, bool loopback);
     // The host's online id: its signaling_resolve answer gets the same address fix-up.

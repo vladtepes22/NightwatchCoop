@@ -38,6 +38,7 @@
 #include "party_npc_test.h"
 #include "party_guestsvc.h"
 #include "party_split.h"
+#include "online_ask.h"
 #include "party_give.h"
 #include "party_gather.h"
 #include "party_vote.h"
@@ -5993,6 +5994,8 @@ void PartyDirector::Tick() {
     PARTY_PERF_CALL(worldact::Tick(s, link));
     PARTY_PERF_CALL(npctalk::Tick(s, link));  // shared NPC dialogue (party_npctalk.h)
     PARTY_PERF_CALL(split::Tick(s, link));  // split travel: the lamp choice dialog (party_split.h)
+    // Nightwatch online features: the launcher's in-game questions (online_ask.h; MERGE_VISY "Friends work").
+    PARTY_PERF_CALL(party::online::Tick(b2::NowSeconds(), s.world_up && !s.loading));
     if (role != PartyRole::None) {
         PARTY_PERF_CALL(gather::Tick(s, link, role == PartyRole::Host));  // I5 Gather the party (party_gather.h)
         PARTY_PERF_CALL(give::Tick(s, link, role == PartyRole::Host));    // 0.7.8 give items (party_give.h)

@@ -1,0 +1,124 @@
+// The launcher's in-game questions and the request file (party/online_ask_rules.h). ninja -C out/gpu party-online-ask-test
+#include "party/online_ask_rules.h"
+
+#include <cstdio>
+#include <cstdlib>
+
+#define CHECK(c)                                                                         \
+    do {                                                                                 \
+        if (!(c)) {                                                                      \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c);   \
+            std::exit(1);                                                                \
+        }                                                                                \
+    } while (0)
+
+using namespace party::online;
+
+static Ask MakeAsk(const char* id, AskKind k, const char* who = "Ann") {
+    Ask a;
+    a.id = id;
+    a.kind = k;
+    a.who = who;
+    return a;
+}
+
+int main() {
+    // kinds round-trip; unknown refused
+    for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
+                      AskKind::Unreachable})
+        CHECK(ParseAskKind(AskKindName(k)) == k);
+    CHECK(ParseAskKind("rm -rf") == AskKind::None);
+    // ids: 8..32 lowercase hex only (they are echoed into a file)
+    CHECK(ValidId("0123abcd"));
+    CHECK(ValidId("0123456789abcdef0123456789abcdef"));
+    CHECK(!ValidId("0123abc"));
+    CHECK(!ValidId("0123456789abcdef0123456789abcdef0"));
+    CHECK(!ValidId("0123ABCD"));
+    CHECK(!ValidId("0123abc\""));
+    // names: control characters dropped, cut on a UTF-8 boundary, empty -> "A player"
+    CHECK(CleanName("An\nn\x1b") == "Ann");
+    CHECK(CleanName("") == "A player");
+    CHECK(CleanName("\x01\x02") == "A player");
+    {
+        std::string longname;
+        for (int i = 0; i < 20; ++i) longname += "\xD0\x96";  // 40 bytes of Cyrillic
+        const std::string c = CleanName(longname);
+        CHECK(c.size() <= 24 && c.size() % 2 == 0);
+    }
+    // texts: every kind names the player and the shared VPN name where it is about the VPN
+    {
+        Ask a = MakeAsk("0123abcd", AskKind::MoveHost);
+        CHECK(QuestionEnglish(a).find("Ann can't reach your party.") == 0);
+        CHECK(QuestionEnglish(a).find("the Nightwatch VPN") != std::string::npos);
+        CHECK(QuestionEnglish(a).find("This installs") == std::string::npos);
+        a.install = true;
+        CHECK(QuestionEnglish(a).find("This installs the Nightwatch VPN first.") != std::string::npos);
+        CHECK(!QuestionRussian(a).empty());
+        a = MakeAsk("0123abcd", AskKind::Invite);
+        CHECK(QuestionEnglish(a).find("Ann invites you to their party.") == 0);
+        a.target = "Bob";
+        CHECK(QuestionEnglish(a).find("Leave Bob's party and join Ann?") != std::string::npos);
+        a = MakeAsk("0123abcd", AskKind::InviteHost);
+        a.count = 1;
+        CHECK(QuestionEnglish(a).find("bring your 1 guest?") != std::string::npos);
+        a.count = 3;
+        CHECK(QuestionEnglish(a).find("bring your 3 guests?") != std::string::npos);
+        a = MakeAsk("0123abcd", AskKind::ComeAlong);
+        a.target = "Cid";
+        CHECK(QuestionEnglish(a).find("Ann is moving to Cid's party.") == 0);
+        for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
+                          AskKind::Unreachable}) {
+            Ask b = MakeAsk("0123abcd", k, "A_long_player_name_12345");
+            b.target = "Another_long_name_123456";
+            b.install = true;
+            b.count = 3;
+            CHECK(QuestionEnglish(b).size() < 255);  // the run-time text buffer (DynamicCapacity 256)
+            CHECK(QuestionRussian(b).size() < 2 * 255);
+        }
+        CHECK(QuestionEnglish(MakeAsk("0123abcd", AskKind::None)).empty());
+    }
+    // queue: bad id / kind refused, repeats ignored, a newer invite replaces an older one, cap
+    {
+        AskQueue q;
+        CHECK(!q.Push(MakeAsk("bad", AskKind::Invite)));
+        CHECK(!q.Push(MakeAsk("0123abcd", AskKind::None)));
+        CHECK(q.Push(MakeAsk("00000001", AskKind::MoveMember)));
+        CHECK(!q.Push(MakeAsk("00000001", AskKind::MoveMember)));
+        CHECK(q.Push(MakeAsk("00000002", AskKind::Invite, "Ann")));
+        CHECK(q.Push(MakeAsk("00000003", AskKind::Invite, "Bob")));
+        CHECK(q.Size() == 2 && q.Front().id == "00000001");
+        q.Pop();
+        CHECK(q.Front().who == "Bob");
+        CHECK(q.Cancel("00000003") && q.Empty());
+        CHECK(!q.Cancel("00000003"));
+        for (int i = 0; i < 12; ++i) {
+            char id[16];
+            std::snprintf(id, sizeof id, "%08x", 100 + i);
+            q.Push(MakeAsk(id, AskKind::MoveMember));
+        }
+        CHECK(q.Size() == AskQueue::kMaxQueued);
+    }
+    // request file: escaped, newest kept
+    {
+        Requests r;
+        CHECK(r.Json() == "{\"v\":1,\"seq\":0,\"items\":[]}");
+        Item it;
+        it.id = "0123abcd";
+        it.type = "answer";
+        it.kind = "invite";
+        it.answer = "yes";
+        r.Add(it);
+        CHECK(r.Json() == "{\"v\":1,\"seq\":1,\"items\":[{\"id\":\"0123abcd\",\"type\":\"answer\",\"kind\":\"invite\",\"answer\":\"yes\"}]}");
+        Item q;
+        q.id = "a\"b\\c\n";
+        q.type = "invite";
+        q.to = "k";
+        r.Add(q);
+        CHECK(r.Json().find("\"id\":\"a\\\"b\\\\c\\u000a\"") != std::string::npos);
+        for (int i = 0; i < 40; ++i) r.Add(it);
+        CHECK(r.Seq() == 42);
+        CHECK(r.Json().find("a\\\"b") == std::string::npos);  // pushed out
+    }
+    std::puts("party-online-ask-test: ok");
+    return 0;
+}

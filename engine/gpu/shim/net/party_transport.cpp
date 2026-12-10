@@ -9,6 +9,9 @@
 #include "party_util.h"
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -129,13 +132,49 @@ struct RemoteGuest::State {
     std::uint64_t last_event = 0;
     bool events_on = false;
     std::shared_ptr<LocalHost> solo;  // set_solo(true)
+    // Online features (friends.md F): before the party link is up, a request waits for it (one shared deadline from
+    // the first such request) instead of failing at once, so the title keeps "Connecting to ... server" up meanwhile.
+    std::condition_variable rpc_cv;
+    std::chrono::steady_clock::time_point wait_until{};
+    bool waited_out = false;
+    bool retry_holds = false;      // set_retry_holds: a request after the wait ran out waits again (the player said yes)
+    std::uint32_t retries = 0;     // requests that came after the wait ran out while retry_holds was on
 };
 
 RemoteGuest::RemoteGuest() : st_(std::make_shared<State>()) {}
 
 void RemoteGuest::set_rpc(RpcFn fn) {
+    {
+        std::lock_guard<std::mutex> lk(st_->mu);
+        st_->rpc = std::move(fn);
+    }
+    st_->rpc_cv.notify_all();
+}
+
+// BB_PARTY_LOGIN_WAIT: seconds a guest's request waits for the party link before it fails (default 30, 0 = fail at once
+// as before).
+static std::chrono::seconds login_wait() {
+    static const long s = [] {
+        const char* v = std::getenv("BB_PARTY_LOGIN_WAIT");
+        const long n = v && *v ? std::strtol(v, nullptr, 10) : 30;
+        return n < 0 ? 0L : n > 600 ? 600L : n;
+    }();
+    return std::chrono::seconds(s);
+}
+
+void RemoteGuest::set_retry_holds(bool on) {
     std::lock_guard<std::mutex> lk(st_->mu);
-    st_->rpc = std::move(fn);
+    st_->retry_holds = on;
+}
+
+std::uint32_t RemoteGuest::retries_after_wait() const {
+    std::lock_guard<std::mutex> lk(st_->mu);
+    return st_->retries;
+}
+
+bool RemoteGuest::link_wait_expired() const {
+    std::lock_guard<std::mutex> lk(st_->mu);
+    return st_->waited_out && !st_->rpc && !st_->solo;
 }
 
 void RemoteGuest::set_host_endpoint(std::uint32_t addr_nbo, std::uint16_t port, bool loopback) {
@@ -251,7 +290,18 @@ bool RemoteGuest::rpc(const char* kind, const json::Value& request, json::Value&
     RpcFn fn;
     std::shared_ptr<LocalHost> solo;
     {
-        std::lock_guard<std::mutex> lk(st_->mu);
+        std::unique_lock<std::mutex> lk(st_->mu);
+        if (!st_->rpc && !st_->solo && !st_->waited_out && login_wait().count() > 0) {
+            if (st_->wait_until == std::chrono::steady_clock::time_point{})
+                st_->wait_until = std::chrono::steady_clock::now() + login_wait();
+            st_->rpc_cv.wait_until(lk, st_->wait_until, [&] { return st_->rpc || st_->solo; });
+            if (!st_->rpc && !st_->solo) st_->waited_out = true;
+        } else if (!st_->rpc && !st_->solo && st_->waited_out && st_->retry_holds) {
+            // The player answered the online question with YES (OK retries the login): wait for the link again, up to
+            // 5 minutes, while the launcher moves the party; the title shows "Connecting ..." meanwhile.
+            ++st_->retries;
+            st_->rpc_cv.wait_for(lk, std::chrono::minutes(5), [&] { return st_->rpc || st_->solo; });
+        }
         fn = st_->rpc;
         solo = st_->solo;
     }
@@ -336,6 +386,7 @@ bool RemoteGuest::set_solo(bool on) {
             st_->solo.reset();
         }
     }
+    if (fresh) st_->rpc_cv.notify_all();  // a request waiting for the link takes the solo service
     if (fresh && events && h) fresh->start_events(id, std::move(h));
     if (old) old->stop_events();
     log("party transport: %s", on ? "solo (this game's own host service: the party host refused us)"

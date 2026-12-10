@@ -2935,8 +2935,12 @@ bool guest_code(PartyCode* code, std::string* error, std::string* used) {
         return false;
     }
     const bool prefer_lan = env_on("BB_PARTY_PREFER_LAN");
-    plog("waiting for the party code in %s", cf);
-    const auto deadline = Clock::now() + std::chrono::seconds(60);
+    // BB_PARTY_CODE_WAIT: seconds to wait for the file (default 60; online features: a guest waits while its host moves
+    // the party to the Nightwatch VPN, up to 10 minutes).
+    long wait_s = 60;
+    if (const char* w = env("BB_PARTY_CODE_WAIT")) wait_s = std::clamp(std::strtol(w, nullptr, 10), 1L, 900L);
+    plog("waiting for the party code in %s (up to %ld s)", cf, wait_s);
+    const auto deadline = Clock::now() + std::chrono::seconds(wait_s);
     std::string last_err = "the file did not appear";
     while (Clock::now() < deadline && !stopping()) {
         std::string body;

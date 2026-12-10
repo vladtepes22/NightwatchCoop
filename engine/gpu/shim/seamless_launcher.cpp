@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "seamless_launcher.h"
 #include "party/party_status.h"
+#include "party/online_ask.h"
 #include "net/json.h"
 #include <chrono>
 #include <cstdlib>
@@ -41,6 +42,29 @@ void Poll() {
                     RequestAddRelayCode(name->string);
                 else if (action->string == "kick" && name && name->type == json::Value::Type::String)
                     KickMember(name->string);
+                else if (action->string == "new_code") RequestNewCode();
+                else if (action->string == "ask" || action->string == "cancel_ask") {
+                    // Online features (party/online_ask.h): a YES / NO question in game; answered in party_requests.json.
+                    auto text = [&](const char* key) {
+                        const auto* v = value.find(key);
+                        return v && v->type == json::Value::Type::String ? v->string : std::string();
+                    };
+                    if (action->string == "cancel_ask") {
+                        party::online::Cancel(text("id"));
+                    } else {
+                        party::online::Ask a;
+                        a.id = text("id");
+                        a.kind = party::online::ParseAskKind(text("kind"));
+                        a.who = text("who");
+                        a.target = text("target");
+                        const auto* n = value.find("count");
+                        if (n && n->type == json::Value::Type::Number && n->number >= 0 && n->number <= 8)
+                            a.count = static_cast<int>(n->number);
+                        const auto* inst = value.find("install");
+                        a.install = inst && inst->type == json::Value::Type::Bool && inst->boolean;
+                        party::online::Enqueue(a);
+                    }
+                }
             }
         }
     }
@@ -71,5 +95,15 @@ void Poll() {
     output << json::dump(value);
     output.close();
     if (output) MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    // Game -> launcher: answers and in-game requests (online features), rewritten when a new item came.
+    static std::uint64_t written = 0;
+    if (const std::uint64_t seq = party::online::RequestsSeq(); seq != written) {
+        const auto rtemp = root / "party_requests.json.tmp";
+        const auto rpath = root / "party_requests.json";
+        std::ofstream r(rtemp, std::ios::binary | std::ios::trunc);
+        r << party::online::RequestsJson();
+        r.close();
+        if (r && MoveFileExW(rtemp.c_str(), rpath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) written = seq;
+    }
 }
 }

@@ -39,7 +39,7 @@ constexpr std::size_t RowsPerPage = 6;
 constexpr std::size_t MaxPages = 48;
 /// Text limits in UTF-16 units (the game draws longer texts over the next column or clips them).
 constexpr std::size_t MaxNameLength = 24, MaxValueLength = 26, MaxHelpLength = 110;
-constexpr std::size_t DynamicCapacity = 160; ///< a run-time text's buffer (UTF-16 units)
+constexpr std::size_t DynamicCapacity = 256; ///< a run-time text's buffer (UTF-16 units; online questions need ~220)
 
 enum class Kind { List, Toggle, Slider, Steps, Button };
 
@@ -75,6 +75,9 @@ void SetPickerText(int slot, const std::string& utf8);
 /// in the name first.
 u32 GuestGatherQuestionText();
 void SetGuestGatherQuestion(const std::string& who);
+/// Online features: the launcher's YES / NO questions (party/online_ask.cpp), a run-time text set before it opens.
+u32 OnlineQuestionText();
+void SetOnlineQuestion(const std::string& english, const std::string& russian);
 /// 0.7.3: the travel vote's question (party_vote.cpp), a run-time text: SetTravelVoteQuestion
 /// writes who wants the party to travel where (UTF-8 name, the lamp's game text) before it opens.
 u32 TravelVoteQuestionText();

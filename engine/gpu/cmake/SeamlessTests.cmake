@@ -636,6 +636,12 @@ target_include_directories(party-ipv6-pick-test PRIVATE shim)
 target_compile_options(party-ipv6-pick-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-ipv6-pick-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
+# Online features: the launcher's in-game questions and the request file (shim/party/online_ask_rules.h).
+add_executable(party-online-ask-test EXCLUDE_FROM_ALL ../tests/test_online_ask.cpp)
+target_include_directories(party-online-ask-test PRIVATE shim)
+target_compile_options(party-online-ask-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-ask-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)
 foreach(target IN LISTS all_targets)
