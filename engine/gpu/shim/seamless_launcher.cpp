@@ -28,7 +28,14 @@ static void Apply(const json::Value& value) {
         else if (action->string == "kick" && name && name->type == json::Value::Type::String)
             KickMember(name->string);
         else if (action->string == "new_code") RequestNewCode();
-        else if (action->string == "ask" || action->string == "cancel_ask") {
+        else if (action->string == "online_host") {
+            // Online features (friends-review T1): the launcher sees this join's host live (it can move the party) or
+            // not; the title's login dialog asks about the VPN only while it does.
+            const auto* id = value.find("id");
+            const auto* live = value.find("live");
+            if (id && id->type == json::Value::Type::String && live && live->type == json::Value::Type::Bool)
+                party::online::SetHostWord(id->string, live->boolean);
+        } else if (action->string == "ask" || action->string == "cancel_ask") {
             // Online features (party/online_ask.h): a YES / NO question in game; answered in party_requests.json.
             auto text = [&](const char* key) {
                 const auto* v = value.find(key);
@@ -47,21 +54,7 @@ static void Apply(const json::Value& value) {
                     a.count = static_cast<int>(n->number);
                 const auto* inst = value.find("install");
                 a.install = inst && inst->type == json::Value::Type::Bool && inst->boolean;
-                if (a.kind == party::online::AskKind::Moved) {
-                    // A notice, not a question: the party alert (no input; on the title too), answered at once
-                    // so the launcher can close the game cleanly after the player had time to read it.
-                    if (party::online::ValidId(a.id)) {
-                        SetAlert(party::online::MovedNoticeEnglish(a.who));
-                        party::online::Item it;
-                        it.id = a.id;
-                        it.type = "answer";
-                        it.kind = "moved";
-                        it.answer = "yes";
-                        party::online::Request(it);
-                    }
-                } else {
-                    party::online::Enqueue(a);
-                }
+                party::online::Enqueue(a);  // "moved" is a question too; a move_host one parks (banner)
             }
         }
     }

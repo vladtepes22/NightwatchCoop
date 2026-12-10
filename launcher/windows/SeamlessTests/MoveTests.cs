@@ -40,8 +40,10 @@ internal static class MoveTests
         Messages();
         ToHost();
         GuestFlow();
+        InWorldFlow();
         MemberFlow();
         HostFlow();
+        HostSpam();
         HostFailures();
         ComeAlong();
         Failures();
@@ -164,7 +166,7 @@ internal static class MoveTests
         var now = OnlineEnvelope.NowMs();
         var guard = new ReplayGuard();
         var reference = R16();
-        foreach (var type in new[] { ToHostType.Join, ToHostType.Follow, ToHostType.Stay })
+        foreach (var type in new[] { ToHostType.Join, ToHostType.Follow, ToHostType.Stay, ToHostType.Lost })
         {
             var m = PartyMessages.OpenToHost(box, sessPriv, PartyMessages.ToHostBlob(box, sessPub, type, reference, "Guest\n", joinPub, now), guard, now);
             Check(m != null && m.Type == type && m.Ref.SequenceEqual(reference) && m.Name == "Guest" && m.Tag.SequenceEqual(OnlineCrypto.Tag(joinPub)), "kind 10 round trip " + type);
@@ -196,7 +198,7 @@ internal static class MoveTests
         Check(fx.Count == 3 && One<PostToHost>(fx).Type == ToHostType.Join && Has<NoteFailedJoin>(fx, n => n.Guest) && Has<CloseGame>(fx), "title yes: request, network note, clean close");
         Check(flow.Phase == FollowPhase.Closing && flow.Posts == 1, "closing");
         Check(flow.CodeWaitS == FollowFlow.TitleWaitS && flow.CodeWaitS == 60, "not answered yet: the restarted game waits 60 s on the title");
-        Check(PartyCommandWriter.ValidAskId(flow.WaitId) && PartyCommandWriter.ValidAskId(flow.NoticeId) && flow.WaitId != flow.NoticeId, "the wait and notice ids");
+        Check(PartyCommandWriter.ValidAskId(flow.WaitId) && PartyCommandWriter.ValidAskId(flow.OfferId) && flow.WaitId != flow.OfferId, "the wait and offer ids");
         Check(flow.Tick(t0 + 10_000).Count == 0, "nothing at 10 s");
         var again = One<PostToHost>(flow.Tick(t0 + 20_000));
         Check(again.Type == ToHostType.Join && again.Ref.SequenceEqual(req) && flow.Posts == 2, "the request is posted again every 20 s, same request id");
@@ -228,36 +230,65 @@ internal static class MoveTests
                 last = t;
             }
         Check(alone.Posts - posts >= 59 && alone.Phase == FollowPhase.Alone, "in the world: re-posted for as long as the game runs (30 min: ~60 posts), no 5-minute end");
-        // the host's yes and code while it plays alone: the in-game notice, then a clean close and the restart into the join
-        alone.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 40 * 60_000);
+        // the host's yes while it plays alone (friends-review: ASK, YES first): "join now?" in game, no close before its yes
+        var offered = alone.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 40 * 60_000);
+        Check(One<AskInGame>(offered) is { Kind: "moved", Who: "Host" } q && q.Id == alone.OfferId && Has<Notice>(offered, n => n.Kind == MoveNotice.Moving) &&
+              !Has<CloseGame>(offered) && alone.Phase == FollowPhase.Offered, "the host's yes in the world: asked to join, nothing closes");
         var inWorld = alone.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 40 * 60_000 + 5_000);
-        Check(One<AskInGame>(inWorld) is { Kind: "moved", Who: "Host" } notice && notice.Id == alone.NoticeId && One<WriteCodeFile>(inWorld).Code == "10.8.1.5:9307" &&
-              Has<Notice>(inWorld, n => n.Kind == MoveNotice.CodeArrived) && !Has<CloseGame>(inWorld) && alone.Phase == FollowPhase.Notifying,
-            "code in the world: the code file, the notice in game, no close yet");
+        Check(One<WriteCodeFile>(inWorld).Code == "10.8.1.5:9307" && !Has<AskInGame>(inWorld) && !Has<CloseGame>(inWorld) && alone.Phase == FollowPhase.Offered,
+            "the code while asked: into the code file, asked once");
         var tn = t0 + 40 * 60_000 + 5_000;
-        Check(alone.Tick(tn + 1_000).Count == 0 && alone.Answer("yes", tn + 1_000).Count == 0, "the notice is shown");
-        Check(alone.Tick(tn + 1_000 + FollowFlow.NoticeReadMs - 1).Count == 0 && alone.Tick(tn + 1_000 + FollowFlow.NoticeReadMs).Single() is CloseGame &&
-              alone.Phase == FollowPhase.Closing, "a few seconds to read it, then the clean close");
-        Check(alone.GameClosed(tn + 8_000).Single() is ConnectVpn, "closed -> the VPN is checked again");
-        Check(alone.VpnDone(true, "", tn + 9_000).Single() is StartGuestGame, "-> the game starts again");
-        Check(alone.GameStarted(true, tn + 10_000).Count == 0 && alone.Phase == FollowPhase.Joined, "it joins with the code already in its file");
-        Check(alone.GameAlone(tn + 80_000).Count == 0 && alone.Phase == FollowPhase.Failed, "the code did not work after the restart either: left alone, no loop");
-        // the notice never answered (the game busy): closed after 10 s anyway
-        var mute = Restarted(req, t0);
-        mute.GameAlone(t0 + 70_000);
-        mute.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 80_000);
-        Check(mute.Tick(t0 + 80_000 + FollowFlow.NoticeWaitMs - 1).Count == 0 && mute.Tick(t0 + 80_000 + FollowFlow.NoticeWaitMs).Single() is CloseGame, "no answer to the notice: closed after 10 s");
-        Check(mute.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 95_000).Count == 0, "the code once");
-        // the code reached the file just after the game's last look: the game says it plays alone -> the same rejoin
+        Check(alone.Tick(tn + 60_000).Count == 0 && alone.Phase == FollowPhase.Offered, "an open question waits for the player (no close after 4 s)");
+        var joinNow = alone.Answer("yes", tn + 61_000);
+        Check(Has<CloseGame>(joinNow) && Has<Notice>(joinNow, n => n.Kind == MoveNotice.CodeArrived) && alone.Phase == FollowPhase.Closing, "YES: the clean close");
+        Check(alone.GameClosed(tn + 68_000).Single() is ConnectVpn, "closed -> the VPN is checked again");
+        Check(alone.VpnDone(true, "", tn + 69_000).Single() is StartGuestGame, "-> the game starts again");
+        Check(alone.GameStarted(true, tn + 70_000).Count == 0 && alone.Phase == FollowPhase.Joined, "it joins with the code already in its file");
+        Check(alone.GameAlone(tn + 140_000).Count == 0 && alone.Phase == FollowPhase.Failed, "the code did not work after the restart either: left alone, no loop");
+        // NO: it keeps playing alone, the request ends
+        var stays = Restarted(req, t0);
+        stays.GameAlone(t0 + 70_000);
+        stays.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 80_000);
+        Check(stays.Answer("no", t0 + 85_000).Count == 0 && stays.Phase == FollowPhase.Stayed && stays.Tick(t0 + 30 * 60_000).Count == 0, "NO: keeps playing alone, nothing closes");
+        // the question could not open (a cutscene): asked again after 30 s, three times at most
+        var busy = Restarted(req, t0);
+        busy.GameAlone(t0 + 70_000);
+        Check(One<AskInGame>(busy.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 80_000)).Kind == "moved", "asked");
+        Check(busy.Answer("closed", t0 + 90_000).Count == 0 && busy.Tick(t0 + 119_999).Count == 0, "closed: not at once");
+        Check(One<AskInGame>(busy.Tick(t0 + 120_000)).Id == busy.OfferId, "asked again after 30 s");
+        busy.Answer("closed", t0 + 130_000);
+        Check(One<AskInGame>(busy.Tick(t0 + 160_000)) != null, "a third time");
+        Check(busy.Answer("closed", t0 + 170_000).Count == 0 && busy.Phase == FollowPhase.Stayed && busy.Tick(t0 + 300_000).Count == 0, "then it keeps playing");
+        // the host's move fails while asked: the question goes
+        var failing = Restarted(req, t0);
+        failing.GameAlone(t0 + 70_000);
+        failing.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 80_000);
+        var gone = failing.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 90_000);
+        Check(One<CancelInGame>(gone).Id == failing.OfferId && One<Notice>(gone).Kind == MoveNotice.HostMoveFailed && failing.Phase == FollowPhase.Stayed, "the move failed: the question is withdrawn");
+        // asked on the move, the code never comes: the question goes after 10.5 minutes
+        var never = Restarted(req, t0);
+        never.GameAlone(t0 + 70_000);
+        never.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 80_000);
+        var timedOut = never.Tick(t0 + 80_000 + FollowFlow.CodeWaitMs);
+        Check(Has<CancelInGame>(timedOut) && Has<Notice>(timedOut, n => n.Kind == MoveNotice.MoveTimedOut) && never.Phase == FollowPhase.Failed, "asked, no code: withdrawn");
+        // YES on the move before the code: the game closes and waits on the title for the code (10 minutes)
+        var early2 = Restarted(req, t0);
+        early2.GameAlone(t0 + 70_000);
+        early2.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 80_000);
+        Check(Has<CloseGame>(early2.Answer("yes", t0 + 81_000)) && early2.GameClosed(t0 + 85_000).Single() is ConnectVpn, "YES before the code: closes");
+        early2.VpnDone(true, "", t0 + 86_000);
+        Check(early2.CodeWaitS == FollowFlow.AcceptedWaitS && early2.GameStarted(true, t0 + 90_000).Count == 0 && early2.Phase == FollowPhase.Waiting, "waits for the code");
+        Check(Has<WriteCodeFile>(early2.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 100_000)) && early2.Phase == FollowPhase.Joined, "joins");
+        // the code reached the file just after the game's last look: the game says it plays alone -> asked
         var racy = Restarted(req, t0);
         racy.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 99_000);
-        Check(racy.Phase == FollowPhase.Joined && One<AskInGame>(racy.GameAlone(t0 + 100_000)).Kind == "moved" && racy.Phase == FollowPhase.Notifying,
-            "a code the waiting game missed: notice, close, rejoin");
-        // the player quits during the notice: the restart into the join goes on
+        Check(racy.Phase == FollowPhase.Joined && One<AskInGame>(racy.GameAlone(t0 + 100_000)).Kind == "moved" && racy.Phase == FollowPhase.Offered,
+            "a code the waiting game missed: asked, then close and rejoin");
+        // the player quits while asked: ends quietly
         var quit = Restarted(req, t0);
         quit.GameAlone(t0 + 70_000);
         quit.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 80_000);
-        Check(quit.GameGone(t0 + 81_000).Single() is ConnectVpn && quit.Phase == FollowPhase.Vpn, "the game gone during the notice: on to the join");
+        Check(quit.GameGone(t0 + 81_000).Count == 0 && quit.Phase == FollowPhase.Stayed, "the game gone while asked: ends quietly");
 
         // Keep playing while the restarted game waits on the title: the message, the title goes on alone, no quit
         var kept = Restarted(req, t0);
@@ -305,10 +336,10 @@ internal static class MoveTests
         var patient = Restarted(req, t0);
         patient.GameAlone(t0 + 70_000);
         patient.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 60 * 60_000);
-        Check(patient.Tick(t0 + 60 * 60_000 + 1_000).Count == 0 && patient.Phase == FollowPhase.Alone, "accepted after an hour alone: no instant time-out");
+        Check(patient.Tick(t0 + 60 * 60_000 + 1_000).Count == 0 && patient.Phase == FollowPhase.Offered, "accepted after an hour alone: asked, no instant time-out");
         var gaveUp = patient.Tick(t0 + 60 * 60_000 + FollowFlow.CodeWaitMs);
-        Check(One<Notice>(gaveUp).Kind == MoveNotice.MoveTimedOut && !Has<PlayAlone>(gaveUp) && !Has<CloseGame>(gaveUp) && patient.Phase == FollowPhase.Failed,
-            "no code after the yes: the message, the game keeps playing alone");
+        Check(One<Notice>(gaveUp).Kind == MoveNotice.MoveTimedOut && Has<CancelInGame>(gaveUp) && !Has<PlayAlone>(gaveUp) && !Has<CloseGame>(gaveUp) &&
+              patient.Phase == FollowPhase.Failed, "no code after the yes: the question goes, the message, the game keeps playing alone");
         // a code without the "move" before it (lost): still the host's yes
         var direct = Restarted(req, t0);
         direct.GameAlone(t0 + 70_000);
@@ -441,7 +472,9 @@ internal static class MoveTests
         var no = rate.Answer(rate.AskId, "no", Array.Empty<(byte[], byte[])>(), t0 + 20_000);
         Check(no.Count == 5 && no.All(e => e is SendParty { Message.Type: PartyMessageType.Stay }) && rate.Phase == HostPhase.Idle, "no -> Keep playing to every bundled guest");
         Check(rate.Request(Request("G7"), t0 + 25_000).Count == 0, "still over the rate");
-        Check(One<AskInGame>(rate.Request(Request("G8"), t0 + 61_000)) is { Who: "G8" }, "a new minute, the last question long ago: asked at once");
+        Check(rate.Request(Request("G8"), t0 + 61_000).Count == 0 && rate.Waiting == 1, "after NO: a new guest waits (no question for 10 minutes)");
+        Check(rate.Tick(t0 + 20_000 + HostMoveFlow.QuietMs - 1).Count == 0 && One<AskInGame>(rate.Tick(t0 + 20_000 + HostMoveFlow.QuietMs)) is { Who: "G8" },
+            "asked once the quiet ends");
         var bundle = new HostMoveFlow("H", true, () => "ask" + (++asks).ToString("x8"));
         bundle.Request(Request("Alexandra"), t0);
         bundle.Answer(bundle.AskId, "closed", Array.Empty<(byte[], byte[])>(), t0 + 1000);
@@ -537,6 +570,14 @@ internal static class MoveTests
         Check(JoinFailure.Refusal("guest", "error", "x", true) == null, "an error after being in is not a refusal");
         Check(JoinFailure.Refusal("guest", "connecting", "x", false) == null && JoinFailure.Refusal("host", "error", "x", false) == null, "only a guest's error");
         Check(JoinFailure.Refusal("guest", "error", null, false) == "", "a refusal without a reason");
+        // T1: the title offers the VPN only while the host is live; the command the game reads
+        Check(JoinFailure.HostLive(now - 60_000, false, now) && !JoinFailure.HostLive(null, false, now) && !JoinFailure.HostLive(now - 301_000, false, now) &&
+              !JoinFailure.HostLive(now - 1_000, true, now), "T1: live = a live hello from the host this join expects");
+        var cmd = System.Text.Encoding.UTF8.GetString(PartyCommandWriter.SerializeOnlineHost("0123456789abcdef", true));
+        Check(cmd == "{\"action\":\"online_host\",\"id\":\"0123456789abcdef\",\"live\":true}", "T1: the online_host command");
+        var threw = false;
+        try { PartyCommandWriter.SerializeOnlineHost("XYZ", false); } catch (ArgumentException) { threw = true; }
+        Check(threw, "T1: a bad join id is refused");
     }
 
     // ---------------------------------------------------------------- start variables, network mark, texts
@@ -594,6 +635,86 @@ internal static class MoveTests
         var record = new NetworkRecord { FailedHosts = two };
         var json = System.Text.Json.JsonSerializer.Serialize(record);
         Check(System.Text.Json.JsonSerializer.Deserialize<NetworkRecord>(json)!.FailedHosts!.Count == 2, "the record keeps the hosts");
+
+        // T5: the mark lasts 7 days, and goes when a direct join works here
+        var marked = new NetworkRecord { FailedJoin = true, FailedAt = now };
+        Check(marked.FailedNow(now.AddDays(6)) && !marked.FailedNow(now.AddDays(7).AddSeconds(1)) && !new NetworkRecord { FailedJoin = true }.FailedNow(now) &&
+              !new NetworkRecord { FailedAt = now }.FailedNow(now) && !marked.FailedNow(now.AddDays(-2)), "T5: 7 days from the failure, then gone");
+        SeamlessSession.Member M(string n, bool connected, bool inWorld, bool local = false) => new(n, connected, inWorld, local, 30, "");
+        SeamlessSession.Status S(string role, string state, string reach, params SeamlessSession.Member[] m) => new(role, state, "", "", "", "", "", m, reach);
+        var hosting = S("host", "hosting", "cone", M("Me", true, true, true), M("Ann", true, true));
+        Check(BloodborneLauncher.Core.Online.Move.NetworkMark.MembersIn(hosting) == 1 && BloodborneLauncher.Core.Online.Move.NetworkMark.HostDirectWorked(hosting), "a host over the Internet with a member in: it works here");
+        Check(!BloodborneLauncher.Core.Online.Move.NetworkMark.HostDirectWorked(S("host", "hosting", "", M("Ann", true, true))), "a LAN / VPN host (no reach) clears nothing");
+        Check(!BloodborneLauncher.Core.Online.Move.NetworkMark.HostDirectWorked(S("host", "hosting", "open", M("Me", true, true, true), M("Ann", true, false))) &&
+              !BloodborneLauncher.Core.Online.Move.NetworkMark.HostDirectWorked(S("host", "hosting", "open", M("Ann", false, true))), "a member not in the world yet (or lost) proves nothing");
+        Check(BloodborneLauncher.Core.Online.Move.NetworkMark.MembersIn(null) == 0 && !BloodborneLauncher.Core.Online.Move.NetworkMark.HostDirectWorked(null), "no status");
+        Check(BloodborneLauncher.Core.Online.Move.NetworkMark.GuestDirectWorked("guest", "joined", true) && BloodborneLauncher.Core.Online.Move.NetworkMark.GuestDirectWorked("guest", "waiting_for_world", true) &&
+              !BloodborneLauncher.Core.Online.Move.NetworkMark.GuestDirectWorked("guest", "connecting", true) && !BloodborneLauncher.Core.Online.Move.NetworkMark.GuestDirectWorked("guest", "joined", false),
+            "a guest's join with an Internet code that reached the party clears it (a VPN / LAN code does not)");
+        // a YES while members are in over the Internet does not mark the network
+        var hf = new HostMoveFlow("H", true, () => "0123456789abcdef");
+        hf.Request(Request("G"), 1000);
+        Check(!Has<NoteFailedJoin>(hf.Answer(hf.AskId, "yes", Array.Empty<(byte[], byte[])>(), 2000, internetMembersIn: true)), "T5: members in: no mark");
+    }
+
+    /// <summary>friends-review T6: a guest asking from the world (rows 9 / 11) keeps playing until the host's yes, then is asked.</summary>
+    private static void InWorldFlow()
+    {
+        const long t0 = 2_000_000;
+        var req = R16();
+        var flow = FollowFlow.InWorld(req, "Host", vpnInstalled: true, t0, out var fx);
+        Check(fx.Count == 2 && One<PostToHost>(fx).Type == ToHostType.Join && Has<NoteFailedJoin>(fx, n => n.Guest) && !Has<CloseGame>(fx),
+            "rows 9 / 11 yes: the request, no close");
+        Check(flow.Phase == FollowPhase.Alone && flow.FromWorld && !flow.Done, "it keeps playing");
+        Check(flow.Tick(t0 + FollowFlow.AloneRepostMs - 1).Count == 0 && One<PostToHost>(flow.Tick(t0 + FollowFlow.AloneRepostMs)).Ref.SequenceEqual(req),
+            "re-posted every 30 s while it plays");
+        var yes = flow.FromHost(new PartyMessage(PartyMessageType.Move, req, "Host"), t0 + 60_000);
+        Check(One<AskInGame>(yes) is { Kind: "moved", Install: false } && !Has<CloseGame>(yes) && flow.Phase == FollowPhase.Offered, "the host's yes: asked to join now");
+        Check(flow.Tick(t0 + 60_000 + FollowFlow.AloneRepostMs * 3).OfType<PostToHost>().Count() == 0, "no re-posts once the host said yes");
+        Check(Has<CloseGame>(flow.Answer("yes", t0 + 65_000)), "YES: the clean close");
+        Check(flow.GameClosed(t0 + 70_000).Single() is ConnectVpn && flow.VpnDone(true, "", t0 + 80_000).Single() is StartGuestGame, "the VPN, then the restart");
+        Check(flow.CodeWaitS == FollowFlow.AcceptedWaitS, "the restart waits 10 minutes for the code");
+        flow.GameStarted(true, t0 + 90_000);
+        Check(Has<WriteCodeFile>(flow.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 120_000)) && flow.Phase == FollowPhase.Joined, "joins");
+        // Keep playing (the host's NO): the message, nothing else (no game closed or started)
+        var kept = FollowFlow.InWorld(req, "Host", true, t0, out _);
+        var stay = kept.FromHost(new PartyMessage(PartyMessageType.Stay, req), t0 + 10_000);
+        Check(One<Notice>(stay).Kind == MoveNotice.HostStaying && stay.Count == 1 && kept.Done && kept.Tick(t0 + 10 * 60_000).Count == 0, "NO: it keeps playing");
+        // the player answers NO to "join now?"
+        var no = FollowFlow.InWorld(req, "Host", false, t0, out _);
+        Check(One<AskInGame>(no.FromHost(new PartyMessage(PartyMessageType.Code, req, Code: "10.8.1.5:9307"), t0 + 10_000)).Install, "the install line when the VPN is missing");
+        Check(no.Answer("no", t0 + 11_000).Count == 0 && no.Phase == FollowPhase.Stayed, "NO: keeps playing alone");
+        // the player quits the game while the request waits
+        var quits = FollowFlow.InWorld(req, "Host", true, t0, out _);
+        Check(quits.GameGone(t0 + 5_000).Count == 0 && quits.Done, "the game gone: ends quietly");
+    }
+
+    /// <summary>friends-review S2: move requests from code holders cannot nag the host.</summary>
+    private static void HostSpam()
+    {
+        const long t0 = 5_000_000;
+        var asks = 0;
+        var flow = new HostMoveFlow("H", true, () => "ask" + (++asks).ToString("x8"));
+        var stranger = Request("Mallory");
+        Check(flow.Request(stranger, t0, seen: false).Count == 0 && flow.Waiting == 0, "a sender the host's game knows nothing of: dropped");
+        Check(One<AskInGame>(flow.Request(stranger with { Ref = R16() }, t0 + 1000, seen: true)) is { Kind: "move_host" }, "a guest the game knows: asked");
+        var no = flow.Answer(flow.AskId, "no", Array.Empty<(byte[], byte[])>(), t0 + 5000);
+        Check(One<SendParty>(no).Message.Type == PartyMessageType.Stay && flow.Muted(stranger.Tag, t0 + 5000), "NO: Keep playing, and the guest is muted");
+        for (var t = t0 + 6000; t < t0 + 5000 + HostMoveFlow.MuteMs; t += 30_000)
+            Check(flow.Request(stranger with { Ref = R16() }, t).Count == 0 && flow.Waiting == 0, "muted: every new request dropped for 15 minutes");
+        Check(!flow.Muted(stranger.Tag, t0 + 5000 + HostMoveFlow.MuteMs), "the mute ends");
+        Check(One<AskInGame>(flow.Request(stranger with { Ref = R16() }, t0 + 5000 + HostMoveFlow.MuteMs)) != null, "after 15 minutes: asked again");
+        // the question closed or unanswered: no mute (only the host's NO mutes)
+        var closed = new HostMoveFlow("H", true, () => "ask" + (++asks).ToString("x8"));
+        var g = Request("Guest");
+        closed.Request(g, t0);
+        closed.Answer(closed.AskId, "closed", Array.Empty<(byte[], byte[])>(), t0 + 1000);
+        Check(!closed.Muted(g.Tag, t0 + 2000) && closed.Request(g with { Ref = R16() }, t0 + 40_000).Count == 1, "closed: no mute, no quiet");
+        // a member's report of another member (row 10) is a request naming that member
+        var lost = new HostMoveFlow("H", true, () => "ask" + (++asks).ToString("x8"));
+        Check(One<AskInGame>(lost.Request(Request("Cara", type: ToHostType.Lost), t0)).Who == "Cara", "row 10: the question names the member nobody hears");
+        Check(lost.MemberAnswer(Request("Cara", type: ToHostType.Lost), t0 + 1000).Count == 0, "a report is no member answer");
+        Check(PartyCommandWriter.AskKinds.Contains("moved"), "the moved question is a known kind");
     }
 
     private static void Texts()

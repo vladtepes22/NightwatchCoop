@@ -3630,6 +3630,21 @@ std::int64_t p2p_peer_silence_ms(std::uint32_t addr_nbo, std::uint16_t port_host
     }
     return np::sigalive::SourceAge(ages, addr_nbo, bswap16(port_host));
 }
+void p2p_probe_peer(std::uint32_t addr_nbo, std::uint16_t port_host) {
+    std::shared_ptr<P2pPort> port;
+    {
+        std::lock_guard<std::mutex> lock(g_net_mu);
+        auto it = g_p2p_ports.find(g_bound_port.load());  // the game's open party port only, never a new one
+        if (it != g_p2p_ports.end()) port = it->second;
+    }
+    if (!port || !addr_nbo || !port_host) return;
+    sockaddr_in t{};
+    t.sin_family = AF_INET;
+    t.sin_addr.s_addr = addr_nbo;
+    t.sin_port = bswap16(port_host);
+    alias_out(t);
+    raw_sendto(port->fd, udp::kProbe, sizeof(udp::kProbe), &t);
+}
 std::uint64_t p2p_game_tx_count() { return g_game_tx.load(std::memory_order_relaxed); }
 
 std::vector<std::pair<std::string, std::int64_t>> p2p_peer_heard() {

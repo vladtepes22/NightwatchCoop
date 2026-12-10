@@ -163,8 +163,11 @@ static std::chrono::seconds login_wait() {
 }
 
 void RemoteGuest::set_retry_holds(bool on) {
-    std::lock_guard<std::mutex> lk(st_->mu);
-    st_->retry_holds = on;
+    {
+        std::lock_guard<std::mutex> lk(st_->mu);
+        st_->retry_holds = on;
+    }
+    st_->rpc_cv.notify_all();  // off: a request held for the move fails now
 }
 
 std::uint32_t RemoteGuest::retries_after_wait() const {
@@ -182,6 +185,14 @@ void RemoteGuest::set_host_endpoint(std::uint32_t addr_nbo, std::uint16_t port, 
     st_->host_addr = addr_nbo;
     st_->host_port = port;
     st_->host_loopback = loopback;
+}
+
+bool RemoteGuest::host_endpoint(std::uint32_t* addr_nbo, std::uint16_t* port) const {
+    std::lock_guard<std::mutex> lk(st_->mu);
+    if (!st_->host_addr || !st_->host_port) return false;
+    *addr_nbo = st_->host_addr;
+    *port = st_->host_port;
+    return true;
 }
 
 void RemoteGuest::set_host_online_id(const std::string& id) {
@@ -300,7 +311,7 @@ bool RemoteGuest::rpc(const char* kind, const json::Value& request, json::Value&
             // The player answered the online question with YES (OK retries the login): wait for the link again, up to
             // 5 minutes, while the launcher moves the party; the title shows "Connecting ..." meanwhile.
             ++st_->retries;
-            st_->rpc_cv.wait_for(lk, std::chrono::minutes(5), [&] { return st_->rpc || st_->solo; });
+            st_->rpc_cv.wait_for(lk, std::chrono::minutes(5), [&] { return st_->rpc || st_->solo || !st_->retry_holds; });
         }
         fn = st_->rpc;
         solo = st_->solo;

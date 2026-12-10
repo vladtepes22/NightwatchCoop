@@ -1,4 +1,5 @@
 // The launcher's in-game questions and the request file (party/online_ask_rules.h). ninja -C out/gpu party-online-ask-test
+#include "party/online_ask.h"
 #include "party/online_ask_rules.h"
 #include "party/online_friends.h"
 
@@ -28,9 +29,14 @@ int main() {
     for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
                       AskKind::Unreachable, AskKind::Moved, AskKind::NoTraffic, AskKind::Drops})
         CHECK(ParseAskKind(AskKindName(k)) == k);
-    // the moved notice: the party alert's title line names the host, then the body
-    CHECK(MovedNoticeEnglish("Ann") == "Ann moved the party to the Nightwatch VPN.\nJoining...");
-    CHECK(MovedNoticeEnglish("").find("A player moved") == 0);
+    // the moved question (a guest that asked plays alone; the host said yes): join now, YES first
+    {
+        const Ask m = MakeAsk("0123abcd", AskKind::Moved);
+        CHECK(QuestionEnglish(m).find("Ann is moving the party to the Nightwatch VPN, as you asked.\nJoin now?") == 0);
+        CHECK(QuestionEnglish(m).find("NO: keep playing alone.") != std::string::npos);
+        CHECK(!QuestionRussian(m).empty() && QuestionRussian(m).find("Ann") == 0);
+        CHECK(!NoFirst(AskKind::Moved));
+    }
     CHECK(ParseAskKind("rm -rf") == AskKind::None);
     // ids: 8..32 lowercase hex only (they are echoed into a file)
     CHECK(ValidId("0123abcd"));
@@ -139,6 +145,83 @@ int main() {
         sig.kind = "peer_lost";
         r.Add(sig);
         CHECK(r.Json().find("{\"id\":\"89abcdef\",\"type\":\"signal\",\"kind\":\"peer_lost\"}") != std::string::npos);
+    }
+    // NO first for every question that restarts a game or moves the party (friends-review S2 / UX 8)
+    for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
+                      AskKind::NoTraffic, AskKind::Drops})
+        CHECK(NoFirst(k));
+    // the swapped dialog's result (1 = the first button shown) back to 1 YES / 2 NO
+    CHECK(ResultOf(1, true) == 2 && ResultOf(2, true) == 1 && ResultOf(1, false) == 1 && ResultOf(2, false) == 2);
+    CHECK(ResultOf(-1, true) == -1 && ResultOf(0, true) == 0 && ResultOf(7, true) == 7);
+    // an answer in the first second is a press meant for the game: ignored (the question opens again), a few times
+    CHECK(IgnoreAnswer(0.0, 0) && IgnoreAnswer(0.99, 4) && !IgnoreAnswer(1.0, 0) && !IgnoreAnswer(0.5, kMaxReopens));
+    // the test aid's presses: Cross on the first button; Right, then Cross on the second
+    CHECK(TestPressIsCross(true, false, 0) && TestPressIsCross(false, true, 0));          // YES first / NO first: Cross
+    CHECK(!TestPressIsCross(true, true, 0) && TestPressIsCross(true, true, 1));           // YES with NO first: Right, Cross
+    CHECK(!TestPressIsCross(false, false, 0) && TestPressIsCross(false, false, 1));       // NO with YES first: Right, Cross
+    // the host's move request parks (a banner), opens when the player asks, the launcher withdraws it
+    {
+        ParkedAsk p;
+        Ask out;
+        CHECK(!p.Waiting() && !p.Open() && !p.TakeOpened(&out) && !p.TakeFresh(&out));
+        CHECK(p.Park(MakeAsk("00000011", AskKind::MoveHost, "Ann")));
+        CHECK(!p.Park(MakeAsk("00000011", AskKind::MoveHost, "Ann")));  // the same command again
+        CHECK(p.Waiting() && p.Get().who == "Ann");
+        CHECK(!p.TakeOpened(&out));                        // not opened by the player: never a dialog by itself
+        CHECK(p.TakeFresh(&out) && out.id == "00000011");  // the banner, once
+        CHECK(!p.TakeFresh(&out));
+        CHECK(p.Open() && p.TakeOpened(&out) && out.who == "Ann" && !p.Waiting());
+        CHECK(p.Park(MakeAsk("00000012", AskKind::MoveHost, "Bob")));
+        CHECK(p.Park(MakeAsk("00000013", AskKind::MoveHost, "Cid")) && p.Get().who == "Cid");  // a newer one replaces it
+        CHECK(!p.Cancel("00000012") && p.Cancel("00000013") && !p.Waiting() && !p.Open());
+        // through the game's queue functions: MoveHost parks, the rest queues
+        CHECK(Enqueue(MakeAsk("00000021", AskKind::MoveHost, "Dee")));
+        Ask q;
+        CHECK(!PopAsk(&q));
+        std::string who;
+        CHECK(ParkedRequest(&who) && who == "Dee");
+        CHECK(TakeFreshParked(&q) && !TakeOpenedParked(&q));
+        CHECK(OpenParked() && TakeOpenedParked(&q) && q.id == "00000021" && !ParkedRequest(&who));
+        CHECK(Enqueue(MakeAsk("00000022", AskKind::MoveHost)));
+        Cancel("00000022");
+        CHECK(!ParkedRequest(&who));
+        CHECK(Enqueue(MakeAsk("00000023", AskKind::Moved)) && PopAsk(&q) && q.kind == AskKind::Moved);
+        CHECK(!Enqueue(MakeAsk("bad", AskKind::MoveHost)));
+        const std::string banner = ParkedBannerEnglish(MakeAsk("00000024", AskKind::MoveHost, "Eve"));
+        CHECK(banner.find("Party move request\nEve can't reach your party") == 0);
+        CHECK(banner.find("System > Party Settings") != std::string::npos && !ParkedBannerRussian(MakeAsk("x", AskKind::MoveHost)).empty());
+    }
+    // the title (T1): the VPN question only while the launcher says the host is live; else "isn't hosting"
+    {
+        CHECK(TitleNotHostingEnglish("Ann").find("Can't reach Ann.\nThey aren't hosting right now, or the party code is old") == 0);
+        CHECK(TitleNotHostingEnglish("Ann").find("VPN") == std::string::npos);
+        CHECK(TitleNotHostingEnglish("").find("Can't reach the host.") == 0 && !TitleNotHostingRussian("").empty());
+        TitleQuestion t;
+        CHECK(t.Feed(false, HostWord::Unknown, 0, false).text == TitleText::Game);  // still waiting for the link
+        TitleStep st = t.Feed(true, HostWord::Unknown, 0, false);                   // no word from the launcher
+        CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
+        st = t.Feed(true, HostWord::Gone, 1, false);  // OK = try again: not a YES, nothing held
+        CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
+        st = t.Feed(true, HostWord::Live, 1, false);  // the hello came: the VPN question, a retry from here is YES
+        CHECK(st.text == TitleText::Vpn && st.holds && !st.answer);
+        st = t.Feed(true, HostWord::Live, 2, false);
+        CHECK(st.text == TitleText::Vpn && st.holds && st.answer && std::string(st.answer) == "yes");
+        st = t.Feed(true, HostWord::Live, 2, false);
+        CHECK(st.holds && !st.answer);                // once
+        st = t.Feed(true, HostWord::Gone, 2, false);  // the launcher can't move the party: released
+        CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
+        st = t.Feed(true, HostWord::Live, 2, false);  // live again: asked again
+        CHECK(st.text == TitleText::Vpn && !st.answer);
+        st = t.Feed(true, HostWord::Live, 3, false);
+        CHECK(st.answer && std::string(st.answer) == "yes");
+        st = t.Feed(false, HostWord::Live, 3, false);  // the link is up: the game's texts, nothing held
+        CHECK(st.text == TitleText::Game && !st.holds);
+        TitleQuestion n;  // CANCEL: offline, the world comes up: "no", then the game's own texts for good
+        CHECK(n.Feed(true, HostWord::Live, 0, false).text == TitleText::Vpn);
+        st = n.Feed(true, HostWord::Live, 0, true);
+        CHECK(st.text == TitleText::Game && !st.holds && st.answer && std::string(st.answer) == "no");
+        st = n.Feed(true, HostWord::Live, 5, false);
+        CHECK(st.text == TitleText::Game && !st.holds && !st.answer);
     }
     // reach words for the launcher
     CHECK(std::string(ReachWord(false, true, true, false)).empty());

@@ -1,5 +1,5 @@
 // Nightwatch online features: the friends list the launcher gives the game (user\party_friends.json), for the in-game
-// "Party: invite friends" page (bbport_game_menu_pages.cpp); an Invite goes back in user\party_requests.json.
+// "Party: friends, requests" page (bbport_game_menu_pages.cpp); an Invite goes back in user\party_requests.json.
 //   {"v":1,"friends":[{"id":"<32 hex key id>","name":"...","state":"online|hosting|in_party|offline","line":"...",
 //                      "can_invite":true}]}
 #pragma once

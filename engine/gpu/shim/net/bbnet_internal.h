@@ -346,6 +346,9 @@ bool p2p_outage_active();
 // ms since the party port last heard a peer (address network order, port host order), as np_sig_alive.h
 // SourceAge reads it; -1 = unknown (never heard, or the address maps to several sources).
 std::int64_t p2p_peer_silence_ms(std::uint32_t addr_nbo, std::uint16_t port_host);
+// Online features (F2 row 9): one hole-punch probe from the party port to addr:port (port host order). The other side's
+// net layer answers it whatever its game does, and the answer counts as heard for p2p_peer_silence_ms.
+void p2p_probe_peer(std::uint32_t addr_nbo, std::uint16_t port_host);
 // 0.7.6: called (off the reader thread's locks) when the game hears a peer again after a silence of
 // at least 4 s in which it had sent reliable data: the peer's address (network order), port (network
 // order) and the silence in seconds. The party shows "connection to X unstable".

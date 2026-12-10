@@ -14,10 +14,13 @@ using BloodborneLauncher.Core.Online.Move;
 /// member's question -> "yes" -> both close cleanly, the VPN "connects", the guests restart on their code files, the host
 /// restarts hosting on a tunnel code -> the host-signed VPN code reaches the guest's and the member's code files. The
 /// guest's restarted game waits on its title (the engine's 60 s, scaled to 6 s here), then plays alone and re-sends its
-/// request until the host answers; the code then reaches it in the world: the moved notice, a clean close and the restart
+/// request until the host answers; the host's yes then reaches it in the world: "join now?" in game, its YES a clean close and the restart
 /// into the join. Keep playing: the waiting game plays alone and is not quit. Also: a move signed by another key is dropped
-/// at the member; come along; F2 rows 11 (a member's "drops" yes) and 10 (another member's "peer_lost" signal)
-/// bundled into one host question, the reporter asked as a member. Prints outcomes only (no codes, keys or addresses).</summary>
+/// at the member; come along; F2 rows 11 (a member's "drops" yes: it keeps playing until the host's yes, then is asked to
+/// join) and 10 (another member's "peer_lost" signal naming the member nobody hears) bundled into one host question, the
+/// reporter asked as a member, no network mark while members play in the host's world; friends-review T1 (the title is told
+/// the host is live; a stale code gets "isn't hosting", no request) and S2 (a code holder the host's game never got a code
+/// from is not heard; a guest the host said NO to is muted). Prints outcomes only (no codes, keys or addresses).</summary>
 internal static class MoveE2E
 {
     private static int _failures;
@@ -44,7 +47,11 @@ internal static class MoveE2E
     {
         public readonly string UserDir;
         public volatile bool Running;
-        public volatile string Role = "off", State = "off", GuestCode = "", Network = "";
+        public volatile string Role = "off", State = "off", GuestCode = "", Network = "", Reach = "";
+        /// <summary>The members party_status.json lists (name, connected and in the world).</summary>
+        public volatile string[] Members = Array.Empty<string>();
+        /// <summary>The player's answer to "join now?" (kind moved).</summary>
+        public volatile string MovedAnswer = "yes";
         /// <summary>A host's party as its game lists it: the address each connected member's link comes from (review S1).</summary>
         public readonly List<string> MemberAddrs = new();
         public readonly List<JsonObject> Commands = new();
@@ -77,7 +84,7 @@ internal static class MoveE2E
             var status = new JsonObject
             {
                 ["role"] = Role, ["state"] = State, ["detail"] = "", ["network"] = Network, ["event"] = "", ["alert"] = "",
-                ["guest_code"] = GuestCode, ["reach"] = "", ["members"] = Members(),
+                ["guest_code"] = GuestCode, ["reach"] = Reach, ["members"] = MembersJson(),
             };
             lock (_commands) _commands.Ack(status);
             var path = Path.Combine(UserDir, "party_status.json");
@@ -92,17 +99,21 @@ internal static class MoveE2E
             }
         }
 
-        private JsonArray Members()
+        /// <summary>The members party_status.json lists: one per address in <see cref="MemberAddrs"/> (S1), then the named ones
+        /// of <see cref="Members"/> (connected, in the world, no address).</summary>
+        private JsonArray MembersJson()
         {
             var list = new JsonArray();
             lock (MemberAddrs)
                 foreach (var addr in MemberAddrs)
                     list.Add(new JsonObject { ["name"] = "M", ["connected"] = true, ["in_world"] = true, ["local"] = false, ["ping_ms"] = 30, ["area"] = "", ["addr"] = addr });
+            foreach (var n in Members)
+                list.Add(new JsonObject { ["name"] = n, ["connected"] = true, ["in_world"] = true, ["local"] = false, ["ping_ms"] = 40, ["area"] = "", ["addr"] = "" });
             return list;
         }
 
-        /// <summary>Takes party_command.json as the game does (claimed, numbered, acked). The moved notice is the party alert:
-        /// answered at once.</summary>
+        /// <summary>Takes party_command.json as the game does (claimed, numbered, acked). "Join now?" (kind moved) is answered
+        /// at once (<see cref="MovedAnswer"/>).</summary>
         public void Take()
         {
             List<JsonObject> taken;
@@ -110,7 +121,7 @@ internal static class MoveE2E
             foreach (var o in taken)
             {
                 lock (Commands) Commands.Add(o);
-                if ((string?)o["action"] == "ask" && (string?)o["kind"] == "moved") Answer((string)o["id"]!, "moved", "yes");
+                if ((string?)o["action"] == "ask" && (string?)o["kind"] == "moved") Answer((string)o["id"]!, "moved", MovedAnswer);
             }
         }
 
@@ -158,12 +169,19 @@ internal static class MoveE2E
             lock (Commands) return Commands.Count(c => (string?)c["action"] == "ask" && (string?)c["kind"] == kind);
         }
 
+        /// <summary>The launcher's word on this join's host (friends-review T1): the "online_host" commands' live values.</summary>
+        public List<bool> HostWords()
+        {
+            lock (Commands) return Commands.Where(c => (string?)c["action"] == "online_host").Select(c => (bool)c["live"]!).ToList();
+        }
+
         /// <summary>The player's answer, written as the game writes party_requests.json.</summary>
         public void Answer(string id, string kind, string answer) =>
             Add(new JsonObject { ["id"] = id, ["type"] = "answer", ["kind"] = kind, ["answer"] = answer });
 
         /// <summary>A connection signal, as the game writes it (F2 row 10: "peer_lost").</summary>
-        public void Signal(string id, string kind) => Add(new JsonObject { ["id"] = id, ["type"] = "signal", ["kind"] = kind });
+        public void Signal(string id, string kind, string to = "") =>
+            Add(to.Length > 0 ? new JsonObject { ["id"] = id, ["type"] = "signal", ["kind"] = kind, ["to"] = to } : new JsonObject { ["id"] = id, ["type"] = "signal", ["kind"] = kind });
 
         private void Add(JsonObject item)
         {
@@ -278,6 +296,7 @@ internal static class MoveE2E
         public void Notice(Notice notice, string text, bool final) => Step("notice:" + notice.Kind);
         public void NoteFailedHost(byte[] hostKeyId) => Step("note-host");
         public void MarkNetworkFailed() => Step("mark-network");
+        public void ClearNetworkMark() => Step("clear-mark");
     }
 
     private static (OnlineService Service, FakeActions Actions) Launcher(Uri server, string root, string name, FakeGame game, string? tunnelCode = null)
@@ -319,9 +338,10 @@ internal static class MoveE2E
                 try { await Task.Delay(300, stop.Token); } catch (OperationCanceledException) { }
             }
         });
-        var saved = (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs);
+        var saved = (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs, HostMoveFlow.QuietMs);
         PartyMoves.FetchEvery = PartyMoves.FetchEveryAlone = TimeSpan.FromSeconds(2);
         FollowFlow.AloneRepostMs = 3_000;  // 30 s in the launcher
+        HostMoveFlow.QuietMs = 5_000;      // 10 minutes in the launcher
         try
         {
             using var probe = new OnlineClient(server, OnlineIdentity.New());
@@ -375,6 +395,42 @@ internal static class MoveE2E
                     "member: a move signed by another key is dropped and never asked");
             }
 
+            // ---- S2: a code holder the host's game never got a guest code from asks for a move: not heard
+            using (var holder = new OnlineClient(server, OnlineIdentity.New()))
+            {
+                var (_, strangerJ) = P256.Current.NewKeyPair();
+                var hello = member.Guest!.Hello!;
+                var request = PartyMessages.ToHostBlob(box, hello.SessPub, ToHostType.Join, new byte[16], "Mallory", strangerJ, holder.NowMs);
+                var put = await holder.PostAsync("/v1/mbox/put", new JsonObject
+                {
+                    ["mbox"] = B64u.Encode(box.Id), ["to"] = "host", ["blob"] = B64u.Encode(request), ["slot"] = B64u.Encode(new byte[16]),
+                }, CancellationToken.None);
+                await Task.Delay(4000);
+                Report(put.Ok && hostGame.Asks("move_host") == 0 && host.Moves?.HostFlow?.Waiting == 0,
+                    "S2: a code holder whose guest code never reached the host's game is not asked about");
+            }
+
+            // ---- T1: a stale code (nobody hosts it): no live host for the title, its yes asks nobody ("isn't hosting")
+            var staleCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 11 }, 9310, PartyCodes.FitSecret(null, false));
+            var staleGame = new FakeGame(root, "stale") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.9"), 40009) };
+            staleGame.Write();
+            lock (games) games.Add(staleGame);
+            var (stale, staleActs) = Launcher(server, root, "stale", staleGame);
+            services.Add(stale);
+            const string staleId = "5555666677778888";
+            stale.SetRun(new PartyRun("join", staleCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = staleId, HostName = "Old" });
+            stale.Update(new GameView(true, staleGame.UserDir));
+            stale.Start();
+            await Task.Delay(5000);
+            Report(stale.Guest?.Hello == null && staleGame.HostWords().Count == 0, "T1: a stale code: the title is never told the host is live (it says \"isn't hosting\")");
+            staleGame.Answer(staleId, "unreachable", "yes");
+            Report(await Until(() => staleActs.Did("notice:HostNotHosting"), 10) && !staleActs.Did("close") && !staleActs.Did("note-host") &&
+                   stale.Moves?.Follow == null, "T1: a yes there asks nobody, closes nothing: \"<host> isn't hosting right now\"");
+            // its mailbox polling would eat the shared address's request budget (all launchers here are 127.0.0.1)
+            staleGame.Running = false;
+            services.Remove(stale);
+            await stale.DisposeAsync();
+
             // ---- Keep playing: a guest's request, the host says no; the guest's waiting game plays alone (not quit)
             var staying = new FakeGame(root, "staying") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.6"), 40002) };
             staying.Write();
@@ -386,6 +442,8 @@ internal static class MoveE2E
             stayer.Update(new GameView(true, staying.UserDir));
             stayer.Start();
             Report(await Until(() => stayer.Guest?.Hello != null, 30), "guest 2: the host's hello is live");
+            Report(await Until(() => staying.HostWords() is [true], 10), "T1: the title is told the host is live (online_host, once)");
+            var stayerTag = stayer.Guest!.Tag;  // its request goes under this session's join key
             await Task.Delay(1500);
             staying.Answer(stayId, "unreachable", "yes");
             Report(await Until(() => hostGame.Asks("move_host") == 1 && stayerActs.Did("start-guest"), 30), "guest 2: its request became the host's question; it waits on its code file");
@@ -399,6 +457,7 @@ internal static class MoveE2E
                    stayer.Moves?.Follow?.Phase == FollowPhase.Stayed, "guest 2: its game is not quit; the request stopped");
             var stayerPosts = stayer.Moves!.Follow!.Posts;
             Report(!hostActs.Did("notice:HostMoving") && host.Moves?.HostFlow?.Phase == HostPhase.Idle, "host: no -> nothing moves");
+            Report(host.Moves!.HostFlow!.Muted(stayerTag, host.Client!.NowMs), "S2: the guest the host said NO to is muted");
 
             // ---- the guest: its join fails; the title asks; the player says yes
             var guestGame = new FakeGame(root, "guest") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.5"), 40001), WaitScale = 0.1 };
@@ -426,8 +485,11 @@ internal static class MoveE2E
             var hostAsk = hostGame.Ask("move_host")!;
             Report((string?)hostAsk["who"] == "Guest" && (bool?)hostAsk["install"] == true, "host: the question names the guest and says the VPN is installed first");
             hostGame.Answer((string)hostAsk["id"]!, "move_host", "yes");
-            Report(await Until(() => hostActs.Did("notice:HostMoving") && hostActs.Did("mark-network"), 15), "host: yes -> the network is marked, the members are asked");
+            Report(await Until(() => hostActs.Did("notice:HostMoving"), 15) && !hostActs.Did("mark-network"),
+                "host: yes -> the members are asked; no network mark (its member plays in its world over the Internet, T5)");
             Report(await Until(() => guestActs.Did("notice:Moving"), 20), "guest: hears that the host said yes");
+            Report(await Until(() => guestGame.Ask("moved") is { } moved && (string?)moved["who"] == "Host", 15),
+                "guest: playing alone, it is asked in game \"Host is moving the party to the Nightwatch VPN. Join now?\" (YES: it does)");
             var acceptedPosts = guest.Moves!.Follow!.Posts;
 
             // ---- the member is asked in its game; says yes
@@ -443,18 +505,22 @@ internal static class MoveE2E
 
             // ---- the VPN code reaches both
             var expected = MoveEnv.CodeFileText(GuestCodes.DecodeParty(tunnelCode)!.Code);
-            string Read(string? file) => file is { Length: > 0 } && File.Exists(file) ? File.ReadAllText(file) : "";
+            string Read(string? file)
+            {
+                try { return file is { Length: > 0 } && File.Exists(file) ? File.ReadAllText(file) : ""; }
+                catch (IOException) { return ""; }  // the launcher is replacing it right now
+            }
+            Report(await Until(() => guestActs.Count("close") == 2 && guestActs.Count("start-guest") == 2, 30),
+                "guest: its YES closes its game cleanly and starts it again, waiting for the code");
             Report(await Until(() => Read(guestActs.CodeFile) == expected, 30), "guest: the host-signed VPN code is in its code file");
-            Report(await Until(() => guestGame.Ask("moved") is { } moved && (string?)moved["who"] == "Host", 15),
-                "guest: playing alone, it gets the in-game notice \"Host moved the party to the Nightwatch VPN. Joining...\"");
-            Report(await Until(() => guestActs.Count("close") == 2 && guestActs.Count("start-guest") == 2 && guest.Moves?.Follow?.Phase == FollowPhase.Joined, 30),
-                "guest: then its game closes cleanly and starts again into the join");
+            Report(await Until(() => guest.Moves?.Follow?.Phase == FollowPhase.Joined, 30), "guest: joined with the code");
             Report(await Until(() => guestGame.TookCode, 10) && guestActs.LastStart()!["BB_PARTY_CODE_WAIT"] == "600",
                 "guest: the restarted game took the code from its file with no input");
             Report(guest.Moves!.Follow!.Posts == acceptedPosts, "guest: no re-sends after the host's yes");
             Report(stayer.Moves!.Follow!.Posts == stayerPosts, "guest 2: no re-sends after Keep playing");
             Report(await Until(() => Read(memberActs.CodeFile) == expected, 30), "member: the host-signed VPN code is in its code file");
-            Report(await Until(() => member.Moves?.Follow?.Phase == FollowPhase.Joined, 10) && memberGame.TookCode, "member: joined (the code went to its waiting game)");
+            // the launcher is "joined" when the code is in the file; the waiting game takes it at its next look
+            Report(await Until(() => member.Moves?.Follow?.Phase == FollowPhase.Joined && memberGame.TookCode, 10), "member: joined (the code went to its waiting game)");
             Report(guestActs.Did("notice:CodeArrived") && memberActs.Did("notice:CodeArrived"), "both are told the party is on the VPN");
             Report(hostGame.Running && host.Moves?.HostFlow?.Moving == true, "host: still serving the code (posted again every 30 s)");
             Report(!guestActs.Did("notice:VpnFailed") && !hostActs.Did("notice:VpnFailed") && !memberActs.Did("notice:VpnFailed"), "no VPN failure anywhere");
@@ -518,7 +584,7 @@ internal static class MoveE2E
             // ---- F2 rows 11 and 10 inside a party: two members of a third host; one's game says the connection keeps dropping
             // (its own question, yes), the other's game says a party member is heard on no path (no question there)
             var thirdCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 10 }, 9309, PartyCodes.FitSecret(null, false));
-            var thirdGame = new FakeGame(root, "third") { Role = "host", State = "hosting", Running = true };
+            var thirdGame = new FakeGame(root, "third") { Role = "host", State = "hosting", Running = true, Reach = "cone", Members = new[] { "Dropper", "Reporter", "Cara" } };
             File.WriteAllText(Path.Combine(thirdGame.UserDir, "party_code.txt"), "internet=" + thirdCode + "\nlan=\n");
             thirdGame.Write();
             lock (games) games.Add(thirdGame);
@@ -545,23 +611,29 @@ internal static class MoveE2E
                 thirdGame.Write();
                 return (svc, acts, g);
             }
-            var (_, dropActs, dropGame) = await Member("dropper", 1);
+            var (dropper, dropActs, dropGame) = await Member("dropper", 1);
             var (lostSvc, lostActs, lostGame) = await Member("reporter", 2);
             Report(await Until(() => third.Host?.Members().Count == 2, 30), "rows 10 / 11: the host knows both members");
             await Task.Delay(1500);
+            Report(await Until(() => thirdActs.Did("clear-mark"), 10), "T5: a host over the Internet with members in its world: the network mark goes");
+            lostGame.Signal(AskIds.New(), "peer_lost", "Cara");
+            lostGame.Signal(AskIds.New(), "peer_lost", "Cara");  // a second signal in the same run is not sent again
+            Report(await Until(() => thirdGame.Asks("move_host") == 1, 20) && (string?)thirdGame.Ask("move_host")!["who"] == "Cara",
+                "row 10: the report became the host's question, naming the member nobody hears (not the reporter)");
+            await Task.Delay(1500);
             dropGame.Answer(AskIds.New(), "drops", "yes");
-            Report(await Until(() => dropActs.Did("close") && dropActs.Did("note-host"), 15), "row 11: yes in game -> the guest's move (closes cleanly, the host noted)");
-            Report(await Until(() => thirdGame.Asks("move_host") == 1, 20) && (string?)thirdGame.Ask("move_host")!["who"] == "Dropper",
-                "row 11: its request became the host's question, naming it");
-            lostGame.Signal(AskIds.New(), "peer_lost");
-            lostGame.Signal(AskIds.New(), "peer_lost");  // a second signal in the same run is not sent again
-            await Task.Delay(4000);
-            Report(lostGame.Asks("move_member") == 0 && !lostActs.Did("close"), "row 10: the reporting member is not asked yet and keeps playing");
+            Report(await Until(() => dropActs.Did("note-host") && dropper.Moves?.Follow is { FromWorld: true, Phase: FollowPhase.Alone }, 15) && !dropActs.Did("close"),
+                "row 11: yes in game -> its request goes out, it keeps playing (no close before the host's yes)");
+            Report(await Until(() => third.Moves?.HostFlow?.Waiting == 2, 20), "row 11: its request joined the open question");
+            await Task.Delay(2000);
+            Report(lostGame.Asks("move_member") == 0 && !lostActs.Did("close") && !dropActs.Did("close"), "rows 10 / 11: nobody asked yet, both keep playing");
             thirdGame.Answer((string)thirdGame.Ask("move_host")!["id"]!, "move_host", "yes");
             Report(await Until(() => thirdActs.Did("notice:HostMoving"), 15), "rows 10 / 11: the host said yes, the party moves");
+            Report(!thirdActs.Did("mark-network"), "T5: members play in the host's world: no network mark");
             Report(await Until(() => lostGame.Ask("move_member") != null, 20) && lostGame.Asks("move_member") == 1,
                 "row 10: the reporting member gets the host's move on its own join key and is asked once (move_member)");
-            Report(await Until(() => dropActs.Did("notice:Moving"), 20), "row 11: the guest that asked hears the host said yes");
+            Report(await Until(() => dropActs.Did("notice:Moving") && dropGame.Ask("moved") != null, 20), "row 11: the guest that asked hears the host said yes and is asked to join");
+            Report(await Until(() => dropActs.Did("close") && dropActs.Did("vpn") && dropActs.Did("start-guest"), 20), "row 11: its YES: clean close, VPN, restart into the join");
             Report(third.Moves?.HostFlow is { Moving: true } && thirdGame.Asks("move_host") == 1, "rows 10 / 11: one question at the host for both");
             _ = lostSvc;
         }
@@ -571,7 +643,7 @@ internal static class MoveE2E
         }
         finally
         {
-            (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs) = saved;
+            (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs, HostMoveFlow.QuietMs) = saved;
             stop.Cancel();
             await loop;
             foreach (var s in services) await s.DisposeAsync();

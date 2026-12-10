@@ -23,6 +23,9 @@ public sealed record NetworkRecord
     /// <summary>Hosts a join failed with here (salted hashes of their key ids, Online.Move.FailedHosts): a guest marks its own
     /// network only from two hosts on.</summary>
     public Dictionary<string, DateTime>? FailedHosts { get; init; }
+
+    /// <summary>The mark as it stands now: set, and not older than <see cref="Online.Move.NetworkMark.Life"/> (7 days).</summary>
+    public bool FailedNow(DateTime now) => Online.Move.NetworkMark.Active(FailedJoin, FailedAt, now);
 }
 
 /// <summary>The per-network records (networks.json in the config dir, so a second launcher with BB_LAUNCHER_CONFIG_DIR
@@ -141,8 +144,18 @@ public static class NetworkMemory
     /// (<see cref="HostCheck.Question"/>). False when the network cannot be told apart. Call off the UI thread (ARP).</summary>
     public static bool MarkFailedHere() => SetFailed(true);
 
-    /// <summary>The network worked without the VPN after all (a session where a guest joined directly): the mark goes.</summary>
-    public static bool ClearFailedHere() => SetFailed(false);
+    /// <summary>The network worked without the VPN after all (a direct join here: friends-review T5): the mark goes, and so do
+    /// the hosts a guest failed with here. False when nothing was set or the network cannot be told apart. Off the UI thread.</summary>
+    public static bool ClearFailedHere()
+    {
+        lock (Lock)
+        {
+            var book = NetworkBook.Load(Paths.ConfigDir);
+            if (CurrentKey(book) is not { } key || book.Get(key) is not { } old || (!old.FailedJoin && old.FailedHosts is not { Count: > 0 })) return false;
+            book.Put(key, old with { FailedJoin = false, FailedAt = null, FailedHosts = null });
+            return book.Save();
+        }
+    }
 
     /// <summary>A guest's join with this host failed here (friends.md F): remembered for this network, and the network is marked
     /// from the second host on (one host's failure is that host's network). True when it is marked now. Off the UI thread.</summary>
@@ -155,7 +168,9 @@ public static class NetworkMemory
             var old = book.Get(key) ?? new NetworkRecord();
             var hosts = Online.Move.FailedHosts.Add(old.FailedHosts, book.HostKey(hostKeyId), DateTime.UtcNow);
             var mark = Online.Move.FailedHosts.ShouldMark(hosts);
-            book.Put(key, old with { FailedHosts = hosts, FailedJoin = old.FailedJoin || mark, FailedAt = mark ? DateTime.UtcNow : old.FailedAt });
+            var now = DateTime.UtcNow;
+            var still = old.FailedNow(now);
+            book.Put(key, old with { FailedHosts = hosts, FailedJoin = still || mark, FailedAt = mark ? now : still ? old.FailedAt : null });
             return book.Save() && mark;
         }
     }

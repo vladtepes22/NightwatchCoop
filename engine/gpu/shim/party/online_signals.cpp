@@ -6,9 +6,11 @@
 #include "party_async_io.h"
 #include "party_status.h"
 #include "../net/bbnet_internal.h"
+#include "../net/party_transport.h"
 
 #include <cstdarg>
 #include <cstdio>
+#include <atomic>
 #include <cstdlib>
 #include <random>
 
@@ -69,6 +71,8 @@ struct State {
     bool asked = false;  // a row 9 / 11 question went to the player: no second one in this game
 };
 
+std::atomic<std::uint32_t> g_host_sessions{0};
+
 State& S() {
     static State* s = new State;
     return *s;
@@ -97,42 +101,59 @@ void Tick(double now, bool world_up) {
     const Phase phase = PhaseOf(status::StateName(b.state));
     const std::uint64_t tx = bbnet::p2p_game_tx_count();
     const std::int64_t rx_age = bbnet::p2p_game_rx_age_ms();
+    // The host's UDP port as the net layer hears it (game data, the probes' answers): the path itself, not the game.
+    std::uint32_t host_addr = 0;
+    std::uint16_t host_port = 0;
+    bbnet::party::RemoteGuest* rg = bbnet::party::remote_guest();
+    const bool host_known = rg && rg->host_endpoint(&host_addr, &host_port);
+    const std::int64_t host_age = host_known ? bbnet::p2p_peer_silence_ms(host_addr, host_port) : -1;
 
-    // Row 9: the link is up but none of the game's data comes back.
-    if (!s.asked && s.traffic.Feed(now, phase, tx, rx_age)) {
+    // Row 9: the link is up but none of the game's data comes back, and the host's UDP port does not answer a probe.
+    if (!s.asked && s.traffic.Feed(now, phase, tx, rx_age, host_age)) {
         s.asked = true;
-        Log("row 9: the party link is up but no game data came back for %.0f s (%llu datagrams sent): asking about the "
-            "Nightwatch VPN",
+        Log("row 9: the party link is up but no game data came back for %.0f s (%llu datagrams sent) and the host's UDP "
+            "port answered no probe: asking about the Nightwatch VPN",
             WaitS(), static_cast<unsigned long long>(tx));
         AskPlayer(AskKind::NoTraffic, b);
     }
+    if (host_known && s.traffic.WantProbe(now)) bbnet::p2p_probe_peer(host_addr, host_port);
 
     // Row 10: another guest in the host's world is heard on no path.
     if (!s.peers.Fired()) {
         std::vector<PeerSample> samples;
+        std::string own_area;
+        for (const status::Member& m : b.members)
+            if (m.local) own_area = m.area;
         for (const auto& [name, age] : bbnet::p2p_peer_heard()) {
             PeerSample p;
             p.name = name;
             p.silence_ms = age;
+            p.same_area = false;
             for (const status::Member& m : b.members)
-                if (m.name == name && !m.local) p.in_world = m.connected && m.in_world;
+                if (m.name == name && !m.local) {
+                    p.in_world = m.connected && m.in_world;
+                    p.same_area = !own_area.empty() && m.area == own_area;
+                }
             samples.push_back(std::move(p));
         }
-        const std::string lost = s.peers.Feed(now, phase == Phase::Joined, samples);
+        // Our own path works (the host heard lately): the silence is the peer's, not ours.
+        const bool own_path = host_age >= 0 && host_age <= kOwnPathMs;
+        const std::string lost = s.peers.Feed(now, phase == Phase::Joined, samples, own_path);
         if (!lost.empty()) {
             Item it;
             it.id = NewId();
             it.type = "signal";
             it.kind = "peer_lost";
+            it.to = lost;  // the member nobody hears: the host's question names it
             Request(it);
-            Log("row 10: %s, in the host's world with us, was not heard on any path for %.0f s: the launcher asks the host "
-                "to move the party",
+            Log("row 10: %s, in our area of the host's world, was not heard on any path for %.0f s while the host was: "
+                "the launcher asks the host to move the party",
                 lost.c_str(), WaitS());
         }
     }
 
     // Row 11: the link keeps dropping after a working session.
-    if (s.drops.Feed(now, phase) && !s.asked) {
+    if (s.drops.Feed(now, phase, g_host_sessions.load(std::memory_order_relaxed)) && !s.asked) {
         s.asked = true;
         Log("row 11: the party link dropped %zu times within the window after a working session: asking about the "
             "Nightwatch VPN",
@@ -142,9 +163,13 @@ void Tick(double now, bool world_up) {
 
     if (EnvOn("BB_ONLINE_SIGNAL_LOG") && now >= s.next_log) {  // diagnosis: the inputs every 10 s
         s.next_log = now + 10;
-        Log("signals: state %s, game tx %llu, rx age %lld ms, %zu recent drop(s)", status::StateName(b.state),
-            static_cast<unsigned long long>(tx), static_cast<long long>(rx_age), s.drops.Recent());
+        Log("signals: state %s, game tx %llu, rx age %lld ms, host heard %lld ms ago, %zu recent drop(s), %d host "
+            "restart(s)",
+            status::StateName(b.state), static_cast<unsigned long long>(tx), static_cast<long long>(rx_age),
+            static_cast<long long>(host_age), s.drops.Recent(), s.drops.HostRestarts());
     }
 }
+
+void NoteHostRestart() { g_host_sessions.fetch_add(1, std::memory_order_relaxed); }
 
 }  // namespace party::online::signals

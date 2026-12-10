@@ -113,6 +113,15 @@ public static class PartyCommandWriter
         return JsonSerializer.SerializeToUtf8Bytes(new CancelCommand("cancel_ask", id));
     }
 
+    /// <summary>{"action":"online_host","id","live"}: what the launcher sees of this join's host (friends-review T1): live =
+    /// its hello is live, so the title's login dialog may offer the Nightwatch VPN; not live = "isn't hosting", and a login
+    /// held for a move is released. <paramref name="joinId"/> is the run's BB_ONLINE_JOIN_ID.</summary>
+    public static byte[] SerializeOnlineHost(string joinId, bool live)
+    {
+        if (!ValidAskId(joinId)) throw new ArgumentException("not an ask id");
+        return JsonSerializer.SerializeToUtf8Bytes(new OnlineHostCommand("online_host", joinId, live));
+    }
+
     /// <summary>Posts prepared command bytes (an ask or a cancel) the same way; <paramref name="owner"/> can take them back
     /// (<see cref="GameCommandQueue.Clear"/>) while the game has not acknowledged them.</summary>
     public static void WriteBytes(string userDir, byte[] bytes, object? owner = null) =>
@@ -137,4 +146,5 @@ public static class PartyCommandWriter
     private sealed record Command(string action, string name);
     private sealed record AskCommand(string action, string id, string kind, string who, string target, int count, bool install);
     private sealed record CancelCommand(string action, string id);
+    private sealed record OnlineHostCommand(string action, string id, bool live);
 }

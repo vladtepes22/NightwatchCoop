@@ -7,7 +7,9 @@ using BloodborneLauncher.Core.Online.Friends;
 namespace BloodborneLauncher.Core.Online.Move;
 
 /// <summary>What a guest or member tells the host (kind 10): a failed guest's join request, or a member's answer to a move.</summary>
-public enum ToHostType { Join, Follow, Stay }
+/// <summary>Kind 10 to the host: a join request (Name = the guest), a member's follow / stay, or a member's report that it
+/// can't reach another member of the party (F2 row 10; Name = that member, asked about as a join request).</summary>
+public enum ToHostType { Join, Follow, Stay, Lost }
 
 /// <summary>A kind-10 message the host opened: its type, the reference (a join request's random id, or the move id a member
 /// answers), the sender's cleaned name, its per-join key J and the tag J gives (the address of the host's answers).</summary>
@@ -56,7 +58,10 @@ public static class PartyMessages
     public const int MaxMessageBytes = 1100;
     private static readonly byte[] Zeros = new byte[16];
 
-    public static string TypeName(ToHostType type) => type switch { ToHostType.Join => "join", ToHostType.Follow => "follow", _ => "stay" };
+    public static string TypeName(ToHostType type) => type switch
+    {
+        ToHostType.Join => "join", ToHostType.Follow => "follow", ToHostType.Lost => "lost", _ => "stay",
+    };
 
     public static string TypeName(PartyMessageType type) => type switch
     {
@@ -86,7 +91,7 @@ public static class PartyMessages
         if (OnlineCrypto.Open(sessPriv, AeadKind.JoinRequest, box.Id, Zeros, inner) is not { } plain) return null;
         var json = StrictJson.Parse(plain, 1024);
         if (json == null || !json.HasExactly("t", "id", "type", "ref", "name", "j")) return null;
-        ToHostType? type = json.Str("type") switch { "join" => ToHostType.Join, "follow" => ToHostType.Follow, "stay" => ToHostType.Stay, _ => null };
+        ToHostType? type = json.Str("type") switch { "join" => ToHostType.Join, "follow" => ToHostType.Follow, "stay" => ToHostType.Stay, "lost" => ToHostType.Lost, _ => null };
         if (type == null || json.Bytes("ref", 16) is not { } reference || json.Str("name") is not { } name) return null;
         if (json.Bytes("j", P256.PublicLength) is not { } joinPub || !P256.IsValidPublic(joinPub)) return null;
         if (!guard.Accept(json, nowMs)) return null;

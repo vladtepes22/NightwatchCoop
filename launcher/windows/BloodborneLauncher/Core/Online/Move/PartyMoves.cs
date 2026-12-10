@@ -37,6 +37,8 @@ public interface IMoveActions
     void NoteFailedHost(byte[] hostKeyId);
     /// <summary>A guest could not reach this host's party: the host's network is marked. Called off the UI thread.</summary>
     void MarkNetworkFailed();
+    /// <summary>A direct join worked on this network (friends-review T5): the mark goes. Called off the UI thread.</summary>
+    void ClearNetworkMark();
 }
 
 /// <summary>
@@ -92,7 +94,14 @@ public sealed class PartyMoves : IAsyncDisposable
     // F2 rows 7 / 8 for the run being watched
     private PartyRun? _watchRun;
     private long? _joiningSince;
-    private bool _helloSeen, _wasIn, _notHostingTold, _refusalTold, _peerReported;
+    private bool _helloSeen, _wasIn, _notHostingTold, _refusalTold, _peerReported, _guestMarkCleared, _hostLiveSent;
+    // T5: a host's game run that showed a direct join clears the network mark once; S2: the members the host's game has in
+    private bool _hostMarkCleared;
+    private SeamlessSession.Status? _lastStatus;
+
+    /// <summary>A move request is taken only from a sender the host's game was handed a guest code of within this long
+    /// (friends-review S2; a member re-posts its code every 5 minutes).</summary>
+    public const long SeenWindowMs = 10 * 60_000;
 
     public PartyMoves(OnlineService service, IMoveActions actions)
     {
@@ -135,6 +144,7 @@ public sealed class PartyMoves : IAsyncDisposable
             _bridgeDir = _userDir;
             _bridge.SkipExisting();
             _commands.Clear();
+            _hostMarkCleared = false;
         }
         if (!running && _wasRunning)
         {
@@ -153,6 +163,13 @@ public sealed class PartyMoves : IAsyncDisposable
             if (effects != null && Current(owner) == flow) Apply(owner, effects);
         }
         var status = running ? SeamlessSession.Read(_userDir) : null;
+        _lastStatus = status;
+        // T5: hosting over the Internet with a member in the world: direct joins work on this network
+        if (!_hostMarkCleared && NetworkMark.HostDirectWorked(status))
+        {
+            _hostMarkCleared = true;
+            _ = Task.Run(_actions.ClearNetworkMark);
+        }
         if (running && _bridge != null)
             foreach (var request in _bridge.ReadNewRequests()) GameAnswer(request, run, now);
         if (_hostFlow is { Phase: HostPhase.Starting } host && running && PartyStates.Hosting(status?.role, status?.state) && TunnelCode(_userDir) is { } code)
@@ -196,7 +213,14 @@ public sealed class PartyMoves : IAsyncDisposable
     private List<MoveEffect>? HostRequest(MailboxHost host, ToHostMessage m, long now)
     {
         if (!ReferenceEquals(host, _hostBox) || _hostFlow == null) return null;
-        return m.Type == ToHostType.Join ? _hostFlow.Request(m, now) : _hostFlow.MemberAnswer(m, now);
+        if (m.Type is not (ToHostType.Join or ToHostType.Lost)) return _hostFlow.MemberAnswer(m, now);
+        // S2: only a guest the host's game knows lately (its guest code came through this mailbox); a report about a member
+        // only names one the game has in the party
+        // (S1: a report comes only from a member by the game's word, about a member the game has connected)
+        var seen = m.Type == ToHostType.Lost
+            ? host.IsMember(m.Tag, now) && _lastStatus?.members?.Any(x => !x.local && x.connected && x.name == m.Name) == true
+            : host.SeenRecently(m.Tag, now, SeenWindowMs);
+        return _hostFlow.Request(m, now, seen);
     }
 
     /// <summary>A blob for a member's tag that is not relay candidates: a host-signed party message, verified against the hello
@@ -215,6 +239,10 @@ public sealed class PartyMoves : IAsyncDisposable
         var run = _guestRun;
         switch (m.Type)
         {
+            case PartyMessageType.Move when _follow is { Kind: FollowKind.Guest, Done: false } asking && m.Ref.AsSpan().SequenceEqual(asking.Ref):
+                // the host's yes to this guest's own request (it asked with the session's join key)
+                CryptographicOperations.ZeroMemory(priv);
+                return (asking, Owner.Follow, asking.FromHost(m, now));
             case PartyMessageType.Move:
                 if (_follow is { Done: false } || !_seenRefs.Add(m.RefKey)) break;
                 _ctx = new FollowContext(guest.Box, priv, pub, hello.SignPub, hello.KeyId, hello.SessPub, RandomNumberGenerator.GetBytes(16),
@@ -247,11 +275,11 @@ public sealed class PartyMoves : IAsyncDisposable
         switch (GameSignals.Action(r, run is { Mode: "join" }, _follow is { Done: false }, _peerReported))
         {
             case SignalAction.GuestMove:
-                StartGuestMove(run!, now);
+                StartGuestMove(run!, now, inWorld: true);  // rows 9 / 11: it keeps playing until the host's yes (T6)
                 return;
             case SignalAction.ReportToHost:
                 _peerReported = true;
-                ReportToHost(now);
+                ReportToHost(now, r.To);
                 return;
         }
         if (r.Type != "answer") return;
@@ -270,7 +298,7 @@ public sealed class PartyMoves : IAsyncDisposable
         {
             case Owner.Host when _hostFlow != null:
                 var members = _hostBox?.Members() ?? new List<(byte[], byte[])>();
-                Apply(Owner.Host, _hostFlow.Answer(r.Id, r.Answer, members, now));
+                Apply(Owner.Host, _hostFlow.Answer(r.Id, r.Answer, members, now, internetMembersIn: NetworkMark.MembersIn(_lastStatus) > 0));
                 if (_hostFlow.Moving && _hostBox != null) _hostBox.HandOverPaused = true;
                 break;
             case Owner.Follow when _follow != null:
@@ -282,8 +310,11 @@ public sealed class PartyMoves : IAsyncDisposable
         }
     }
 
-    /// <summary>The guest's title said yes: the move is asked for only while the host's hello is live (F2 row 7 otherwise).</summary>
-    private void StartGuestMove(PartyRun run, long now)
+    /// <summary>The guest said yes (the title's, or rows 9 / 11 in the world: <paramref name="inWorld"/>, the game keeps
+    /// playing): the move is asked for only while the host's hello is live (F2 row 7 otherwise; the title is told at once and
+    /// releases a login held for the move, <see cref="Watch"/>). The request goes out under the guest session's own join key,
+    /// the one whose guest codes the host's game got (S2: the host takes requests only from those).</summary>
+    private void StartGuestMove(PartyRun run, long now, bool inWorld = false)
     {
         if (_follow is { Done: false }) return;
         var guest = _guestBox;
@@ -291,25 +322,38 @@ public sealed class PartyMoves : IAsyncDisposable
         {
             if (!_notHostingTold) Apply(Owner.Follow, new() { new Notice(MoveNotice.HostNotHosting, run.HostName) });
             _notHostingTold = true;
+            SendHostLive(run, false);
             return;
         }
-        var (priv, pub) = P256.Current.NewKeyPair();
+        var (priv, pub) = guest.JoinKeyCopy();
         _ctx = new FollowContext(guest.Box, priv, pub, hello.SignPub, hello.KeyId, hello.SessPub, RandomNumberGenerator.GetBytes(16),
             run.Code, run.Password, Path.Combine(_userDir, CodeFileName));
         ClearCodeFile(_ctx.CodeFile);
-        _follow = FollowFlow.Guest(RandomNumberGenerator.GetBytes(16), run.HostName, _actions.VpnInstalled, now, out var effects);
+        var id = RandomNumberGenerator.GetBytes(16);
+        _follow = inWorld
+            ? FollowFlow.InWorld(id, run.HostName, _actions.VpnInstalled, now, out var effects)
+            : FollowFlow.Guest(id, run.HostName, _actions.VpnInstalled, now, out effects);
         Apply(Owner.Follow, effects);
     }
 
-    /// <summary>F2 row 10: a member of the party asks its host to move the party to the VPN (a kind-10 join request under this
-    /// member's own join key, so the host's "move" for it reaches this session; the host then asks every member). Only while the
-    /// host's hello is live.</summary>
-    private void ReportToHost(long now)
+    /// <summary>T1: the title's login dialog offers the VPN only while this says live (the game's default: not live).</summary>
+    private void SendHostLive(PartyRun run, bool live)
     {
-        if (_guestBox is not { } guest || guest.Hello is not { } hello || !JoinFailure.CanMove(hello.T, now)) return;
+        if (run.JoinId.Length == 0 || live == _hostLiveSent || !PartyCommandWriter.ValidAskId(run.JoinId)) return;
+        _hostLiveSent = live;
+        _commands.Enqueue(PartyCommandWriter.SerializeOnlineHost(run.JoinId, live));
+    }
+
+    /// <summary>F2 row 10: a member of the party asks its host to move the party to the VPN (a kind-10 "lost" request under
+    /// this member's own join key, so the host's "move" for it reaches this session; the host then asks every member). Its
+    /// name is the member nobody hears (<paramref name="lost"/>), which the host's question names. Only while the host's
+    /// hello is live.</summary>
+    private void ReportToHost(long now, string lost)
+    {
+        if (lost.Length == 0 || _guestBox is not { } guest || guest.Hello is not { } hello || !JoinFailure.CanMove(hello.T, now)) return;
         var (priv, pub) = guest.JoinKeyCopy();
         CryptographicOperations.ZeroMemory(priv);
-        _ = PostAsync(guest.Box, hello.SessPub, pub, ToHostType.Join, RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(16));
+        _ = PostAsync(guest.Box, hello.SessPub, pub, ToHostType.Lost, RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(16), lost);
     }
 
     /// <summary>F2 rows 7 and 8 while a join with a mailbox runs (the VPN question is the game's, row 6).</summary>
@@ -319,9 +363,23 @@ public sealed class PartyMoves : IAsyncDisposable
         {
             _watchRun = run;
             _joiningSince = null;
-            _helloSeen = _wasIn = _notHostingTold = _refusalTold = _peerReported = false;
+            _helloSeen = _wasIn = _notHostingTold = _refusalTold = _peerReported = _guestMarkCleared = _hostLiveSent = false;
         }
-        if (run is not { Mode: "join" } || status == null || _guestBox is not { } guest) return;
+        if (run is not { Mode: "join" } || status == null) return;
+        // T5: a join with an Internet code reached the host's party: direct joins work on this network
+        if (!_guestMarkCleared && PartyStates.InParty(status.role, status.state) && NetworkMark.GuestDirectWorked(status.role, status.state,
+                CodePolicy.InternetParty(GuestCodes.DecodeParty(run.Code), _service.Options.AllowLoopback)))
+        {
+            _guestMarkCleared = true;
+            _ = Task.Run(_actions.ClearNetworkMark);
+        }
+        var guest = _guestBox;
+        // T1: the title may offer the VPN only while this join's host is live; once the title's own move is under way the
+        // login stays held (the game closes for it anyway)
+        var live = guest?.Hello is { } h && JoinFailure.HostLive(h.T, guest.State is GuestJoinState.HostChanged or GuestJoinState.WrongHost, now);
+        if (_follow is { Kind: FollowKind.Guest, Done: false, FromWorld: false }) live = true;
+        SendHostLive(run, live);
+        if (guest == null) return;
         if (guest.Hello != null) _helloSeen = true;
         if (PartyStates.InParty(status.role, status.state)) _wasIn = true;
         if (PartyStates.Joining(status.role, status.state)) _joiningSince ??= now;
@@ -473,13 +531,13 @@ public sealed class PartyMoves : IAsyncDisposable
     private Task PostToHostAsync(FollowContext ctx, PostToHost p) =>
         PostAsync(ctx.Box, ctx.SessPub, ctx.JoinPub, p.Type, p.Ref, p.Type == ToHostType.Join ? ctx.Slot : Slot(ctx.Slot, PartyMessages.TypeName(p.Type)));
 
-    private async Task PostAsync(MailboxKeys box, byte[] sessPub, byte[] joinPub, ToHostType type, byte[] reference, byte[] slot)
+    private async Task PostAsync(MailboxKeys box, byte[] sessPub, byte[] joinPub, ToHostType type, byte[] reference, byte[] slot, string? name = null)
     {
         try
         {
             for (var attempt = 0; attempt < 3 && !_stop.IsCancellationRequested; attempt++)
             {
-                var blob = PartyMessages.ToHostBlob(box, sessPub, type, reference, _actions.OwnName, joinPub, Client.NowMs);
+                var blob = PartyMessages.ToHostBlob(box, sessPub, type, reference, name ?? _actions.OwnName, joinPub, Client.NowMs);
                 var answer = await Client.PostAsync("/v1/mbox/put", new JsonObject
                 {
                     ["mbox"] = B64u.Encode(box.Id), ["to"] = "host", ["blob"] = B64u.Encode(blob), ["slot"] = B64u.Encode(slot),

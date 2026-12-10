@@ -498,7 +498,7 @@ internal static class FriendsTests
                 "{\"v\":1,\"seq\":2,\"items\":[{\"id\":\"0123456789abcde5\",\"type\":\"answer\",\"kind\":\"code_wait\",\"answer\":\"closed\"}," +
                 "{\"id\":\"0123456789abcde6\",\"type\":\"answer\",\"kind\":\"moved\",\"answer\":\"yes\"}]}"));
             Check(online.Count == 2 && online[0].Kind == "code_wait" && online[1].Kind == "moved", "the game's code_wait report and the moved notice's answer");
-            Check(PartyCommandWriter.SerializeAsk("0123456789abcde6", "moved", "Host").Length > 0, "the moved notice is an ask kind");
+            Check(PartyCommandWriter.SerializeAsk("0123456789abcde6", "moved", "Host").Length > 0, "the moved question is an ask kind");
             var refusedKind = false;
             try { PartyCommandWriter.SerializeAsk("0123456789abcde7", "code_wait", "Host"); } catch (ArgumentException) { refusedKind = true; }
             Check(refusedKind, "code_wait is the game's own report, never asked");
@@ -506,10 +506,10 @@ internal static class FriendsTests
             var signals = GameBridge.ParseRequests(Encoding.UTF8.GetBytes(
                 "{\"v\":1,\"seq\":4,\"items\":[{\"id\":\"0123456789abcde5\",\"type\":\"answer\",\"kind\":\"no_traffic\",\"answer\":\"yes\"}," +
                 "{\"id\":\"0123456789abcde6\",\"type\":\"answer\",\"kind\":\"drops\",\"answer\":\"no\"}," +
-                "{\"id\":\"0123456789abcde7\",\"type\":\"signal\",\"kind\":\"peer_lost\"}," +
+                "{\"id\":\"0123456789abcde7\",\"type\":\"signal\",\"kind\":\"peer_lost\",\"to\":\"Cara\\u0007\"}," +
                 "{\"id\":\"0123456789abcde8\",\"type\":\"signal\",\"kind\":\"reboot\"}]}"));
             Check(signals.Count == 3 && signals[0].Kind == "no_traffic" && signals[1] == new GameRequest("0123456789abcde6", "answer", "drops", "no", "") &&
-                  signals[2] == new GameRequest("0123456789abcde7", "signal", "peer_lost", "", ""), "party_requests.json: signal answers and peer_lost");
+                  signals[2] == new GameRequest("0123456789abcde7", "signal", "peer_lost", "", "Cara"), "party_requests.json: signal answers and peer_lost (the member nobody hears, cleaned)");
 
             // Questions go through the game's command queue: both at once, in order, the bridge's own (taken back when the
             // game stops).

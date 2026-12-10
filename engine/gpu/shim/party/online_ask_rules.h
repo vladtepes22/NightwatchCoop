@@ -18,7 +18,7 @@ enum class AskKind : std::uint8_t {
     InviteHost,   // a hosting player accepts an invite: bring the guests along (count)?
     ComeAlong,    // a guest: its host moves to another party (who -> target); come along?
     Unreachable,  // the guest after its title wait: the host can't be reached; ask the host to move to the VPN?
-    Moved,        // a notice, not a question: the host moved the party (who); this game restarts into the join
+    Moved,        // the host is moving the party (who) for this guest's request while it plays alone: join now?
     // Asked by the game itself (online_signals.cpp, F2 rows 9 / 11), answered like Unreachable:
     NoTraffic,    // the link is up but none of the game's data gets through (UDP blocked); ask the host to move?
     Drops,        // the connection keeps dropping after a working session; ask the host to move?
@@ -118,6 +118,9 @@ inline std::string QuestionEnglish(const Ask& a) {
     case AskKind::Drops:
         return "The connection keeps dropping.\nMove to " + vpn + "? " + w + " is asked to switch." + inst +
                "\nYES: ask.  NO: keep playing.";
+    case AskKind::Moved:
+        return w + " is moving the party to " + vpn + ", as you asked.\nJoin now? Your game closes and restarts into the party." +
+               inst + "\nYES: join.  NO: keep playing alone.";
     default: return {};
     }
 }
@@ -152,14 +155,97 @@ inline std::string QuestionRussian(const Ask& a) {
     case AskKind::Drops:
         return "Соединение постоянно обрывается.\nПерейти в " + vpn + "? " + w + " получит просьбу переключиться." + inst +
                "\nДА: попросить.  НЕТ: играть дальше.";
+    case AskKind::Moved:
+        return w + " переносит группу в " + vpn + ", как вы просили.\nПрисоединиться? Игра закроется и перезапустится в группу." +
+               inst + "\nДА: присоединиться.  НЕТ: играть одному.";
     default: return {};
     }
 }
 
-/// The notice of AskKind::Moved (the party alert, first line its title): the guest's request was answered while it
-/// played alone; the launcher closes the game cleanly a few seconds later and starts it again into the join.
-inline std::string MovedNoticeEnglish(const std::string& host) {
-    return CleanName(host) + " moved the party to " + std::string(kVpnName) + ".\nJoining...";
+/// Which button the cursor starts on (friends-review S2 / UX 8): NO for every question whose YES restarts a game or
+/// moves a party, so a stray Cross never does it; YES only for Moved, which answers this guest's own request.
+inline bool NoFirst(AskKind k) { return k != AskKind::Moved; }
+
+/// The game's YES / NO dialog with NO first: its buttons are swapped (QuestionResult 1 = the first button). Maps the
+/// dialog's result to 1 YES / 2 NO / other closed.
+inline int ResultOf(int raw, bool no_first) {
+    if (!no_first || (raw != 1 && raw != 2)) return raw;
+    return raw == 1 ? 2 : 1;
+}
+
+/// An answer this soon after the question opened is a press meant for the game (a stray Cross mid-fight): the
+/// question opens again. At most kMaxReopens times, then the answer stands.
+constexpr double kInputIgnoreS = 1.0;
+constexpr int kMaxReopens = 5;
+inline bool IgnoreAnswer(double open_for_s, int reopens) { return open_for_s < kInputIgnoreS && reopens < kMaxReopens; }
+
+/// Test aid BB_ONLINE_ASK_TEST: the press for step n (0, 1, ...) towards `yes`: Cross on the first button, Right then
+/// Cross for the second.
+inline bool TestPressIsCross(bool yes, bool no_first, int step) {
+    const bool second = yes == no_first;
+    return !second || step % 2 == 1;
+}
+
+/// The host's move question waits as a notice (friends-review S2): a guest's request is not a modal dialog mid-fight.
+/// The party alert says a request came and where to answer; the System menu's "Party: friends, requests" page has a
+/// "Move request" row that opens the YES / NO question once the menu is closed. One request at a time (the launcher
+/// bundles); a newer one replaces it; the launcher withdraws it (cancel_ask) after its 5 minutes.
+class ParkedAsk {
+public:
+    /// Parks a MoveHost ask; false when it is the one already parked (a repeated command).
+    bool Park(const Ask& a) {
+        if (waiting_ && ask_.id == a.id) return false;
+        ask_ = a;
+        waiting_ = true;
+        opened_ = false;
+        fresh_ = true;
+        return true;
+    }
+    bool Cancel(const std::string& id) {
+        if (!waiting_ || ask_.id != id) return false;
+        waiting_ = opened_ = fresh_ = false;
+        return true;
+    }
+    /// The player asked for the question (the menu row): true when one waits.
+    bool Open() {
+        if (!waiting_) return false;
+        opened_ = true;
+        return true;
+    }
+    /// The question to open now (once).
+    bool TakeOpened(Ask* out) {
+        if (!waiting_ || !opened_) return false;
+        *out = ask_;
+        waiting_ = opened_ = fresh_ = false;
+        return true;
+    }
+    /// A request that just came (once): the banner.
+    bool TakeFresh(Ask* out) {
+        if (!waiting_ || !fresh_) return false;
+        fresh_ = false;
+        *out = ask_;
+        return true;
+    }
+    bool Waiting() const { return waiting_; }
+    const Ask& Get() const { return ask_; }
+
+private:
+    Ask ask_;
+    bool waiting_ = false, opened_ = false, fresh_ = false;
+};
+
+/// The party alert for a parked request (first line its title).
+inline std::string ParkedBannerEnglish(const Ask& a) {
+    return "Party move request\n" + CleanName(a.who) + " can't reach your party and asks to move it to " + std::string(kVpnName) +
+           ".\nTo answer: System > Party Settings, page \"Party: friends, requests\".";
+}
+inline std::string ParkedBannerRussian(const Ask& a) {
+    return "Запрос переноса группы\n" + CleanName(a.who) + " не может подключиться к группе и просит перенести её в Nightwatch VPN." +
+           "\nОтветить: Система > Настройки группы, страница \"Группа: друзья, запросы\".";
+}
+/// The reminder (the party notice) while it waits.
+inline std::string ParkedReminderEnglish(const Ask& a) {
+    return "Move request from " + CleanName(a.who) + ": System > Party Settings";
 }
 
 /// The title's login dialog after the guest waited for the host in vain (OK = 2 / CANCEL = 3, friends.md F 3):
@@ -176,6 +262,86 @@ inline std::string TitleUnreachableRussian(const std::string& host, bool install
            (install ? std::string("\nСначала будет установлен Nightwatch VPN.") : std::string()) +
            "\nOK: да, попросить.  ОТМЕНА: играть офлайн.";
 }
+
+/// The title's login dialog when the launcher has seen no live host for this code (F2 row 7: a stale code, the host not
+/// hosting, or its launcher's online features off): no VPN offer, OK only tries again.
+inline std::string TitleNotHostingEnglish(const std::string& host) {
+    const std::string h = host.empty() ? std::string("the host") : CleanName(host);
+    return "Can't reach " + h + ".\nThey aren't hosting right now, or the party code is old\n(or their launcher's online features are "
+           "off). Check the code with them.\nOK: try again.  CANCEL: play offline.";
+}
+inline std::string TitleNotHostingRussian(const std::string& host) {
+    const std::string h = host.empty() ? std::string("хосту") : CleanName(host);
+    return "Не удаётся подключиться к " + h + ".\nСейчас группа не открыта, или код группы устарел\n(или в лаунчере хоста "
+           "выключены онлайн-функции). Проверьте код.\nOK: ещё раз.  ОТМЕНА: играть офлайн.";
+}
+
+/// What the launcher last said about the host of this join (party_command.json "online_host"): Unknown before it said
+/// anything, Live while it sees the host's hello (it can move the party), Gone when it does not (any more).
+enum class HostWord : std::uint8_t { Unknown, Live, Gone };
+
+/// What the title's login dialog says: the game's own text, the VPN question, or "isn't hosting".
+enum class TitleText : std::uint8_t { Game, Vpn, NotHosting };
+
+struct TitleStep {
+    TitleText text = TitleText::Game;
+    bool holds = false;            // a retry (OK) waits for the link: the VPN question's YES
+    const char* answer = nullptr;  // "yes" / "no" for the launcher, once
+};
+
+/// The title (friends.md F 3, friends-review T1). Once the guest's login waited BB_PARTY_LOGIN_WAIT for the host in
+/// vain (`expired`), the dialog asks about the Nightwatch VPN only while the launcher says the host is live; otherwise
+/// it says the host isn't hosting (OK tries again, nothing held). A YES holds the retry for the move; the launcher
+/// saying Gone afterwards (it cannot move the party) releases it and the dialog says "isn't hosting". The world coming
+/// up (CANCEL: offline) or the link coming up gives the game its own texts back, holds off.
+class TitleQuestion {
+public:
+    /// `retries`: RemoteGuest::retries_after_wait (counts only while held).
+    TitleStep Feed(bool expired, HostWord word, std::uint32_t retries, bool world_up) {
+        TitleStep step;
+        if (done_ || !expired) {
+            if (!expired) yes_ = false;
+            text_ = TitleText::Game;
+            if (world_up && expired) done_ = true;
+            return step;
+        }
+        const bool live = word == HostWord::Live;
+        if (yes_) {
+            if (live) {
+                step.text = text_ = TitleText::Vpn;
+                step.holds = true;
+                return step;
+            }
+            yes_ = false;  // the launcher cannot move the party: released, "isn't hosting"
+        }
+        const TitleText want = live ? TitleText::Vpn : TitleText::NotHosting;
+        if (want != text_) {
+            text_ = want;
+            base_ = retries;  // (re)armed: a YES is a retry from here on
+        }
+        if (text_ == TitleText::Vpn && retries > base_) {
+            yes_ = true;
+            step.text = text_;
+            step.holds = true;
+            step.answer = "yes";
+            return step;
+        }
+        if (world_up) {
+            done_ = true;  // CANCEL: offline; later sign-ins see the game's own texts
+            text_ = TitleText::Game;
+            step.answer = "no";
+            return step;
+        }
+        step.text = text_;
+        step.holds = text_ == TitleText::Vpn;
+        return step;
+    }
+
+private:
+    TitleText text_ = TitleText::Game;
+    std::uint32_t base_ = 0;
+    bool yes_ = false, done_ = false;
+};
 
 /// The host's reachability for party_status.json "reach" (friends.md E learning): "open" (a port open to the Internet),
 /// "cone" (no open port, endpoint-independent mapping: punching works), "hard" (symmetric mapping), "blocked" (no STUN

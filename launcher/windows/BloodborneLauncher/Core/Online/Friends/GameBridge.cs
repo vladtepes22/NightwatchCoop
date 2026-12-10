@@ -121,7 +121,9 @@ public sealed class GameBridge
                         list.Add(new GameRequest(id, "answer", kind, answer, ""));
                     break;
                 case "signal":
-                    if (S(item, "kind") is Move.GameSignals.PeerLost) list.Add(new GameRequest(id, "signal", Move.GameSignals.PeerLost, "", ""));
+                    // peer_lost: "to" = the member nobody hears (its game name; the host's question names it)
+                    if (S(item, "kind") is Move.GameSignals.PeerLost)
+                        list.Add(new GameRequest(id, "signal", Move.GameSignals.PeerLost, "", S(item, "to").Length > 0 ? NameRules.Clean(S(item, "to")) : ""));
                     break;
             }
         }
