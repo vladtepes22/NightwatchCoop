@@ -1634,8 +1634,7 @@ public sealed partial class PlayPage : LauncherPage
             _listener?.Error.Length > 0 ? L.T("Could not listen for parties: ") + _listener?.Error + L.T(". Paste the host's code below instead.") :
             parties.Count > 0 || lobbyRows ? "" : _searchBox.Text.Trim().Length > 0 ? L.T("No matching parties.") :
             !waited ? L.T("Looking for parties…") :
-            L.T("No party found yet. Check that:") + "\n• " + L.T("the host has started the game (a VPN / LAN host with Show my party in the lobby browser on)") +
-            "\n• " + L.T("you are both on the same VPN or local network") + "\n• " + L.T("Windows Firewall allows Nightwatch Co-op on Public networks too (VPN adapters often count as Public)")).TrimEnd('\n'));
+            L.T("No parties right now. Parties appear here when someone hosts.")).TrimEnd('\n'));
         foreach (var party in parties)
         {
             var info = party.Info;
