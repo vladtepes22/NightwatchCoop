@@ -1001,6 +1001,7 @@ ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
 OnlineTests.Run();
 FriendsTests.Run();
+GuestInviteTests.Run();
 FriendsLiveTests.Run();
 OnlineClientTests.Run();
 RegisterWorkTests.Run();

@@ -57,9 +57,49 @@ bool ParseFriends(const std::string& text, std::vector<Friend>* out) {
         f.line = clean;
         const json::Value* inv = e.find("can_invite");
         f.can_invite = inv && inv->type == json::Value::Type::Bool && inv->boolean;
+        const json::Value* restart = e.find("restart");
+        f.restart = restart && restart->type == json::Value::Type::Bool && restart->boolean;
+        f.why = Str(e, "why");
+        if (f.why != "pasted" && f.why != "route" && f.why != "host_only" && f.why != "reconnecting" && f.why != "no_coop" &&
+            f.why != "no_code")
+            f.why.clear();
         out->push_back(std::move(f));
     }
     return true;
+}
+
+std::string FriendHelp(const Friend& f, bool ru) {
+    std::string text = f.line;
+    auto add = [&](const char* alone, const char* after) { text += text.empty() ? alone : after; };
+    if (Invitable(f)) {
+        if (f.restart)
+            add(ru ? "Нажмите дважды: стать хостом и пригласить (игра перезапустится)" : "Press twice: host a party and invite (the game restarts)",
+                ru ? ". Дважды: стать хостом и пригласить (перезапуск)" : ". Press twice: host and invite (restarts)");
+        else
+            add(ru ? "Нажмите дважды: пригласить в группу" : "Press twice: invite to the party",
+                ru ? ". Нажмите дважды: пригласить" : ". Press twice: invite");
+        return text;
+    }
+    if (f.state == "offline" || f.why.empty()) return text;
+    if (f.why == "pasted")
+        add(ru ? "Приглашает только хост: вы вошли по вставленному коду" : "Only the host can invite: you joined with a pasted code",
+            ru ? ". Приглашает только хост (вставленный код)" : ". Only the host invites (pasted code)");
+    else if (f.why == "route")
+        add(ru ? "Приглашает только хост: группа в VPN или локальной сети" : "Only the host can invite to a VPN or LAN party",
+            ru ? ". Приглашает только хост (VPN / LAN)" : ". Only the host invites (VPN / LAN)");
+    else if (f.why == "host_only")
+        add(ru ? "В эту группу приглашает только хост" : "Only the host can invite to this party",
+            ru ? ". Приглашает только хост" : ". Only the host invites");
+    else if (f.why == "reconnecting")
+        add(ru ? "Связь с хостом восстанавливается: пригласите чуть позже" : "Reconnecting to the host: invite in a moment",
+            ru ? ". Связь восстанавливается" : ". Reconnecting to the host");
+    else if (f.why == "no_coop")
+        add(ru ? "Игра без кооператива: станьте хостом, чтобы приглашать" : "This game has no co-op: host a party to invite",
+            ru ? ". Станьте хостом, чтобы приглашать" : ". Host a party to invite");
+    else if (f.why == "no_code")
+        add(ru ? "Станьте хостом, чтобы приглашать" : "Host a party to invite",
+            ru ? ". Станьте хостом, чтобы приглашать" : ". Host a party to invite");
+    return text;
 }
 
 namespace {

@@ -83,6 +83,7 @@ struct Ask {
     std::string target;   // ComeAlong: the new host's name; Invite: the current host's name ("" none)
     int count = 0;        // InviteHost: guests that would come along
     bool install = false; // the Nightwatch VPN is installed first (the launcher knows it is missing)
+    std::string via;      // Invite / InviteHost: a guest of who's party sent it (user, 11 Dec 2026); "" = who's own invite
 };
 
 /// The route's one shared name in every question (user, 10 Dec).
@@ -100,11 +101,22 @@ inline std::string QuestionEnglish(const Ask& a) {
     case AskKind::MoveMember:
         return w + " is moving the party to " + vpn + "." + inst + "\nYES: restart and follow.  NO: stay (you leave the party).";
     case AskKind::Invite:
+        if (!a.via.empty()) {
+            // a guest's invite to its host's party: both names (who = the host)
+            const std::string v = CleanName(a.via);
+            if (!a.target.empty())
+                return v + " invites you to " + w + "'s party.\nLeave " + CleanName(a.target) + "'s party and join " + w + "?" + inst +
+                       "\nYES: join (the game restarts).  NO: not now.";
+            return v + " invites you to " + w + "'s party." + inst + "\nYES: join (the game restarts).  NO: not now.";
+        }
         if (!a.target.empty())
             return w + " invites you.\nLeave " + CleanName(a.target) + "'s party and join " + w + "?" + inst +
                    "\nYES: join (the game restarts).  NO: not now.";
         return w + " invites you to their party." + inst + "\nYES: join (the game restarts).  NO: not now.";
     case AskKind::InviteHost:
+        if (!a.via.empty())
+            return CleanName(a.via) + " invites you to " + w + "'s party.\nJoin and bring your " + std::to_string(a.count) +
+                   (a.count == 1 ? " guest" : " guests") + "? Each guest is asked.\nYES: go together (the game restarts).  NO: not now.";
         return "Join " + w + "'s party and bring your " + std::to_string(a.count) + (a.count == 1 ? " guest" : " guests") +
                "?\nEach guest is asked.\nYES: go together (the game restarts).  NO: not now.";
     case AskKind::ComeAlong:
@@ -137,11 +149,21 @@ inline std::string QuestionRussian(const Ask& a) {
     case AskKind::MoveMember:
         return w + " переносит группу в " + vpn + "." + inst + "\nДА: перезапустить и следовать.  НЕТ: остаться (вы покинете группу).";
     case AskKind::Invite:
+        if (!a.via.empty()) {
+            const std::string v = CleanName(a.via);
+            if (!a.target.empty())
+                return v + " приглашает вас в группу " + w + ".\nПокинуть группу " + CleanName(a.target) + " и присоединиться к " + w + "?" +
+                       inst + "\nДА: присоединиться (игра перезапустится).  НЕТ: не сейчас.";
+            return v + " приглашает вас в группу " + w + "." + inst + "\nДА: присоединиться (игра перезапустится).  НЕТ: не сейчас.";
+        }
         if (!a.target.empty())
             return w + " приглашает вас.\nПокинуть группу " + CleanName(a.target) + " и присоединиться к " + w + "?" + inst +
                    "\nДА: присоединиться (игра перезапустится).  НЕТ: не сейчас.";
         return w + " приглашает вас в свою группу." + inst + "\nДА: присоединиться (игра перезапустится).  НЕТ: не сейчас.";
     case AskKind::InviteHost:
+        if (!a.via.empty())
+            return CleanName(a.via) + " приглашает вас в группу " + w + ".\nПрисоединиться вместе с вашими гостями (" +
+                   std::to_string(a.count) + ")? Спросят каждого гостя.\nДА: идти вместе (игра перезапустится).  НЕТ: не сейчас.";
         return "Присоединиться к группе " + w + " вместе с вашими гостями (" + std::to_string(a.count) +
                ")?\nСпросят каждого гостя.\nДА: идти вместе (игра перезапустится).  НЕТ: не сейчас.";
     case AskKind::ComeAlong:

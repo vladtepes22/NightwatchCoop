@@ -373,6 +373,9 @@ public sealed class MailboxGuest : IAsyncDisposable
     public string? HostFriendCode => _hello is { } h ? OnlineCrypto.FriendCode(h.SignPub) : null;
     /// <summary>This join expects a known host key (a friend, a lobby row, come along); false: a pasted code (first hello).</summary>
     public bool HostExpected => _expectedHost != null;
+    /// <summary>The host key id this join pinned from a trusted source (a friend, a lobby row, come along, a guest's invite);
+    /// null for a pasted code (the first hello is trusted). The only key a guest may vouch for in its own invites.</summary>
+    public byte[]? ExpectedHostKeyId => _expectedHost?.ToArray();
     public int Posts { get; private set; }
     public int RelayCodesHanded => _relayHanded.Count;
     public byte[] Tag => _tag;

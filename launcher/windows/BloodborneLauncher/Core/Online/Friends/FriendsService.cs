@@ -209,7 +209,7 @@ public sealed class FriendsService : IDisposable
             friend.SeenT = Math.Max(friend.SeenT, status.T);
             if (write) Names.SetSeen(from, name, friend.SeenT);
         }
-        if (wasHosting && status.State != FriendState.Hosting) DropInviteFrom(from);
+        if (Invites.StatusChanged(from, wasHosting, status.State) is { } gone) InviteGone?.Invoke(gone);
         Changed?.Invoke();
     }
 
@@ -238,6 +238,9 @@ public sealed class FriendsService : IDisposable
 
     public IReadOnlyList<FriendGroup> Groups(string ownBuildPrefix, bool selfHosting, string? search = null, Func<FriendStatus, string?>? modsDoubt = null) =>
         FriendRows.Groups(_friends.Values, ownBuildPrefix, selfHosting, search, modsDoubt);
+
+    public IReadOnlyList<FriendGroup> Groups(string ownBuildPrefix, InviteOffer offer, string? search = null, Func<FriendStatus, string?>? modsDoubt = null) =>
+        FriendRows.Groups(_friends.Values, ownBuildPrefix, offer, search, modsDoubt);
 
     public Friend? Find(string keyId) => _friends.GetValueOrDefault(keyId);
 
@@ -404,8 +407,9 @@ public sealed class FriendsService : IDisposable
 
     // ---------------------------------------------------------------- invites
 
-    /// <summary>Invite a friend to my party (I am hosting): the invite carries my hosting status with the code and the
-    /// password (<see cref="OwnStatus.BuildInvite"/>), so the friend joins without typing it.</summary>
+    /// <summary>Invite a friend to my party (I am hosting) or, as a guest, to my host's party: the invite carries the party's
+    /// hosting status with the code and the password (<see cref="OwnStatus.BuildInvite"/>, <see cref="GuestInvites.Build"/>:
+    /// the latter with the host's key id), so the friend joins without typing it.</summary>
     public async Task<string?> InviteAsync(string keyId, FriendStatus? hosting)
     {
         if (hosting is not { State: FriendState.Hosting, Code.Length: > 0 }) return L.T("Host a party first.");

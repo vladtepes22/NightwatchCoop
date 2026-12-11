@@ -10,14 +10,17 @@ namespace BloodborneLauncher.Core.Online.Friends;
 /// connection signal (Type "signal", Kind "peer_lost": F2 row 10).</summary>
 public sealed record GameRequest(string Id, string Type, string Kind, string Answer, string To);
 
-/// <summary>A row of the in-game Friends page.</summary>
-public sealed record GameFriend(string Id, string Name, string State, string Line, bool CanInvite);
+/// <summary>A row of the in-game Friends page. <paramref name="Restart"/>: its Invite restarts the game as a host first
+/// (<see cref="HostStep.Restart"/>); <paramref name="Why"/>: why Invite is off (<see cref="GuestInvites.GameWord"/>, "" none).</summary>
+public sealed record GameFriend(string Id, string Name, string State, string Line, bool CanInvite, bool Restart = false, string Why = "");
 
 /// <summary>
 /// The launcher's side of the online files in the game's user folder (friends.md D "Inviting from inside the game"):
 /// - party_friends.json, launcher -> game, while the game runs and only when it changed:
-///   {"v":1,"friends":[{"id":"&lt;32 hex key id&gt;","name":"...","state":"online|hosting|in_party|offline","line":"...","can_invite":true}]}
-///   online friends first, at most 50; written to a temp file and moved over the old one.
+///   {"v":1,"friends":[{"id":"&lt;32 hex key id&gt;","name":"...","state":"online|hosting|in_party|offline","line":"...","can_invite":true
+///   [,"restart":true][,"why":"pasted|route|host_only|reconnecting|no_coop"]}]}
+///   online friends first, at most 50; written to a temp file and moved over the old one. The launcher decides Invite
+///   (<see cref="GuestInvites.Offer"/>: a host, a guest, or a game that hosts first); "restart" and "why" only when set.
 /// - party_requests.json, game -> launcher: {"v":1,"seq":n,"items":[...]}; each id is acted on once.
 /// - questions in game: "ask" / "cancel_ask" (<see cref="PartyCommandWriter.SerializeAsk"/>) through the game's command
 ///   queue (<see cref="GameCommandQueue"/>), owned by this bridge: taken back when the game stops.
@@ -46,13 +49,22 @@ public sealed class GameBridge
 
     /// <summary>The page's rows from the column's: hosting, in a party, online, then offline (each by name), at most 50.
     /// Invite only while this player hosts, to an online friend not in a party.</summary>
-    public static IReadOnlyList<GameFriend> Rows(IEnumerable<Friend> friends, bool selfHosting)
+    public static IReadOnlyList<GameFriend> Rows(IEnumerable<Friend> friends, bool selfHosting) =>
+        Rows(friends, selfHosting ? InviteOffer.Hosting : InviteOffer.NotHosting);
+
+    /// <summary>The rows with this player's Invite offer (as the column has it): Invite where <see cref="InviteOffer.For"/>
+    /// says so, "restart" when pressing it restarts the game as a host, and a guest-side reason where it is off.</summary>
+    public static IReadOnlyList<GameFriend> Rows(IEnumerable<Friend> friends, InviteOffer offer)
     {
         int Rank(FriendState s) => s switch { FriendState.Hosting => 0, FriendState.InParty => 1, FriendState.Launcher or FriendState.Alone => 2, _ => 3 };
         return friends.OrderBy(f => Rank(f.State)).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.KeyId, StringComparer.Ordinal)
             .Take(MaxFriends)
-            .Select(f => new GameFriend(f.KeyId, f.Name, GameState(f.State), FriendRows.Line(f.Status),
-                selfHosting && f.Online && f.State != FriendState.InParty))
+            .Select(f =>
+            {
+                var can = offer.For(f);
+                return new GameFriend(f.KeyId, f.Name, GameState(f.State), FriendRows.Line(f.Status), can, can && offer.Restarts,
+                    offer.ShowsWhy(f) ? GuestInvites.GameWord(offer.Why) : "");
+            })
             .ToList();
     }
 
@@ -63,7 +75,10 @@ public sealed class GameBridge
         foreach (var r in rows.Take(MaxFriends))
         {
             if (FriendCrypto.KeyIdOf(r.Id) == null) throw new ArgumentException("not a key id");
-            list.Add(new JsonObject { ["id"] = r.Id, ["name"] = NameRules.Clean(r.Name), ["state"] = r.State, ["line"] = r.Line, ["can_invite"] = r.CanInvite });
+            var row = new JsonObject { ["id"] = r.Id, ["name"] = NameRules.Clean(r.Name), ["state"] = r.State, ["line"] = r.Line, ["can_invite"] = r.CanInvite };
+            if (r.Restart) row["restart"] = true;
+            if (r.Why.Length > 0) row["why"] = r.Why;
+            list.Add(row);
         }
         return JsonSerializer.SerializeToUtf8Bytes(new JsonObject { ["v"] = 1, ["friends"] = list });
     }
@@ -166,8 +181,8 @@ public sealed class GameBridge
     // ---------------------------------------------------------------- questions
 
     /// <summary>A YES / NO question in game, into the game's command queue.</summary>
-    public void Ask(string id, string kind, string who, string target = "", int count = 0, bool install = false) =>
-        PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeAsk(id, kind, who, target, count, install), this);
+    public void Ask(string id, string kind, string who, string target = "", int count = 0, bool install = false, string via = "") =>
+        PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeAsk(id, kind, who, target, count, install, via), this);
 
     public void CancelAsk(string id) => PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeCancelAsk(id), this);
 

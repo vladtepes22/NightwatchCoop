@@ -19,10 +19,12 @@ public sealed record Invite(string Id, long T, FriendStatus Party)
 
     public byte[] ToJson() => (Party with { T = T, Seq = 0 }).ToJson(B64u.Decode(Id, OnlineCrypto.IdLength));
 
-    /// <summary>The invite in a decrypted kind 8 plaintext, or null: not a hosting status with a code and a valid id.</summary>
+    /// <summary>The invite in a decrypted kind 8 plaintext, or null: not a hosting status with a code and a valid id, or a
+    /// guest's invite ("hk") without the host's name.</summary>
     public static Invite? Parse(ReadOnlySpan<byte> json)
     {
         if (FriendStatus.Parse(json) is not { State: FriendState.Hosting, Code.Length: > 0 } party) return null;
+        if (party.HostKey.Length > 0 && party.Name.Length == 0) return null;
         if (StrictJson.ParseNode(json, 4096, 4) is not { } o || StrictJson.NodeStr(o["id"]) is not { } id) return null;
         return B64u.Decode(id, OnlineCrypto.IdLength) == null ? null : new Invite(id, party.T, party);
     }
@@ -52,6 +54,23 @@ public sealed record PendingInvite(string From, string FromName, Invite Invite, 
 {
     /// <summary>The 8-32 hex id the game echoes in its answer (party_requests.json): the first 16 bytes of the invite id.</summary>
     public string AskId => Convert.ToHexString(B64u.Decode(Invite.Id, OnlineCrypto.IdLength) ?? new byte[16]).ToLowerInvariant();
+
+    /// <summary>A guest of someone's party invites (its invite names the host's key): the party is that host's, not the
+    /// inviter's.</summary>
+    public bool ViaGuest => Invite.Party.HostKey.Length > 0;
+
+    /// <summary>The key id the join expects to answer for the party code (review S4): the host's as the inviting friend
+    /// vouches for it in a guest's invite, else the inviter's own (it is the host).</summary>
+    public string HostKeyId => ViaGuest ? Invite.Party.HostKey : From;
+
+    /// <summary>The party's host by name: the inviter, or for a guest's invite the host it names.</summary>
+    public string HostName => ViaGuest ? Invite.Party.Name : FromName;
+
+    /// <summary>The pop-up's and the notice's title: "&lt;inviter&gt; sent you an invite", or for a guest's invite
+    /// "&lt;guest&gt; invites you to &lt;host&gt;'s party".</summary>
+    public string Title => ViaGuest
+        ? string.Format(L.T("{0} invites you to {1}'s party"), FromName, HostName)
+        : string.Format(L.T("{0} sent you an invite"), FromName);
 }
 
 /// <summary>
@@ -100,6 +119,20 @@ public sealed class InviteBook
     public PendingInvite? HostStopped(string from)
     {
         if (Current is not { } c || c.From != from) return null;
+        Current = null;
+        return c;
+    }
+
+    /// <summary>A friend's newer status: the invite goes with its party. A host's invite when its inviter stops hosting; a
+    /// guest's invite when its inviter is no longer in a party, or when the host it names (a friend here too) stops hosting.
+    /// The one dropped, or null.</summary>
+    public PendingInvite? StatusChanged(string from, bool wasHosting, FriendState state)
+    {
+        if (Current is not { } c) return null;
+        var gone = c.ViaGuest
+            ? (c.From == from && state != FriendState.InParty) || (c.HostKeyId == from && wasHosting && state != FriendState.Hosting)
+            : c.From == from && wasHosting && state != FriendState.Hosting;
+        if (!gone) return null;
         Current = null;
         return c;
     }

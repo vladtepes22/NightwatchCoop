@@ -97,7 +97,7 @@ namespace BloodborneLauncher.Views
         {
             Invite = invite;
             Verdict = verdict;
-            _title.Text = string.Format(L.T("{0} sent you an invite"), invite.FromName);
+            _title.Text = invite.Title;  // a guest's invite names the host too
             _line.Text = FriendRows.Line(invite.Invite.Party);
             _markers.Children.Clear();
             foreach (var m in FriendRows.Markers(invite.Invite.Party))
@@ -173,7 +173,7 @@ namespace BloodborneLauncher.Views
             var head = new TextBlock { Text = "Nightwatch Co-op", FontSize = 11, FlowDirection = FlowDirection.LeftToRight };
             head.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
             stack.Children.Add(head);
-            var title = new TextBlock { Text = string.Format(L.T("{0} sent you an invite"), invite.FromName), FontSize = 14, FontWeight = FontWeights.SemiBold,
+            var title = new TextBlock { Text = invite.Title, FontSize = 14, FontWeight = FontWeights.SemiBold,
                                         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), FlowDirection = FlowDirection.LeftToRight };
             title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
             stack.Children.Add(title);

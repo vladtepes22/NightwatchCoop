@@ -34,6 +34,9 @@ public sealed class FriendsController : IFriendsColumnHost
     private PendingInvite? _inGame;
     private int _ticks;
     private OwnState? _state;
+    private SeamlessSession.Status? _status;
+    private InviteOffer _offer = InviteOffer.NotHosting;
+    private HostInvite? _hostInvite;  // a "host first" invite waiting for this player's party to open
     private string _modsLabel = "";
     private bool _modsBusy;
     private string? _tunnelIp;
@@ -81,7 +84,8 @@ public sealed class FriendsController : IFriendsColumnHost
         Service.InviteArrived += Arrived;
         Service.InviteGone += Gone;
         Service.SecretRenewalNeeded += () => RenewPartyCode(privacy: true);
-        Popup.JoinClicked += (invite, verdict) => { Service.Take(invite); _ = JoinAsync(invite.From, invite.FromName, invite.Invite.Party, verdict, confirmed: false); };
+        // a guest's invite joins its host's party: that host's key and name (PendingInvite.HostKeyId / HostName)
+        Popup.JoinClicked += (invite, verdict) => { Service.Take(invite); _ = JoinAsync(invite.HostKeyId, invite.HostName, invite.Invite.Party, verdict, confirmed: false); };
         Popup.IgnoreClicked += invite => Service.Ignore(invite);
         InviteNotice.Opened += invite =>
         {
@@ -113,6 +117,8 @@ public sealed class FriendsController : IFriendsColumnHost
     public string OwnName => SeamlessSettings.Name(S);
     public string OwnBuildPrefix => OwnPrefix;
     public bool SelfHosting => _state is { GameRunning: true, Role: "host" };
+    /// <summary>This player's Invite now (GuestInvites.Offer): as a host, as a guest of someone's party, or hosting first.</summary>
+    public InviteOffer Invites => _offer;
 
     public string? ModsDoubt(FriendStatus status)
     {
@@ -135,9 +141,39 @@ public sealed class FriendsController : IFriendsColumnHost
 
     public void Invite(Friend friend) => _ = InviteAsync(friend, fromGame: false);
 
-    /// <summary>An invite to a friend; from the game's Friends page the outcome goes to the activity log only (no launcher
-    /// dialog over the game).</summary>
+    /// <summary>An invite to a friend, the way this player's offer says (GuestInvites): as the host, as a guest of someone's
+    /// party (the host's party and key), or hosting first and inviting once the party is open. From the game's Friends page
+    /// the outcome goes to the activity log only (no launcher dialog over the game); a restart asks first only from here.</summary>
     private async Task InviteAsync(Friend friend, bool fromGame)
+    {
+        var offer = _offer = Offer();
+        string? error;
+        switch (offer.Way)
+        {
+            case InviteWay.Host:
+                await SendAsHostAsync(friend, fromGame);
+                return;
+            case InviteWay.Guest:
+                var party = OnlineService.Current?.GuestParty is { } guest
+                    ? GuestInvites.Build(guest with { HostName = offer.PartyHost }, _status, OwnPrefix, await GuestModsLabelAsync())
+                    : null;
+                // the offer can be out of date by a tick: the key and code are checked again here
+                error = party == null || party.HostKey != offer.HostKey ? GuestInvites.Text(NoInvite.HostOnly) : await Service.InviteAsync(friend.KeyId, party);
+                if (error == null) Ws.Log(string.Format(L.T("Invite to {0}'s party sent to {1}."), offer.PartyHost, friend.Name), LogLevel.Good);
+                break;
+            case InviteWay.HostFirst:
+                await HostThenInviteAsync(friend, offer.Step, fromGame);
+                return;
+            default:
+                error = GuestInvites.Text(offer.Why);
+                break;
+        }
+        if (error == null) return;
+        if (fromGame) Ws.Log(error, LogLevel.Warn);
+        else Prompt.Tell(L.T("Invite"), error);
+    }
+
+    private async Task SendAsHostAsync(Friend friend, bool fromGame)
     {
         var error = !SelfHosting || _state == null
             ? L.T("Host a party first: invites carry your party code.")
@@ -145,6 +181,75 @@ public sealed class FriendsController : IFriendsColumnHost
         if (error == null) Ws.Log(string.Format(L.T("Invite sent to {0}."), friend.Name), LogLevel.Good);
         else if (fromGame) Ws.Log(error, LogLevel.Warn);
         else Prompt.Tell(L.T("Invite"), error);
+    }
+
+    /// <summary>The mods label a guest's invite carries: this PC's (the join made it the host's), computed now if the cache
+    /// has none yet.</summary>
+    private async Task<string> GuestModsLabelAsync()
+    {
+        if (_modsLabel.Length > 0) return _modsLabel;
+        var dir = GameEnvironment.ModsDir(S);
+        var settings = S;
+        return _modsLabel = await Task.Run(() => CuratedMods.HostLabel(settings, dir) ?? "-");
+    }
+
+    /// <summary>In nobody's party (GuestInvites, HostStep): the game hosts first (a closed game starts as a host; an unlinked
+    /// Join game restarts as a host and its character continues, under the black cover; a host game waits for its party to
+    /// open), then <see cref="Tick"/> sends the invite once the party is open (<see cref="HostInvite"/>). One at a time: a
+    /// newer one replaces it.</summary>
+    private async Task HostThenInviteAsync(Friend friend, HostStep step, bool fromGame)
+    {
+        if (step != HostStep.Wait && !fromGame)
+        {
+            var text = step == HostStep.Restart
+                ? string.Format(L.T("Host a party and invite {0}? Your game restarts as a host and your character continues."), friend.Name)
+                : string.Format(L.T("Start the game as a host and invite {0}?"), friend.Name);
+            if (!Prompt.Confirm(L.T("Invite"), text, L.T("Host and invite"))) return;
+        }
+        var pending = new HostInvite(friend.KeyId, friend.Name, DateTimeOffset.UtcNow + GuestInvites.HostWait) { Started = step == HostStep.Wait };
+        _hostInvite = pending;
+        Ws.Log(string.Format(L.T("The invite to {0} goes out once your party is open."), friend.Name), LogLevel.Step);
+        if (step == HostStep.Wait) return;
+        _window.ShowFriends(false);
+        var ok = await _window.FriendsPlayPage().HostForInviteAsync(step == HostStep.Restart, friend.Name);
+        if (!ReferenceEquals(_hostInvite, pending)) return;
+        if (ok) _hostInvite = pending with { Started = true };
+        else
+        {
+            _hostInvite = null;
+            Ws.Log(string.Format(L.T("The invite to {0} was not sent: the game did not start as a host."), friend.Name), LogLevel.Warn);
+        }
+    }
+
+    /// <summary>The "host first" invite, every tick: sent once the party is open, dropped at its deadline or when the game
+    /// that should host ended.</summary>
+    private void TickHostInvite()
+    {
+        if (_hostInvite is not { } wait) return;
+        var hosting = _state is { GameRunning: true, Role: "host" } s && OwnStatus.BuildInvite(s) != null;
+        switch (wait.Step(DateTimeOffset.UtcNow, Ws.Game.Running, hosting))
+        {
+            case HostInvite.Next.Send:
+                _hostInvite = null;
+                if (Service.Find(wait.FriendKey) is { } friend) _ = SendAsHostAsync(friend, fromGame: true);
+                break;
+            case HostInvite.Next.Drop:
+                _hostInvite = null;
+                Ws.Log(string.Format(L.T("The invite to {0} was not sent: your party did not open in time."), wait.FriendName), LogLevel.Warn);
+                break;
+        }
+    }
+
+    /// <summary>This player's Invite offer from what the launcher sees now (GuestInvites.Offer).</summary>
+    private InviteOffer Offer()
+    {
+        var running = Ws.Game.Running;
+        var status = running ? _status : null;
+        var guest = Core.Online.OnlineService.Current?.GuestParty;
+        // the host's name as the game shows it (party_status), else the one the join started with
+        if (guest != null && _state is { HostName.Length: > 0 } own) guest = guest with { HostName = own.HostName };
+        return GuestInvites.Offer(new InviteInputs(running, Core.Online.OnlineService.StartMode ?? "", status?.role ?? "", status?.state ?? "",
+            _state is { GameRunning: true, Role: "host" } s && OwnStatus.BuildInvite(s) != null, S.Str("party_mode"), guest));
     }
 
     public bool Copy(string text)
@@ -170,10 +275,16 @@ public sealed class FriendsController : IFriendsColumnHost
         Popup.TimeLeft(now);
         var running = Ws.Game.Running;
         if (running != _gameWasRunning) GameChanged(running);
-        if (_ticks++ % 2 == 0) _ = Service.UpdateOwnAsync(_state = ReadOwnState(running));
+        if (_ticks++ % 2 == 0)
+        {
+            _ = Service.UpdateOwnAsync(_state = ReadOwnState(running));
+            var offer = Offer();
+            if (offer != _offer) { _offer = offer; Column.Refresh(); }
+        }
+        TickHostInvite();
         if (running && _bridge != null)
         {
-            _bridge.WriteFriends(GameBridge.Rows(Service.Friends, SelfHosting));
+            _bridge.WriteFriends(GameBridge.Rows(Service.Friends, _offer));
             foreach (var request in _bridge.ReadNewRequests()) GameRequest(request);
             _bridge.Pump();
         }
@@ -205,7 +316,8 @@ public sealed class FriendsController : IFriendsColumnHost
     private void RefreshCaches()
     {
         var now = Environment.TickCount64;
-        if (_state is { GameRunning: true, Role: "host" } && _modsLabel.Length == 0 && !_modsBusy)
+        // a guest's too: its invites carry the label of the mods its join set up (the host's)
+        if (_state is { GameRunning: true, Role: "host" or "guest" } && _modsLabel.Length == 0 && !_modsBusy)
         {
             _modsBusy = true;
             _ = Task.Run(() => CuratedMods.HostLabel(S, GameEnvironment.ModsDir(S)) ?? "-").ContinueWith(t =>
@@ -234,7 +346,7 @@ public sealed class FriendsController : IFriendsColumnHost
     /// route (the Internet code, or the tunnel address on the Nightwatch VPN), the password, the mods label and world code.</summary>
     private OwnState ReadOwnState(bool running)
     {
-        var status = running ? SeamlessSession.Read(S) : null;
+        var status = _status = running ? SeamlessSession.Read(S) : null;
         var hosting = PartyStates.Hosting(status?.role, status?.state);
         var vpn = HostTypes.OnVpnRoute(S);  // an Online party on the Nightwatch VPN route
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
@@ -257,10 +369,12 @@ public sealed class FriendsController : IFriendsColumnHost
         {
             case InviteRoute.InGame when _bridge != null:
                 _inGame = invite;
+                // a guest's invite: the question names the party's host and the guest who sent it
+                var via = invite.ViaGuest ? invite.FromName : "";
                 if (_state is { Role: "host", Players: > 1 } host)
-                    _bridge.Ask(invite.AskId, "invite_host", invite.FromName, count: Math.Min(8, host.Players - 1));
+                    _bridge.Ask(invite.AskId, "invite_host", invite.HostName, count: Math.Min(8, host.Players - 1), via: via);
                 else
-                    _bridge.Ask(invite.AskId, "invite", invite.FromName, _state is { Role: "guest" } guest ? guest.HostName : "");
+                    _bridge.Ask(invite.AskId, "invite", invite.HostName, _state is { Role: "guest" } guest ? guest.HostName : "", via: via);
                 break;
             default:
                 ShowInvite(invite);
@@ -305,9 +419,10 @@ public sealed class FriendsController : IFriendsColumnHost
         {
             case "yes":
                 Service.Take(asked);
-                // invite_host: the guests are asked to come along first (InviteRouting.OnInvite), then the join
-                _ = InviteRouting.OnInvite(request.Kind, asked.FromName, asked.Invite.Party,
-                    () => JoinAsync(asked.From, asked.FromName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true), asked.From);
+                // invite_host: the guests are asked to come along first (InviteRouting.OnInvite), then the join; a guest's
+                // invite goes to its host's party: that host's key is the one pinned, for this join and the guests' too
+                _ = InviteRouting.OnInvite(request.Kind, asked.HostName, asked.Invite.Party,
+                    () => JoinAsync(asked.HostKeyId, asked.HostName, asked.Invite.Party, Verdict(asked.Invite.Party), confirmed: true), asked.HostKeyId);
                 break;
             case "no": Service.Ignore(asked); break;
             default: Service.Dismiss(asked); break;

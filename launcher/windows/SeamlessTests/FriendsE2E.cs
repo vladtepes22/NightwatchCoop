@@ -12,7 +12,8 @@ using BloodborneLauncher.Core.Online.Lobby;
 /// OnlineService, LiveFriendsTransport and FriendsService (on one pumped thread, as the UI thread would run them): register,
 /// request, accept, both online, a hosting status whose code and password arrive decrypted, "Friends can see and join my
 /// party" off hides the code, "Appear offline" hides the player, an invite arrives, a join expects the friend's key (a hello
-/// of another key is not trusted; the friend's is), remove renews the remover's party secret, block stops requests. Lobby:
+/// of another key is not trusted; the friend's is), a guest of that party invites its own friend (a third identity) to the
+/// host's party and that join pins the host's key from the invite, remove renews the remover's party secret, block stops requests. Lobby:
 /// the host posts a row, the guest lists it, asks and gets the sealed code; a passworded row refuses a wrong password and
 /// releases with the right one. Prints outcomes only (no codes, keys or addresses). Exit code 0 = all passed.</summary>
 internal static class FriendsE2E
@@ -235,6 +236,53 @@ internal static class FriendsE2E
             (string Action, string Name)? command = null;
             Report(await Until(() => (command = hostGame.TakeCommand()) != null, 30) && command?.Action == "add_guest_code" && command?.Name == guestGame.GuestCode,
                 "a join that expects Birch's key: the connection code reaches Birch's game");
+
+            // ---- a guest's invite (user, 11 Dec 2026): Alder, in Birch's party, invites Dogwood (Alder's friend, not Birch's) to
+            //      Birch's party; Dogwood's join pins Birch's key, which Alder's invite names (Alder's own join pinned it)
+            var d = OnlineE2E.Launcher(server, root, "dogwood");
+            services.Add(d);
+            d.Start();
+            Report(await Until(() => d.Client?.Registered == true, 30), "guest invite: a third identity (Alder's friend, not Birch's) is registered");
+            var td = new LiveFriendsTransport(new OnlineFriendsLink(d));
+            var fd = new FriendsService(td);
+            friends.Add(fd);
+            fd.Start();
+            Report(await Until(() => fd.Connected, 30), "guest invite: its presence socket is ready");
+            await fd.UpdateOwnAsync(Launcher("Dogwood"));
+            Report((await fd.AddAsync(fa.OwnCode, "Dogwood")).Error == null && await Until(() => fa.Incoming.Any(r => r.KeyId == td.OwnKeyId), 15) &&
+                   await fa.AcceptAsync(fa.Incoming.First(r => r.KeyId == td.OwnKeyId), "Alder") == null, "guest invite: Dogwood and Alder become friends");
+            Report(await Until(() => fa.Find(td.OwnKeyId) is { Online: true } && fd.Find(ta.OwnKeyId) is { Online: true }, 20) && fd.Find(tb.OwnKeyId) == null,
+                "guest invite: Alder and Dogwood see each other online; Dogwood and Birch are no friends");
+            guestGame.State = "joined";
+            guestGame.Write();
+            var guestParty = a.GuestParty;
+            Report(guestParty is { Mailbox: true } gp && gp.HostKey == tb.OwnKeyId, "guest invite: Alder's join pinned Birch's key, so Alder can vouch for it");
+            var offer = GuestInvites.Offer(new InviteInputs(true, "join", "guest", "joined", false, "join", guestParty));
+            Report(offer.Way == InviteWay.Guest && offer.For(fa.Find(td.OwnKeyId)!) && !offer.For(fa.Find(tb.OwnKeyId)!),
+                "guest invite: Alder's Invite is offered for Dogwood, not for Birch (the host)");
+            PendingInvite? viaGuest = null;
+            fd.InviteArrived += p => viaGuest = p;
+            var guestInvite = guestParty == null ? null : GuestInvites.Build(guestParty with { HostName = "Birch" }, SeamlessSession.Read(guestGame.UserDir), build, "");
+            var sent = guestInvite == null ? "no party" : await fa.InviteAsync(td.OwnKeyId, guestInvite);
+            Report(sent == null && await Until(() => viaGuest != null, 15) && viaGuest!.From == ta.OwnKeyId && viaGuest.ViaGuest && viaGuest.HostKeyId == tb.OwnKeyId &&
+                   viaGuest.HostName == "Birch" && viaGuest.Invite.Party.Code == code && viaGuest.Invite.Party.Password == "hunter",
+                "guest invite: Alder's invite reaches Dogwood with Birch's party (code, password) and Birch's key");
+            Report(JoinGate.Decide(viaGuest?.Invite.Party, prefix) is { CanJoin: true, Password: false }, "guest invite: it joins at once, no password asked");
+            var thirdGame = new OnlineE2E.FakeGame(root, "dogwood") { Role = "guest", State = "connecting", GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.8.8"), 40001) };
+            thirdGame.Write();
+            lock (games) games.Add(thirdGame);
+            // pinning the inviter instead (what a launcher without guest invites does): Alder's launcher does not answer Birch's mailbox
+            OnlineService.ExpectHost(code, FriendCrypto.KeyIdOf(ta.OwnKeyId));
+            d.SetRun(new PartyRun("join", code, "hunter", 4, OnlineEnvelope.NowMs()));
+            d.Update(new GameView(true, thirdGame.UserDir));
+            Report(await Until(() => d.GuestState == GuestJoinState.WrongHost, 30) && d.Guest?.Posts == 0,
+                "guest invite: a join pinning the inviting guest's key is refused by the hello and sends nothing");
+            OnlineService.ExpectHost(code, FriendCrypto.KeyIdOf(viaGuest?.HostKeyId));
+            d.SetRun(new PartyRun("join", code, "hunter", 4, OnlineEnvelope.NowMs()));
+            Report(await Until(() => hostGame.TakeCommand() is { Action: "add_guest_code" } t && t.Name == thirdGame.GuestCode, 30),
+                "guest invite: the invite's host key (Birch's) pinned: Dogwood's connection code reaches Birch's game");
+            thirdGame.Role = "off";
+            d.Update(new GameView(false, thirdGame.UserDir));
             OnlineService.ExpectHost(null, null);
             hostGame.Role = guestGame.Role = "off";
             a.Update(new GameView(false, guestGame.UserDir));

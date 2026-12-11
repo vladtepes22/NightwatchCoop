@@ -456,9 +456,8 @@ void RefreshParty() {
 }
 
 void RefreshFriends() {
-    namespace ps = party::status;
-    const ps::Board b = ps::Snapshot();
-    const bool host = b.role == ps::Role::Host;
+    // The launcher decides each row's Invite (party/online_friends.h: a host, a guest into its host's party, or a game in
+    // nobody's party that restarts as a host first), and why it is off.
     std::vector<party::online::Friend> list = party::online::Friends();
     friend_rows = std::clamp(int(list.size()), 1, MaxFriendRows);
     std::string en, ru;
@@ -474,21 +473,14 @@ void RefreshFriends() {
         }
         const party::online::Friend& f = list[std::size_t(k)];
         friend_ids[k] = f.id;
-        friend_invitable[k] = host && f.can_invite && f.state != "offline";
+        friend_invitable[k] = party::online::Invitable(f);
         SetDynamic(friend_texts.name[k], f.name, f.name);
         const bool hosting = f.state == "hosting", in_party = f.state == "in_party", offline = f.state == "offline";
         SetDynamic(friend_texts.value[k],
                    hosting ? "Hosting" : in_party ? "In a party" : offline ? "Offline" : "Online",
                    hosting ? "Хост" : in_party ? "В группе" : offline ? "Не в сети" : "В сети");
-        en = f.line;
-        ru = f.line;
-        if (friend_invitable[k]) {
-            en += en.empty() ? "Press twice: invite to your party" : ". Press twice: invite";
-            ru += ru.empty() ? "Нажмите дважды: пригласить в группу" : ". Нажмите дважды: пригласить";
-        } else if (!host && !offline) {
-            en += en.empty() ? "Host a party to invite" : ". Host a party to invite";
-            ru += ru.empty() ? "Станьте хостом, чтобы приглашать" : ". Станьте хостом, чтобы приглашать";
-        }
+        en = party::online::FriendHelp(f, false);
+        ru = party::online::FriendHelp(f, true);
         SetDynamic(friend_texts.help[k], en, ru);
     }
 }
@@ -858,7 +850,7 @@ void DefineAll() {
     // ---- Online features: friends to invite (party/online_friends.h; the launcher sends the invite). A guest's request to
     // move the party comes as an in-game question (party/online_ask.cpp), not from here. ----
     AddPage("Party: friends", "Группа: друзья",
-            "Your friends from the launcher (the host invites them)", "Друзья из лаунчера (хост приглашает их)");
+            "Your friends from the launcher: invite them to your party", "Друзья из лаунчера: пригласите их в группу");
     for (int k = 0; k < MaxFriendRows; ++k) {
         friend_texts.name[k] = AddDynamic(MaxNameLength);
         friend_texts.value[k] = AddDynamic(MaxValueLength);
