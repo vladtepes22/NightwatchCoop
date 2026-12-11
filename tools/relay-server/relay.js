@@ -7,21 +7,29 @@
 // Wire, every frame starts with 0xf9 (the party port's other magics: 0xfa link / discovery, 0xfb host relay, 0xfc member
 // relay, 0xfe probes, 0xff game):
 //   client -> relay
-//     [f9 'O'][token 90]                open or refresh this source's session (92 bytes)
+//     [f9 'O'][token 90]([cookie 8])    open or refresh this source's session (92 bytes, or 100 with the cookie)
 //     [f9 'K' 0 0]                      keepalive (4 bytes)
-//     [f9 'D'][peer u32][payload]       data: a guest's peer field is ignored (always to its host); the host names the guest
+//     [f9 'D'][peer u32][payload]       data: a guest puts its own id (always to its host); the host names the guest
 //   relay -> client
+//     [f9 'c'][cookie 8]                the address check: an open without the cookie of its source (or with an old
+//                                       one) gets the cookie and is sent again with it; no session, no token check and
+//                                       nothing forwarded to an address before it has shown that it receives there
 //     [f9 'o'][peer u32][flags u8]      session open; peer = the guest's id (0 for the host); flags bit 0: a host is there
 //     [f9 'k'][flags u8]                keepalive answer
 //     [f9 'd'][peer u32][addr 4][port 2][payload]   to the host: from guest `peer`, seen at addr:port (network order)
 //     [f9 'd'][0 u32][payload]                      to a guest: from its host
 //     [f9 'x'][code u8]([peer u32])     refusal (codes below); peer only with unknown_peer
-// No answer is ever larger than the datagram it answers, and nothing but a short refusal goes to a source that has not
-// shown a valid token (no amplification). Refusals are rate-limited per address and in all.
+// No answer is ever larger than the datagram it answers, and nothing but a cookie or a short refusal goes to a source
+// that has not shown a valid token (no amplification). Cookies and refusals are rate-limited per address, refusals in
+// all too. Sessions exist only for sources that answered the address check, so a forged source address can neither
+// point the relay at a third party nor replace or use up another player's sessions.
 
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { TOKEN_LEN, ROLE_HOST, ROLE_GUEST, verifyToken } from "./token.js";
 
 export const MAGIC = 0xf9;
+export const COOKIE_LEN = 8;
+const COOKIE_EPOCH_MS = 64_000; // a cookie is good for its 64 s and the next
 export const ERR = { bad_token: 1, expired: 2, no_session: 3, no_host: 4, full: 5, rate: 6, unknown_peer: 7 };
 
 export const DEFAULTS = {
@@ -64,8 +72,10 @@ function ipBytes(addr) {
 }
 
 export class Relay {
-  constructor({ verifier, now = () => Date.now(), limits = {}, randomU32 } = {}) {
-    this.verifier = verifier;
+  // `verifier`: the Worker's relay public key, or several (a new key beside the old one while tokens of both live).
+  constructor({ verifier, now = () => Date.now(), limits = {}, randomU32, cookieSecret } = {}) {
+    this.verifiers = Array.isArray(verifier) ? verifier : [verifier];
+    this.cookieSecret = cookieSecret ?? randomBytes(32);
     this.now = now;
     this.L = { ...DEFAULTS, ...limits };
     this.randomU32 = randomU32 ?? (() => crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -77,8 +87,32 @@ export class Relay {
     this.errGlobal = new Bucket(this.L.errRateGlobal, now());
     this.c = {
       rx: 0, rxBytes: 0, tx: 0, txBytes: 0, opened: 0, refreshed: 0, replacedHost: 0, refused: {}, expired: 0,
-      noSession: 0, noHost: 0, unknownPeer: 0, rateDropped: 0, junk: 0, errSent: 0, errSuppressed: 0,
+      noSession: 0, noHost: 0, unknownPeer: 0, rateDropped: 0, junk: 0, errSent: 0, errSuppressed: 0, cookies: 0,
     };
+  }
+
+  // The address check's cookie for a source: a keyed hash of its address, port and the time slice, nothing stored.
+  cookie(ip, port, epoch) {
+    const m = new Uint8Array(10);
+    const v = new DataView(m.buffer);
+    v.setUint32(0, epoch >>> 0);
+    m.set(ip, 4);
+    v.setUint16(8, port);
+    return createHmac("sha256", this.cookieSecret).update(m).digest().subarray(0, COOKIE_LEN);
+  }
+
+  cookieOk(got, ip, port, now) {
+    const e = Math.floor(now / COOKIE_EPOCH_MS);
+    return timingSafeEqual(got, this.cookie(ip, port, e)) || timingSafeEqual(got, this.cookie(ip, port, e - 1));
+  }
+
+  async verify(token, now) {
+    let r = { error: "bad_token" };
+    for (const v of this.verifiers) {
+      r = await verifyToken(v, token, now);
+      if (!r.error || r.error === "expired") break; // expiry is checked before the signature: the same for every key
+    }
+    return r;
   }
 
   // One datagram from addr:port (a dotted IPv4 string, a port number). Returns the datagrams to send.
@@ -159,15 +193,30 @@ export class Relay {
   }
 
   async open(buf, addr, port, src, now, out) {
-    if (buf.length !== 2 + TOKEN_LEN) {
+    const ip = ipBytes(addr);
+    if ((buf.length !== 2 + TOKEN_LEN && buf.length !== 2 + TOKEN_LEN + COOKIE_LEN) || !ip) {
       this.c.junk++;
+      return;
+    }
+    // The address check first: no token work, no session and no rate budget for a source that may be forged.
+    if (buf.length === 2 + TOKEN_LEN || !this.cookieOk(buf.subarray(2 + TOKEN_LEN), ip, port, now)) {
+      this.c.cookies++;
+      if (!this.addrBucket(addr, now).err.take(1, now)) {
+        this.c.errSuppressed++;
+        return;
+      }
+      const b = new Uint8Array(2 + COOKIE_LEN);
+      b[0] = MAGIC;
+      b[1] = 0x63; // c
+      b.set(this.cookie(ip, port, Math.floor(now / COOKIE_EPOCH_MS)), 2);
+      this.send(out, b, addr, port);
       return;
     }
     if (!this.addrBucket(addr, now).open.take(1, now) || !this.openGlobal.take(1, now)) {
       this.refuse(out, addr, port, ERR.rate, now);
       return;
     }
-    const t = await verifyToken(this.verifier, buf.subarray(2), now);
+    const t = await this.verify(buf.subarray(2, 2 + TOKEN_LEN), now);
     if (t.error) {
       this.refuse(out, addr, port, ERR[t.error], now);
       return;
@@ -199,7 +248,7 @@ export class Relay {
       s = {
         addr, port, src, party, role: t.role, peer: 0, last: now,
         frames: new Bucket(this.L.frameRate, now), bytes: new Bucket(this.L.byteRate, now),
-        ip: ipBytes(addr), up: 0, down: 0,
+        ip, up: 0, down: 0,
       };
       if (t.role === ROLE_HOST) {
         // Only the party's mailbox owner gets a host token (the Worker checks it): a new host session is the host
@@ -239,16 +288,29 @@ export class Relay {
       this.refuse(out, addr, port, ERR.no_session, now);
       return;
     }
+    // The peer field first, before the session's rate budget: a guest's own id (only it and its host know it), the
+    // host's a guest of its party. A datagram with a forged source address cannot use up a session's budget.
+    const peer = new DataView(buf.buffer, buf.byteOffset, buf.length).getUint32(2);
+    const p = this.parties.get(s.party);
+    const g = s.role === ROLE_HOST ? p && p.guests.get(peer) : null;
+    if (s.role === ROLE_GUEST && peer !== s.peer) {
+      this.c.junk++;
+      return;
+    }
     s.last = now;
+    if (s.role === ROLE_HOST && !g) {
+      this.c.unknownPeer++;
+      this.refuse(out, addr, port, ERR.unknown_peer, now, peer);
+      return;
+    }
     if (!s.frames.take(1, now) || !s.bytes.take(buf.length, now)) {
       this.c.rateDropped++;
       return;
     }
-    const p = this.parties.get(s.party);
     const payload = buf.subarray(6);
     if (s.role === ROLE_GUEST) {
       const h = p && p.host;
-      if (!h || !s.ip) {
+      if (!h) {
         this.c.noHost++;
         this.refuse(out, addr, port, ERR.no_host, now);
         return;
@@ -263,13 +325,6 @@ export class Relay {
       f.set(payload, 12);
       s.up++;
       this.send(out, f, h.addr, h.port);
-      return;
-    }
-    const peer = new DataView(buf.buffer, buf.byteOffset, buf.length).getUint32(2);
-    const g = p && p.guests.get(peer);
-    if (!g) {
-      this.c.unknownPeer++;
-      this.refuse(out, addr, port, ERR.unknown_peer, now, peer);
       return;
     }
     const f = new Uint8Array(6 + payload.length);

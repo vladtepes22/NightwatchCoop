@@ -21,8 +21,17 @@ It prints two lines:
   (paste it at the prompt; keep no copy anywhere else).
 - `NW_RELAY_PUBKEY` (public): goes onto the VPS (step 3).
 
-A new pair later (a leak): run it again, put both, restart the relay. Tokens of the old key stop working within 20
-minutes; launchers fetch new ones by themselves.
+A new pair later: run it again, then
+
+1. on the VPS put both public keys on the line, old and new, with a comma between them
+   (`NW_RELAY_PUBKEY=<old>,<new>`), and restart the relay (sessions open again by themselves, step 9);
+2. put the new `RELAY_KEY` into the Worker (`wrangler secret put RELAY_KEY`; a secret takes effect at once);
+3. half an hour later (every token of the old key has expired after 20 minutes) take the old key off the line and
+   restart the relay.
+
+After a leak of the private key skip the waiting: put only the new public key on the VPS and restart, then put the new
+secret. Players on the relay lose it until their launcher's next token (at most 8 minutes); direct connections are
+not touched.
 
 ## 2. Packages and files on the VPS (Debian / Ubuntu)
 
@@ -48,7 +57,13 @@ NW_RELAY_PUBKEY=<the public line of step 1>
 NW_RELAY_PORT=9410
 ```
 
-Optional: `NW_RELAY_BIND` (default `0.0.0.0`), `NW_RELAY_STATS_S` (seconds between stats lines, default 60).
+Optional: `NW_RELAY_BIND` (default `0.0.0.0`), `NW_RELAY_STATS_S` (seconds between stats lines, default 60),
+`NW_RELAY_LIMITS` (other limits than the defaults at the end of this file, as JSON with `relay.js` `DEFAULTS`' names,
+e.g. `NW_RELAY_LIMITS={"byteRate":65536,"maxPerAddr":4}`; a wrong name or value stops the start with a message).
+
+The VPS's clock must be right (tokens carry an expiry time): `timedatectl` should say `System clock synchronized: yes`
+(Debian and Ubuntu do this by default with `systemd-timesyncd`). A clock more than a few minutes off refuses good
+tokens as expired (refused by code 2) or as forged (1).
 
 ## 4. Firewall and DNS
 
@@ -96,8 +111,18 @@ sudo systemctl reload nightwatch-relay      # SIGUSR1: one stats line now
 `sessions` (hosts / guests / parties) are live now; the rest are the last minute: datagrams and bytes in and out,
 sessions opened / refreshed / expired, refusals (`no session`: a client after a relay restart, it opens again by
 itself; `no host`: a guest whose host is not on the relay; `rate dropped`: a session over its 500 datagrams or 256 KB
-a second), junk (datagrams that are not ours). `refused by code` totals: 1 bad token, 2 expired, 3 no session, 4 no
-host, 5 full, 6 rate, 7 unknown peer.
+a second), junk (datagrams that are not ours), `address checks` (opens that got the cookie instead of a session: one
+per real opening; many more than `opened` + `refreshed` means someone sends opens with forged source addresses, which
+get nothing else), `send errors` (the system refused to send: a firewall rule for outgoing UDP, no route). `refused
+by code` totals: 1 bad token, 2 expired, 3 no session, 4 no host, 5 full, 6 rate, 7 unknown peer.
+
+What it should look like: about 3 KB a second each way per relayed guest, so `tx` is around 360 KB a minute per
+guest. Tokens are free
+for anyone who runs the launcher, so the relay can be used to carry other traffic between two PCs, up to the
+per-session limits below. If `tx` is far above what the players explain: lower `byteRate` (`NW_RELAY_LIMITS`, 32768
+is still ten times a player's need) and `maxPerAddr`, or turn the relay off for everyone (step 6: empty
+`RELAY_ADDRS`). The relay logs no addresses by design; to see who sends, look on the VPS itself
+(`sudo tcpdump -ni any udp port 9410 -c 200`) and block with the firewall.
 
 ## 9. Update
 
@@ -112,5 +137,10 @@ token and carry on. Players see at most a few seconds' stall.
 ## Limits (relay.js DEFAULTS)
 
 4096 sessions in all, 8 per IPv4 address, 8 guests per party; 500 datagrams and 256 KB per second per session; idle
-expiry 60 s; 4 token checks per address per second (1000 in all); refusals 2 per address per second (500 in all);
-no answer is ever larger than the datagram it answers, and a source without a valid token gets only 3-byte refusals.
+expiry 60 s; 4 token checks per address per second (1000 in all); refusals and cookies 2 per address per second
+(refusals 500 in all); no answer is ever larger than the datagram it answers.
+
+Forged source addresses: an open is answered with a 10-byte cookie and must come again with it, so a session exists
+only for an address that really receives there. The relay therefore never forwards to a third party, a stranger
+cannot replace or use up another player's sessions, and no token is checked for a forged source. A source without a
+session gets only that cookie or a 3-byte refusal.

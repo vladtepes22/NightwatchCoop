@@ -14,8 +14,10 @@ ExecStart=/usr/bin/node /opt/nightwatch-relay/server.js
 ExecReload=/bin/kill -USR1 $MAINPID
 Restart=always
 RestartSec=2
-# Hardening: the relay needs one UDP socket and nothing else.
+# Hardening: the relay needs one UDP socket and nothing else (port 9410 needs no capability).
 NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -23,6 +25,13 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+UMask=0077
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 LockPersonality=yes
