@@ -25,9 +25,9 @@ public sealed record Broadcast(byte[] Id, string Text, long IssuedMs, long Expir
 public static class Broadcasts
 {
     /// <summary>The owner's broadcast public key: b64u of the 32-byte Ed25519 key `npm run broadcast-keygen` prints
-    /// (tools/online-worker). PLACEHOLDER until the owner replaces it: while it does not decode to 32 bytes no broadcast is
-    /// ever shown. The Worker pins the same key (tools/online-worker/src/broadcast.js, BROADCAST_PUB).</summary>
-    public const string PinnedPublicKey = "PLACEHOLDER: paste the key printed by npm run broadcast-keygen";
+    /// (tools/online-worker; the private key: the owner's ~/.nightwatch-broadcast-key). A key that does not decode to 32 bytes:
+    /// no broadcast is ever shown. The Worker pins the same key (tools/online-worker/src/broadcast.js, BROADCAST_PUB).</summary>
+    public const string PinnedPublicKey = "CVfICEHGbEvRwI2SOk4EJYTnKLV9hrj2xkoBe9MmM-8";
 
     public const int MaxChars = 280, MaxLines = 3, IdLength = 16, SignatureLength = 64, PublicKeyLength = 32;
     public const long MaxLifeMs = 14L * 86_400_000;

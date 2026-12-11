@@ -7,10 +7,10 @@
 import { b64uEncode, b64uExact, concat, u16be, u64be, utf8 } from "./bytes.js";
 import { T, Invalid, checkObject, depthOk } from "./validate.js";
 
-// The owner's broadcast public key: b64u of the 32-byte Ed25519 key that `npm run broadcast-keygen` prints. PLACEHOLDER
-// until the owner replaces it: while it does not decode to 32 bytes the admin route answers 404 and nothing is ever sent.
+// The owner's broadcast public key: b64u of the 32-byte Ed25519 key that `npm run broadcast-keygen` prints (the private
+// key: the owner's ~/.nightwatch-broadcast-key). A key that does not decode to 32 bytes turns the admin route off (404).
 // The launcher pins the same key (launcher Core/Online/Broadcasts.cs, PinnedPublicKey).
-export const BROADCAST_PUB = "PLACEHOLDER: paste the key printed by npm run broadcast-keygen";
+export const BROADCAST_PUB = "CVfICEHGbEvRwI2SOk4EJYTnKLV9hrj2xkoBe9MmM-8";
 
 export const MAX_CHARS = 280; // Unicode code points
 export const MAX_LINES = 3;

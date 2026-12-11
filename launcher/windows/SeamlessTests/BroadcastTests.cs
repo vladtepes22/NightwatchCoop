@@ -54,7 +54,7 @@ internal static class BroadcastTests
     internal static void Run()
     {
         var pub = PublicOf(Seed);
-        Check(Broadcasts.PinnedKey == null || Broadcasts.PinnedKey.Length == 32, "the pinned key is the placeholder or 32 bytes");
+        Check(Broadcasts.PinnedKey == null || Broadcasts.PinnedKey.Length == 32, "the pinned key is 32 bytes or none");
         Rules(pub);
         Transport(pub);
         Board();
@@ -124,7 +124,7 @@ internal static class BroadcastTests
         try
         {
             link.Push(Frame(Msg("signed by the owner", now, now + 60_000)));
-            Check(got.Count == 0, "with the pinned placeholder nothing is raised");
+            Check(got.Count == 0, "under the pinned key a message signed by another key is not raised");
             Broadcasts.KeyOverride = pub;
             link.Push(Frame(Msg("signed by the owner", now, now + 60_000)));
             Check(got.Count == 1 && got[0]?.Text == "signed by the owner", "a verified broadcast is raised");
