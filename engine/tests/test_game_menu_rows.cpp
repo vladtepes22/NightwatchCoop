@@ -29,6 +29,10 @@ namespace coop::invade {
 std::string InvaderName() { return {}; }
 void RequestBlock() {}
 }  // namespace coop::invade
+// The Party network row asks the relay of last resort for the host's relayed guests (party/online_relay.h): none here.
+namespace party::online::relay {
+int HostGuests() { return 0; }
+}  // namespace party::online::relay
 
 namespace P = BbGameMenu::Pages;
 namespace ps = party::status;

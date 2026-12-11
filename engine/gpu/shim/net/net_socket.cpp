@@ -23,6 +23,7 @@
 #include "nr_rxgap.h"
 #include "party_nw_direct_rules.h"
 #include "party_route.h"
+#include "party_srelay.h"  // Nightwatch: the relay of last resort
 #include "party_udp.h"
 #include "party_game_admit.h"
 #include "party_ipv6_pick.h"
@@ -765,6 +766,12 @@ ssize_type wire_send(P2pPort& port, const udp::Wire& w) {
 // cannot carry yet (a relay handshake, an IPv6 key without IPv6) counts as sent and lost.
 ssize_type port_send(P2pPort& port, const void* buf, std::size_t len, const sockaddr_in* sa) {
     std::vector<udp::Wire> out;
+    // Nightwatch: the relay of last resort (party_srelay.h) takes the datagrams it carries before the route table.
+    if (udp::server_relay().outgoing(sa->sin_addr.s_addr, sa->sin_port, static_cast<const std::uint8_t*>(buf), len,
+                                     Clock::now(), &out)) {
+        for (const udp::Wire& w : out) wire_send(port, w);
+        return static_cast<ssize_type>(len);
+    }
     router().outgoing(sa->sin_addr.s_addr, sa->sin_port, static_cast<const std::uint8_t*>(buf), len, Clock::now(),
                       &out);
     ssize_type r = static_cast<ssize_type>(len);
@@ -995,7 +1002,9 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
             // The route table: relay handshakes, keepalives, expiry (party_route.h).
             rout.clear();
             router().poll(last_tick, &rout);
+            udp::server_relay().poll(last_tick, &rout);  // Nightwatch: the relay of last resort
             for (const udp::Wire& w : rout) wire_send(*port, w);
+            for (const std::string& line : udp::server_relay().take_notes()) log("%s", line.c_str());
             if (!settings().host) {
                 // Probe every other guest directly (relayed or not), over IPv6 too where it has an
                 // IPv6 endpoint, and switch paths on the answers.
@@ -1079,6 +1088,26 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
             udp::is_probe(buf, static_cast<std::size_t>(n)) &&
             udp::is_own_endpoint(from.addr, from.port, bswap16(port->port), own_ifaces()))
             continue;
+        // Nightwatch: the relay of last resort (party_srelay.h): its frames are answered or unwrapped here; a relayed
+        // datagram goes on as if it had come from its sender's key.
+        bool srelayed = false;
+        if (!from.v6 && udp::is_srelay_frame(buf, static_cast<std::size_t>(n))) {
+            rout.clear();
+            std::uint32_t ra = 0;
+            std::uint16_t rp = 0;
+            const auto got = udp::server_relay().incoming(from.addr, from.port, buf, static_cast<std::size_t>(n),
+                                                          Clock::now(), &inner, &ra, &rp, &rout);
+            for (const udp::Wire& w : rout) wire_send(*port, w);
+            if (got == udp::ServerRelay::In::Consumed) continue;
+            if (got == udp::ServerRelay::In::Deliver) {
+                if (inner.size() > sizeof(buf)) continue;
+                std::memcpy(buf, inner.data(), inner.size());
+                n = static_cast<ssize_type>(inner.size());
+                from.addr = ra;
+                from.port = rp;
+                srelayed = true;
+            }
+        }
         // The route table (party_route.h): an IPv6 source becomes its IPv4 key, member relay frames
         // are answered, forwarded or unwrapped; what is left reaches the layers below as before.
         from.data.assign(buf, buf + n);
@@ -1087,6 +1116,7 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
         std::uint32_t ka = 0;
         std::uint16_t kp = 0;
         const bool deliver = router().incoming(from, Clock::now(), &inner, &ka, &kp, &rout, &via6, &via_relay);
+        if (srelayed) via_relay = true;  // Nightwatch: answers (probe acks) go back the way it came
         for (const udp::Wire& w : rout) wire_send(*port, w);
         if (!deliver || inner.size() > sizeof(buf)) continue;
         std::memcpy(buf, inner.data(), inner.size());

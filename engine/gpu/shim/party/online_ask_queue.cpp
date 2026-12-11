@@ -11,7 +11,6 @@ namespace {
 std::mutex g_mu;
 AskQueue g_queue;     // under g_mu
 std::string g_cancelled;  // under g_mu: the launcher withdrew the question that is already out of the queue
-std::atomic<int> g_host_word{0};  // HostWord
 Requests g_requests;  // under g_mu
 std::atomic<int> g_ng{-1};
 }  // namespace
@@ -35,17 +34,6 @@ bool TakeCancelled(const std::string& id) {
     g_cancelled.clear();
     return true;
 }
-
-void SetHostWord(const std::string& id, bool live) {
-    static const std::string join_id = [] {
-        const char* v = std::getenv("BB_ONLINE_JOIN_ID");
-        return v ? std::string(v) : std::string();
-    }();
-    if (!ValidId(id) || id != join_id) return;
-    g_host_word.store(static_cast<int>(live ? HostWord::Live : HostWord::Gone), std::memory_order_relaxed);
-}
-
-HostWord GetHostWord() { return static_cast<HostWord>(g_host_word.load(std::memory_order_relaxed)); }
 
 bool PopAsk(Ask* out) {
     std::lock_guard<std::mutex> lk(g_mu);

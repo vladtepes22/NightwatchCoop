@@ -679,17 +679,19 @@ add_executable(party-online-ask-test EXCLUDE_FROM_ALL ../tests/test_online_ask.c
 target_include_directories(party-online-ask-test PRIVATE shim)
 target_compile_options(party-online-ask-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-ask-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
-# Online features: the connection signals of F2 rows 9 / 10 / 11 (shim/party/online_signals_rules.h).
-add_executable(party-online-signals-test EXCLUDE_FROM_ALL ../tests/test_online_signals.cpp shim/party/online_signals_rules.cpp)
-target_include_directories(party-online-signals-test PRIVATE shim)
-target_compile_options(party-online-signals-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
-set_target_properties(party-online-signals-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 # The launcher -> game command file: numbered, claimed, acknowledged (shim/party/online_commands_rules.h, review T2).
 add_executable(party-online-commands-test EXCLUDE_FROM_ALL ../tests/test_online_commands.cpp shim/party/online_commands_rules.cpp
     shim/net/json.cpp)
 target_include_directories(party-online-commands-test PRIVATE shim)
 target_compile_options(party-online-commands-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-online-commands-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# Nightwatch: the relay of last resort, the game's side (shim/net/party_srelay.h over a fake relay with the party's own
+# crypto; shim/party/online_relay_rules.h).
+add_executable(party-srelay-test EXCLUDE_FROM_ALL ../tests/test_server_relay.cpp shim/net/party_srelay.cpp
+    shim/net/party_route.cpp shim/party/online_relay_rules.cpp shim/party/party_crypto.cpp third_party/monocypher/monocypher.c)
+target_include_directories(party-srelay-test PRIVATE shim)
+target_compile_options(party-srelay-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-srelay-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 # The verdict of a failed direct join (shim/party/online_verdict_rules.h, header only) and the in-game question gate.
 add_executable(party-online-verdict-test EXCLUDE_FROM_ALL ../tests/test_online_verdict.cpp)
 target_include_directories(party-online-verdict-test PRIVATE shim)

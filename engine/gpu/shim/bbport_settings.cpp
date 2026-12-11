@@ -291,6 +291,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.party_rendezvous = party::traversal::rendezvous_switch(value.c_str(), false);
     } else if (key == "party_member_relay") {
         v.party_member_relay = party::traversal::rendezvous_switch(value.c_str(), true);
+    } else if (key == "party_server_relay") {  // Nightwatch: the relay of last resort (party/online_relay.h)
+        v.party_server_relay = party::traversal::rendezvous_switch(value.c_str(), true);
     } else if (key == "party_ipv6") {
         v.party_ipv6 = party::traversal::rendezvous_switch(value.c_str(), false);
     } else if (key == "party_vpn") {
@@ -1193,6 +1195,7 @@ void Save() {
     put("party_guests_bring_lamps", flag(v.party_guests_bring_lamps));
     put("party_rendezvous", flag(v.party_rendezvous));
     put("party_member_relay", flag(v.party_member_relay));
+    put("party_server_relay", flag(v.party_server_relay));
     put("party_ipv6", flag(v.party_ipv6));
     {
         std::lock_guard<std::mutex> lk(g_vpn_mu);

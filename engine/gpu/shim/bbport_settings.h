@@ -289,6 +289,10 @@ struct Values {
     /// (and use such a member when we cannot): party members only, capped. On by default. ini
     /// party_member_relay; env BB_PARTY_MEMBER_RELAY overrides at start. Serving follows it live.
     std::atomic<bool> party_member_relay{true};
+    /// Nightwatch: the relay of last resort (party/online_relay.h): with a token from the launcher, a guest that reaches
+    /// its host no other way joins through it, and a host registers with it. On by default. ini party_server_relay;
+    /// env BB_PARTY_SERVER_RELAY (the launcher's "party_relay" option) wins. Read when the party starts.
+    std::atomic<bool> party_server_relay{true};
     /// F2 (0.7.1): IPv6 for the party link and the game's UDP when both PCs have a global IPv6
     /// address (tried before any relay). OFF by default (user decision 0.7.1: the party code would
     /// carry the PC's IPv6 address). ini party_ipv6; env BB_PARTY_IPV6 overrides at start. Read when

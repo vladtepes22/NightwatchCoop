@@ -1,6 +1,6 @@
 // Nightwatch online features, game side: what this game measured about the network, for the verdict of a failed direct
 // join (online_verdict_rules.h). party_runtime.cpp sets it when the guest's / host's NAT check is done; online_ask.cpp
-// (the guest's title), online_signals.cpp (F2 row 9) and party_runtime.cpp (the host's punch) read it. Any thread.
+// (the guest's title) and party_runtime.cpp (the host's punch) read it. Any thread.
 #pragma once
 
 #include "online_verdict_rules.h"

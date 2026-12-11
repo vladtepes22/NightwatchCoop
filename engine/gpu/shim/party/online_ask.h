@@ -10,12 +10,8 @@
 namespace party::online {
 
 /// Any thread (the launcher command file): queue a question. False when refused (bad id / kind, full, repeated). Every
-/// kind, the host's MoveHost too, opens in game as soon as the player is out of danger (online_ask_rules.h NotNowReason).
+/// kind opens in game as soon as the player is out of danger (online_ask_rules.h NotNowReason).
 bool Enqueue(const Ask& a);
-/// Any thread (party_command.json "online_host"): what the launcher says about the host of this join (`id` must be
-/// BB_ONLINE_JOIN_ID); the title asks about the VPN only while it says live.
-void SetHostWord(const std::string& id, bool live);
-HostWord GetHostWord();
 /// Any thread: the next waiting question (false: none). Used by Tick.
 bool PopAsk(Ask* out);
 /// Any thread: the launcher withdrew a question that has not opened yet (an expired invite, a host's move question

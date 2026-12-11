@@ -53,7 +53,8 @@ static void Every() {
                     for (bool g6 : {false, true})
                         for (bool h6 : {false, true})
                             for (Tri live : tris)
-                                for (bool vpn : {false, true}) {
+                                for (Relay rl : {Relay::Unknown, Relay::Off, Relay::NotAvailable, Relay::Trying,
+                                                 Relay::Worked, Relay::Failed}) {
                                     Facts f;
                                     f.host_side = host_side;
                                     f.guest_nat = g;
@@ -62,7 +63,8 @@ static void Every() {
                                     f.guest_ipv6 = g6;
                                     f.host_ipv6 = h6;
                                     f.host_live = live;
-                                    f.fallback_offer = vpn;
+                                    f.relay = rl;
+                                    f.relay_why = rl == Relay::Failed ? "the host is not on the relay server" : "";
                                     const Verdict v = Judge(f);
                                     ++combos;
                                     const bool host_open = open == Tri::Yes || h == Nat::Open;
@@ -88,30 +90,37 @@ static void Every() {
                                     CHECK(line.rfind(std::string("join failed (") + CauseName(v.cause) + "): ", 0) == 0);
                                     CHECK(line.find('\n') == std::string::npos);
                                     if (v.cause == Cause::NotHosting) continue;
-                                    // what works first, the VPN always named, the router tip last
+                                    // the relay's sentence, what works, the router tip last; never a VPN
+                                    CHECK(!Has(line, "VPN"));
+                                    const std::size_t relay_at = line.find("relay of last resort");
+                                    CHECK((relay_at != std::string::npos) == (rl != Relay::Unknown));
+                                    CHECK(Has(line, "did not get through: the host is not on the relay server.") ==
+                                          (rl == Relay::Failed && !host_side));
                                     const std::size_t works = line.find("What works without a router change: ");
-                                    const std::size_t vpn_at = line.find("Nightwatch VPN", works);
-                                    CHECK(works != std::string::npos && vpn_at != std::string::npos);
+                                    CHECK((works != std::string::npos) == (v.swap != Swap::No));
                                     const std::size_t tip = line.find("Optional: UPnP or a port forward");
                                     CHECK((tip != std::string::npos) == v.router_tip);
                                     if (tip != std::string::npos) {
-                                        CHECK(tip > vpn_at && Has(line, "Check my connection"));
+                                        CHECK((works == std::string::npos || tip > works) && Has(line, "Check my connection"));
                                         CHECK(Has(line, host_side ? "on your router" : "on the host's router"));
                                     }
                                     CHECK(Has(line, "hosts and you join it") == (host_side && v.swap != Swap::No));
                                     CHECK(Has(line, "you host and") == (!host_side && v.swap != Swap::No));
                                     CHECK(Has(line, "IPv6 was tried too") == v.ipv6_tried);
-                                    CHECK(Has(line, "you are asked in game") == (host_side && vpn));
                                     if (!host_side) {
-                                        const std::string en = TitleEnglish(f, "Hunter", false);
-                                        CHECK(Lines(en) == 5 && Has(en, "Hunter") && Has(en, "OK: yes, ask.") &&
-                                              Has(en, "What works:"));
+                                        // cause (2 lines), the relay (1, when known), what works (1, when a swap helps), the buttons
+                                        const std::size_t want = 3u + (rl != Relay::Unknown ? 1u : 0u) + (v.swap != Swap::No ? 1u : 0u);
+                                        const std::string en = TitleEnglish(f, "Hunter");
+                                        CHECK(Lines(en) == want && Has(en, "Hunter") && Has(en, "OK: try again.  CANCEL: play offline.") &&
+                                              !Has(en, "VPN"));
                                         CHECK(Has(en, "you host instead") == (v.swap != Swap::No));
-                                        const std::string ru = TitleRussian(f, "Hunter", true);
-                                        CHECK(Lines(ru) == 5 && Has(ru, "Hunter") && Has(ru, "сначала установка"));
+                                        CHECK(Has(en, "relay") == (rl != Relay::Unknown));
+                                        const std::string ru = TitleRussian(f, "Hunter");
+                                        CHECK(Lines(ru) == want && Has(ru, "Hunter") && !Has(ru, "VPN"));
+                                        CHECK(en.size() < 255 && ru.size() < 2 * 255);
                                     }
                                 }
-    CHECK(combos == 2 * 5 * 5 * 3 * 2 * 2 * 3 * 2);
+    CHECK(combos == 2 * 5 * 5 * 3 * 2 * 2 * 3 * 6);
 }
 
 static void Lines() {
@@ -122,23 +131,32 @@ static void Lines() {
     f.host_nat = Nat::Cone;
     f.host_port_open = Tri::No;
     f.upnp = Upnp::Off;
-    f.fallback_offer = true;
+    f.relay = Relay::Worked;  // the host's side: the party is on the relay of last resort
     std::string line = LogLine(f, "the guest at 203.0.113.7");
     CHECK(line ==
           "join failed (guest_strict): the guest at 203.0.113.7 could not reach this party directly: the guest's router gives every "
-          "connection another port (strict NAT) and your party port 9307 is not open, so hole punching cannot meet. What works "
-          "without a router change: the guest hosts and you join it (works if its router opens ports on its own); the Nightwatch "
-          "VPN (you are asked in game when the guest asks for it). Optional: UPnP or a port forward of UDP+TCP 9307 on your router "
-          "makes direct joins work (UPnP is off for this game); the launcher's \"Check my connection\" has the router steps.");
+          "connection another port (strict NAT) and your party port 9307 is not open, so hole punching cannot meet. This party is "
+          "on the relay of last resort: a guest whose launcher has one gets in through it. What works without a router change: "
+          "the guest hosts and you join it (works if its router opens ports on its own). Optional: UPnP or a port forward of "
+          "UDP+TCP 9307 on your router makes direct joins work (UPnP is off for this game); the launcher's \"Check my connection\" "
+          "has the router steps.");
     // The same from the guest's title.
     f.host_side = false;
     f.host_live = Tri::Yes;
+    f.relay = Relay::Failed;
+    f.relay_why = "the host is not on the relay server";
     line = LogLine(f, "Hunter");
     CHECK(Has(line, "can't reach Hunter directly: your router gives every connection another port (strict NAT) and the host's party port"));
-    CHECK(Has(line, "you host and Hunter joins you") && Has(line, "the question on screen asks Hunter to switch"));
-    CHECK(TitleEnglish(f, "Hunter", true) ==
-          "Can't reach Hunter: your router has a strict NAT\nand their port is not open.\nWhat works: you host instead, or the "
-          "Nightwatch VPN.\nUse the Nightwatch VPN (installed first) and ask Hunter to switch?\nOK: yes, ask.  CANCEL: play offline.");
+    CHECK(Has(line, "The relay of last resort was tried too and did not get through: the host is not on the relay server."));
+    CHECK(Has(line, "you host and Hunter joins you"));
+    CHECK(TitleEnglish(f, "Hunter") ==
+          "Can't reach Hunter: your router has a strict NAT\nand their port is not open.\nThe relay server did not get through either."
+          "\nWhat works: you host instead.\nOK: try again.  CANCEL: play offline.");
+    f.relay = Relay::NotAvailable;
+    CHECK(Has(TitleEnglish(f, "Hunter"), "\nNo relay server was available.\n"));
+    CHECK(Has(LogLine(f, "Hunter"), "No relay of last resort was available"));
+    f.relay = Relay::Off;
+    CHECK(Has(LogLine(f, "Hunter"), "Relay to Frankfurt server as a last measure"));
     // Not hosting: no NAT talk.
     f.host_live = Tri::No;
     line = LogLine(f, "Hunter");
@@ -147,10 +165,9 @@ static void Lines() {
     Facts d;
     d.stage = Stage::NoGameData;
     d.guest_nat = Nat::Cone;
-    d.fallback_offer = true;
     line = LogLine(d, "Hunter");
-    CHECK(Has(line, "join failed (no_game_data)") && !Has(line, "you host") && !Has(line, "Optional") && Has(line, "Nightwatch VPN"));
-    CHECK(Has(TitleEnglish(d, "Hunter", false), "Connected to Hunter"));
+    CHECK(Has(line, "join failed (no_game_data)") && !Has(line, "you host") && !Has(line, "Optional") && !Has(line, "VPN"));
+    CHECK(Has(TitleEnglish(d, "Hunter"), "Connected to Hunter"));
     // The upnp words
     Facts u;
     u.host_side = true;

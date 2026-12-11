@@ -3,6 +3,7 @@
 #include "party/party_status.h"
 #include "party/online_ask.h"
 #include "party/online_commands_rules.h"
+#include "party/online_relay.h"
 #include "net/json.h"
 #include <chrono>
 #include <cstdlib>
@@ -28,14 +29,15 @@ static void Apply(const json::Value& value) {
         else if (action->string == "kick" && name && name->type == json::Value::Type::String)
             KickMember(name->string);
         else if (action->string == "new_code") RequestNewCode();
-        else if (action->string == "online_host") {
-            // Online features (friends-review T1): the launcher sees this join's host live (it can move the party) or
-            // not; the title's login dialog asks about the VPN only while it does.
-            const auto* id = value.find("id");
-            const auto* live = value.find("live");
-            if (id && id->type == json::Value::Type::String && live && live->type == json::Value::Type::Bool)
-                party::online::SetHostWord(id->string, live->boolean);
-        } else if (action->string == "ask" || action->string == "cancel_ask") {
+        else if (action->string == "relay_token") {
+            // Nightwatch: the relay of last resort (party/online_relay.h): a token from the Worker and the relay's
+            // resolved address, at the start of a host's or a guest's run and every few minutes after.
+            const auto* token = value.find("token");
+            const auto* addr = value.find("addr");
+            if (token && token->type == json::Value::Type::String && addr && addr->type == json::Value::Type::String)
+                party::online::relay::SetToken(token->string, addr->string, "the launcher");
+        }
+        else if (action->string == "ask" || action->string == "cancel_ask") {
             // Online features (party/online_ask.h): a YES / NO question in game; answered in party_requests.json.
             auto text = [&](const char* key) {
                 const auto* v = value.find(key);
@@ -53,9 +55,7 @@ static void Apply(const json::Value& value) {
                 const auto* n = value.find("count");
                 if (n && n->type == json::Value::Type::Number && n->number >= 0 && n->number <= 8)
                     a.count = static_cast<int>(n->number);
-                const auto* inst = value.find("install");
-                a.install = inst && inst->type == json::Value::Type::Bool && inst->boolean;
-                party::online::Enqueue(a);  // "moved" is a question too; a move_host one parks (banner)
+                party::online::Enqueue(a);
             }
         }
     }
@@ -110,6 +110,12 @@ void Poll() {
     value.set("guest_code", board.guest_code);
     value.set("reach", board.reach);
     value.set("ng", party::online::NgCycle());  // 0 = NG, 1..7 = NG+n, -1 unknown (online features)
+    // Nightwatch: the relay of last resort (party/online_relay.h). "path": "relay" while it carries a guest's link;
+    // "relay": a guest's outcome ("", off, unavailable, trying, worked, failed) or a host's state ("", off, unavailable,
+    // registering, registered, failed); "relay_guests": the host's relayed guests now.
+    value.set("path", party::online::relay::StatusPath());
+    value.set("relay", party::online::relay::StatusRelay());
+    value.set("relay_guests", party::online::relay::HostGuests());
     commands::Ack(value, cursor);
     auto members = json::Value::make_array();
     for (const auto& member : board.members) {

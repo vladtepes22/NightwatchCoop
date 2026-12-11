@@ -1,8 +1,8 @@
 // Nightwatch online features, game side: the verdict of a failed direct join. One plain line for both games' logs and a
-// short text for the guest's screen: what stopped the join (as far as this side can know it) and what works, the steps
-// that need no router change first (the other player hosts, the Nightwatch VPN), a router setting last as an optional
-// tip. Pure rules for online_ask.cpp (the guest's title), party_runtime.cpp (the host's punch towards a guest) and
-// online_signals.cpp (F2 row 9), with the native test party-online-verdict-test.
+// short text for the guest's screen: what stopped the join (as far as this side can know it), what the relay of last
+// resort did (online_relay.h: carried the join, tried and failed, not available, off), what works without a router change
+// (the other player hosts), a router setting last as an optional tip. Pure rules for online_ask.cpp (the guest's title)
+// and party_runtime.cpp (the host's punch towards a guest), with the native test party-online-verdict-test.
 //
 // What each side knows: the guest its own NAT type (STUN), whether it has IPv6, whether the host's code carries IPv6,
 // that no path to the host's port answered and whether the launcher sees the host live; the host its own NAT type,
@@ -83,10 +83,9 @@ inline std::string JoinGuestTag(const std::string& code, Nat nat, bool ipv6) {
     return code + "@" + word + (ipv6 ? "+6" : "");
 }
 
-/// The fallback a failed direct join offers: today the move of the party to the Nightwatch VPN (online_ask_rules.h
-/// kVpnName, the launcher's move flow). Only the texts below name it; Judge does not depend on it.
-inline const std::string kFallback = "the Nightwatch VPN";
-inline const std::string kFallbackRu = "Nightwatch VPN";
+/// What the relay of last resort did for this join (online_relay_rules.h Outcome; on the host's side: Worked = the party
+/// is on the relay, NotAvailable = it is not). Only the texts below use it; Judge does not depend on it.
+enum class Relay : std::uint8_t { Unknown, Off, NotAvailable, Trying, Worked, Failed };
 
 /// How far the join got.
 enum class Stage : std::uint8_t {
@@ -102,7 +101,8 @@ struct Facts {
     Tri host_live = Tri::Unknown;       // guest side: the launcher sees the host's party (its hello) for this code
     bool guest_ipv6 = false, host_ipv6 = false;
     Upnp upnp = Upnp::Unknown;  // host side
-    bool fallback_offer = false;  // the launcher can carry out the fallback (kFallback): its question comes with it
+    Relay relay = Relay::Unknown;
+    std::string relay_why;  // Failed: why (party_srelay.h failure_text)
     std::uint16_t port = 9307;  // the host's party port (the optional tip)
 };
 
@@ -169,6 +169,25 @@ inline const char* CauseName(Cause c) {
     return "?";
 }
 
+/// The relay of last resort's sentence for the log line ("" when unknown).
+inline std::string RelayLine(const Facts& f) {
+    if (f.host_side) {
+        switch (f.relay) {
+        case Relay::Worked: return " This party is on the relay of last resort: a guest whose launcher has one gets in through it.";
+        case Relay::Unknown: return "";
+        default: return " This party is not on the relay of last resort (it needs the launcher's online features and the relay option).";
+        }
+    }
+    switch (f.relay) {
+    case Relay::Off: return " The relay of last resort is off (the launcher's network option \"Relay to Frankfurt server as a last measure\").";
+    case Relay::NotAvailable: return " No relay of last resort was available (it needs the launcher's online features and an Internet party code).";
+    case Relay::Trying: return " The relay of last resort is being tried.";
+    case Relay::Worked: return " The relay of last resort carries the join instead.";
+    case Relay::Failed: return " The relay of last resort was tried too and did not get through" + (f.relay_why.empty() ? std::string() : ": " + f.relay_why) + ".";
+    default: return "";
+    }
+}
+
 /// The one line for the log (after "Online: " / the party's own prefix), starting "join failed (<cause>): ". `other`:
 /// how this log names the other player (the host's name on the guest's side, "the guest at 203.0.113.7" on the host's).
 inline std::string LogLine(const Facts& f, const std::string& other) {
@@ -207,19 +226,15 @@ inline std::string LogLine(const Facts& f, const std::string& other) {
     std::string line = std::string("join failed (") + CauseName(v.cause) + "): " +
                        (f.host_side ? o + " could not reach this party directly: " : "can't reach " + o + " directly: ") + cause + ".";
     if (v.cause == Cause::NotHosting) return line + " What works: check the party with " + o + "; or you host and " + o + " joins you.";
-    std::vector<std::string> works;
+    line += RelayLine(f);
     if (v.swap == Swap::Yes)
-        works.push_back(f.host_side ? "the guest hosts and you join it (its connection is open)"
-                                    : "you host and " + o + " joins you (your connection is open)");
+        line += std::string(" What works without a router change: ") +
+                (f.host_side ? "the guest hosts and you join it (its connection is open)."
+                             : "you host and " + o + " joins you (your connection is open).");
     else if (v.swap == Swap::Maybe)
-        works.push_back(f.host_side ? "the guest hosts and you join it (works if its router opens ports on its own)"
-                                    : "you host and " + o + " joins you (works if your router opens ports on its own)");
-    works.push_back(f.fallback_offer ? (f.host_side ? kFallback + " (you are asked in game when the guest asks for it)"
-                                                    : kFallback + " (the question on screen asks " + o + " to switch)")
-                                     : kFallback);
-    line += " What works without a router change: ";
-    for (std::size_t i = 0; i < works.size(); ++i) line += (i ? "; " : "") + works[i];
-    line += ".";
+        line += std::string(" What works without a router change: ") +
+                (f.host_side ? "the guest hosts and you join it (works if its router opens ports on its own)."
+                             : "you host and " + o + " joins you (works if your router opens ports on its own).");
     if (v.router_tip) {
         const char* upnp = f.upnp == Upnp::Off      ? " (UPnP is off for this game)"
                            : f.upnp == Upnp::Failed ? " (UPnP did not open it: see the UPnP line above)"
@@ -230,9 +245,9 @@ inline std::string LogLine(const Facts& f, const std::string& other) {
     return line;
 }
 
-/// The guest's title dialog (OK / CANCEL) when the launcher can move the party, English: the cause in one or two short
-/// lines, what works, then the fallback's question. Five short lines. `host`: its cleaned name ("" unknown).
-inline std::string TitleEnglish(const Facts& f, const std::string& host, bool install) {
+/// The guest's title dialog (OK / CANCEL), English: the cause in one or two short lines, what the relay of last resort
+/// did, what works, then the buttons. Five short lines. `host`: its cleaned name ("" unknown).
+inline std::string TitleEnglish(const Facts& f, const std::string& host) {
     const Verdict v = Judge(f);
     const std::string h = host.empty() ? std::string("the host") : host;
     std::string s;
@@ -245,13 +260,20 @@ inline std::string TitleEnglish(const Facts& f, const std::string& host, bool in
     case Cause::NoGameData: s = "Connected to " + h + ", but the game's data\ndoes not get through."; break;
     default: s = "Can't reach " + h + ": their port is not open\nand hole punching did not get through."; break;
     }
-    s += v.swap == Swap::No ? "\nWhat works: " + kFallback + "." : "\nWhat works: you host instead, or " + kFallback + ".";
-    return s + "\nUse " + kFallback + (install ? " (installed first)" : "") + " and ask " + h +
-           " to switch?\nOK: yes, ask.  CANCEL: play offline.";
+    switch (f.relay) {
+    case Relay::Off: s += "\nThe relay is off (launcher network options)."; break;
+    case Relay::NotAvailable: s += "\nNo relay server was available."; break;
+    case Relay::Trying: s += "\nTrying the relay server..."; break;
+    case Relay::Worked: s += "\nThe relay server is carrying the join."; break;
+    case Relay::Failed: s += "\nThe relay server did not get through either."; break;
+    default: break;
+    }
+    if (v.swap != Swap::No) s += "\nWhat works: you host instead.";
+    return s + "\nOK: try again.  CANCEL: play offline.";
 }
 
 /// The same in Russian (the port's second language).
-inline std::string TitleRussian(const Facts& f, const std::string& host, bool install) {
+inline std::string TitleRussian(const Facts& f, const std::string& host) {
     const Verdict v = Judge(f);
     const std::string h = host.empty() ? std::string("хосту") : host;
     std::string s;
@@ -264,9 +286,16 @@ inline std::string TitleRussian(const Facts& f, const std::string& host, bool in
     case Cause::NoGameData: s = "Связь с " + h + " есть, но данные игры\nне проходят."; break;
     default: s = "Нет связи с " + h + ": порт хоста закрыт,\nа пробить соединение не удалось."; break;
     }
-    s += v.swap == Swap::No ? "\nПоможет: " + kFallbackRu + "." : "\nПоможет: создайте группу сами или " + kFallbackRu + ".";
-    return s + "\nИспользовать " + kFallbackRu + (install ? " (сначала установка)" : "") + " и попросить " + h +
-           " переключиться?\nOK: да, попросить.  ОТМЕНА: играть офлайн.";
+    switch (f.relay) {
+    case Relay::Off: s += "\nРетранслятор выключен (сетевые настройки лаунчера)."; break;
+    case Relay::NotAvailable: s += "\nСервер-ретранслятор недоступен."; break;
+    case Relay::Trying: s += "\nПробуем сервер-ретранслятор..."; break;
+    case Relay::Worked: s += "\nСвязь идёт через сервер-ретранслятор."; break;
+    case Relay::Failed: s += "\nСервер-ретранслятор тоже не помог."; break;
+    default: break;
+    }
+    if (v.swap != Swap::No) s += "\nПоможет: создайте группу сами.";
+    return s + "\nOK: ещё раз.  ОТМЕНА: играть офлайн.";
 }
 
 /// The host's punch towards a guest (60 s): an entry ends once, when it ran out without a member connected from that
@@ -278,7 +307,7 @@ public:
         std::uint16_t port = 0;  // its port (network order)
         Nat nat = Nat::Unknown;
         bool ipv6 = false;
-        bool tagged = false;  // GuestTag::tagged: the guest's launcher can ask this host to move the party
+        bool tagged = false;  // GuestTag::tagged: the code came through the launchers' online features
         bool joined = false;  // a member connected from that address while the punch ran
         double until = 0;
     };

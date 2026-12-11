@@ -26,17 +26,10 @@ static Ask MakeAsk(const char* id, AskKind k, const char* who = "Ann") {
 
 int main() {
     // kinds round-trip; unknown refused
-    for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
-                      AskKind::Unreachable, AskKind::Moved, AskKind::NoTraffic, AskKind::Drops})
-        CHECK(ParseAskKind(AskKindName(k)) == k);
-    // the moved question (a guest that asked plays alone; the host said yes): join now, YES first
-    {
-        const Ask m = MakeAsk("0123abcd", AskKind::Moved);
-        CHECK(QuestionEnglish(m).find("Ann is moving the party to the Nightwatch VPN, as you asked.\nJoin now?") == 0);
-        CHECK(QuestionEnglish(m).find("NO: keep playing alone.") != std::string::npos);
-        CHECK(!QuestionRussian(m).empty() && QuestionRussian(m).find("Ann") == 0);
-        CHECK(!NoFirst(AskKind::Moved));
-    }
+    for (AskKind k : {AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong}) CHECK(ParseAskKind(AskKindName(k)) == k);
+    // the party move's kinds are gone (11 Dec: the relay of last resort needs no question): an old launcher's are refused
+    for (const char* old : {"move_host", "move_member", "unreachable", "moved", "no_traffic", "drops"})
+        CHECK(ParseAskKind(old) == AskKind::None);
     CHECK(ParseAskKind("rm -rf") == AskKind::None);
     // ids: 8..32 lowercase hex only (they are echoed into a file)
     CHECK(ValidId("0123abcd"));
@@ -55,27 +48,10 @@ int main() {
         const std::string c = CleanName(longname);
         CHECK(c.size() <= 24 && c.size() % 2 == 0);
     }
-    // texts: every kind names the player and the shared VPN name where it is about the VPN
+    // texts: every kind names the player; none names a VPN any more
     {
-        // F2 rows 9 / 11 (asked by the game itself): the host named, the VPN offered, NO keeps the session
-        Ask sig = MakeAsk("0123abcd", AskKind::NoTraffic, "Host1");
-        CHECK(QuestionEnglish(sig).find("Connected to Host1, but the game's data does not get through.") == 0);
-        CHECK(QuestionEnglish(sig).find("ask Host1 to switch?") != std::string::npos);
-        CHECK(QuestionEnglish(sig).find("NO: keep trying.") != std::string::npos);
-        sig.kind = AskKind::Drops;
-        CHECK(QuestionEnglish(sig).find("The connection keeps dropping.\nMove to the Nightwatch VPN? Host1 is asked to switch.") == 0);
-        sig.install = true;
-        CHECK(QuestionEnglish(sig).find("This installs the Nightwatch VPN first.") != std::string::npos);
-        CHECK(!QuestionRussian(sig).empty() && QuestionRussian(sig).find("Host1") != std::string::npos);
-        CHECK(ParseAskKind("no_traffic") == AskKind::NoTraffic && ParseAskKind("drops") == AskKind::Drops);
-        Ask a = MakeAsk("0123abcd", AskKind::MoveHost);
-        CHECK(QuestionEnglish(a).find("Ann can't reach your party.") == 0);
-        CHECK(QuestionEnglish(a).find("the Nightwatch VPN") != std::string::npos);
-        CHECK(QuestionEnglish(a).find("This installs") == std::string::npos);
-        a.install = true;
-        CHECK(QuestionEnglish(a).find("This installs the Nightwatch VPN first.") != std::string::npos);
-        CHECK(!QuestionRussian(a).empty());
-        a = MakeAsk("0123abcd", AskKind::Invite);
+        Ask a = MakeAsk("0123abcd", AskKind::Invite);
+        CHECK(QuestionEnglish(a).find("Ann invites you to their party.") == 0);        a = MakeAsk("0123abcd", AskKind::Invite);
         CHECK(QuestionEnglish(a).find("Ann invites you to their party.") == 0);
         a.target = "Bob";
         CHECK(QuestionEnglish(a).find("Leave Bob's party and join Ann?") != std::string::npos);
@@ -101,12 +77,11 @@ int main() {
         a = MakeAsk("0123abcd", AskKind::ComeAlong);
         a.target = "Cid";
         CHECK(QuestionEnglish(a).find("Ann is moving to Cid's party.") == 0);
-        for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
-                          AskKind::Unreachable}) {
+        for (AskKind k : {AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong}) {
             Ask b = MakeAsk("0123abcd", k, "A_long_player_name_12345");
             b.target = "Another_long_name_123456";
-            b.install = true;
             b.count = 3;
+            CHECK(QuestionEnglish(b).find("VPN") == std::string::npos && QuestionRussian(b).find("VPN") == std::string::npos);
             CHECK(QuestionEnglish(b).size() < 255);  // the run-time text buffer (DynamicCapacity 256)
             CHECK(QuestionRussian(b).size() < 2 * 255);
             if (k == AskKind::Invite || k == AskKind::InviteHost) {
@@ -122,8 +97,8 @@ int main() {
         AskQueue q;
         CHECK(!q.Push(MakeAsk("bad", AskKind::Invite)));
         CHECK(!q.Push(MakeAsk("0123abcd", AskKind::None)));
-        CHECK(q.Push(MakeAsk("00000001", AskKind::MoveMember)));
-        CHECK(!q.Push(MakeAsk("00000001", AskKind::MoveMember)));
+        CHECK(q.Push(MakeAsk("00000001", AskKind::ComeAlong)));
+        CHECK(!q.Push(MakeAsk("00000001", AskKind::ComeAlong)));
         CHECK(q.Push(MakeAsk("00000002", AskKind::Invite, "Ann")));
         CHECK(q.Push(MakeAsk("00000003", AskKind::Invite, "Bob")));
         CHECK(q.Size() == 2 && q.Front().id == "00000001");
@@ -134,7 +109,7 @@ int main() {
         for (int i = 0; i < 12; ++i) {
             char id[16];
             std::snprintf(id, sizeof id, "%08x", 100 + i);
-            q.Push(MakeAsk(id, AskKind::MoveMember));
+            q.Push(MakeAsk(id, AskKind::ComeAlong));
         }
         CHECK(q.Size() == AskQueue::kMaxQueued);
     }
@@ -158,17 +133,9 @@ int main() {
         for (int i = 0; i < 40; ++i) r.Add(it);
         CHECK(r.Seq() == 42);
         CHECK(r.Json().find("a\\\"b") == std::string::npos);  // pushed out
-        Item sig;  // F2 row 10: a signal for the launcher, no answer field
-        sig.id = "89abcdef";
-        sig.type = "signal";
-        sig.kind = "peer_lost";
-        r.Add(sig);
-        CHECK(r.Json().find("{\"id\":\"89abcdef\",\"type\":\"signal\",\"kind\":\"peer_lost\"}") != std::string::npos);
     }
-    // NO first for every question that restarts a game or moves the party (friends-review S2 / UX 8)
-    for (AskKind k : {AskKind::MoveHost, AskKind::MoveMember, AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong,
-                      AskKind::NoTraffic, AskKind::Drops})
-        CHECK(NoFirst(k));
+    // NO first for every question (each YES restarts a game; friends-review S2 / UX 8)
+    for (AskKind k : {AskKind::Invite, AskKind::InviteHost, AskKind::ComeAlong}) CHECK(NoFirst(k));
     // the swapped dialog's result (1 = the first button shown) back to 1 YES / 2 NO
     CHECK(ResultOf(1, true) == 2 && ResultOf(2, true) == 1 && ResultOf(1, false) == 1 && ResultOf(2, false) == 2);
     CHECK(ResultOf(-1, true) == -1 && ResultOf(0, true) == 0 && ResultOf(7, true) == 7);
@@ -219,53 +186,32 @@ int main() {
         w = v;
         w.dialog = true;
         CHECK(std::string(NotNowReason(w)) == "another dialog");
-        CHECK(MaxWaitS(AskKind::MoveHost) == 300.0 && MaxWaitS(AskKind::Invite) == 120.0);
-        CHECK(WaitingNoticeEnglish(MakeAsk("00000024", AskKind::MoveHost, "Eve")) ==
-              "Eve can't reach your party: the question comes when you are out of danger");
-        // through the game's queue functions: MoveHost queues like the rest; a withdrawn one leaves the queue, or is
-        // marked for the question already taken out of it
-        CHECK(Enqueue(MakeAsk("00000021", AskKind::MoveHost, "Dee")));
+        CHECK(MaxWaitS(AskKind::Invite) == 120.0 && MaxWaitS(AskKind::ComeAlong) == 120.0);
+        // through the game's queue functions: a withdrawn question leaves the queue, or is marked for the question already
+        // taken out of it
+        CHECK(Enqueue(MakeAsk("00000021", AskKind::ComeAlong, "Dee")));
         Ask q;
-        CHECK(PopAsk(&q) && q.kind == AskKind::MoveHost && q.who == "Dee");
-        CHECK(Enqueue(MakeAsk("00000022", AskKind::MoveHost)));
+        CHECK(PopAsk(&q) && q.kind == AskKind::ComeAlong && q.who == "Dee");
+        CHECK(Enqueue(MakeAsk("00000022", AskKind::Invite)));
         Cancel("00000022");
         CHECK(!PopAsk(&q) && !TakeCancelled("00000022"));
         Cancel("00000021");
         CHECK(!TakeCancelled("00000020") && TakeCancelled("00000021") && !TakeCancelled("00000021"));
-        CHECK(Enqueue(MakeAsk("00000023", AskKind::Moved)) && PopAsk(&q) && q.kind == AskKind::Moved);
-        CHECK(!Enqueue(MakeAsk("bad", AskKind::MoveHost)));
+        CHECK(!Enqueue(MakeAsk("bad", AskKind::Invite)));
     }
-    // the title (T1): the VPN question only while the launcher says the host is live; else "isn't hosting"
+    // the title (T1): our text while the login waits for the link (armed), the game's once the link is up; CANCEL
+    // (the world comes up offline) gives the game its texts back for good. No question, nothing held (the VPN move is gone).
     {
-        CHECK(TitleNotHostingEnglish("Ann").find("Can't reach Ann.\nThey aren't hosting right now, or the party code is old") == 0);
-        CHECK(TitleNotHostingEnglish("Ann").find("VPN") == std::string::npos);
-        CHECK(TitleNotHostingEnglish("").find("Can't reach the host.") == 0 && !TitleNotHostingRussian("").empty());
         TitleQuestion t;
-        CHECK(t.Feed(false, HostWord::Unknown, 0, false).text == TitleText::Game);  // not waiting (or not long) for the link
-        TitleStep st = t.Feed(true, HostWord::Unknown, 0, false);  // armed (waiting, or waited in vain); no word from the launcher
-        CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
-        st = t.Feed(true, HostWord::Gone, 1, false);  // OK = try again: not a YES, nothing held
-        CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
-        st = t.Feed(true, HostWord::Live, 1, false);  // the hello came: the VPN question, a retry from here is YES
-        CHECK(st.text == TitleText::CantReach && st.holds && !st.answer);
-        st = t.Feed(true, HostWord::Live, 2, false);
-        CHECK(st.text == TitleText::CantReach && st.holds && st.answer && std::string(st.answer) == "yes");
-        st = t.Feed(true, HostWord::Live, 2, false);
-        CHECK(st.holds && !st.answer);                // once
-        st = t.Feed(true, HostWord::Gone, 2, false);  // the launcher can't move the party: released
-        CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
-        st = t.Feed(true, HostWord::Live, 2, false);  // live again: asked again
-        CHECK(st.text == TitleText::CantReach && !st.answer);
-        st = t.Feed(true, HostWord::Live, 3, false);
-        CHECK(st.answer && std::string(st.answer) == "yes");
-        st = t.Feed(false, HostWord::Live, 3, false);  // the link is up: the game's texts, nothing held
-        CHECK(st.text == TitleText::Game && !st.holds);
-        TitleQuestion n;  // CANCEL: offline, the world comes up: "no", then the game's own texts for good
-        CHECK(n.Feed(true, HostWord::Live, 0, false).text == TitleText::CantReach);
-        st = n.Feed(true, HostWord::Live, 0, true);
-        CHECK(st.text == TitleText::Game && !st.holds && st.answer && std::string(st.answer) == "no");
-        st = n.Feed(true, HostWord::Live, 5, false);
-        CHECK(st.text == TitleText::Game && !st.holds && !st.answer);
+        CHECK(t.Feed(false, false).text == TitleText::Game);  // not waiting (or not long) for the link
+        CHECK(t.Feed(true, false).text == TitleText::CantReach);
+        CHECK(t.Feed(true, false).text == TitleText::CantReach);  // OK = try again: still ours while it waits
+        CHECK(t.Feed(false, false).text == TitleText::Game);      // the link is up
+        CHECK(t.Feed(true, false).text == TitleText::CantReach);  // down and waiting again
+        TitleQuestion n;
+        CHECK(n.Feed(true, false).text == TitleText::CantReach);
+        CHECK(n.Feed(true, true).text == TitleText::Game);  // CANCEL: offline
+        CHECK(n.Feed(true, false).text == TitleText::Game);  // for good
     }
     // reach words for the launcher
     CHECK(std::string(ReachWord(false, true, true, false)).empty());

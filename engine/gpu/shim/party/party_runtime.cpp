@@ -2,7 +2,6 @@
 // The party runtime (party_runtime.h): wires PartyLink (A4) to the host service / transport (A3)
 // and the network library (A1/A2) inside the game process.
 #include "party_runtime.h"
-#include "online_signals.h"
 #include "party_async_io.h"
 #include "party_chalice.h"
 #include "party_gestures.h"
@@ -51,6 +50,7 @@
 #include "online_ask.h"
 #include "online_ask_rules.h"
 #include "online_verdict.h"
+#include "online_relay.h"  // Nightwatch: the relay of last resort
 #include "../net/bbnet_internal.h"
 #include "../net/np_hle.h"
 #include "../net/np_session.h"
@@ -977,6 +977,7 @@ void on_state(LinkState s, const std::string& detail) {
     }
     if (!link) return;
     if (!host) netroute::GuestLinkState(s);  // F2 (0.7.1): the next attempt's path
+    if (!host) online::relay::GuestLink(s == LinkState::Connected);  // Nightwatch: when the relay of last resort is tried
     if (!host && s == LinkState::Connected) connwarn::GuestHostConnected();
     if (!host && s == LinkState::Reconnecting) {
         std::string addr;
@@ -1114,7 +1115,6 @@ void on_state(LinkState s, const std::string& detail) {
             plog("back in the party after %.1f s%s", std::chrono::duration<double>(Clock::now() - lost_at).count(),
                  resumed ? " (session resumed)" : " (the host restarted: a new session)");
             if (!resumed) {
-                party::online::signals::NoteHostRestart();  // F2 row 11: a host restart is not a network drop
                 if (bbnet::party::RemoteGuest* rg = bbnet::party::remote_guest()) rg->reset_event_cursor();
                 // It no longer knows our NP context or relay registration either.
                 bbnet::session::host_session_reset();
@@ -2218,6 +2218,7 @@ void start_host(LinkConfig cfg) {
     write_marker();
     lan_responder_start(cfg, lb);
     netroute::HostStart(lb, cfg.password, cfg.secret);  // F2 (0.7.1): IPv6, guests relayed by a member
+    online::relay::HostStart(lb, cfg.password, cfg.secret);  // Nightwatch: the relay of last resort (with a token)
 
     bbnet::party::PartyHostService& svc = bbnet::party::PartyHostService::instance();
     // 0.7.6: a guest's room membership survives 40 s without a heartbeat (was 15 s). Its heartbeat is
@@ -2675,7 +2676,8 @@ void guest_traversal(const LinkConfig& cfg, const PartyCode& code, bool lan_code
             const bool up = l && l->state() == LinkState::Connected;
             if (up && !was) {
                 const bool udp = l->connected_over_udp();
-                const std::string path = netroute::GuestPathText(udp);  // F2: IPv6 / member relay too
+                // F2: IPv6 / member relay too; Nightwatch: the relay of last resort first when it carries the link
+                const std::string path = online::relay::Carrying() ? online::relay::GuestPathText() : netroute::GuestPathText(udp);
                 plog("network path: party link over %s", path.c_str());
                 netroute::GuestNetworkLine("Connected over " + path + ". " + adv);
                 bridge::OnNetwork("Connected over " + path + ". " + adv);
@@ -2729,7 +2731,9 @@ void punch_verdicts(PartyLink* l) {
         online::verdict::Facts f = online::HostFacts();
         f.guest_nat = e.nat;
         f.guest_ipv6 = e.ipv6;
-        f.fallback_offer = e.tagged;  // the code came through the launchers: the guest's request comes as a question
+        // The host's side: is the party on the relay of last resort (a guest that reaches it no other way gets in there)?
+        f.relay = std::string(online::relay::HostWord()) == "registered" ? online::verdict::Relay::Worked
+                                                                          : online::verdict::Relay::NotAvailable;
         const auto* ip = reinterpret_cast<const std::uint8_t*>(&e.addr);
         plog("link: punching towards a guest at %u.%u.%u.%u:%u ended without it joining (its NAT: %s): %s", ip[0], ip[1], ip[2],
              ip[3], static_cast<unsigned>(static_cast<std::uint16_t>((e.port >> 8) | (e.port << 8))),
@@ -3297,6 +3301,7 @@ void start_guest(LinkConfig cfg) {
          (code.flags & kCodeFlagLan) ? " (LAN code)" : "");
     bbnet::party::remote_guest();  // the RemoteGuest transport exists before the game asks
     netroute::GuestStart(link, cfg, code, nbo, port, loopback_mode());  // F2 (0.7.1): IPv6, member relays
+    online::relay::GuestStart(cfg.password, code.secret, code.plain, nbo, port);  // Nightwatch: the relay of last resort
     // The game's sockets take datagrams only from the host and from the peers the game registers
     // (p2p_add_peer: the other members; net/party_game_admit.h).
     if (!env_on("BB_PARTY_RELAY_OPEN"))
@@ -3422,6 +3427,14 @@ void startup_main() {
         std::lock_guard<std::mutex> lk(r.mu);
         if (r.stopping) return;
     }
+    online::relay::Configure([](const std::string& m) { plog("%s", m.c_str()); },
+                             [](const std::string& line) {
+                                 {
+                                     std::lock_guard<std::mutex> lk(R().mu);
+                                     R().st.network = line;
+                                 }
+                                 bridge::OnNetwork(line);
+                             });
     netroute::Configure({[] { return runtime_link(); }, [](const std::string& m) { plog("%s", m.c_str()); },
                          [](const std::string& line) {
                              {
@@ -3475,6 +3488,7 @@ void do_shutdown() {
     }
     traversal::stop();
     netroute::Stop();
+    online::relay::Stop();
     nwdirect::Stop();
     if (upnp) upnp->stop(2000);
 }

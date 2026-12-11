@@ -47,6 +47,33 @@ def start_worker(port, artifacts):
     raise RuntimeError('Online row: the local Worker did not start (worker.log).')
 
 
+RELAY = REPO / 'tools' / 'relay-server'
+
+
+def start_relay(port, artifacts):
+    """A row with "relay": true: a local relay of last resort (tools/relay-server, Node 24) under the test-only key of
+    its vectors, and a host and a guest token for one random party. Returns (process, address, host token, guest token)."""
+    vectors = json.loads((RELAY / 'test' / 'vectors.json').read_text(encoding='utf-8'))
+    log = (artifacts / 'relay.log').open('w', encoding='utf-8')
+    env = dict(os.environ, NW_RELAY_PUBKEY=vectors['pub'], NW_RELAY_PORT=str(port), NW_RELAY_BIND='127.0.0.1',
+               NW_RELAY_STATS_S='10')
+    relay = subprocess.Popen(['node', str(RELAY / 'server.js')], env=env, cwd=RELAY, stdout=log, stderr=log,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    party = os.urandom(16).hex()
+
+    def token(role):
+        return subprocess.run(['node', str(RELAY / 'scripts' / 'token.mjs'), vectors['seed'], role, party, '3600'],
+                              capture_output=True, text=True, check=True, cwd=RELAY).stdout.strip()
+    tokens = token('host'), token('guest')
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and relay.poll() is None:
+        if 'listening' in (artifacts / 'relay.log').read_text(encoding='utf-8', errors='replace'):
+            return relay, f'127.0.0.1:{port}', tokens[0], tokens[1]
+        time.sleep(0.3)
+    subprocess.run(['taskkill', '/PID', str(relay.pid), '/T', '/F'], capture_output=True)
+    raise RuntimeError('Relay row: the local relay server did not start (relay.log).')
+
+
 def read_status(path):
     try:
         return json.loads(path.read_text(encoding='utf-8-sig'))
@@ -243,6 +270,14 @@ def main():
     env.update(pairs(args.env))
     try:
         online = None
+        relay = None
+        relay_killed = False
+        kill_after = scenario.get('relay_kill_after_join')  # seconds of a joined session, then the relay dies
+        if scenario.get('relay'):
+            relay, relay_addr, host_token, guest_token = start_relay(args.port_base + 60, artifacts)
+            helpers.append(relay)
+            print(f'Local relay of last resort: {relay_addr}', flush=True)
+            env.update(BB_PARTY_SERVER_RELAY='1', BB_PARTY_RELAY_ADDR=relay_addr)
         if scenario.get('online'):
             worker, online = start_worker(args.port_base + 50, artifacts)
             helpers.append(worker)
@@ -288,6 +323,8 @@ def main():
             elif role != 'host' and guests.index(seed) < len(args.guest_engine):
                 command += ['--engine', str(args.guest_engine[guests.index(seed)].resolve())]
             child_env = dict(env, BB_PAD_FILE=str(artifacts / f'{seed}-pad.txt'), BB_PARTY_DIRECTOR_TEST=steps[seed])
+            if relay:
+                child_env['BB_PARTY_RELAY_TOKEN'] = host_token if role == 'host' else guest_token
             child_env.update(scenario.get(f'{seed}_env', {}))  # one game's own switches (visy's ienv)
             child_env.update(pairs(args.host_env if role == 'host' else args.guest_env))
             # "{artifacts}" in a row's value: this run's evidence folder (a file both games share, e.g. a guest code file)
@@ -355,6 +392,10 @@ def main():
                 if stable_joined_at is None:
                     stable_joined_at = time.monotonic()
                 stable_seconds = max(stable_seconds, time.monotonic() - stable_joined_at)
+                if relay and kill_after and not relay_killed and stable_seconds >= kill_after:
+                    subprocess.run(['taskkill', '/PID', str(relay.pid), '/T', '/F'], capture_output=True)
+                    relay_killed = True
+                    print(f'The relay of last resort killed after {stable_seconds:.0f} s of a joined session.', flush=True)
                 if boundary_at is not None:
                     if joined_after_boundary_at is None:
                         joined_after_boundary_at = time.monotonic()

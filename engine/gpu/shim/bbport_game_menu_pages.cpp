@@ -13,6 +13,7 @@
 #include <mutex>
 
 #include "bbport_settings.h"
+#include "party/online_relay.h"
 #include "party/party_balance_rules.h"
 #include "party/party_link.h"  // kMaxPartyPlayers
 #include "party/party_invade.h"
@@ -387,10 +388,15 @@ void RefreshParty() {
         const std::string& n = b.network;
         const bool relayed = n.find("'s relay") != std::string::npos && n.find("Connected over") != std::string::npos;
         const bool v6 = n.find("via IPv6") != std::string::npos;
+        // Nightwatch: the relay of last resort (party/online_relay.h); "Relay" in every language for now.
+        const bool server_relayed = n.find("through the relay server") != std::string::npos && n.find("Connected over") != std::string::npos;
+        const int relay_guests = host ? party::online::relay::HostGuests() : 0;
         both([&](bool r) {
             if (!on || n.empty()) return std::string("-");
+            if (host && relay_guests > 0) return std::string("Host, Relay");
             if (host) return std::string(n.find("Through a member's relay") != std::string::npos ? L(r, "Host, relayed guest", "Хост, гость через ретр.")
                                                                                           : L(r, "Host", "Хост"));
+            if (server_relayed) return std::string("Relay");
             if (relayed) return std::string(L(r, "Member relay", "Через участника"));
             if (v6) return std::string("IPv6");
             if (n.find("Connected over UDP") != std::string::npos) return std::string("UDP");
@@ -1610,9 +1616,12 @@ void DefineAll() {
 
     // 0.8.1 (CL-4a20f7): the opt-in direct path between Nightwatch VPN members (party/party_nwdirect.h); on this page
     // with the other connection-timing choices.
-    own(&Values::party_nw_direct, "Direct link (shows IP)", "Прямая связь (виден IP)",
-        "Off by default. NW VPN: a member who allows it too is linked directly when faster. They see your public IP",
-        "Выкл. по умолч. NW VPN: с участником с той же настройкой связь напрямую, если быстрее. Он видит ваш IP");
+    // Nightwatch (the relay replaced the Nightwatch VPN, 11 Dec): the row stays defined (text ids) but is never shown:
+    // without the VPN it does nothing, and its help names the VPN.
+    AddRow(Flag(&Values::party_nw_direct), AddText("Direct link (shows IP)", "Прямая связь (виден IP)"),
+           AddText("Off by default. NW VPN: a member who allows it too is linked directly when faster. They see your public IP",
+                   "Выкл. по умолч. NW VPN: с участником с той же настройкой связь напрямую, если быстрее. Он видит ваш IP"),
+           toggle, Kind::Toggle, [] { return false; });
 
     // Nightwatch: the System item that opens the party pages' list (SystemEntries). Defined last so the
     // pages' text ids stay as they were.

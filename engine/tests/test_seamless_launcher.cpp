@@ -1,6 +1,7 @@
 #include "seamless_launcher.h"
 #include "party/party_status.h"
 #include "party/online_ask.h"
+#include "party/online_relay.h"
 #include "net/json.h"
 #include <cassert>
 #include <filesystem>
@@ -10,6 +11,19 @@
 
 static int quit_requests;
 extern "C" void bbgpu_request_quit() { ++quit_requests; }
+// The relay of last resort's side of the file (party/online_relay.h), stubbed: what the launcher hands over, and the
+// status fields the game writes.
+static std::string relay_token, relay_addr;
+namespace party::online::relay {
+bool SetToken(const std::string& token, const std::string& addr, const char*) {
+    relay_token = token;
+    relay_addr = addr;
+    return true;
+}
+std::string StatusPath() { return "relay"; }
+std::string StatusRelay() { return "worked"; }
+int HostGuests() { return 0; }
+}  // namespace party::online::relay
 int main() {
     namespace fs=std::filesystem;
     using namespace party::status;
@@ -31,6 +45,7 @@ int main() {
     assert(json::parse(text,value,error));
     assert(json::str(value,"role")=="host");
     assert(json::num(value,"ng")==-1);  // online features: unknown until the world is up
+    assert(json::str(value,"path")=="relay" && json::str(value,"relay")=="worked" && json::num(value,"relay_guests")==0);
     const auto& members=json::arr(value,"members");
     assert(members.size()==2 && json::str(members[1],"name")=="Guest");
     assert(json::num(members[1],"ping_ms")==30 && !json::flag(members[1],"in_world"));
@@ -50,34 +65,21 @@ int main() {
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     SeamlessLauncher::Poll();
     assert(quit_requests==1);
-    // online features: "moved" is a question now (join now? friends-review), queued like the others; a move_host one
-    // parks (a banner, opened from the menu); online_host tells the title whether this join's host is live
-    std::ofstream(root/"party_command.json") << "{\"action\":\"ask\",\"id\":\"0123abcd0123abcd\",\"kind\":\"moved\",\"who\":\"Ann\"}";
+    // online features: a question from the launcher is queued (an invite); the party move's kinds are refused now
+    std::ofstream(root/"party_command.json") << "{\"action\":\"ask\",\"id\":\"0123abcd0123abcd\",\"kind\":\"invite\",\"who\":\"Ann\"}";
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     SeamlessLauncher::Poll();
     {
         party::online::Ask a;
-        assert(party::online::PopAsk(&a) && a.kind==party::online::AskKind::Moved && a.who=="Ann");
+        assert(party::online::PopAsk(&a) && a.kind==party::online::AskKind::Invite && a.who=="Ann");
     }
     std::ofstream(root/"party_command.json") << "{\"action\":\"ask\",\"id\":\"0123abcd0123abce\",\"kind\":\"move_host\",\"who\":\"Bob\"}";
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
     SeamlessLauncher::Poll();
     {
         party::online::Ask a;
-        assert(party::online::PopAsk(&a) && a.kind==party::online::AskKind::MoveHost && a.who=="Bob");
+        assert(!party::online::PopAsk(&a));
     }
-    assert(party::online::GetHostWord()==party::online::HostWord::Unknown);
-    _putenv("BB_ONLINE_JOIN_ID=0123456789abcdef");
-    auto host_word = [&](const char* id, const char* live) {
-        std::ofstream(root/"party_command.json") << "{\"action\":\"online_host\",\"id\":\"" << id << "\",\"live\":" << live << "}";
-        std::this_thread::sleep_for(std::chrono::milliseconds(550));
-        SeamlessLauncher::Poll();
-        return party::online::GetHostWord();
-    };
-    assert(host_word("ffffffffffffffff","true")==party::online::HostWord::Unknown);  // another join's id: ignored
-    assert(host_word("0123456789abcdef","true")==party::online::HostWord::Live);
-    assert(host_word("0123456789abcdef","false")==party::online::HostWord::Gone);
-    assert(host_word("0123456789abcdef","\"yes\"")==party::online::HostWord::Gone);  // not a bool: ignored
     status.close();  // the game's rename over party_status.json fails while a reader holds it open
     // the launcher's queue (online_commands_rules.h): claimed by a rename, the commands above the ack in seq order, acked
     auto poll=[&]{ std::this_thread::sleep_for(std::chrono::milliseconds(550)); SeamlessLauncher::Poll(); };
@@ -107,10 +109,11 @@ int main() {
     std::ofstream(root/"party_command.json") << "{\"v\":2,\"q\":\"00000000bbbbbbbb\",\"cmds\":[{\"seq\":1,\"action\":\"quit\",\"name\":\"\"}]}";
     poll();
     assert(quit_requests==2 && ack()=="00000000bbbbbbbb/1");
-    // online_host through the queue as well
-    std::ofstream(root/"party_command.json") << "{\"v\":2,\"q\":\"00000000bbbbbbbb\",\"cmds\":[{\"seq\":2,\"action\":\"online_host\",\"id\":\"0123456789abcdef\",\"live\":true}]}";
+    // the relay of last resort's token through the queue
+    std::ofstream(root/"party_command.json") << "{\"v\":2,\"q\":\"00000000bbbbbbbb\",\"cmds\":[{\"seq\":2,\"action\":\"relay_token\",\"token\":\"AQI\",\"addr\":\"192.0.2.9:9410\"},"
+        "{\"seq\":3,\"action\":\"relay_token\",\"token\":7}]}";
     poll();
-    assert(party::online::GetHostWord()==party::online::HostWord::Live && ack()=="00000000bbbbbbbb/2");
+    assert(relay_token=="AQI" && relay_addr=="192.0.2.9:9410" && ack()=="00000000bbbbbbbb/3");  // a malformed one is skipped
     fs::remove_all(root);
-    puts("PASS: live roster serialization, member removal, graceful quit command, the moved question, the move request (queued like any question), online_host, the command queue (claim, order, ack, re-send)");
+    puts("PASS: live roster serialization, member removal, graceful quit command, a question, the move's kinds refused, the relay token, the command queue (claim, order, ack, re-send)");
 }

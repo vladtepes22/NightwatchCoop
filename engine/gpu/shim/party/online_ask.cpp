@@ -1,6 +1,6 @@
 // Nightwatch online features, game side: the launcher's in-game questions (online_ask.h).
 #include "online_ask.h"
-#include "online_signals.h"
+#include "online_relay.h"
 #include "online_verdict.h"
 
 #include "party_async_io.h"
@@ -70,35 +70,43 @@ void Answer(const Ask& a, const char* answer) {
 // kTitleArmS into the wait, so a normal join that links within seconds never touches it) and once they waited in vain,
 // the game's login error dialog (sign-in error table 0x53be670, login stage 0x3C: code 0x259 "A network error occurred"
 // 401501 and any other code 401503, both kind 0 = OK / CANCEL) shows our text instead (TitleQuestion), already in place
-// when the wait ends: the verdict of the failed join and the fallback's question (online_verdict_rules.h TitleEnglish)
-// only while the launcher says the host is live (party_command.json "online_host": it sees the host's hello, so it can
-// carry out the fallback), otherwise "<host> isn't hosting right now" (a stale code; no offer). When the wait runs out
-// the verdict goes into the log as one line. The dialog only comes once the request fails: the game's own request
-// timer is raised on the title meanwhile (party_director.cpp TitleRequestTimeout).
-// On the VPN question OK retries the login: that request is the YES (RemoteGuest::set_retry_holds keeps it waiting for
-// the link while the launcher moves the party; the launcher saying the host is gone releases it). Starting offline
-// (CANCEL) is the NO. The game's texts come back as soon as the link is up, or once the world is up. Only with
-// BB_ONLINE_HELP=1 (online features on); BB_ONLINE_JOIN_ID names the answer, BB_ONLINE_HOST_NAME the host.
+// when the wait ends: the verdict of the failed join and what the relay of last resort did (online_verdict_rules.h
+// TitleEnglish; the text follows the relay's outcome while the dialog waits). OK retries the login, CANCEL plays offline,
+// as with the game's own text. When the wait runs out the verdict goes into the log as one line. The dialog only comes
+// once the request fails: the game's own request timer is raised on the title meanwhile (party_director.cpp
+// TitleRequestTimeout). Only for a join the launcher started (BB_PARTY_SERVER_RELAY set, 0 or 1: the launcher always
+// sets it); BB_ONLINE_HOST_NAME names the host (optional).
 struct Title {
     TitleQuestion rules;
     TitleText shown = TitleText::Game;
-    bool swapped = false, holds = false, expired = false, text_word_expired = false;
+    bool swapped = false, expired = false;
     double waiting_since = -1;  // the request's wait for the link began (seen here)
     bool dialog = false;        // a game dialog was up on the last tick (for the log: when it opened)
-    double dialog_at = 0, expired_at = 0;
-    HostWord text_word = HostWord::Unknown;
-    double patched_at = 0, pressed_at = 0;  // test aid BB_ONLINE_ASK_TEST: OK (yes) or CANCEL (no) on the dialog
-    int presses = 0;
+    relay::Outcome text_relay = relay::Outcome::None;  // the relay outcome the text was written for
+    bool text_expired = false;
 } g_title;
 constexpr std::uint64_t kLoginTextAddrs[] = {0x53be930 + 0x10, 0x53be9b0 + 0x10};  // records 22 and 26 (+0x10 text id)
 constexpr std::uint32_t kLoginTexts[] = {401501, 401503};
 constexpr double kTitleArmS = 5.0;
 
+verdict::Relay VerdictRelay(relay::Outcome o) {
+    switch (o) {
+    case relay::Outcome::Off: return verdict::Relay::Off;
+    case relay::Outcome::NotAvailable: return verdict::Relay::NotAvailable;
+    case relay::Outcome::Trying: return verdict::Relay::Trying;
+    case relay::Outcome::Worked: return verdict::Relay::Worked;
+    case relay::Outcome::Failed: return verdict::Relay::Failed;
+    default: return verdict::Relay::Unknown;
+    }
+}
+
 /// The verdict's facts for the title as this game knows them now.
-verdict::Facts TitleFacts(HostWord word) {
+verdict::Facts TitleFacts(relay::Outcome* outcome) {
     verdict::Facts f = GuestFacts();
-    f.host_live = word == HostWord::Live ? verdict::Tri::Yes : verdict::Tri::No;
-    f.fallback_offer = word == HostWord::Live;
+    std::string why;
+    *outcome = relay::GuestOutcome(&why);
+    f.relay = VerdictRelay(*outcome);
+    f.relay_why = why;
     return f;
 }
 
@@ -114,34 +122,16 @@ bool SwapLoginTexts(bool ours) {
 }
 
 void TitleTick(double now, bool world_up) {
-    static const bool help = [] {
-        const char* v = std::getenv("BB_ONLINE_HELP");
-        return v && v[0] == '1';
-    }();
-    if (!help) return;
+    static const bool launcher_join = std::getenv("BB_PARTY_SERVER_RELAY") != nullptr;
+    if (!launcher_join) return;
     bbnet::party::RemoteGuest* rg = bbnet::party::remote_guest();
     if (!rg) return;
-    static const std::string join_id = [] {
-        const char* v = std::getenv("BB_ONLINE_JOIN_ID");
-        return v && ValidId(v) ? std::string(v) : std::string("00000000");
-    }();
     Title& t = g_title;
-    // Test aid BB_ONLINE_TEST_HOST_LIVE=1: the launcher's word that the host is live, without a launcher (the QA row
-    // "unreachable": the verdict and the fallback's question).
-    static bool test_live = [] {
-        const char* v = std::getenv("BB_ONLINE_TEST_HOST_LIVE");
-        return v && v[0] == '1';
-    }();
-    if (test_live) {
-        test_live = false;
-        SetHostWord(join_id, true);
-    }
-    const HostWord word = GetHostWord();
     const bool waiting = rg->link_waiting(), expired = rg->link_wait_expired();
     if (!waiting) t.waiting_since = -1;
     else if (t.waiting_since < 0) t.waiting_since = now;
     const bool armed = waiting && (expired || now - t.waiting_since >= kTitleArmS);
-    const TitleStep step = t.rules.Feed(armed, word, rg->retries_after_wait(), world_up);
+    const TitleStep step = t.rules.Feed(armed, world_up);
     const char* host = std::getenv("BB_ONLINE_HOST_NAME");
     const std::string h = host ? CleanName(host) : "";
     // When the game's dialog opens during or after a wait for the link: only once the wait is over (B11; the request timer
@@ -150,61 +140,25 @@ void TitleTick(double now, bool world_up) {
     if (dialog && !t.dialog && t.waiting_since >= 0)
         Log("title: a dialog opened %.1f s into the wait for the host's link (%s)", now - t.waiting_since,
             expired ? "after the wait ran out" : "BEFORE the wait ran out");
-    if (dialog && !t.dialog) t.dialog_at = now;
     t.dialog = dialog;
-    if (expired && !t.expired) t.expired_at = now;
+    relay::Outcome outcome;
+    const verdict::Facts f = TitleFacts(&outcome);
     // The verdict, once per wait that runs out (both logs say what stopped the join; online_verdict_rules.h).
     if (expired && !t.expired)  // longer than Log's buffer
-        coop::asyncio::Print("Online: " + verdict::LogLine(TitleFacts(word), h.empty() ? "the host" : h) + "\n");
+        coop::asyncio::Print("Online: " + verdict::LogLine(f, h.empty() ? "the host" : h) + "\n");
     t.expired = expired;
-    if (step.text != t.shown || (step.text == TitleText::CantReach && (expired != t.text_word_expired || word != t.text_word))) {
-        if (step.text == TitleText::CantReach) {
-            const char* inst = std::getenv("BB_ONLINE_VPN_MISSING");
-            const bool install = inst && inst[0] == '1';
-            const verdict::Facts f = TitleFacts(word);
-            BbGameMenu::Pages::SetOnlineQuestion(verdict::TitleEnglish(f, h, install), verdict::TitleRussian(f, h, install));
-        } else if (step.text == TitleText::NotHosting) {
-            BbGameMenu::Pages::SetOnlineQuestion(TitleNotHostingEnglish(h), TitleNotHostingRussian(h));
-        }
-        t.text_word = word;
-        t.text_word_expired = expired;
+    if (step.text == TitleText::CantReach && (t.shown != step.text || outcome != t.text_relay || expired != t.text_expired)) {
+        BbGameMenu::Pages::SetOnlineQuestion(verdict::TitleEnglish(f, h), verdict::TitleRussian(f, h));
+        t.text_relay = outcome;
+        t.text_expired = expired;
     }
     if (step.text != t.shown) {
         const bool ours = step.text != TitleText::Game;
         if (ours != t.swapped && SwapLoginTexts(ours)) t.swapped = ours;
-        if (ours && t.shown == TitleText::Game) {
-            t.patched_at = now;
-            t.presses = 0;
-        }
-        Log("the login %s for the host: its dialog %s (launcher: %s)", expired ? "waited in vain" : "waits",
-            step.text == TitleText::CantReach    ? "names the cause and offers the fallback (the Nightwatch VPN)"
-            : step.text == TitleText::NotHosting ? "says the host isn't hosting (no offer)"
-                                                 : "has the game's own texts again",
-            word == HostWord::Live ? "host live" : word == HostWord::Gone ? "host gone" : "no word");
+        Log("the login %s for the host: its dialog %s (relay of last resort: %s)", expired ? "waited in vain" : "waits",
+            ours ? "names the cause and what the relay did" : "has the game's own texts again",
+            relay::OutcomeWord(outcome)[0] ? relay::OutcomeWord(outcome) : "not tried");
         t.shown = step.text;
-    }
-    if (step.holds != t.holds) {
-        rg->set_retry_holds(step.holds);
-        t.holds = step.holds;
-        if (!step.holds && t.shown == TitleText::NotHosting) Log("the login no longer waits for a move (the launcher can't move the party)");
-    }
-    if (step.answer) {
-        Ask a;
-        a.id = join_id;
-        a.kind = AskKind::Unreachable;
-        Answer(a, step.answer);
-    }
-    // Test aid: OK = Cross; CANCEL = Right, then Cross (the cursor starts on OK), once the dialog is up (or 5 s after the
-    // wait ran out when no dialog is seen). One answer per text: later presses would land on the title menu.
-    const bool box = (t.dialog && now - t.dialog_at > 1.5) || (expired && now - t.expired_at > 5.0);
-    if (const char* test = TestAnswer(); test && t.shown == TitleText::CantReach && expired && box && now - t.patched_at > 5.0 &&
-                                         now - t.pressed_at > 3.0 && t.presses < (test[0] == 'y' ? 1 : 2)) {
-        t.pressed_at = now;
-        const bool cross = test[0] == 'y' || t.presses % 2 == 1;
-        ++t.presses;
-        runtime_pad_director_press(cross ? coop::kPadCross : coop::kPadRight);
-        g_open.release_at = now + 0.25;
-        Log("test: %s on the login dialog (%s)", test[0] == 'y' ? "OK" : "CANCEL", cross ? "Cross" : "Right");
     }
 }
 
@@ -242,7 +196,6 @@ PlayView ReadPlayView(bool world_up, double since_hurt_s, double since_load_s, i
 void Tick(double now, bool world_up) {
     Open& o = g_open;
     TitleTick(now, world_up);
-    signals::Tick(now, world_up);  // F2 rows 9 / 10 / 11 (online_signals.h)
     // party_status.json "ng": the world's NG cycle (in a summoned guest's game the host's, which is the party's)
     static double ng_at = 0;
     if (world_up && now >= ng_at) {
@@ -310,7 +263,6 @@ void Tick(double now, bool world_up) {
         if (const char* why = NotNowReason(ReadPlayView(world_up, since_hurt, since_load, hp))) {
             if (why != o.waiting) {
                 Log("%s %s: waits (%s)", AskKindName(o.ask.kind), o.ask.id.c_str(), why);
-                if (o.ask.kind == AskKind::MoveHost && !o.waiting) party::status::SetLastEvent(WaitingNoticeEnglish(o.ask));
                 o.waiting = why;
             }
             return;
