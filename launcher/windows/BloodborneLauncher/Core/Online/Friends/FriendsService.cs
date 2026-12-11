@@ -102,6 +102,7 @@ public sealed class FriendsService : IDisposable
             Changed?.Invoke();
             OnlinePlayersShown?.Invoke(n);
         });
+        transport.BroadcastReceived += b => Post(() => BroadcastShown?.Invoke(b));
         transport.SocketsChanged += n => Post(() => { OtherWindows = Math.Max(0, n - 1); Changed?.Invoke(); });
     }
 
@@ -113,6 +114,8 @@ public sealed class FriendsService : IDisposable
     /// <summary>Any service's <see cref="OnlinePlayers"/> changed (a value, or null when its socket closed): the main window's
     /// "Online players" text follows it, whichever service exists (none = the online features are off).</summary>
     public static event Action<int?>? OnlinePlayersShown;
+    /// <summary>A verified owner broadcast arrived (null: cleared): the main window's banner (BroadcastBoard) takes it.</summary>
+    public static event Action<Broadcast?>? BroadcastShown;
     /// <summary>Other launcher windows open on this identity ("also open elsewhere").</summary>
     public int OtherWindows { get; private set; }
     public IReadOnlyCollection<Friend> Friends => _friends.Values;

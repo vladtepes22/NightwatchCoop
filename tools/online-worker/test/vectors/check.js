@@ -3,6 +3,7 @@
 
 import { fromHex, hex, utf8, b64uEncode, b64uExact, concat } from "../../src/bytes.js";
 import * as C from "../../src/nwcrypto.js";
+import * as B from "../../src/broadcast.js";
 
 const H = (s) => fromHex(s);
 
@@ -26,6 +27,7 @@ export async function checkVectors(file, opts = {}) {
 export const REQUIRED_OPS = [
   "key_id", "friend_code", "friend_code_parse", "dh_sig", "http_sig", "ws_sig", "high_s", "hello_sig", "mbox_own_sig",
   "lobby_sess_sig", "hkdf", "hkdf_expand", "pbkdf2", "aad", "aead", "ecdh", "seal", "friend_key", "status", "mailbox", "gate", "work",
+  "broadcast_sig", "broadcast_text",
 ];
 
 const eq = (a, b, what) => (a === b ? null : `${what}: got ${a}, want ${b}`);
@@ -134,6 +136,12 @@ async function checkOne(v, opts) {
         eq(await C.workBits(H(i.key_id), i.day, H(i.n)), o.bits, "workBits")
       );
     }
+    case "broadcast_sig": {
+      const message = B.signedBytes(H(i.id), i.text, i.issued_ms, i.expires_ms, i.level);
+      return eq(hex(message), o.message, "message") ?? eq(await B.verify(H(i.pub), H(i.sig), message), o.valid, "valid");
+    }
+    case "broadcast_text":
+      return eq(B.textOk(i.text), o.ok, "ok");
     default:
       return `unknown op ${v.op}`;
   }

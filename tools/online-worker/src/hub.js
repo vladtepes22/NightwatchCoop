@@ -12,6 +12,7 @@ import { CLOSE, newAttachment, frameBytes, takeToken, send, closeWs, Window } fr
 import * as L from "./limits.js";
 import { PlayerStats, STATS_SCHEMA, isoDay } from "./stats.js";
 import { workBase, workNeed, workDayOk } from "./work.js";
+import { BroadcastStore } from "./broadcast.js";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -118,6 +119,7 @@ export class Hub extends DurableObject {
     this.pending = new Map(); // sid -> opened ms, sockets not yet authenticated
     this.dev = { ws_in: 0, ws_out: 0, rpc: 0, resync: 0, join_writes: 0, nonce_full: 0 };
     this.players = new PlayerStats(ctx, this.sql, () => this.now(), () => this.byKey, env.STATS_SALT_KEY);
+    this.bcast = new BroadcastStore(this.sql); // the owner's broadcast (PROTOCOL 12; src/broadcast.js)
     let existing = 0;
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
@@ -556,6 +558,25 @@ export class Hub extends DurableObject {
     return this.players.report();
   }
 
+  // POST /v1/admin/broadcast (PROTOCOL 12; the Worker checked the token, the shape and the owner's signature): stores
+  // the broadcast (msg) or clears it (null), and sends the change once to every authenticated socket. `sent` = sockets.
+  setBroadcast(msg) {
+    this.dev.rpc++;
+    this.wake();
+    const had = this.bcast.current(this.now()) !== null;
+    this.bcast.set(msg);
+    let sent = 0;
+    if (msg || had) {
+      for (const [, sids] of this.byKey) {
+        for (const sid of sids) {
+          this.sendSid(sid, { type: "broadcast", msg });
+          sent++;
+        }
+      }
+    }
+    return { sent };
+  }
+
   // ---------------- lobby list ----------------
 
   lobbyList() {
@@ -685,6 +706,8 @@ export class Hub extends DurableObject {
     this.index(key, a.s);
     send(ws, { type: "ready", server_ms: now, sockets: this.byKey.get(key).size });
     this.onlineSync(now, a.s);
+    const bc = this.bcast.current(now);
+    if (bc) this.sendSid(a.s, { type: "broadcast", msg: bc });
     // Statuses of online friends that carry a wrap for this identity.
     for (const f2 of this.friends(key)) {
       const st = this.status.get(f2);

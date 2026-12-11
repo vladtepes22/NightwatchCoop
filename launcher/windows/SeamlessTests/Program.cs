@@ -911,6 +911,7 @@ CommandQueueTests.Run();
 RelayTests.Run();
 KickTests.Run();
 InvadeTests.Run();
+BroadcastTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).
     var tmp = Path.Combine(Path.GetTempPath(), "nw-import-" + Guid.NewGuid().ToString("N"));

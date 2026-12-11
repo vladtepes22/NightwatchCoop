@@ -10,6 +10,7 @@ import { addrKeys, isLoopback } from "./ip.js";
 import { statsSecretOk } from "./stats.js";
 import { workBase, workDay } from "./work.js";
 import { relayConfig, relayAnswer } from "./relay.js";
+import * as Broadcast from "./broadcast.js";
 
 export { Hub } from "./hub.js";
 export { Mailbox } from "./mailbox.js";
@@ -60,6 +61,7 @@ const ROUTES = {
   "POST /v1/relay/host": { auth: "own", relay: "host", schema: { mbox: b16, owner_pub: b65, ts: tsInt, nonce: b16, sig: b64 } },
   "POST /v1/relay/guest": { auth: "none", relay: "guest", schema: { mbox: b16 } },
   "GET /v1/stats": { kind: "stats" }, // private: Authorization: Bearer <STATS_TOKEN>, else 404 like an unknown route
+  "POST /v1/admin/broadcast": { kind: "broadcast" }, // private: Bearer <BROADCAST_TOKEN> (PROTOCOL 12), else 404 as above
   "GET /v1/dev/counters": { kind: "dev" },
 };
 
@@ -90,7 +92,8 @@ export default {
       !route ||
       url.search ||
       (route.kind === "dev" && env.NW_DEV !== "1") ||
-      (route.kind === "stats" && !(await statsAuthorized(request, env)))
+      (route.kind === "stats" && !(await statsAuthorized(request, env))) ||
+      (route.kind === "broadcast" && !(await Broadcast.authorized(request, env)))
     ) {
       count("worker", "not_found");
       // A known path with another method is still "not found": no route list for scanners.
@@ -157,6 +160,18 @@ async function handle(route, name, url, request, env, ctx) {
       await limit(env.RL_IP, ip);
       count("do", "Hub.stats");
       return json(200, await hubStub(env).stats());
+    case "broadcast": {
+      // The owner's broadcast (PROTOCOL 12): after the token matched, rate limits, then shape, lifetime and the owner's
+      // signature (src/broadcast.js) before the Hub is called. An empty body or {"clear":true} clears it.
+      await limit(env.RL_IP, ip);
+      await limit(env.RL_KEY, "admin:broadcast");
+      const raw = await readCapped(request, L.BODY_CAP);
+      const ctype = (request.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+      if (raw.length > 0 && ctype !== "application/json") throw new HttpError(415, "bad_content_type");
+      const { msg } = await Broadcast.parseBody(raw, env, Date.now());
+      count("do", "Hub.setBroadcast");
+      return json(200, await hubStub(env).setBroadcast(msg));
+    }
     case "ws_hub":
     case "ws_mbox": {
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") throw new HttpError(426, "upgrade_required");

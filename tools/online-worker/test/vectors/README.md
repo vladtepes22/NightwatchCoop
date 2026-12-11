@@ -56,6 +56,8 @@ own signatures). `npm test` checks both files: in the Workers runtime (`test/vec
 | `mailbox` | `secret`, `port`, `password` (string, **not** normalized: the checker applies NFC) | `P`, `master`, `mbox`, `mkey` | 1.8 |
 | `gate` | `password` (string), `row_salt`, `nonce` (32 B), `guest_key_id`, `row_id` | `k_pw`, `answer` | 1.12 |
 | `work` | `key_id`, `day` (number), `n` (8 B, the counter) | `message`, `hash` (SHA-256 of it), `bits` (its leading zero bits) | 1.13 |
+| `broadcast_sig` | `pub` (32 B Ed25519), `id` (16 B), `text`, `issued_ms`, `expires_ms` (numbers), `level` (`info` / `warning`), `sig` | `message`, `valid` | 12 |
+| `broadcast_text` | `text` | `ok` (the text rules) | 12 |
 
 The mailbox cases: a 6-byte secret without a password on port 9307; a 4-byte secret with the password `hunter` on
 port 9400; and the same 4-byte secret with a non-ASCII password given once decomposed (`e` + U+0301) and once

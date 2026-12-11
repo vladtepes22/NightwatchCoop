@@ -213,7 +213,7 @@ describe("players", () => {
     const tables = (await sql("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"))
       .map((r) => r.name)
       .filter((n) => !n.startsWith("_cf") && !n.startsWith("sqlite"));
-    expect(tables).toEqual(["blocks", "daystats", "edges", "ids", "joinstats", "period_sketch", "reqs", "stats_meta", "weekstats"]);
+    expect(tables).toEqual(["blocks", "broadcast", "daystats", "edges", "ids", "joinstats", "period_sketch", "reqs", "stats_meta", "weekstats"]);
     expect(await cols("period_sketch")).toEqual(["period", "regs"]);
     for (const r of await sql("SELECT regs FROM period_sketch")) {
       const bytes = new Uint8Array(r.regs);

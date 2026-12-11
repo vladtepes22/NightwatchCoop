@@ -222,6 +222,7 @@ public sealed class LiveFriendsTransport : IFriendsTransport
     public event Action<int>? SocketsChanged;
     public event Action<int?>? OnlinePlayersChanged;
     public int? OnlinePlayers { get; private set; }
+    public event Action<Broadcast?>? BroadcastReceived;
 
     /// <summary>The status frames sent last (tests).</summary>
     internal IReadOnlyList<JsonObject>? LastFrames => _lastFrames;
@@ -339,6 +340,10 @@ public sealed class LiveFriendsTransport : IFriendsTransport
                     OnlinePlayers = (int)n;
                     OnlinePlayersChanged?.Invoke(OnlinePlayers);
                 }
+                break;
+            case "broadcast":
+                // PROTOCOL 12: shown only when the owner's signature verifies against the pinned key; a bad one is dropped
+                if (Broadcasts.FromFrame(frame, Broadcasts.PinnedKey) is { Ok: true } b) BroadcastReceived?.Invoke(b.Value);
                 break;
             case "friends_changed":
                 FriendsChanged?.Invoke();

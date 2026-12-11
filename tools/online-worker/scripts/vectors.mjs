@@ -9,6 +9,8 @@ import { dirname, join } from "node:path";
 import { hex, fromHex, utf8, b64uEncode, concat, u64be } from "../src/bytes.js";
 import * as C from "../src/nwcrypto.js";
 import { checkVectors } from "../test/vectors/check.js";
+import * as B from "../src/broadcast.js";
+import { sign as edSign, publicOf as edPublicOf } from "./broadcast-sign.mjs";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "test", "vectors");
 
@@ -205,9 +207,54 @@ async function generate() {
     await work("the 18-bit counter on the next day", aKey, day + 1, n18);
   }
 
+  // 12 owner broadcasts: Ed25519 (deterministic) under the seed SHA-256("nw-vector-key/BC_sign"); the text rules
+  {
+    const seed = new Uint8Array(createHash("sha256").update("nw-vector-key/BC_sign").digest());
+    const pub = await edPublicOf(seed);
+    const bc = async (name, id, text, issued, expires, level) => {
+      const message = B.signedBytes(id, text, issued, expires, level);
+      const sig = await edSign(seed, message);
+      const inp = { pub: hex(pub), id: hex(id), text, issued_ms: issued, expires_ms: expires, level };
+      add(name, "broadcast_sig", { ...inp, sig: hex(sig) }, { message: hex(message), valid: true });
+      const bad = sig.slice();
+      bad[5] ^= 0x01;
+      add(`${name} (flipped bit)`, "broadcast_sig", { ...inp, sig: hex(bad) }, { message: hex(message), valid: false });
+    };
+    const t0 = 1797000000000;
+    await bc("info", fixedBytes("bc-id-1", 16), "Beta 4 is out", t0, t0 + 86_400_000, "info");
+    await bc("warning, 3 lines, non-ASCII", fixedBytes("bc-id-2", 16), "Relay down \u2013 one hour.\nCaf\u00e9 \u{1F56F}\nThanks", t0, t0 + 14 * 86_400_000, "warning");
+    for (const [name, text, ok] of BROADCAST_TEXTS) add(name, "broadcast_text", { text }, { ok });
+  }
+
   const keyOut = Object.fromEntries(Object.entries(keys).map(([l, k]) => [l, { d: hex(k.d), pub: hex(k.pub) }]));
   return { schema: 1, producer: "js", keys: keyOut, vectors: v };
 }
+
+// broadcast_text cases (PROTOCOL 12): [name, text, ok]. Every launcher and the Worker must agree on each.
+const BROADCAST_TEXTS = [
+  ["plain", "Beta 4 is out", true],
+  ["280 characters", "x".repeat(280), true],
+  ["281 characters", "x".repeat(281), false],
+  ["280 emoji (560 UTF-16 units)", "\u{1F56F}".repeat(280), true],
+  ["3 lines", "a\nb\nc", true],
+  ["4 lines", "a\nb\nc\nd", false],
+  ["empty middle line", "a\n\nc", true],
+  ["tab", "a\tb", false],
+  ["CR LF", "a\r\nb", false],
+  ["NUL", "a\u0000b", false],
+  ["DEL", "a\u007fb", false],
+  ["C1 NEL", "a\u0085b", false],
+  ["bidi override", "a\u202eb", false],
+  ["zero width space", "a\u200bb", false],
+  ["byte order mark", "\ufeffa", false],
+  ["line separator", "a\u2028b", false],
+  ["private use", "a\ue000b", false],
+  ["no-break space", "a\u00a0b", true],
+  ["combining mark", "e\u0301", true],
+  ["spaces and line feeds only", " \n ", false],
+  ["empty", "", false],
+  ["a URL is text", "See https://example.invalid/x?a=1 <b>not bold</b>", true],
+];
 
 // A second opinion from node:crypto (OpenSSL) on the parts our WebCrypto code builds by hand:
 // HKDF (RFC 5869 case 1 and every hkdf vector) and P1363 signature verification.
@@ -220,6 +267,11 @@ function independent(file) {
     if (v.op === "hkdf") {
       const okm = hkdfSync("sha256", fromHex(v.in.ikm), fromHex(v.in.salt), fromHex(v.in.info), v.in.len);
       if (Buffer.from(okm).toString("hex") !== v.out.okm) fails.push(`${v.name}: node hkdf differs`);
+    }
+    if (v.op === "broadcast_sig") {
+      const pub = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: b64uEncode(fromHex(v.in.pub)) }, format: "jwk" });
+      const ok = nodeVerify(null, fromHex(v.out.message), pub, fromHex(v.in.sig));
+      if (ok !== v.out.valid) fails.push(`${v.name}: node verify says ${ok}`);
     }
     if (["dh_sig", "ws_sig", "http_sig", "hello_sig", "mbox_own_sig", "lobby_sess_sig"].includes(v.op)) {
       const pub = createPublicKey({ key: ecPubDer(fromHex(v.in.sign_pub ?? v.in.owner_pub)), format: "der", type: "spki" });

@@ -245,6 +245,7 @@ and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry 
 | `POST /v1/relay/guest` | none | `{"mbox"}` | the same (11) |
 | `POST /v1/stats/join` | none | `{"outcome"}` | `{}` |
 | `GET /v1/stats` | `Authorization: Bearer <STATS_TOKEN>` | - | `{"server_ms","online_now","max_online","max_daily_players","max_weekly_players","days","weeks"}` (private, never cached) |
+| `POST /v1/admin/broadcast` | `Authorization: Bearer <BROADCAST_TOKEN>` | a signed broadcast, or `{"clear":true}` / empty | `{"sent"}` (12; private: 404 like an unknown route without the token) |
 | `GET /v1/ws/presence` | socket (3.2) | - | 101 |
 | `GET /v1/ws/mbox` + `NW-Mbox` header | socket (3.3) | - | 101 |
 
@@ -461,6 +462,7 @@ friend has no wrap until you send one). A status of more than 100 friends goes a
 | `friends_changed` | - | your friend list or requests changed: call `friends/list` |
 | `online` | `n` | players online: the stats' `online_now` (identities with an authenticated presence socket, one per identity, "appear offline" included), as the Worker last published it. Sent right after `ready`, then to every socket when the number changed, at most once a minute, and only while the object handles some event anyway (no timer: it never wakes a sleeping object; a launcher may see a number up to a minute old, or older after a quiet spell) |
 | `resync` | - | 3.1 |
+| `broadcast` | `msg` | the owner's broadcast (12), or `null` when it was cleared: after `ready` while one is current, and to every socket when it is set or cleared |
 | `lobby_ok`, `ask`, `ask_msg`, `ask_reply`, `ask_end` | 3.4 | lobby |
 | `error` | `code`, `field`?, `ref` | 3.1; codes in 5 |
 
@@ -584,6 +586,7 @@ one) gets a fresh source per request, so local tests meet the per-target totals 
 | Lobby asks | 10 / h per guest, 20 / h per address, 60 / h per host, 4 / h per source and host; gate messages 10 / h per guest and host, 4 / h per source and host; 60 s per ask | Hub |
 | Join statistics | 30 per address per day; written at most once a minute per outcome | Hub (memory) |
 | Statistics read | `STATS_TOKEN` and `STATS_SALT_KEY` (32+ characters each); 120 / 60 s per address after the token matched | Worker |
+| Owner broadcast | `BROADCAST_TOKEN` (32+ characters) and a pinned key; text 280 code points, 3 lines; life 14 days; one at a time; RL_IP and RL_KEY (`admin:broadcast`) after the token matched (12) | Worker, Hub (SQLite) |
 | CPU per request | 50 ms (`limits.cpu_ms`) | platform |
 
 **Soft and hard limits.** Every limit marked "memory" above, and every per-address, per-source and per-identity
@@ -626,6 +629,7 @@ host launcher's own gate and ask counters also hold while that launcher runs.
 | `rate_limited` | 429 | Worker binding, or the Hub's or a mailbox's nonce memory is full | back off 60 s |
 | `too_many_sockets`, `banned` | 429 | socket caps | back off; banned: 10 min |
 | `stats_limit` | 429 | statistics cap | drop the event |
+| `expired` | 400 | admin/broadcast: `expires_ms` has passed (12) | the owner's tool says so |
 | `internal` | 500 | unexpected | back off, retry later |
 | frame errors | - | `unknown_type`, `bad_field`, `missing_key`, `unknown_key`, `bad_json`, `no_status`, `too_many_wraps`, `invite_limit`, `row_taken`, `lobby_ip_limit`, `lobby_full`, `not_registered` | bug or cap |
 
@@ -644,6 +648,8 @@ host launcher's own gate and ask counters also hold while that launcher runs.
 - `GET /v1/info` `versions` lists what the Worker answers. A launcher whose version is not listed turns online
   features off and says that an update is needed.
 - 11 Dec 2026: server frame `online {n}` on the presence socket (3.2); old launchers ignore it (3.1).
+- 11 Dec 2026: owner broadcasts (12): route `POST /v1/admin/broadcast`, server frame `broadcast {msg}`; old launchers
+  ignore the frame (an unknown type with a nested object parses; `ServerFrames.Parse` returns it as not known).
 - Storage only grows (`CREATE TABLE IF NOT EXISTS`, new columns with defaults); no migration drops data that an
   older launcher still needs. (The first version's `period_salts` / `period_seen` statistics tables are dropped at
   start-up: no launcher reads them, and keeping them is what review S6 objected to.)
@@ -894,3 +900,70 @@ queue (`relay_token`, 10); fetch nothing when online features are off or the pla
 party but not to a mailbox without the Worker's data, nor to a party code (1.8: PBKDF2 of the code's secret and the
 password). The relay sees the players' addresses (it forwards to them) and keeps them in memory only.
 
+## 12. Owner broadcasts
+
+A short message from the project's owner to every launcher with online features on ("The relay server is down for an
+hour", "Beta 4 is out"). The owner signs it on their own PC; the Worker stores and forwards it and cannot write one: the
+launcher shows only what verifies against the public key pinned in its source, and the Worker checks the same signature
+before it stores anything, so a stolen admin token alone cannot broadcast either.
+
+**Key.** Ed25519 (RFC 8032): a 32-byte seed (private, only in a file on the owner's PC) and its 32-byte public key,
+pinned in `src/broadcast.js` (`BROADCAST_PUB`) and in the launcher's `Core/Online/Broadcasts.cs` (`PinnedPublicKey`).
+Until a real key is pinned both hold a placeholder: the route answers 404 and launchers show nothing.
+
+**Broadcast** (JSON, the body of the route and `msg` of the frame; all keys required, no others):
+
+| Key | Type | Rule |
+|---|---|---|
+| `id` | 16 B | random per broadcast; the launcher remembers a closed one by it |
+| `text` | string | the text rules below |
+| `issued_ms`, `expires_ms` | int (Unix ms) | `issued_ms < expires_ms <= issued_ms + 14 days` |
+| `level` | `"info"` \| `"warning"` | `warning` draws in the theme's warning colour |
+| `sig` | 64 B | Ed25519 over the signed bytes |
+
+Signed bytes (`level`: info 1, warning 2; `n` = the length of the text's UTF-8 bytes):
+
+```
+"nw-broadcast-v1" || id(16) || u64be(issued_ms) || u64be(expires_ms) || u8(level) || u16be(n) || UTF-8(text)
+```
+
+Vectors: ops `broadcast_sig` and `broadcast_text` in `test/vectors/` (the seed is `SHA-256("nw-vector-key/BC_sign")`;
+Ed25519 is deterministic, so `js.json` and `cs.json` carry the same signatures).
+
+**Text rules** (the Worker and the launcher apply the same ones; the send tool cleans the text first): 1-280 Unicode code
+points; at most 3 lines (line feed U+000A only); no other control character (U+0000-U+001F, U+007F-U+009F), no format
+character (Cf: bidi overrides, zero-width characters, U+FEFF), no private-use character, no lone surrogate (a strict JSON
+reader refuses one, and a launcher drops a socket whose frame it cannot read), no U+2028 / U+2029; at least one character
+that is neither a space nor a line feed. Shown as plain text: no markup, nothing clickable (a URL is text to read). Never
+translated.
+
+**Route.** `POST /v1/admin/broadcast`, `Authorization: Bearer <BROADCAST_TOKEN>` (Worker secret, at least 32 characters).
+A missing or wrong token, another scheme, a missing or short secret, or no pinned key answers exactly like an unknown
+route (**404** `not_found`, no rate-limit answer, no object call), as `GET /v1/stats` does (both sides hashed, compared in
+constant time). Then the rate limits (`RL_IP` per address, `RL_KEY` key `admin:broadcast`), the body (at most 4096
+bytes; `application/json` unless empty), its shape (2.1's rules), the lifetime (**400** `bad_field` `expires_ms`),
+`issued_ms` at most 10 minutes ahead of the Worker's clock (`bad_field` `issued_ms`), not expired (**400** `expired`),
+the text (`bad_field` `text`), the signature (`bad_field` `sig`): all before the Hub is called. An empty body or
+`{"clear": true}` clears. Answer `{"sent": n}`: the authenticated presence sockets told now.
+
+**Hub.** One broadcast at a time, in SQLite (`broadcast` table, one row with its expiry): it survives hibernation, an
+eviction and a deploy. A new one replaces it. It is sent as `{"type":"broadcast","msg":{...}}` right after `ready` (and
+`online`) to each socket that authenticates while it is current, and once to every authenticated socket when it is set;
+a clear sends `{"type":"broadcast","msg":null}` to every socket (only when one was current). An expired row is dropped
+when next read; no timer or alarm, no request per launcher, no polling.
+
+**Launcher** (`Core/Online/Broadcasts.cs`, `Views/BroadcastBanner.cs`). Shows a broadcast in one strip under the tab
+strip only if: the signature verifies against the pinned key, the text and lifetime rules hold, it has not expired (this
+PC's clock), it was not signed more than a day ahead of this PC's clock, `issued_ms` is not older than the newest one it
+showed before (settings `broadcast_seen_ms`: an old message the Worker hands again is not shown again), and its id is not
+the one the player closed (settings `broadcast_dismissed`; a newer one shows again). A bad frame is dropped without a
+word. Hidden when cleared, when it expires and when the online features are switched off; after a disconnect it stays
+until it expires (it was verified).
+
+**How to (owner).** Once: `npm run broadcast-keygen` writes the private key to `~/.nightwatch-broadcast-key` (refuses to
+overwrite; never in the repo; keep an offline copy) and prints the public key: pin it in the two places above, deploy
+the Worker, ship a launcher. Make a token (`openssl rand -base64 33`), `wrangler secret put BROADCAST_TOKEN`, and keep it
+in `~/.nightwatch-broadcast-token` (or `NW_BROADCAST_TOKEN`). Send: `npm run broadcast -- "Beta 4 is out" [--hours 24]
+[--level warning]` (`\n` in the text starts a new line); the tool shows the server, the level, the end time and the text
+exactly as players will see it, and sends after a typed `yes` (or `--yes`). Clear: `npm run broadcast -- --clear`.
+`NW_ONLINE_SERVER` points it at another server (`npm run dev`: put `BROADCAST_TOKEN` in `.dev.vars`).

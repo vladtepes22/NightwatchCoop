@@ -112,6 +112,13 @@ namespace BloodborneLauncher
             // "Online players: N" (Core/Online/Friends/FriendsService.OnlinePlayersShown): shown only while a presence socket is up.
             Core.Online.Friends.FriendsService.OnlinePlayersShown += ShowOnlinePlayers;
             Closed += (_, _) => Core.Online.Friends.FriendsService.OnlinePlayersShown -= ShowOnlinePlayers;
+            // The owner's broadcast (PROTOCOL.md 12): verified by the transport, shown by the board's rules, closed for good by its id.
+            _broadcasts = new Core.Online.BroadcastBoard(ws.Settings, ws.SaveSoon);
+            _broadcasts.Changed += () => BroadcastStrip.Show(_broadcasts.Shown);
+            BroadcastStrip.DismissClicked += _broadcasts.Dismiss;
+            void OfferBroadcast(Core.Online.Broadcast? b) => _broadcasts.Offer(b);
+            Core.Online.Friends.FriendsService.BroadcastShown += OfferBroadcast;
+            Closed += (_, _) => Core.Online.Friends.FriendsService.BroadcastShown -= OfferBroadcast;
             InitFriends();  // friends.md D: the friends column and invites (only with the friends features)
 
             var version = typeof(MainWindow).Assembly.GetName().Version;
@@ -259,6 +266,8 @@ namespace BloodborneLauncher
 
         /// <summary>The status bar's bar and text while the host's world builds.</summary>
         /// <summary>The status bar's "Online players: N": a number while the presence socket is up, hidden otherwise.</summary>
+        private Core.Online.BroadcastBoard? _broadcasts;
+
         private void ShowOnlinePlayers(int? n)
         {
             OnlineText.Text = n is { } count ? L.F($"Online players: {count}") : "";

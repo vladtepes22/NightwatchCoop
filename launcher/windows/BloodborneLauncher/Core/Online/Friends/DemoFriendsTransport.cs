@@ -46,6 +46,7 @@ public sealed class DemoFriendsTransport : IFriendsTransport
     public event Action<bool>? ConnectionChanged;
     public event Action<int>? SocketsChanged;
     public event Action<int?>? OnlinePlayersChanged;
+    public event Action<Broadcast?>? BroadcastReceived { add { } remove { } }
     /// <summary>The number the demo reports as the players online (tests and renders check it).</summary>
     public const int DemoOnlinePlayers = 42;
     public int? OnlinePlayers { get; private set; }
