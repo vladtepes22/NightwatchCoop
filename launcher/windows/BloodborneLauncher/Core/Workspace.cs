@@ -437,8 +437,31 @@ namespace BloodborneLauncher.Core
 
         private void OnSettingsWarned(string message) => Log(message, LogLevel.Warn);
 
-        public void Log(string message, LogLevel level = LogLevel.Info) =>
+        public void Log(string message, LogLevel level = LogLevel.Info)
+        {
+            Keep(message);
             Dispatch(() => Logged?.Invoke(message, level));
+        }
+
+        private static readonly object s_keep = new();
+        private static bool s_keepStarted;
+
+        /// <summary>The activity log on disk too (logs\launcher_activity.log beside the session log, started anew with each
+        /// launcher start, at most 1 MB): what the launcher decided about a join or an invite is otherwise gone with its window.</summary>
+        private static void Keep(string message)
+        {
+            try
+            {
+                var file = Path.Combine(Path.GetDirectoryName(GameRunner.SessionLog)!, "launcher_activity.log");
+                lock (s_keep)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    if (!s_keepStarted) { File.WriteAllText(file, ""); s_keepStarted = true; }
+                    if (new FileInfo(file).Length < 1024 * 1024) File.AppendAllText(file, $"{DateTime.Now:HH:mm:ss} {message}\n");
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        }
 
         private void FlushOutput()
         {

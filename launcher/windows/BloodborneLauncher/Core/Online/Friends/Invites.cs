@@ -93,14 +93,18 @@ public sealed class InviteBook
 
     /// <summary>An invite arrived. Returns the pending invite to show, or null when it is dropped (blocked or muted inviter,
     /// too old / too far ahead, an id already seen). <paramref name="replaced"/> is the older invite it pushed out.</summary>
+    /// <summary>Why the last <see cref="Receive"/> took no invite ("" when it took one): for the activity log.</summary>
+    public string LastDrop { get; private set; } = "";
+
     public PendingInvite? Receive(string from, string fromName, Invite invite, DateTimeOffset now, InviteRoute route, out PendingInvite? replaced)
     {
         replaced = null;
         foreach (var old in _seen.Where(p => now - p.Value > IdMemory).Select(p => p.Key).ToList()) _seen.Remove(old);
         var nowMs = now.ToUnixTimeMilliseconds();
-        if (IsBlocked(from) || IsMuted(from, now)) return null;
-        if (invite.T < nowMs - Invite.MaxAgeMs || invite.T > nowMs + Invite.MaxAheadMs) return null;
-        if (!_seen.TryAdd(invite.Id, now)) return null;
+        LastDrop = IsBlocked(from) ? "blocked" : IsMuted(from, now) ? "muted for a minute after a No / Ignore"
+            : invite.T < nowMs - Invite.MaxAgeMs || invite.T > nowMs + Invite.MaxAheadMs ? "its time is off (older than its limit, or a clock that differs)"
+            : !_seen.TryAdd(invite.Id, now) ? "seen before" : "";
+        if (LastDrop.Length > 0) return null;
         var start = DateTimeOffset.FromUnixTimeMilliseconds(Math.Min(invite.T, nowMs));
         replaced = Current;
         Current = new PendingInvite(from, NameRules.Clean(fromName), invite, start + Lifetime, route);

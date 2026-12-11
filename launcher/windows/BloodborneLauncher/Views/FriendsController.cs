@@ -82,6 +82,7 @@ public sealed class FriendsController : IFriendsColumnHost
         Popup = new InvitePopup();
         Service.Changed += () => { Column.Refresh(); window.FriendsChanged(); };
         Service.InviteArrived += Arrived;
+        Service.InviteDropped += (name, why) => Ws.Log($"Invite{(name.Length > 0 ? " from " + name : "")} not shown: {why}", LogLevel.Warn);
         Service.InviteGone += Gone;
         Service.SecretRenewalNeeded += () => RenewPartyCode(privacy: true);
         // a guest's invite joins its host's party: that host's key and name (PendingInvite.HostKeyId / HostName)
@@ -365,6 +366,7 @@ public sealed class FriendsController : IFriendsColumnHost
 
     private void Arrived(PendingInvite invite)
     {
+        Ws.Log($"Invite from {invite.FromName} arrived: shown {(invite.Route == InviteRoute.InGame && _bridge != null ? "in the game" : invite.Route == InviteRoute.Notification ? "as a notification (no party game to ask in)" : "in the launcher (no party game to ask in)")}", LogLevel.Step);
         switch (invite.Route)
         {
             case InviteRoute.InGame when _bridge != null:

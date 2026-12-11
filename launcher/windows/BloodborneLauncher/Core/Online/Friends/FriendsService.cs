@@ -419,11 +419,22 @@ public sealed class FriendsService : IDisposable
         return null;
     }
 
+    /// <summary>An invite came and was not shown (the sender's name, why): for the activity log, never a prompt.</summary>
+    public event Action<string, string>? InviteDropped;
+
     private void OnInvite(string from, Invite invite)
     {
-        if (Hidden || !_friends.TryGetValue(from, out var friend)) return;
+        if (Hidden || !_friends.TryGetValue(from, out var friend))
+        {
+            InviteDropped?.Invoke("", Hidden ? "you appear offline" : "not from a friend");
+            return;
+        }
         var pending = Invites.Receive(from, friend.Name, invite, _clock(), RouteNow(), out var replaced);
-        if (pending == null) return;
+        if (pending == null)
+        {
+            InviteDropped?.Invoke(friend.Name, Invites.LastDrop);
+            return;
+        }
         if (replaced != null) InviteGone?.Invoke(replaced);
         InviteArrived?.Invoke(pending);
     }
