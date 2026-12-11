@@ -228,21 +228,21 @@ int main() {
         st = t.Feed(true, HostWord::Gone, 1, false);  // OK = try again: not a YES, nothing held
         CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
         st = t.Feed(true, HostWord::Live, 1, false);  // the hello came: the VPN question, a retry from here is YES
-        CHECK(st.text == TitleText::Vpn && st.holds && !st.answer);
+        CHECK(st.text == TitleText::CantReach && st.holds && !st.answer);
         st = t.Feed(true, HostWord::Live, 2, false);
-        CHECK(st.text == TitleText::Vpn && st.holds && st.answer && std::string(st.answer) == "yes");
+        CHECK(st.text == TitleText::CantReach && st.holds && st.answer && std::string(st.answer) == "yes");
         st = t.Feed(true, HostWord::Live, 2, false);
         CHECK(st.holds && !st.answer);                // once
         st = t.Feed(true, HostWord::Gone, 2, false);  // the launcher can't move the party: released
         CHECK(st.text == TitleText::NotHosting && !st.holds && !st.answer);
         st = t.Feed(true, HostWord::Live, 2, false);  // live again: asked again
-        CHECK(st.text == TitleText::Vpn && !st.answer);
+        CHECK(st.text == TitleText::CantReach && !st.answer);
         st = t.Feed(true, HostWord::Live, 3, false);
         CHECK(st.answer && std::string(st.answer) == "yes");
         st = t.Feed(false, HostWord::Live, 3, false);  // the link is up: the game's texts, nothing held
         CHECK(st.text == TitleText::Game && !st.holds);
         TitleQuestion n;  // CANCEL: offline, the world comes up: "no", then the game's own texts for good
-        CHECK(n.Feed(true, HostWord::Live, 0, false).text == TitleText::Vpn);
+        CHECK(n.Feed(true, HostWord::Live, 0, false).text == TitleText::CantReach);
         st = n.Feed(true, HostWord::Live, 0, true);
         CHECK(st.text == TitleText::Game && !st.holds && st.answer && std::string(st.answer) == "no");
         st = n.Feed(true, HostWord::Live, 5, false);
