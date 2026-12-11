@@ -36,11 +36,14 @@ internal sealed class MoveActions : IMoveActions
     public Task CloseGameAsync(string userDir) => Ui(async () =>
     {
         if (!Ws.Game.Running) return;
+        // the move restarts the game: its window's place stays covered (RestartCoverRule)
+        var cover = RestartCover.Over(Paths.PortDir, L.T("Restarting the game…"), () => Ws.Game.Running, () => SeamlessSession.Read(Ws.Settings));
         try { PartyCommandWriter.Write(userDir, PartyAction.Quit); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var until = DateTime.UtcNow + PartyMoves.CloseWait;
         while (Ws.Game.Running && DateTime.UtcNow < until) await Task.Delay(250);
         if (Ws.Game.Running) await Ws.StopGameAsync();
+        cover?.OldGameGone();
     });
 
     public Task<VpnOutcome> ConnectVpnAsync() => Ui(() => MainWindow.Instance!.FriendsPlayPage().ConnectVpnForMoveAsync());
@@ -48,6 +51,8 @@ internal sealed class MoveActions : IMoveActions
     public Task<bool> StartGuestAsync(string joinCode, string password, IReadOnlyDictionary<string, string> env) => Ui(async () =>
     {
         if (Ws.Game.Running) return true;
+        // a guest that waits at its title for the new code (and may be asked to play alone there) is not covered that long
+        if (env.ContainsKey("BB_PARTY_CODE_WAIT")) RestartCover.Current?.TitleOnly();
         if (Ws.Settings.Str("party_mode") != "join")
         {
             Ws.Settings.Set("party_mode", "join");
@@ -92,6 +97,7 @@ internal sealed class MoveActions : IMoveActions
 
     public void Notice(Notice notice, string text, bool final) => Dispatcher.BeginInvoke(() =>
     {
+        if (notice.Kind is MoveNotice.VpnFailed or MoveNotice.MoveTimedOut or MoveNotice.HostMoveFailed) RestartCover.EndAny();
         var level = notice.Kind switch
         {
             MoveNotice.CodeArrived or MoveNotice.Moving or MoveNotice.HostMoving or MoveNotice.BroughtGuests => LogLevel.Good,

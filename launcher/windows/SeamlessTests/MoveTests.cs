@@ -103,6 +103,16 @@ internal static class MoveTests
         Check(RestartCoverRule.Decide(40, 30, false, "", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the new game ended");
         Check(RestartCoverRule.Decide(40, 30, true, "error", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the join failed");
         Check(RestartCoverRule.Decide(200, RestartCoverRule.JoinWaitS + 1, true, "connecting", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the time limit");
+        Check(RestartCoverRule.Decide(10, 5, true, "", false, false, untilWorld: false, windowUpS: -1) == RestartCoverRule.Verdict.Keep &&
+              RestartCoverRule.Decide(10, 5, true, "", false, false, untilWorld: false, windowUpS: 1) == RestartCoverRule.Verdict.Keep &&
+              RestartCoverRule.Decide(10, 5, true, "", false, false, untilWorld: false, windowUpS: RestartCoverRule.WindowSettleS) == RestartCoverRule.Verdict.Done,
+            "cover: a restart to the title ends when the new window stands");
+        Check(RestartCoverRule.Decide(10, 5, true, "", true, false, untilWorld: false, windowUpS: -1) == RestartCoverRule.Verdict.Keep,
+            "cover: to the title, a stale 'in the world' does not end it before the window");
+        Check(RestartCoverRule.RelaunchContinues("@echo off\r\nset \"BB_PARTY=host\"\r\nset \"BB_PARTY_AUTOCONTINUE=1\"\r\n") &&
+              !RestartCoverRule.RelaunchContinues("set \"BB_PARTY=host\"\nset \"BB_PARTY_AUTOCONTINUE=0\"\n") &&
+              !RestartCoverRule.RelaunchContinues("set \"BB_PARTY=\"\nset \"BB_PARTY_AUTOCONTINUE=1\"\n") && !RestartCoverRule.RelaunchContinues(""),
+            "cover: the game's own restart waits for the world only when it continues a party character");
         Check(!ComeAlongPlan.BringOnJoin("guest", 2, false, true) && !ComeAlongPlan.BringOnJoin(null, 2, false, true), "only a host brings guests");
     }
 

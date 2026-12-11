@@ -23,20 +23,27 @@ public sealed class RestartCover : Window
     private readonly Func<SeamlessSession.Status?> _status;
     private readonly string _installDir;
     private readonly Rect _place;
-    private Stopwatch? _started;
-    private bool _stoppedSeen;
+    private readonly int _oldGame;   // the process whose window is covered
+    private Stopwatch? _started, _windowUp;
+    private bool _stoppedSeen, _untilWorld;
+
+    /// <summary>The one cover that is up, or null.</summary>
+    public static RestartCover? Current { get; private set; }
 
     /// <summary>A cover is up: the start it covers shows no boot splash (the cover is that start's only screen).</summary>
     public static bool Showing { get; private set; }
 
     /// <summary>Covers this install's game window; null when it has none to cover (no window, or it is minimized).</summary>
-    public static RestartCover? Over(string installDir, string text, Func<bool> gameRunning, Func<SeamlessSession.Status?> status)
+    /// <param name="untilWorld">the restart continues the character (the cover waits for the world); false: it lands on the
+    /// title, and the cover goes when the new window stands.</param>
+    public static RestartCover? Over(string installDir, string text, Func<bool> gameRunning, Func<SeamlessSession.Status?> status, bool untilWorld = true)
     {
+        if (Current is { } up) return up;
         try
         {
-            if (GameWindow(installDir) is not { } window || IsIconic(window) || !GetWindowRect(window, out var r)) return null;
+            if (GameWindow(installDir, 0) is not var (pid, window) || IsIconic(window) || !GetWindowRect(window, out var r)) return null;
             if (r.Right - r.Left < 200 || r.Bottom - r.Top < 150) return null;
-            var cover = new RestartCover(installDir, text, new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), gameRunning, status);
+            var cover = new RestartCover(installDir, text, new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), gameRunning, status, pid, untilWorld);
             cover.Show();
             return cover;
         }
@@ -47,9 +54,9 @@ public sealed class RestartCover : Window
         }
     }
 
-    private RestartCover(string installDir, string text, Rect place, Func<bool> gameRunning, Func<SeamlessSession.Status?> status)
+    private RestartCover(string installDir, string text, Rect place, Func<bool> gameRunning, Func<SeamlessSession.Status?> status, int oldGame, bool untilWorld)
     {
-        (_installDir, _place, _gameRunning, _status) = (installDir, place, gameRunning, status);
+        (_installDir, _place, _gameRunning, _status, _oldGame, _untilWorld) = (installDir, place, gameRunning, status, oldGame, untilWorld);
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -75,12 +82,19 @@ public sealed class RestartCover : Window
         MouseDown += (_, _) => End(false);
         KeyDown += (_, _) => End(false);
         _timer.Tick += (_, _) => Tick();
-        Closed += (_, _) => { _timer.Stop(); Showing = false; };
+        Closed += (_, _) => { _timer.Stop(); Showing = false; if (Current == this) Current = null; };
         Showing = true;
+        Current = this;
     }
 
     /// <summary>The old game has closed: a game that runs from now on is the new one.</summary>
     public void OldGameGone() => _stoppedSeen = true;
+
+    /// <summary>The start under this cover stops at its title after all (a guest that waits there for its code).</summary>
+    public void TitleOnly() => _untilWorld = false;
+
+    /// <summary>The restart under the cover failed or was called off.</summary>
+    public static void EndAny() => Current?.End(false);
 
     private void Place() =>
         SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), (int)_place.X, (int)_place.Y, (int)_place.Width, (int)_place.Height, 0x0010 /* no activate */);
@@ -90,7 +104,13 @@ public sealed class RestartCover : Window
         var running = _gameRunning();
         if (!running) _stoppedSeen = true;
         else if (_stoppedSeen && _started == null) _started = Stopwatch.StartNew();  // the old game went, a new one runs
-        var status = _started != null ? _status() : null;
+        // the new game's window: another process than the covered one (the game's own restart keeps the launcher's "running")
+        if (_windowUp == null && GameWindow(_installDir, _oldGame) != null)
+        {
+            _windowUp = Stopwatch.StartNew();
+            _started ??= Stopwatch.StartNew();
+        }
+        var status = _windowUp?.Elapsed.TotalSeconds >= RestartCoverRule.StatusTrustS ? _status() : null;
         var front = GetForegroundWindow();
         var mine = new WindowInteropHelper(this).Handle;
         var launcherInFront = false;
@@ -102,7 +122,7 @@ public sealed class RestartCover : Window
             launcherInFront = pid == (uint)Environment.ProcessId;
         }
         var verdict = RestartCoverRule.Decide(_shown.Elapsed.TotalSeconds, _started?.Elapsed.TotalSeconds ?? -1, running, status?.state ?? "",
-            status?.members?.Any(m => m.local && m.in_world) == true, launcherInFront);
+            status?.members?.Any(m => m.local && m.in_world) == true, launcherInFront, _untilWorld, _windowUp?.Elapsed.TotalSeconds ?? -1);
         if (verdict != RestartCoverRule.Verdict.Keep) End(verdict == RestartCoverRule.Verdict.Done);
     }
 
@@ -110,7 +130,7 @@ public sealed class RestartCover : Window
     private void End(bool toGame)
     {
         _timer.Stop();
-        var game = toGame || _started != null ? GameWindow(_installDir) : null;
+        var game = toGame || _started != null ? GameWindow(_installDir, _oldGame)?.Window : null;
         try { Close(); }
         catch (InvalidOperationException) { }
         if (game is { } window && GetForegroundWindowProcess() == (uint)Environment.ProcessId) SetForegroundWindow(window);
@@ -126,7 +146,8 @@ public sealed class RestartCover : Window
 
     /// <summary>The main window of the game that runs from this install (bb-probe.exe under it; another install's game on
     /// the same PC is not ours).</summary>
-    private static IntPtr? GameWindow(string installDir)
+    /// <param name="not">a process id that is not it (the old game while it closes); 0: any.</param>
+    private static (int Pid, IntPtr Window)? GameWindow(string installDir, int not)
     {
         var root = Path.GetFullPath(installDir).TrimEnd('\\') + "\\";
         foreach (var process in Process.GetProcessesByName("bb-probe"))
@@ -136,7 +157,7 @@ public sealed class RestartCover : Window
                 try
                 {
                     if (process.MainModule?.FileName is not { } exe || !Path.GetFullPath(exe).StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (process.MainWindowHandle != IntPtr.Zero) return process.MainWindowHandle;
+                    if (process.Id != not && process.MainWindowHandle != IntPtr.Zero) return (process.Id, process.MainWindowHandle);
                 }
                 catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
             }
