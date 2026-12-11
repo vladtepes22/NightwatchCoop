@@ -17,11 +17,15 @@ public sealed record LobbyRow(
     public string Title => Name ?? L.T("Party") + " " + Tail;
 }
 
+/// <summary>What a hosting launcher answers an invade request with while its party allows invasions (null in the offer:
+/// it does not): the party's public address ("a.b.c.d:port", from its code) and whether its invader seats are taken now.</summary>
+public sealed record LobbyInvadeOffer(string Address, bool Full);
+
 /// <summary>What a hosting launcher offers in its row and releases to a guest who asks (<see cref="LobbyHost"/>). Code is
 /// the full party code a guest joins with (BBP3, a public address); Password the party's password ("" none); World the host's world label of a randomized party
 /// (null otherwise), which travels only in the release, never in the row.</summary>
 public sealed record LobbyOffer(string Code, string Password, string? World, int Players, int Max, string Build,
-    string Mods, string? Name, IReadOnlyList<int> Rules, uint Area, int Phase, int Ng)
+    string Mods, string? Name, IReadOnlyList<int> Rules, uint Area, int Phase, int Ng, LobbyInvadeOffer? Invade = null)
 {
     public bool Randomized => World != null;
 }
@@ -225,13 +229,23 @@ public static class LobbyRows
     }
 
     /// <summary>Rule id 8 (11 Dec): the host allows invasions (bbport.ini party_invaders). Not a start-up rule: no launch
-    /// variable; a row with it and no password gets an Invade button (the code is released as for Join, the game starts with
-    /// BB_PARTY_INVADE=1 and no password). Older launchers ignore it.</summary>
+    /// variable; a row with it gets an Invade button (<see cref="Invadable"/>; the game starts with BB_PARTY_INVADE=1 and no
+    /// password). Older launchers ignore it.</summary>
     public const int RuleInvasions = 8;
 
-    /// <summary>The row's host takes invaders and an invader can get its code (no password: a passworded party's code is
-    /// released only through the gate, which an invader cannot pass).</summary>
-    public static bool Invadable(LobbyRow row) => row.Rules.Contains(RuleInvasions) && !row.Password;
+    /// <summary>The row's host takes invaders. Without a password the party's code is released as for Join; with one the
+    /// invader's launcher sends an invade request (<see cref="LobbyGuest.InvadeAsync"/>): the code stays behind the gate.</summary>
+    public static bool Invadable(LobbyRow row) => row.Rules.Contains(RuleInvasions);
+
+    /// <summary>The host's answer to invade requests for the party as it runs: null while invasions are off or its code has
+    /// no public address; Full while as many invaders are in as it takes (bbport.ini party_max_invaders, 1 or 2).</summary>
+    public static LobbyInvadeOffer? InvadeOfferOf(string code, bool allowInvaders, int invadersIn, string maxInvaders)
+    {
+        if (!allowInvaders || EndpointRules.AcceptPartyCode(code) is not { } info) return null;
+        var address = info.Address4 + ":" + info.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (LobbyPayloads.PublicEndpoint(address) == null) return null;
+        return new LobbyInvadeOffer(address, invadersIn >= (maxInvaders == "2" ? 2 : 1));
+    }
 
     /// <summary>The host's start-up rules as row ids, from the values <see cref="SeamlessSettings.StartupRules"/> name (read
     /// through <paramref name="value"/>: settings.json for party_start, bbport.ini for the rest), and <see cref="RuleInvasions"/>.</summary>

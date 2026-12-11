@@ -307,6 +307,9 @@ struct LinkConfig {
     bool invader = false;
     // 0.7.9: `level` is the Blood Echoes level the invader said in its HELLO (0 unknown / an older build).
     std::function<std::string(const std::string& name, std::uint32_t ip, bool final_check, int level)> invader_gate;
+    /// Nightwatch, host: this endpoint (network order) is a relay session an invader's one-off secret opened
+    /// (party/online_relay.h InvaderOnly): only an invader's HELLO is taken from it, never a cooperator's.
+    std::function<bool(std::uint32_t addr, std::uint16_t port)> invader_only;
     // 0.7.9, invader side: its Blood Echoes level for the HELLO (0 unknown).
     std::function<int()> own_level;
     // 0.7.9, host: an open-party join (no password, a plain address; a party code or password ignores the range) of a NEW member

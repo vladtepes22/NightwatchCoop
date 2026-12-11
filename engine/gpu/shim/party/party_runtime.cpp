@@ -3376,6 +3376,7 @@ void startup_main() {
     // 0.7.8 invasions: the host asks the gate for every invader HELLO; a guest started by the launcher's Invade button joins
     // as an invader (never a password: the link ignores it for that role).
     cfg.invader_gate = coop::invade::Gate;
+    cfg.invader_only = online::relay::InvaderOnly;  // Nightwatch: a relayed invader's session (party/online_relay.h)
     cfg.invader = !host && coop::invade::JoinAsInvader();
     cfg.own_level = coop::invade::OwnLevel;  // 0.7.9: every guest says its level at HELLO (the open-party range, the invasion range)
     cfg.open_level_gate = coop::invade::OpenGate;

@@ -3123,8 +3123,10 @@
   "Join refused: the host removed you from the party. You can't rejoin until the host hosts again.": "Join refused: the host removed you from the party. You can't rejoin until the host hosts again.",
   "Appear offline: click your name at the top right.": "Appear offline: click your name at the top right.",
   "Friends need Online features: turn them on in the Host tab's options on the Play page (or under Advanced networking and troubleshooting when you join).": "Friends need Online features: turn them on in the Host tab's options on the Play page (or under Advanced networking and troubleshooting when you join).",
-  "Other players can invade your world as a hostile phantom with the Invade button in the lobby browser. Only a party without a password can be invaded.": "Other players can invade your world as a hostile phantom with the Invade button in the lobby browser. Only a party without a password can be invaded.",
   "Invade": "Invade",
   "Join as a hostile phantom. The host allows invasions: no password is needed or sent.": "Join as a hostile phantom. The host allows invasions: no password is needed or sent.",
-  "Invade {0}'s world? You join as a hostile phantom: the host and their guests can kill you and you can kill them. You go home when you die or when they die.": "Invade {0}'s world? You join as a hostile phantom: the host and their guests can kill you and you can kill them. You go home when you die or when they die."
+  "Invade {0}'s world? You join as a hostile phantom: the host and their guests can kill you and you can kill them. You go home when you die or when they die.": "Invade {0}'s world? You join as a hostile phantom: the host and their guests can kill you and you can kill them. You go home when you die or when they die.",
+  "Asking the host…": "Asking the host…",
+  "The host does not allow invasions right now.": "The host does not allow invasions right now.",
+  "Other players can invade your world as a hostile phantom with the Invade button in the lobby browser, also when your party has a password (an invader needs none). An invader's launcher is given your party's address, never its code or password.": "Other players can invade your world as a hostile phantom with the Invade button in the lobby browser, also when your party has a password (an invader needs none). An invader's launcher is given your party's address, never its code or password."
 }

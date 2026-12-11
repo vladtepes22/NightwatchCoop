@@ -30,6 +30,7 @@ namespace udp = bbnet::udp;
 struct State {
     std::mutex mu;
     bool started = false, host = false, on = true, key_ok = false;
+    bool ticket = false;  // guest: base is an invader's one-off secret (BB_PARTY_RELAY_KEY)
     crypto::Key base{};
     std::uint32_t h_addr = 0;  // guest: the host's key, network order
     std::uint16_t h_port = 0;
@@ -117,7 +118,8 @@ void configure_locked(State& s) {
         });
         udp::server_relay().host(s.r_addr, s.r_port, s.token, s.base, MakeCrypto(), udp::RClock::now());
     } else {
-        udp::server_relay().guest(s.r_addr, s.r_port, s.token, s.base, s.h_addr, s.h_port, MakeCrypto(), udp::RClock::now());
+        udp::server_relay().guest(s.r_addr, s.r_port, s.token, s.base, s.h_addr, s.h_port, MakeCrypto(), udp::RClock::now(),
+                                  s.ticket);
     }
 }
 
@@ -243,8 +245,12 @@ void GuestStart(const std::string& password, const std::array<std::uint8_t, 8>& 
         std::lock_guard<std::mutex> lk(s.mu);
         if (s.started) return;
     }
-    const bool key_ok = KeyUsable(plain_code);
-    const crypto::Key base = key_ok ? EndToEndKey(password, secret) : crypto::Key{};  // Argon2i: not under the lock
+    // An invader with a one-off secret from the host's launcher (this start only): that keys the relay, nothing else.
+    crypto::Key ticket{};
+    const char* env_ticket = std::getenv("BB_PARTY_RELAY_KEY");
+    const bool by_ticket = env_ticket && *env_ticket && ParseTicket(env_ticket, &ticket);
+    const bool key_ok = by_ticket || KeyUsable(plain_code);
+    const crypto::Key base = by_ticket ? ticket : key_ok ? EndToEndKey(password, secret) : crypto::Key{};  // Argon2i: not under the lock
     {
         std::lock_guard<std::mutex> lk(s.mu);
         if (s.started) return;
@@ -252,6 +258,7 @@ void GuestStart(const std::string& password, const std::array<std::uint8_t, 8>& 
         s.host = false;
         s.on = on;
         s.key_ok = key_ok;
+        s.ticket = by_ticket;
         s.base = base;
         s.h_addr = host_addr_nbo;
         s.h_port = static_cast<std::uint16_t>((host_port >> 8) | (host_port << 8));
@@ -298,6 +305,31 @@ bool SetToken(const std::string& token, const std::string& addr, const char* fro
     if (configured) udp::server_relay().set_token(a, p, t);
     if (fresh) Log(std::string("server relay: token from ") + from + " (relay " + udp::key_text(a, p) + ")");
     return true;
+}
+
+bool AddInvader(const std::string& key) {
+    crypto::Key k{};
+    State& s = S();
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        if (!s.host || !s.configured) return false;
+    }
+    if (!ParseTicket(key, &k)) {
+        Log("server relay: a malformed invader key from the launcher (ignored)");
+        return false;
+    }
+    udp::server_relay().add_ticket(k, udp::RClock::now());
+    crypto::wipe(k.data(), k.size());
+    Log("server relay: the launcher let one invader in through the relay (one session, 10 minutes)");
+    return true;
+}
+
+bool InvaderOnly(std::uint32_t a, std::uint16_t p) {
+    {
+        std::lock_guard<std::mutex> lk(S().mu);
+        if (!S().host || !S().configured) return false;
+    }
+    return udp::server_relay().ticket_session(a, p);
 }
 
 int RouteHint(std::uint32_t a, std::uint16_t p) {

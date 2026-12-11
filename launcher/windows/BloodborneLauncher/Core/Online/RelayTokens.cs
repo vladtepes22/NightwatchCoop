@@ -11,7 +11,7 @@ namespace BloodborneLauncher.Core.Online;
 /// answer is malformed.</summary>
 public sealed record RelayGrant(IReadOnlyList<string> Addrs, string Token, long ExpMs)
 {
-    public const int MaxAddrs = 4;
+    public const int MaxAddrs = 4, TokenLength = 90;
 
     public static RelayGrant? Parse(StrictJson body)
     {
@@ -66,6 +66,9 @@ public sealed class RelayTokens : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
     private string _last = "";
+    private volatile string? _handedAddr;  // the relay's address the game got with its last token
+    private (string Token, long ExpMs)? _invaderToken;
+    public const long InvaderTokenMinMs = 10 * 60_000;
 
     public RelayTokens(OnlineClient client, byte[] mbox, bool host, string userDir)
     {
@@ -118,12 +121,53 @@ public sealed class RelayTokens : IAsyncDisposable
             if (RelayGrant.SplitAddr(a) is not { } hp) continue;
             if (await Resolve(hp.Host, cancel).ConfigureAwait(false) is not { } ip) continue;
             GameCommandQueue.For(_userDir).Enqueue(Command(grant.Token, $"{ip}:{hp.Port}"), this);
+            _handedAddr = $"{ip}:{hp.Port}";
             Handed++;
             Note("relay token: handed to the game");
             return RefreshMs;
         }
         Note("relay token: the relay's name did not resolve");
         return RetryMs;
+    }
+
+    /// <summary>Host: the relay of last resort for one invader of this party, whose password it does not have (the invade
+    /// request, <see cref="Lobby.LobbyHost"/>): a fresh one-off secret goes to the running game ("relay_invader": one relay
+    /// session, 10 minutes; engine party/online_relay.h) and comes back with the relay's address as the game uses it and a
+    /// guest token of this party (kept while it is good for <see cref="InvaderTokenMinMs"/> more; a token only opens a
+    /// session). Null while the game got no relay, or the Worker gives no token. The secret and token are never logged.</summary>
+    public async Task<Lobby.LobbyRelayPass?> InvaderPassAsync(CancellationToken cancel)
+    {
+        if (!_host || _handedAddr is not { } addr) return null;
+        var now = OnlineEnvelope.NowMs();
+        if (_invaderToken is not { } kept || kept.ExpMs - now < InvaderTokenMinMs)
+        {
+            var answer = await _client.PostAsync("/v1/relay/guest", new JsonObject { ["mbox"] = B64u.Encode(_mbox) }, cancel).ConfigureAwait(false);
+            if (!answer.Ok || RelayGrant.Parse(answer.Body!) is not { } grant || grant.ExpMs - now < InvaderTokenMinMs) return null;
+            _invaderToken = kept = (grant.Token, grant.ExpMs);
+        }
+        var key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        GameCommandQueue.For(_userDir).Enqueue(InvaderCommand(key), this);
+        return new Lobby.LobbyRelayPass(addr, kept.Token, key);
+    }
+
+    /// <summary>{"action":"relay_invader","key"} (the game: seamless_launcher.cpp, party/online_relay.h AddInvader).</summary>
+    public static byte[] InvaderCommand(string key) =>
+        Encoding.UTF8.GetBytes(new JsonObject { ["action"] = "relay_invader", ["key"] = key }.ToJsonString());
+
+    /// <summary>An invader's side: <paramref name="addr"/> ("a.b.c.d:port", from a host's invade answer) is one of the
+    /// relays the Worker names, resolved here; a host cannot point this player's game at any other address. The Worker is
+    /// asked as for a guest token, with a random mailbox id (the token is not used). False: no relay, or not one of them.</summary>
+    public static async Task<bool> KnownRelayAsync(OnlineClient client, string addr, CancellationToken cancel)
+    {
+        var mbox = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        var answer = await client.PostAsync("/v1/relay/guest", new JsonObject { ["mbox"] = B64u.Encode(mbox) }, cancel).ConfigureAwait(false);
+        if (!answer.Ok || RelayGrant.Parse(answer.Body!) is not { } grant) return false;
+        foreach (var a in grant.Addrs)
+        {
+            if (RelayGrant.SplitAddr(a) is not { } hp) continue;
+            if (await Resolve(hp.Host, cancel).ConfigureAwait(false) is { } ip && $"{ip}:{hp.Port}" == addr) return true;
+        }
+        return false;
     }
 
     private void Note(string line)

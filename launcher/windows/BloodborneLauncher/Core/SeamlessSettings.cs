@@ -219,6 +219,9 @@ public static partial class SeamlessSettings
     /// <summary>The start PendingJoin is set around joins as an invader (visy 0.7.8 invasions, docs/party/invasions.md): the
     /// game gets BB_PARTY_INVADE=1 and no password (an invader never sends one; the host's Allow invaders admits it).</summary>
     public static bool PendingInvade { get; set; }
+    /// <summary>With <see cref="PendingInvade"/>: the relay of last resort for this invasion, from the host's invade answer
+    /// (a party with a password: no party code, so no party key for the relay). This start only; never saved or logged.</summary>
+    public static Online.Lobby.LobbyRelayPass? PendingInvadeRelay { get; set; }
 
     /// <summary>The host's options a Join row, a friend's status or an invite told, for this start only (BB_PARTY_MAX above
     /// all: the host refuses a guest that starts with another player limit); saved settings stay the guest's for hosting.</summary>
@@ -275,6 +278,13 @@ public static partial class SeamlessSettings
         {
             env["BB_PARTY_INVADE"] = "1";  // this start only, never saved
             env["BB_PARTY_PASSWORD"] = "";
+            if (PendingInvadeRelay is { } pass && Online.RelayOption.On(s))
+            {
+                // engine party/online_relay.h: the token opens a session at the relay, the key is this invader's alone
+                env["BB_PARTY_RELAY_ADDR"] = pass.Addr;
+                env["BB_PARTY_RELAY_TOKEN"] = pass.Token;
+                env["BB_PARTY_RELAY_KEY"] = pass.Key;
+            }
         }
         // The engine holds Max players at 4 unless the large-party seats are on: 5 seats (=1) or the 6-seat patch set
         // (=2), from the size this start really uses (a guest's comes from the host).

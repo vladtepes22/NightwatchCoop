@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -34,6 +35,8 @@ constexpr std::size_t kTokenLen = 90;
 bool ParseToken(const std::string& text, std::vector<std::uint8_t>* out);
 /// The relay's address as the launcher resolved it: "a.b.c.d:port" (network order out). No names: the launcher resolves.
 bool ParseAddr(const std::string& text, std::uint32_t* addr_nbo, std::uint16_t* port_nbo);
+/// An invader's one-off relay secret from the launcher (net/party_srelay.h tickets): exactly 64 hex digits.
+bool ParseTicket(const std::string& text, std::array<std::uint8_t, 32>* out);
 
 /// The end-to-end key comes from the party's relay key and the party code's secret together (online_relay.cpp
 /// EndToEndKey): with a password the party's relay key is the password's alone, and the relay server, which carries

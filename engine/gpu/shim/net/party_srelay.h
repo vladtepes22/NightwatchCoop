@@ -16,6 +16,7 @@
 //
 // End to end, inside the relay's payload (the relay sees only these opaque bytes):
 //   A  guest -> host  ['A'][cn 16][Ya 32]                     the PAKE's first message (resent every second)
+//   I  guest -> host  ['I'][ticket 8][cn 16][Ya 32]          the same under an invader's one-off secret (below)
 //   B  host -> guest  ['B'][cn 16][Yb 32][confirm 16]         its answer (cached: a resent A costs no curve work)
 //   S  both ways      ['S'][counter u64][mac 16][ciphertext]  one sealed datagram (XChaCha20-Poly1305, AD = 'S'+counter)
 // and directly between the two PCs (the guest probing whether the direct path works now):
@@ -30,6 +31,13 @@
 // offline test; each guess costs it a handshake with a player's game (the host answers kHandshakeRate a second in
 // all, a guest gives up a handshake after kMaxBadAnswers wrong answers). Counters: one per direction from 1, a 64-wide
 // replay window; every handshake has fresh keys.
+//
+// An invader of a party with a password has neither the party code nor the password, so no party key: the host's
+// launcher gives it a one-off secret (32 random bytes, sealed launcher to launcher) and the host's game the same
+// (add_ticket). Its handshake is I: the PAKE under a key from that secret alone (BLAKE2b-256("nw srelay ticket key v1"
+// || secret); the ticket id on the wire is BLAKE2b-256("nw srelay ticket id v1" || secret)[0..8]), so it never matches
+// the party key's transcripts in either direction. A ticket admits one relay session (the first that proves it), within
+// kTicketLife; the session is marked (ticket_session) so the party link takes only an invader's HELLO from it.
 //
 // Paths: a guest that uses the relay keeps probing the host's party port every kProbeEvery; while answers come
 // (kDirectHold), its datagrams to the host go direct again and its probes say so (Q); the host goes direct for that
@@ -102,6 +110,9 @@ public:
     static constexpr int kMaxBadAnswers = 3;                           // guest: wrong B answers before a handshake fails
     static constexpr auto kHostQuiet = std::chrono::seconds(10);     // guest: sent through the relay, nothing back
     static constexpr auto kRefusalTrust = std::chrono::seconds(3);   // guest: "no session" counts after this silence
+    static constexpr std::size_t kTicketIdLen = 8;
+    static constexpr std::size_t kMaxTickets = 8;                    // host: invaders' secrets not used yet (the oldest goes)
+    static constexpr auto kTicketLife = std::chrono::minutes(10);
 
     ServerRelay();
 
@@ -111,8 +122,11 @@ public:
     void host(std::uint32_t relay_addr, std::uint16_t relay_port, std::vector<std::uint8_t> token, const Key& base,
               Crypto c, RClock::time_point now);
     // A guest of the host at key host_addr:host_port (as the game knows it): ready, not in use until engage().
+    // `ticket`: base is an invader's one-off secret from the host's launcher, not a party key (the I handshake).
     void guest(std::uint32_t relay_addr, std::uint16_t relay_port, std::vector<std::uint8_t> token, const Key& base,
-               std::uint32_t host_addr, std::uint16_t host_port, Crypto c, RClock::time_point now);
+               std::uint32_t host_addr, std::uint16_t host_port, Crypto c, RClock::time_point now, bool ticket = false);
+    // Host: one relayed invader may prove `secret` instead of the party's key: one session, within kTicketLife.
+    void add_ticket(const Key& secret, RClock::time_point now);
     // A fresh token (and maybe another relay address) for the next opening; the session in use stays.
     void set_token(std::uint32_t relay_addr, std::uint16_t relay_port, std::vector<std::uint8_t> token,
                    RClock::time_point now = RClock::now());
@@ -158,6 +172,8 @@ public:
     };
     std::vector<Guest> guests(RClock::time_point now = RClock::now()) const;
     bool relayed(std::uint32_t addr, std::uint16_t port) const;
+    // Host: the session at this key proved an invader's ticket, not the party's key.
+    bool ticket_session(std::uint32_t addr, std::uint16_t port) const;
     std::vector<std::string> take_notes();
 
 private:
@@ -183,11 +199,22 @@ private:
         Replay probe_win;
         bool confirmed = false;
         bool left = false;  // the relay no longer knows this guest: nothing is sent for it, its key stays its own
+        bool ticket = false;  // it came with an invader's ticket (tid)
+        std::array<std::uint8_t, kTicketIdLen> tid{};
         RClock::time_point created{}, last{}, direct_until{};
         std::uint64_t up = 0, down = 0;
     };
+    struct Ticket {
+        std::array<std::uint8_t, kTicketIdLen> id{};
+        Key key{};
+        RClock::time_point expires{};
+        bool used = false;
+        std::uint32_t peer = 0;  // the relay session that proved it
+    };
     void note(std::string s);
     void derive_pake_key(const Key& base);
+    void derive_ticket(const Key& secret, Key* key, std::array<std::uint8_t, kTicketIdLen>* id) const;
+    Ticket* find_ticket(const std::uint8_t* id, std::uint32_t peer, RClock::time_point now);
     void send_open(RClock::time_point now, std::vector<Wire>* out);
     bool start_handshake(RClock::time_point now);
     void send_hello(RClock::time_point now, std::vector<Wire>* out);
@@ -227,6 +254,8 @@ private:
     std::uint16_t h_port_ = 0;
     bool engaged_ = false, host_present_ = false, ever_ready_ = false, was_ready_ = false, saw_no_host_ = false;
     std::uint32_t peer_ = 0;  // our id at the relay
+    bool ticket_ = false;      // our key is an invader's ticket: the I handshake with tid_
+    std::array<std::uint8_t, kTicketIdLen> tid_{};
     std::array<std::uint8_t, 16> cn_{};
     std::array<std::uint8_t, 32> ya_s_{}, ya_{};
     Keys gk_;
@@ -239,6 +268,7 @@ private:
     bool was_direct_ = false;
     // host
     std::map<std::uint32_t, Session> sessions_;  // by relay peer id
+    std::vector<Ticket> tickets_;
     double hs_tokens_ = 2 * kHandshakeRate;
     RClock::time_point hs_at_{};
 };

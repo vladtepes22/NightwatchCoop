@@ -94,7 +94,7 @@ public sealed partial class PlayPage : LauncherPage
         invadeMods.Children.Add(invadeRows); invadeMods.Children.Add(modRows);
         System.Windows.Controls.ComboBox maxInvaders = null!;
         var invasions = ToggleRow(SymbolRegular.Shield24, L.T("Allow invasions"),
-            L.T("Other players can invade your world as a hostile phantom with the Invade button in the lobby browser. Only a party without a password can be invaded."),
+            L.T("Other players can invade your world as a hostile phantom with the Invade button in the lobby browser, also when your party has a password (an invader needs none). An invader's launcher is given your party's address, never its code or password."),
             () => Ini.Get("party_invaders", "0") == "1", v => Ini.Set("party_invaders", v ? "1" : "0"), invadeRows,
             () => maxInvaders.IsEnabled = Ini.Get("party_invaders", "0") == "1");
         // visy 0.7.9 (CL-7e748c): how many invaders at once, 1 or 2; the host's value, read live. Both count against Max players.

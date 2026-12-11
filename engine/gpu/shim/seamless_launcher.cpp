@@ -4,6 +4,7 @@
 #include "party/online_ask.h"
 #include "party/online_commands_rules.h"
 #include "party/online_relay.h"
+#include "party/party_invade.h"
 #include "net/json.h"
 #include <chrono>
 #include <cstdlib>
@@ -36,6 +37,12 @@ static void Apply(const json::Value& value) {
             const auto* addr = value.find("addr");
             if (token && token->type == json::Value::Type::String && addr && addr->type == json::Value::Type::String)
                 party::online::relay::SetToken(token->string, addr->string, "the launcher");
+        }
+        else if (action->string == "relay_invader") {
+            // Nightwatch: the launcher answered an invade request for this party (it has a password, so the invader has
+            // no party key): the one-off secret that invader's relay session proves (party/online_relay.h).
+            const auto* key = value.find("key");
+            if (key && key->type == json::Value::Type::String) party::online::relay::AddInvader(key->string);
         }
         else if (action->string == "online_host") {
             // Online features (friends-review T1): the launcher sees this join's host in the party's mailbox or not; the
@@ -121,6 +128,9 @@ void Poll() {
     value.set("path", party::online::relay::StatusPath());
     value.set("relay", party::online::relay::StatusRelay());
     value.set("relay_guests", party::online::relay::HostGuests());
+    // Nightwatch: the invaders of this world now (pending or in); the host's launcher answers no invade request while
+    // as many are there as the host takes.
+    value.set("invaders", static_cast<int>(coop::invade::InvaderNames().size()));
     commands::Ack(value, cursor);
     auto members = json::Value::make_array();
     for (const auto& member : board.members) {

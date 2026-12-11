@@ -1680,6 +1680,12 @@ struct PartyLink::Impl {
                 if (!why.empty()) return reject_conn(c, RejectCode::Invasion, why);
                 c->invader = true;
                 c->invader_level = hello_level;
+            } else if (cfg.invader_only) {
+                // Nightwatch: a relay session an invader's one-off secret opened carries an invader, nothing else.
+                std::uint32_t ip = 0;
+                std::memcpy(&ip, c->peer_ip.data(), 4);
+                if (cfg.invader_only(ip, htons(c->peer_port)))
+                    return reject_conn(c, RejectCode::Invasion, "this connection is for an invader only");
             }
             crypto::random_bytes(c->hn.data(), c->hn.size());
             Writer w;

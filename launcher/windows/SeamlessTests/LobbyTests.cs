@@ -83,6 +83,7 @@ internal static class LobbyTests
             ReleaseEndToEnd().GetAwaiter().GetResult();
             GateEndToEnd().GetAwaiter().GetResult();
             Caps().GetAwaiter().GetResult();
+            InvadeRequests().GetAwaiter().GetResult();
             HostRow().GetAwaiter().GetResult();
             Browser().GetAwaiter().GetResult();
             Demo().GetAwaiter().GetResult();
@@ -93,7 +94,7 @@ internal static class LobbyTests
             LobbyService.Reset();
             LobbyText.AreaNames = null;
         }
-        Console.WriteLine("lobby: rows, list, merge, filters, host rules, release, gate, caps, host row, browser and demo pass");
+        Console.WriteLine("lobby: rows, list, merge, filters, host rules, release, gate, caps, invade requests, host row, browser and demo pass");
     }
 
     // ---------------------------------------------------------------- rows
@@ -634,6 +635,92 @@ internal static class LobbyTests
         }).ToList();
         foreach (var h in hosts) await h.UpdateAsync(Offer());
         Check(hosts[0].Listed && hosts[1].Listed && !hosts[2].Listed && hosts[2].RowError == "lobby_ip_limit", "two rows per address");
+    }
+
+    // ---------------------------------------------------------------- invade requests (a party with a password)
+
+    private static StrictJson Body(string fields) => StrictJson.Parse("{\"t\":1,\"id\":\"x\"," + fields + "}", 4096)!;
+
+    private static async Task InvadeRequests()
+    {
+        const string address = "8.8.4.4:9307";
+        var token = B64u.Encode(new byte[RelayGrant.TokenLength]);
+        var key = new string('a', 64);
+        // the offer: only while invasions are on, a public address, and a seat for an invader
+        var code = PartyCodes.Encode(false, true, new byte[] { 8, 8, 4, 4 }, 9307, RandomNumberGenerator.GetBytes(4));
+        Check(LobbyRows.InvadeOfferOf(code, true, 0, "1") is { Address: address, Full: false }, "an invade offer from the party's code");
+        Check(LobbyRows.InvadeOfferOf(code, false, 0, "1") == null, "invasions off: no offer");
+        Check(LobbyRows.InvadeOfferOf(PrivateCode(true), true, 0, "1") == null, "a private address: no offer");
+        Check(LobbyRows.InvadeOfferOf(code, true, 1, "1") is { Full: true } && LobbyRows.InvadeOfferOf(code, true, 1, "2") is { Full: false } &&
+              LobbyRows.InvadeOfferOf(code, true, 2, "2") is { Full: true }, "full while as many invaders are in as the host takes");
+        // the answer, strictly
+        Check(LobbyPayloads.ReadInvade(Body("\"invade\":\"" + address + "\"")) is { Address: address, Relay: null }, "an invade answer");
+        Check(LobbyPayloads.ReadInvade(Body($"\"invade\":\"{address}\",\"relay_addr\":\"198.51.100.7:9410\",\"relay_token\":\"{token}\",\"relay_key\":\"{key}\"")) is
+              { Relay: { Addr: "198.51.100.7:9410" } pass } && pass.Token == token && pass.Key == key, "an invade answer with a relay pass");
+        foreach (var bad in new[]
+                 {
+                     "\"invade\":\"10.0.0.5:9307\"", "\"invade\":\"example.org:9307\"", "\"invade\":\"8.8.4.4:80\"", "\"invade\":\"8.8.4.4\"",
+                     "\"invade\":\"08.8.4.4:9307\"", "\"invade\":\"[2001:db8::1]:9307\"", "\"invade\":7",
+                     $"\"invade\":\"{address}\",\"code\":\"x\"", $"\"invade\":\"{address}\",\"pw\":\"x\"",
+                     $"\"invade\":\"{address}\",\"relay_addr\":\"198.51.100.7:9410\"",
+                     $"\"invade\":\"{address}\",\"relay_addr\":\"relay.example:9410\",\"relay_token\":\"{token}\",\"relay_key\":\"{key}\"",
+                     $"\"invade\":\"{address}\",\"relay_addr\":\"198.51.100.7:9410\",\"relay_token\":\"{token[1..]}\",\"relay_key\":\"{key}\"",
+                     $"\"invade\":\"{address}\",\"relay_addr\":\"198.51.100.7:9410\",\"relay_token\":\"{token}\",\"relay_key\":\"{key[1..]}g\"",
+                 })
+            Check(LobbyPayloads.ReadInvade(Body(bad)) == null, "accepted an invade answer with " + bad);
+        Check(LobbyPayloads.ReadAsk(Body("\"want\":\"invade\",\"reply_pub\":\"" + B64u.Encode(P256.Current.NewKeyPair().Public) + "\"")) is { Want: LobbyWant.Invade } &&
+              LobbyPayloads.ReadAsk(Body("\"want\":\"other\",\"reply_pub\":\"" + B64u.Encode(P256.Current.NewKeyPair().Public) + "\"")) == null, "the ask's want");
+        Check(System.Text.Encoding.UTF8.GetString(RelayTokens.InvaderCommand(key)) == "{\"action\":\"relay_invader\",\"key\":\"" + key + "\"}", "the game's command");
+
+        // end to end: a party with a password answers an invade request with its address, never its code or password
+        using var party = new Party();
+        var offer = Offer(password: "hunter2") with { Rules = new[] { 1, 8 }, Invade = new LobbyInvadeOffer(address, false) };
+        var row = await party.List(offer);
+        Check(row.Password && LobbyRows.Invadable(row), "a row with a password and rule 8 can be invaded");
+        var (invader, socket, _) = party.Guest();
+        var got = await invader.InvadeAsync(row);
+        Check(got is { Release: null, Refusal: null, Invade: { Address: address, Relay: null } } && party.Host.InvadeAnswers == 1 && party.Host.Released == 0,
+            "the address, no code: " + got.Refusal);
+        Check(socket.Sent.Count == 1 && !socket.Sent[0].Frame.Contains("hunter2"), "one frame from the invader, no password in it");
+        Check(party.HostSocket.Sent.All(f => !f.Frame.Contains(address) && !f.Frame.Contains(offer.Code) && !f.Frame.Contains("hunter2")), "the answer is sealed");
+        // a code ask of the same guest still meets the gate
+        Check((await invader.RequestAsync(row, "wrong")).Refusal == LobbyRefusal.WrongPassword, "the code stays behind the password");
+        // with the host on the relay: a pass per answer (the fake's; RelayTokens.InvaderPassAsync in the launcher)
+        var passes = 0;
+        party.Host.InvaderRelay = () => Task.FromResult<LobbyRelayPass?>(new LobbyRelayPass("198.51.100.7:9410", token, new string((char)('a' + passes++), 64)));
+        var withPass = await invader.InvadeAsync(row);
+        Check(withPass.Invade is { Relay: { Addr: "198.51.100.7:9410" } p1 } && p1.Token == token && p1.Key == new string('a', 64) && passes == 1, "a relay pass in the answer");
+        party.Host.InvaderRelay = () => throw new System.Net.Http.HttpRequestException("down");
+        Check((await invader.InvadeAsync(row)).Invade is { Address: address, Relay: null }, "no pass when the relay's token cannot be had: the address alone");
+        // 3 answers an hour per asking identity
+        Check((await invader.InvadeAsync(row)).Refusal == LobbyRefusal.Busy && party.Host.InvadeAnswers == 3, "the fourth request of one identity in an hour is refused");
+        var (other, _, _) = party.Guest();
+        Check((await other.InvadeAsync(row)).Invade != null, "another identity is answered");
+        party.Clock.Now += LobbyGate.Hour + 1;
+        Check((await invader.InvadeAsync(row)).Invade != null, "an hour later the first is answered again");
+        // invasions off, or the invader seats taken: no address
+        await party.Host.UpdateAsync(offer with { Invade = null });
+        var (third, _, _) = party.Guest();
+        Check((await third.InvadeAsync(row)).Refusal == LobbyRefusal.NoInvasions, "invasions off: refused");
+        await party.Host.UpdateAsync(offer with { Invade = new LobbyInvadeOffer(address, true) });
+        Check((await third.InvadeAsync(row)).Refusal == LobbyRefusal.Full, "an invader is in already: refused");
+        await party.Host.UpdateAsync(offer with { Players = 4 });
+        Check((await third.InvadeAsync(row)).Refusal == LobbyRefusal.Full, "a full party: refused");
+        // 20 answers an hour for the host, whoever asks
+        using var busy = new Party();
+        var busyRow = await busy.List(offer);
+        var answered = 0;
+        LobbyJoinResult last = LobbyJoinResult.Refused(LobbyRefusal.Failed);
+        for (var i = 0; i <= LobbyGate.InvadesPerHost; i++)
+        {
+            last = await busy.Guest().Guest.InvadeAsync(busyRow);
+            if (last.Invade != null) answered++;
+        }
+        Check(answered == LobbyGate.InvadesPerHost && last.Refusal == LobbyRefusal.Busy, $"the host answers {LobbyGate.InvadesPerHost} invade requests an hour: {answered}");
+        // a party without a password answers the request the same way (its code is not in it)
+        using var open = new Party();
+        var openOffer = Offer() with { Rules = new[] { 8 }, Invade = new LobbyInvadeOffer(address, false) };
+        Check((await open.Guest().Guest.InvadeAsync(await open.List(openOffer))) is { Invade: { Address: address }, Release: null }, "an open party's invade answer");
     }
 
     private sealed class Counting : ILobbyTransport

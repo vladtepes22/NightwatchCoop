@@ -47,8 +47,8 @@ internal static class InvadeTests
         BloodborneLauncher.Core.Online.Lobby.LobbyRow Row(bool password, params int[] rules) => new(new byte[16], password, password ? new byte[16] : null, 2, 6,
             "nightwatch-coop-test", "", "Grove", false, rules, 0, 0, 0, new byte[65], new byte[64], new byte[16], new byte[65], "ABCD", 0);
         Check(BloodborneLauncher.Core.Online.Lobby.LobbyRows.Invadable(Row(false, 1, 8)), "no password, invasions allowed: Invade");
-        Check(!BloodborneLauncher.Core.Online.Lobby.LobbyRows.Invadable(Row(true, 8)), "a password: no Invade (the code needs the gate)");
+        Check(BloodborneLauncher.Core.Online.Lobby.LobbyRows.Invadable(Row(true, 8)), "a password: Invade too (an invade request, not the code)");
         Check(!BloodborneLauncher.Core.Online.Lobby.LobbyRows.Invadable(Row(false, 1)), "invasions not allowed: no Invade");
-        Console.WriteLine("PASS: invade from the Internet lobby (rule 8 on the host's row, offered without a password only)");
+        Console.WriteLine("PASS: invade from the Internet lobby (rule 8 on the host's row, with or without a password)");
     }
 }

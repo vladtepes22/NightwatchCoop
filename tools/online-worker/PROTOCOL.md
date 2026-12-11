@@ -512,7 +512,7 @@ against its own 60 writes and 32 blobs.
 | `mods` | text <= 256 | cleaned by the Worker: NFC, no control / format / private-use / unassigned code points, at most 2 combining marks in a row, whitespace collapsed, cut to 32 text elements |
 | `name` | optional, `[A-Za-z0-9_-]{1,16}` | the party name (public, as on the LAN list) |
 | `rand` | bool | randomized world (the world code travels only with the released code) |
-| `rules` | list of <= 32 ints 0-255 | start-up rule ids (launcher `LobbyRows.RuleIds`: 1-7); 8 = the host allows invasions (a row with it and no password gets an Invade button; the code is released as for Join) |
+| `rules` | list of <= 32 ints 0-255 | start-up rule ids (launcher `LobbyRows.RuleIds`: 1-7); 8 = the host allows invasions (a row with it gets an Invade button: without a password the code is released as for Join, with one the invader's launcher sends an invade request, below) |
 | `area`, `phase`, `ng` | int 0-2^32-1, 0-255, 0-99 | ids the launcher maps to text |
 | `sess_pub` | 65 B | the host's session ECDH key for this row |
 | `sess_sig` | 64 B | `ECDSA-Sign(sign_priv, "nw-lobby-v1" \|\| row_id \|\| sess_pub)`, checked by the Worker |
@@ -549,6 +549,29 @@ key_id, {"t","id","want","reply_pub"})` with a fresh `reply_pub`; host answers a
 key_id, ...)`. No password: one `ask_reply` with `end: true` carries the code (and a world code). Password: the host
 replies with a 32-byte nonce, the guest's `ask_msg` carries the 1.12 answer, the host waits 1 s and replies with the
 code or a refusal (`end: true`), counting wrong answers itself (security 4 G).
+
+**Invade request** (a party with a password and rule 8; launcher to launcher, nothing new for the Worker, which sees an
+ask like any other and counts it under the same caps): the ask's body has `"want":"invade"` in place of `"code"` and no
+gate follows. The host's launcher answers with one `ask_reply` (`end: true`): `{"invade":"a.b.c.d:port"}`, the party's
+public IPv4 address and port (from its code), or a refusal (`no_invasions`: invasions are off; `full`: as many
+invaders are in as the host takes, or the party is full; `busy`: a cap). Never the party code, its secret or the
+password: the invader's game dials the plain address with the invader role (engine `docs/party/invasions.md`: the
+public invader key, no password; a plain address gives no mailbox and no cooperator's join). The host's launcher
+answers at most 3 invade requests an hour per asking identity and 20 an hour in all, on top of the ask caps (10 an
+hour per identity, 60 per host; the Worker's per address and per source); an invade request is an ask, so one
+identity learns hosts' addresses no faster than it gets codes. A launcher that does not know the request ends the ask
+(`ask_end`); a guest's launcher accepts an address only when it is public (the code rules' address check).
+
+With the relay (11) the answer has three more fields, all or none: `"relay_addr"` (`a.b.c.d:port`, the relay as the
+host's game uses it), `"relay_token"` (a guest token of the host's relay party, which the host's launcher gets with
+its own mailbox id: the invader never learns that id) and `"relay_key"` (64 hex digits: 32 random bytes made for this
+answer). The host's launcher gives the same key to its game (`relay_invader` command), which takes it for one relay
+session within 10 minutes; the invader's game proves it in place of the party's key (the engine's
+`gpu/shim/net/party_srelay.h`, the `I` handshake: keys derived from it under labels of their own, so it never stands
+for the party's key, and the party link takes only an invader from that session). The invader's launcher uses the
+pass only when `relay_addr` is one of the relays this Worker names (it asks `relay/guest` with a random id and
+resolves the names itself), so a host cannot point an invader's game at another address. The relay server sees an
+8-byte ticket id (a hash of the key) and sealed bytes, as for any guest.
 
 ## 4. Limits
 

@@ -52,6 +52,24 @@ bool ParseToken(const std::string& t, std::vector<std::uint8_t>* out) {
     return true;
 }
 
+bool ParseTicket(const std::string& t, std::array<std::uint8_t, 32>* out) {
+    if (t.size() != 64) return false;
+    auto val = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    std::array<std::uint8_t, 32> v{};
+    for (std::size_t i = 0; i < 32; ++i) {
+        const int hi = val(t[2 * i]), lo = val(t[2 * i + 1]);
+        if (hi < 0 || lo < 0) return false;
+        v[i] = static_cast<std::uint8_t>(hi << 4 | lo);
+    }
+    *out = v;
+    return true;
+}
+
 bool ParseAddr(const std::string& t, std::uint32_t* addr, std::uint16_t* port) {
     const std::size_t colon = t.rfind(':');
     if (colon == std::string::npos || colon == 0 || colon + 1 >= t.size() || t.size() > 21) return false;

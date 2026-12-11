@@ -131,7 +131,8 @@ public sealed partial class PlayPage
             UIElement buttons = join;
             if (sameVersion && LobbyRows.Invadable(row))
             {
-                // the host allows invasions (row rule 8): Invade asks for the code as Join does, then starts as an invader
+                // the host allows invasions (row rule 8): Invade asks for the code as Join does (no password), or for the
+                // party's address alone (a password: the code stays behind the gate), then starts as an invader
                 var invade = SmallButton(L.T("Invade"), SymbolRegular.Shield24, (_, _) => JoinPublic(picked, rowHint, invade: true));
                 Tint(invade, true);
                 invade.ToolTip = L.T("Join as a hostile phantom. The host allows invasions: no password is needed or sent.");
@@ -198,6 +199,38 @@ public sealed partial class PlayPage
         if (_publicJoining || LobbyService.Transport is not { } transport || LobbyService.Identity is not { } identity) return;
         string? reason = null;
         using var guest = new LobbyGuest(transport, identity);
+        if (invade && row.Password)
+        {
+            // A party with a password: its code is released only through the gate, so the host's launcher is asked for
+            // what an invader dials (the address; a relay pass when the host has the relay). No password is sent.
+            _publicJoining = true;
+            SetPublicState(row.Key, L.T("Asking the host…"));
+            LobbyJoinResult asked;
+            try { asked = await guest.InvadeAsync(row); }
+            finally { _publicJoining = false; }
+            if (asked.Invade is not { } grant)
+            {
+                SetPublicState(row.Key, LobbyText.Refusal(asked), bad: true);
+                return;
+            }
+            // the relay pass counts only for a relay the Worker names: a host cannot point this game anywhere else
+            var pass = grant.Relay;
+            if (pass != null)
+            {
+                var known = false;
+                try
+                {
+                    using var timeout = new CancellationTokenSource(8000);
+                    known = Core.Online.OnlineService.Current?.Client is { } client && Core.Online.RelayOption.On(S) &&
+                            await Core.Online.RelayTokens.KnownRelayAsync(client, pass.Addr, timeout.Token);
+                }
+                catch (Exception e) when (e is OperationCanceledException or System.Net.Http.HttpRequestException or IOException) { }
+                if (!known) pass = null;
+            }
+            SetPublicState(row.Key, L.T("Joining…"));
+            InvadeAddress(row, grant.Address, pass);
+            return;
+        }
         while (true)
         {
             var password = "";
@@ -285,6 +318,31 @@ public sealed partial class PlayPage
             }
         }
         JoinWithCode(row, release, hostOptions);
+    }
+
+    /// <summary>An invasion of a party with a password: the game dials the host's address as an invader (BB_PARTY_INVADE=1, no
+    /// password, no party code), with the relay pass of the host's answer when there is one.</summary>
+    private async void InvadeAddress(LobbyRow row, string address, LobbyRelayPass? relay)
+    {
+        if (LobbyService.Demo)
+        {
+            Prompt.Tell(L.T("Public lobby (demo)"), L.F($"{row.Title} answered the invade request. A real invasion would start the game now."));
+            SetPublicState(row.Key, null);
+            return;
+        }
+        SeamlessSettings.PendingJoin = (address, "");
+        SeamlessSettings.PendingHostOptions = JoinOptions.OfRow(row);
+        SeamlessSettings.PendingInvade = true;
+        SeamlessSettings.PendingInvadeRelay = relay;
+        try { await MainWindow.Instance!.PlayOrStopAsync(); }
+        finally
+        {
+            SeamlessSettings.PendingJoin = null;
+            SeamlessSettings.PendingHostOptions = null;
+            SeamlessSettings.PendingInvade = false;
+            SeamlessSettings.PendingInvadeRelay = null;
+            SetPublicState(row.Key, null);
+        }
     }
 
     private async void JoinWithCode(LobbyRow row, LobbyRelease release, Dictionary<string, string> hostOptions, bool invade = false)

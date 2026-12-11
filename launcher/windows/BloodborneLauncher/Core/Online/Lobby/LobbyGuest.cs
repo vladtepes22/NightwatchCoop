@@ -47,11 +47,20 @@ public sealed class LobbyGuest : IDisposable
     }
 
     /// <summary>Asks the host of <paramref name="row"/> for its code (with the password for a passworded row).</summary>
-    public async Task<LobbyJoinResult> RequestAsync(LobbyRow row, string password, CancellationToken cancel = default)
+    public Task<LobbyJoinResult> RequestAsync(LobbyRow row, string password, CancellationToken cancel = default) =>
+        AskAsync(row, password, LobbyWant.Code, cancel);
+
+    /// <summary>An invade request to the host of <paramref name="row"/>: no password; the answer is the party's address (and
+    /// maybe a relay pass) in <see cref="LobbyJoinResult.Invade"/>, or a refusal. A host whose launcher does not know the
+    /// request ends the ask (HostLeft).</summary>
+    public Task<LobbyJoinResult> InvadeAsync(LobbyRow row, CancellationToken cancel = default) =>
+        AskAsync(row, "", LobbyWant.Invade, cancel);
+
+    private async Task<LobbyJoinResult> AskAsync(LobbyRow row, string password, LobbyWant want, CancellationToken cancel)
     {
         if (!LobbyRows.SessionValid(row)) return LobbyJoinResult.Refused(LobbyRefusal.Failed);
         byte[]? gateKey = null;
-        if (row.Password)
+        if (row.Password && want == LobbyWant.Code)
         {
             if (password.Length == 0 || row.Salt == null) return LobbyJoinResult.Refused(LobbyRefusal.WrongPassword);
             var salt = row.Salt;
@@ -66,7 +75,7 @@ public sealed class LobbyGuest : IDisposable
         try
         {
             var blob = OnlineCrypto.Seal(row.SessPub, AeadKind.Lobby, row.RowId, _identity.KeyId,
-                OnlineEnvelope.Wrap(LobbyPayloads.Ask(replyPub), _clock.NowMs));
+                OnlineEnvelope.Wrap(LobbyPayloads.Ask(replyPub, want), _clock.NowMs));
             if (!await _transport.SendAsync(LobbyPayloads.AskFrame(ask, row.RowId, blob), cancel))
                 return LobbyJoinResult.Refused(LobbyRefusal.Failed);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -104,7 +113,9 @@ public sealed class LobbyGuest : IDisposable
                         return LobbyJoinResult.Refused(LobbyRefusal.Failed);
                     continue;
                 }
-                if (body != null && end && LobbyPayloads.ReadRelease(body) is { } release) return new LobbyJoinResult(release, null);
+                if (body != null && end && want == LobbyWant.Code && LobbyPayloads.ReadRelease(body) is { } release) return new LobbyJoinResult(release, null);
+                if (body != null && end && want == LobbyWant.Invade && LobbyPayloads.ReadInvade(body) is { } invade)
+                    return new LobbyJoinResult(null, null, Invade: invade);
                 if (body != null && end && LobbyPayloads.ReadRefusal(body) is { } refusal)
                     return LobbyJoinResult.Refused(refusal.Why, refusal.Left, refusal.Wait);
                 if (!end) await _transport.SendAsync(LobbyPayloads.AskEnd(ask), CancellationToken.None);

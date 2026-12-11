@@ -38,6 +38,11 @@ public static class LobbyHostFeed
                 if (_host != null)
                 {
                     _host.Changed += OnChanged;
+                    // an invader of a party with a password has no party code: its relay path needs a pass of its own, and
+                    // only while this game is registered with the relay
+                    _host.InvaderRelay = async () =>
+                        SeamlessSession.Read(ws.Settings)?.relay == "registered" && OnlineService.Current is { } service
+                            ? await service.InvaderRelayPassAsync() : null;
                     _host.GateClosedNow += () => ws.Log(L.T("Public lobby: 30 wrong passwords in an hour. Your party takes no passwords for 15 minutes."), LogLevel.Warn);
                 }
                 _for = transport;
@@ -97,6 +102,8 @@ public static class LobbyHostFeed
         // same source as the friends line); no time of day yet: 0 ("-"). The row is re-posted by the Tick only when its text changes.
         var ng = Math.Clamp(status?.ng ?? 0, 0, LobbyRows.MaxNg);
         var area = AreaOf(status);
-        return new LobbyOffer(released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, area, 0, ng);
+        // party_status.json "invaders": the invaders of this world now, pending or in
+        var invade = LobbyRows.InvadeOfferOf(released, ini.Get("party_invaders", "0") == "1", status?.invaders ?? 0, ini.Get("party_max_invaders", "1"));
+        return new LobbyOffer(released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, area, 0, ng, invade);
     }
 }

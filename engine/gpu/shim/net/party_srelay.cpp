@@ -17,6 +17,7 @@ constexpr std::uint8_t kProbeOut = 'P', kProbeBoth = 'Q', kProbeAck = 'p';
 constexpr std::uint8_t kErrBadToken = 1, kErrExpired = 2, kErrNoSession = 3, kErrNoHost = 4, kErrFull = 5,
                        kErrUnknownPeer = 7;
 constexpr std::size_t kASize = 1 + 16 + 32, kBSize = 1 + 16 + 32 + 16, kSHeader = 1 + 8 + 16;
+constexpr std::size_t kISize = kASize + ServerRelay::kTicketIdLen;
 constexpr std::size_t kProbeSize = 2 + 4 + 8 + 16;
 
 void put32(std::vector<std::uint8_t>& v, std::uint32_t x) {
@@ -50,6 +51,8 @@ constexpr const char* kLabelG2H = "nw srelay g2h v1";
 constexpr const char* kLabelH2G = "nw srelay h2g v1";
 constexpr const char* kLabelPG2H = "nw srelay probe g2h v1";
 constexpr const char* kLabelPH2G = "nw srelay probe h2g v1";
+constexpr const char* kLabelTicketKey = "nw srelay ticket key v1";
+constexpr const char* kLabelTicketId = "nw srelay ticket id v1";
 
 }  // namespace
 
@@ -117,11 +120,52 @@ void ServerRelay::derive_pake_key(const Key& base) {
     c_.hash(m.data(), m.size(), pake_key_.data());
 }
 
+// An invader's one-off secret: the PAKE key of its handshake and the id that names it on the wire, each a hash of its
+// own of the secret (neither gives the other, and neither is a party key's).
+void ServerRelay::derive_ticket(const Key& secret, Key* key, std::array<std::uint8_t, kTicketIdLen>* id) const {
+    std::vector<std::uint8_t> m;
+    append(m, kLabelTicketKey);
+    m.insert(m.end(), secret.begin(), secret.end());
+    c_.hash(m.data(), m.size(), key->data());
+    m.clear();
+    append(m, kLabelTicketId);
+    m.insert(m.end(), secret.begin(), secret.end());
+    std::uint8_t h[32];
+    c_.hash(m.data(), m.size(), h);
+    std::memcpy(id->data(), h, id->size());
+}
+
+void ServerRelay::add_ticket(const Key& secret, RClock::time_point now) {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (role_ != Role::Host) return;
+    Ticket t;
+    derive_ticket(secret, &t.key, &t.id);
+    t.expires = now + kTicketLife;
+    for (auto i = tickets_.begin(); i != tickets_.end();)
+        i = (now >= i->expires || i->id == t.id) ? tickets_.erase(i) : std::next(i);
+    // Full: the oldest one no session has proved goes (the launcher gives out few: its own limits come first).
+    if (tickets_.size() >= kMaxTickets) {
+        auto victim = tickets_.end();
+        for (auto i = tickets_.begin(); i != tickets_.end(); ++i)
+            if (!i->used && (victim == tickets_.end() || i->expires < victim->expires)) victim = i;
+        tickets_.erase(victim == tickets_.end() ? tickets_.begin() : victim);
+    }
+    tickets_.push_back(t);
+}
+
+// Host: the ticket an I handshake names, while it is good for this relay session (not expired; not another's).
+ServerRelay::Ticket* ServerRelay::find_ticket(const std::uint8_t* id, std::uint32_t peer, RClock::time_point now) {
+    for (Ticket& t : tickets_)
+        if (std::memcmp(t.id.data(), id, t.id.size()) == 0) return now < t.expires && (!t.used || t.peer == peer) ? &t : nullptr;
+    return nullptr;
+}
+
 void ServerRelay::host(std::uint32_t ra, std::uint16_t rp, std::vector<std::uint8_t> token, const Key& base, Crypto c,
                        RClock::time_point now) {
     std::lock_guard<std::mutex> lk(mu_);
     c_ = std::move(c);
     derive_pake_key(base);
+    tickets_.clear();
     role_ = Role::Host;
     relay_addr_ = ra;
     relay_port_ = rp;
@@ -137,10 +181,12 @@ void ServerRelay::host(std::uint32_t ra, std::uint16_t rp, std::vector<std::uint
 }
 
 void ServerRelay::guest(std::uint32_t ra, std::uint16_t rp, std::vector<std::uint8_t> token, const Key& base,
-                        std::uint32_t ha, std::uint16_t hp, Crypto c, RClock::time_point) {
+                        std::uint32_t ha, std::uint16_t hp, Crypto c, RClock::time_point, bool ticket) {
     std::lock_guard<std::mutex> lk(mu_);
     c_ = std::move(c);
-    derive_pake_key(base);
+    ticket_ = ticket;
+    if (ticket) derive_ticket(base, &pake_key_, &tid_);
+    else derive_pake_key(base);
     role_ = Role::Guest;
     relay_addr_ = ra;
     relay_port_ = rp;
@@ -198,6 +244,7 @@ void ServerRelay::stop() {
     st_ = State::Off;
     engaged_ = false;
     sessions_.clear();
+    tickets_.clear();
     token_.clear();
 }
 
@@ -257,7 +304,8 @@ bool ServerRelay::start_handshake(RClock::time_point now) {
 }
 
 void ServerRelay::send_hello(RClock::time_point now, std::vector<Wire>* out) {
-    std::vector<std::uint8_t> a{'A'};
+    std::vector<std::uint8_t> a{static_cast<std::uint8_t>(ticket_ ? 'I' : 'A')};
+    if (ticket_) a.insert(a.end(), tid_.begin(), tid_.end());
     a.insert(a.end(), cn_.begin(), cn_.end());
     a.insert(a.end(), ya_.begin(), ya_.end());
     data_frame(peer_, a, out);
@@ -532,7 +580,8 @@ ServerRelay::In ServerRelay::incoming(std::uint32_t fa, std::uint16_t fp, const 
         probe_win_ = Replay{};
         host_heard_ = now;
         unanswered_since_ = {};
-        note("guest: the host proved the party's key through the relay server: the party link goes through it now "
+        note(std::string("guest: the host proved ") + (ticket_ ? "this invasion's one-off key" : "the party's key") +
+             " through the relay server: the party link goes through it now "
              "(sealed end to end)");
         return In::Consumed;
     }
@@ -552,12 +601,19 @@ void ServerRelay::host_on_inner(std::uint32_t peer, std::uint32_t ga, std::uint1
                                 RClock::time_point now, std::vector<std::uint8_t>* data, std::uint32_t* sa,
                                 std::uint16_t* sp, std::vector<Wire>* out, In* res) {
     if (m < 1) return;
-    if (in[0] == 'A' && m == kASize) {
+    const bool by_ticket = in[0] == 'I' && m == kISize;
+    if ((in[0] == 'A' && m == kASize) || by_ticket) {
+        const std::uint8_t* cn = in + (by_ticket ? 1 + kTicketIdLen : 1);
+        const std::uint8_t* ya = cn + 16;
         auto it = sessions_.find(peer);
-        if (it != sessions_.end() && std::memcmp(it->second.cn.data(), in + 1, 16) == 0) {
+        if (it != sessions_.end() && it->second.ticket == by_ticket && std::memcmp(it->second.cn.data(), cn, 16) == 0) {
             if (it->second.addr == ga && it->second.port == gp) data_frame(peer, it->second.b_frame, out);  // a resent A
             return;
         }
+        // An invader's handshake: under its ticket's key, and only while that ticket is good for this relay session.
+        const Ticket* ticket = by_ticket ? find_ticket(in + 1, peer, now) : nullptr;
+        if (by_ticket && !ticket) return;
+        const Key& key = ticket ? ticket->key : pake_key_;
         // Handshakes cost a curve operation: a budget for all of them.
         const double dt = std::chrono::duration<double>(now - hs_at_).count();
         hs_at_ = now;
@@ -580,13 +636,17 @@ void ServerRelay::host_on_inner(std::uint32_t peer, std::uint32_t ga, std::uint1
         s.peer = peer;
         s.addr = ga;
         s.port = gp;
-        std::memcpy(s.cn.data(), in + 1, 16);
+        std::memcpy(s.cn.data(), cn, 16);
         s.created = s.last = now;
+        if (ticket) {
+            s.ticket = true;
+            s.tid = ticket->id;
+        }
         std::uint8_t yb_s[32], g[32], yb[32], kk[32], confirm[16];
         c_.random(yb_s, 32);
-        c_.generator(pake_key_.data(), s.cn.data(), g);
-        if (!c_.x25519(yb_s, g, yb) || !c_.x25519(yb_s, in + 17, kk)) return;  // a low-order point
-        isk_keys(s.cn.data(), in + 17, yb, kk, true, &s.k, confirm);
+        c_.generator(key.data(), s.cn.data(), g);
+        if (!c_.x25519(yb_s, g, yb) || !c_.x25519(yb_s, ya, kk)) return;  // a low-order point
+        isk_keys(s.cn.data(), ya, yb, kk, true, &s.k, confirm);
         std::memset(yb_s, 0, sizeof yb_s);
         std::memset(kk, 0, sizeof kk);
         s.b_frame.push_back('B');
@@ -602,6 +662,17 @@ void ServerRelay::host_on_inner(std::uint32_t peer, std::uint32_t ga, std::uint1
         if (it == sessions_.end() || it->second.addr != ga || it->second.port != gp) return;
         Session& s = it->second;
         if (!open_s(s.k, in, m, data)) return;
+        if (!s.confirmed && s.ticket) {
+            // The ticket is this session's from now on: one invader, one session (another that proved it first keeps it).
+            Ticket* t = find_ticket(s.tid.data(), peer, now);
+            if (!t) {
+                sessions_.erase(it);
+                data->clear();
+                return;
+            }
+            t->used = true;
+            t->peer = peer;
+        }
         s.last = now;
         s.left = false;
         ++s.up;
@@ -611,7 +682,8 @@ void ServerRelay::host_on_inner(std::uint32_t peer, std::uint32_t ga, std::uint1
             // It proved the key: an older session under the same key (the same guest before a relay restart) goes.
             for (auto j = sessions_.begin(); j != sessions_.end();)
                 j = (j->first != peer && j->second.addr == ga && j->second.port == gp) ? sessions_.erase(j) : std::next(j);
-            note("host: a guest at " + ep(ga, gp) + " joined through the relay server (sealed end to end)");
+            note(std::string("host: ") + (s.ticket ? "an invader" : "a guest") + " at " + ep(ga, gp) +
+                 " joined through the relay server (sealed end to end)");
         }
         *sa = ga;
         *sp = gp;
@@ -720,6 +792,13 @@ std::vector<ServerRelay::Guest> ServerRelay::guests(RClock::time_point now) cons
     for (const auto& [id, s] : sessions_)
         if (s.confirmed && !s.left) v.push_back(Guest{s.addr, s.port, s.direct_until > now});
     return v;
+}
+
+bool ServerRelay::ticket_session(std::uint32_t a, std::uint16_t p) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    for (const auto& [id, s] : sessions_)
+        if (s.confirmed && s.ticket && s.addr == a && s.port == p) return true;
+    return false;
 }
 
 bool ServerRelay::relayed(std::uint32_t a, std::uint16_t p) const {

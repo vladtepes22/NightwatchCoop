@@ -15,6 +15,8 @@ public enum LobbyRefusal
     Full,
     /// <summary>The host answered too many asks this hour (or this guest asked too often).</summary>
     Busy,
+    /// <summary>An invade request: the host does not allow invasions (any more).</summary>
+    NoInvasions,
     /// <summary>The row is gone or the host's socket closed: the host is not hosting any more.</summary>
     HostLeft,
     /// <summary>No answer within the ask's 60 s.</summary>
@@ -30,8 +32,21 @@ public enum LobbyRefusal
 /// here; the randomizer's own parser reads it before use, <see cref="CuratedMods.JoinAdvice"/>).</summary>
 public sealed record LobbyRelease(string Code, PartyCodeInfo Info, string Password, string? World);
 
+/// <summary>What an ask wants: the party's code (a join), or what an invader dials (an invade request).</summary>
+public enum LobbyWant { Code, Invade }
+
+/// <summary>The relay of last resort for one invader (the host's launcher made it): the relay's address as the host's game
+/// uses it ("a.b.c.d:port"), a guest token of the host's relay party (b64u, PROTOCOL.md 11) and the one-off secret (64 hex
+/// digits) the host's game takes for one relay session (engine party/online_relay.h). Never logged.</summary>
+public sealed record LobbyRelayPass(string Addr, string Token, string Key);
+
+/// <summary>A host's answer to an invade request: its party's address ("a.b.c.d:port", public) and maybe a relay pass.
+/// Never the party code or the password: nothing a cooperator joins with.</summary>
+public sealed record LobbyInvadeGrant(string Address, LobbyRelayPass? Relay);
+
 /// <summary>The outcome of a join through the lobby.</summary>
-public sealed record LobbyJoinResult(LobbyRelease? Release, LobbyRefusal? Refusal, int? TriesLeft = null, int? WaitSeconds = null)
+public sealed record LobbyJoinResult(LobbyRelease? Release, LobbyRefusal? Refusal, int? TriesLeft = null, int? WaitSeconds = null,
+    LobbyInvadeGrant? Invade = null)
 {
     public static LobbyJoinResult Refused(LobbyRefusal why, int? left = null, int? wait = null) => new(null, why, left, wait);
 }
@@ -40,6 +55,8 @@ public sealed record LobbyJoinResult(LobbyRelease? Release, LobbyRefusal? Refusa
 /// never opens them). Every body is a 1.4 plaintext (<c>t</c>, <c>id</c>) sealed with kind 9 (row id, guest key id):
 /// <list type="bullet">
 /// <item>ask (guest to host, to the row's sess_pub): <c>{"want":"code","reply_pub"}</c></item>
+/// <item>invade request (the same, <c>"want":"invade"</c>; launchers before it end the ask) and its answer (host to guest,
+/// end): <c>{"invade":"a.b.c.d:port"[,"relay_addr","relay_token","relay_key"]}</c> or a refusal</item>
 /// <item>gate (host to guest, to reply_pub): <c>{"gate": nonce(32)}</c></item>
 /// <item>answer (guest to host): <c>{"answer": HMAC(32)}</c> (1.12)</item>
 /// <item>release (host to guest, end): <c>{"code","pw","world"?}</c></item>
@@ -49,7 +66,55 @@ public static class LobbyPayloads
 {
     public const int MaxBody = 1024, MaxPassword = 64, MaxWorld = PartyDiscovery.MaxModsLabel, MaxBlob = 2048;
 
-    public static JsonObject Ask(byte[] replyPub) => new() { ["want"] = "code", ["reply_pub"] = B64u.Encode(replyPub) };
+    public static JsonObject Ask(byte[] replyPub, LobbyWant want = LobbyWant.Code) =>
+        new() { ["want"] = want == LobbyWant.Invade ? "invade" : "code", ["reply_pub"] = B64u.Encode(replyPub) };
+
+    public static JsonObject Invade(string address, LobbyRelayPass? relay)
+    {
+        var body = new JsonObject { ["invade"] = address };
+        if (relay != null)
+        {
+            body["relay_addr"] = relay.Addr;
+            body["relay_token"] = relay.Token;
+            body["relay_key"] = relay.Key;
+        }
+        return body;
+    }
+
+    /// <summary>"a.b.c.d:port" of a public IPv4 address and an allowed port (<see cref="EndpointRules.Allowed"/>), in that one
+    /// spelling; null for anything else (a name, IPv6, a private address).</summary>
+    public static string? PublicEndpoint(string? text)
+    {
+        if (text is not { Length: >= 9 and <= 21 } || text.Split(':') is not { Length: 2 } parts) return null;
+        if (!System.Net.IPAddress.TryParse(parts[0], out var address) || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return null;
+        if (!int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port)) return null;
+        if (!EndpointRules.Allowed(address, port)) return null;
+        var canonical = address + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return canonical == text ? canonical : null;
+    }
+
+    /// <summary>The relay's address as a game takes it: "a.b.c.d:port" in one spelling (it is compared with the relay this
+    /// launcher knows from the Worker before any use).</summary>
+    public static bool ValidRelayAddr(string? text)
+    {
+        if (text is not { Length: >= 9 and <= 21 } || text.Split(':') is not { Length: 2 } parts) return false;
+        return System.Net.IPAddress.TryParse(parts[0], out var address) && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+               int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) &&
+               port is > 0 and < 65536 && address + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) == text;
+    }
+
+    /// <summary>An invade answer, strictly: the address, and all three relay fields or none (a 90-byte token, 64 hex digits).</summary>
+    public static LobbyInvadeGrant? ReadInvade(StrictJson body)
+    {
+        var withRelay = body.Has("relay_addr");
+        if (!(withRelay ? body.HasExactly("t", "id", "invade", "relay_addr", "relay_token", "relay_key") : body.HasExactly("t", "id", "invade"))) return null;
+        if (PublicEndpoint(body.Str("invade")) is not { } address) return null;
+        if (!withRelay) return new LobbyInvadeGrant(address, null);
+        if (body.Str("relay_addr") is not { } addr || !ValidRelayAddr(addr) || body.Str("relay_token") is not { } token ||
+            body.Bytes("relay_token", RelayGrant.TokenLength) == null || body.Str("relay_key") is not { Length: 64 } key || !key.All(Uri.IsHexDigit))
+            return null;
+        return new LobbyInvadeGrant(address, new LobbyRelayPass(addr, token, key));
+    }
     public static JsonObject Gate(byte[] nonce) => new() { ["gate"] = B64u.Encode(nonce) };
     public static JsonObject Answer(byte[] answer) => new() { ["answer"] = B64u.Encode(answer) };
 
@@ -75,6 +140,7 @@ public static class LobbyPayloads
         LobbyRefusal.GateClosed => "gate_closed",
         LobbyRefusal.Full => "full",
         LobbyRefusal.Busy => "busy",
+        LobbyRefusal.NoInvasions => "no_invasions",
         LobbyRefusal.HostLeft => "not_hosting",
         _ => "failed",
     };
@@ -86,6 +152,7 @@ public static class LobbyPayloads
         "gate_closed" => LobbyRefusal.GateClosed,
         "full" => LobbyRefusal.Full,
         "busy" => LobbyRefusal.Busy,
+        "no_invasions" => LobbyRefusal.NoInvasions,
         "not_hosting" => LobbyRefusal.HostLeft,
         "failed" => LobbyRefusal.Failed,
         _ => null,
@@ -100,10 +167,13 @@ public static class LobbyPayloads
     public static bool ValidPassword(string? password) =>
         password is { Length: <= MaxPassword } && !password.Any(char.IsControl);
 
-    /// <summary>The guest's ask: its reply key, or null.</summary>
-    public static byte[]? ReadAsk(StrictJson body) =>
-        body.HasExactly("t", "id", "want", "reply_pub") && body.Str("want") == "code" &&
-        body.Bytes("reply_pub", P256.PublicLength) is { } pub && P256.IsValidPublic(pub) ? pub : null;
+    /// <summary>The guest's ask: what it wants and its reply key, or null.</summary>
+    public static (LobbyWant Want, byte[] ReplyPub)? ReadAsk(StrictJson body)
+    {
+        if (!body.HasExactly("t", "id", "want", "reply_pub") || body.Str("want") is not ("code" or "invade") ||
+            body.Bytes("reply_pub", P256.PublicLength) is not { } pub || !P256.IsValidPublic(pub)) return null;
+        return (body.Str("want") == "invade" ? LobbyWant.Invade : LobbyWant.Code, pub);
+    }
 
     public static byte[]? ReadGate(StrictJson body) => body.HasExactly("t", "id", "gate") ? body.Bytes("gate", 32) : null;
 

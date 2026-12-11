@@ -4,6 +4,10 @@
 // it from its "Relay to Frankfurt server as a last measure" option). Without a token nothing here runs: the launcher
 // gets one from the Worker (PROTOCOL.md 11) and hands it over by BB_PARTY_RELAY_TOKEN + BB_PARTY_RELAY_ADDR at start or
 // by the "relay_token" command (party_command.json) while the game runs.
+// An invader of a party with a password (the launcher's invade request, PROTOCOL.md 3.4) has no party code: the host's
+// launcher makes a one-off secret per invader, hands it to the host's game ("relay_invader" command) and, sealed, to the
+// invader's launcher, which starts its game with BB_PARTY_RELAY_KEY beside a token and the relay's address. That secret
+// keys one relay session (net/party_srelay.h tickets), and the party link takes only an invader's HELLO from it.
 //  - host: registers with the relay while it hosts with a token (a keepalive every 20 s, nothing else);
 //  - guest: tries the relay once its link has been down for a while (online_relay_rules.h ShouldEngage), keeps it while
 //    it carries the link, and goes direct again whenever the host's party port answers (party_srelay.h).
@@ -30,6 +34,11 @@ void GuestLink(bool connected);
 /// A token from the launcher (b64u) and the relay's address ("a.b.c.d:port"); `from` names the source for the log.
 /// False when malformed. Any thread.
 bool SetToken(const std::string& token, const std::string& addr, const char* from);
+/// Host: an invader's one-off relay secret from the launcher (64 hex digits). False when malformed or not usable now
+/// (not hosting, or not registered with a relay). Any thread.
+bool AddInvader(const std::string& key);
+/// Host: the link endpoint (network order) is a relay session that proved an invader's secret, not the party's key.
+bool InvaderOnly(std::uint32_t addr_nbo, std::uint16_t port_nbo);
 /// The party link's UDP route hint for the host key: 2 (UDP at once) while the relay is in use for it, else 0.
 int RouteHint(std::uint32_t addr_nbo, std::uint16_t port_nbo);
 /// Guest: the relay carries the link now.

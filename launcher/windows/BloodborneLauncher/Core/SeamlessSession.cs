@@ -16,7 +16,7 @@ public static class SeamlessSession
     /// "relay" while it carries a guest's link; relay: a guest's outcome (off / unavailable / trying / worked / failed) or a
     /// host's state (off / unavailable / registering / registered / failed); relay_guests: a host's relayed guests now.</summary>
     public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members,
-        string reach = "", int ng = -1, string path = "", string relay = "", int relay_guests = 0);
+        string reach = "", int ng = -1, string path = "", string relay = "", int relay_guests = 0, int invaders = 0);
 
     public static Status? Read(LauncherSettings settings) => Read(GameEnvironment.UserDir(settings));
 

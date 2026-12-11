@@ -278,6 +278,11 @@ def main():
             helpers.append(relay)
             print(f'Local relay of last resort: {relay_addr}', flush=True)
             env.update(BB_PARTY_SERVER_RELAY='1', BB_PARTY_RELAY_ADDR=relay_addr)
+        # "relay_invader": true (with "relay"): the guest invades a party with a password by its plain address, as after
+        # the launcher's invade request: a one-off relay secret, which the host's game gets as the launcher's
+        # "relay_invader" command once it is registered with the relay.
+        invader_key = os.urandom(32).hex() if relay and scenario.get('relay_invader') else None
+        invader_sent = False
         if scenario.get('online'):
             worker, online = start_worker(args.port_base + 50, artifacts)
             helpers.append(worker)
@@ -325,6 +330,9 @@ def main():
             child_env = dict(env, BB_PAD_FILE=str(artifacts / f'{seed}-pad.txt'), BB_PARTY_DIRECTOR_TEST=steps[seed])
             if relay:
                 child_env['BB_PARTY_RELAY_TOKEN'] = host_token if role == 'host' else guest_token
+            if invader_key and role != 'host':
+                child_env.update(BB_PARTY_INVADE='1', BB_PARTY_PASSWORD='', BB_PARTY_CODE=f'127.0.0.1:{args.port_base}',
+                                 BB_PARTY_RELAY_KEY=invader_key)
             child_env.update(scenario.get(f'{seed}_env', {}))  # one game's own switches (visy's ienv)
             child_env.update(pairs(args.host_env if role == 'host' else args.guest_env))
             # "{artifacts}" in a row's value: this run's evidence folder (a file both games share, e.g. a guest code file)
@@ -382,6 +390,13 @@ def main():
             if crash_at is not None and time.monotonic() - crash_at >= 5:
                 break
             snapshot = {seed: read_status(path) for seed, path in states.items()}
+            if invader_key and not invader_sent and snapshot['host'].get('relay') == 'registered':
+                command = {'v': 2, 'q': os.urandom(8).hex(), 'cmds': [{'seq': 1, 'action': 'relay_invader', 'key': invader_key}]}
+                temp = states['host'].with_name('party_command.json.tmp')
+                temp.write_text(json.dumps(command), encoding='utf-8', newline='\n')
+                temp.replace(states['host'].with_name('party_command.json'))
+                invader_sent = True
+                print("The host's game got the invader's one-off relay secret (relay_invader).", flush=True)
             # The host must see every guest; a guest needs the host (guest-to-guest shows in the logs).
             both_joined = all(joined(status, len(guests) if seed == 'host' else 1) for seed, status in snapshot.items())
             if both_joined != was_joined:

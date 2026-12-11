@@ -615,8 +615,86 @@ void test_two_guests() {
 
 }  // namespace
 
+// An invader of a party with a password: a one-off secret from the host's launcher instead of the party's key.
+void test_invader_ticket() {
+    std::array<std::uint8_t, 32> parsed{};
+    CHECK(rr::ParseTicket(std::string(62, '0') + "fF", &parsed) && parsed[31] == 0xff && parsed[0] == 0);
+    CHECK(!rr::ParseTicket(std::string(63, '0'), &parsed) && !rr::ParseTicket(std::string(65, '0'), &parsed) &&
+          !rr::ParseTicket(std::string(63, '0') + "g", &parsed) && !rr::ParseTicket("", &parsed));
+    {
+        World w;
+        w.host.sr.host(w.relay.addr, w.relay.prt, token(1), key(7), crypto_impl(), w.t);
+        w.g1.sr.guest(w.relay.addr, w.relay.prt, token(2), key(9), w.host.addr, w.host.prt, crypto_impl(), w.t, true);
+        w.g2.sr.guest(w.relay.addr, w.relay.prt, token(2), key(9), w.host.addr, w.host.prt, crypto_impl(), w.t, true);
+        w.run(1);
+        // no ticket at the host yet: the invader's handshake gets no answer
+        w.g1.sr.engage(w.t);
+        w.send(w.g1, w.host.addr, w.host.prt, "INVADER HELLO");
+        w.run(3);
+        CHECK(w.host.got.empty() && w.host.sr.status().sessions == 0);
+        CHECK(w.g1.sr.status().state != ServerRelay::State::Ready);
+        // the launcher's command arrives: the same handshake goes through, sealed, and the session is an invader's
+        w.host.sr.add_ticket(key(9), w.t);
+        w.run(3);
+        CHECK(w.g1.sr.status().state == ServerRelay::State::Ready);
+        w.send(w.g1, w.host.addr, w.host.prt, "INVADER HELLO");
+        CHECK(w.host.got.size() == 1 && w.host.got[0].second == FakeRelay::k(w.g1.addr, w.g1.prt));
+        CHECK(w.host.sr.ticket_session(w.g1.addr, w.g1.prt) && w.host.sr.relayed(w.g1.addr, w.g1.prt));
+        CHECK(!contains(w.relay.seen, "INVADER HELLO"));
+        w.send(w.host, w.g1.addr, w.g1.prt, "CHALLENGE");
+        CHECK(w.g1.got.size() == 1);
+        // one session only: a second holder of the same secret is not answered
+        w.g2.sr.engage(w.t);
+        w.send(w.g2, w.host.addr, w.host.prt, "SECOND");
+        w.run(4);
+        CHECK(w.g2.sr.status().state != ServerRelay::State::Ready && w.host.got.size() == 1);
+        CHECK(!w.host.sr.ticket_session(w.g2.addr, w.g2.prt) && w.host.sr.status().sessions == 1);
+        // the first keeps its session
+        w.send(w.g1, w.host.addr, w.host.prt, "STILL HERE");
+        CHECK(w.host.got.size() == 2);
+    }
+    {
+        // expired before use; and the secret is no party key: a guest holding the party's key as a "ticket" gets nothing,
+        // a party member's session is not an invader's
+        World w;
+        w.host.sr.host(w.relay.addr, w.relay.prt, token(1), key(7), crypto_impl(), w.t);
+        w.g1.sr.guest(w.relay.addr, w.relay.prt, token(2), key(9), w.host.addr, w.host.prt, crypto_impl(), w.t, true);
+        w.g2.sr.guest(w.relay.addr, w.relay.prt, token(2), key(7), w.host.addr, w.host.prt, crypto_impl(), w.t, true);
+        w.host.sr.add_ticket(key(9), w.t);
+        w.run(1);
+        w.t += ServerRelay::kTicketLife;
+        w.run(1);
+        w.g1.sr.engage(w.t);
+        w.send(w.g1, w.host.addr, w.host.prt, "LATE");
+        w.g2.sr.engage(w.t);
+        w.send(w.g2, w.host.addr, w.host.prt, "PARTY KEY AS TICKET");
+        w.run(4);
+        CHECK(w.host.got.empty() && w.host.sr.status().sessions == 0);
+        CHECK(w.g1.sr.status().state != ServerRelay::State::Ready && w.g2.sr.status().state != ServerRelay::State::Ready);
+    }
+    {
+        // the other way: an invader's secret given as a party key does not match the ticket (keys of their own)
+        World w;
+        w.host.sr.host(w.relay.addr, w.relay.prt, token(1), key(7), crypto_impl(), w.t);
+        w.host.sr.add_ticket(key(9), w.t);
+        w.g1.sr.guest(w.relay.addr, w.relay.prt, token(2), key(9), w.host.addr, w.host.prt, crypto_impl(), w.t);
+        w.g2.sr.guest(w.relay.addr, w.relay.prt, token(2), key(7), w.host.addr, w.host.prt, crypto_impl(), w.t);
+        w.run(1);
+        w.g1.sr.engage(w.t);
+        w.send(w.g1, w.host.addr, w.host.prt, "TICKET AS PARTY KEY");
+        w.run(5);
+        CHECK(w.host.got.empty() && w.g1.sr.status().failure == ServerRelay::Failure::WrongKey);
+        w.g2.sr.engage(w.t);
+        w.send(w.g2, w.host.addr, w.host.prt, "MEMBER");
+        w.run(3);
+        w.send(w.g2, w.host.addr, w.host.prt, "MEMBER");
+        CHECK(w.host.got.size() == 1 && w.host.sr.relayed(w.g2.addr, w.g2.prt) && !w.host.sr.ticket_session(w.g2.addr, w.g2.prt));
+    }
+}
+
 int main() {
     test_rules();
+    test_invader_ticket();
     test_join_through_relay();
     test_wrong_key();
     test_no_host_then_host();

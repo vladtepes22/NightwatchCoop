@@ -422,6 +422,15 @@ public sealed class OnlineService : IAsyncDisposable
         _relay.Start();
     }
 
+    /// <summary>Host: a relay pass for one invader (<see cref="RelayTokens.InvaderPassAsync"/>); null without a relay.</summary>
+    public async Task<Lobby.LobbyRelayPass?> InvaderRelayPassAsync()
+    {
+        if (_relay is not { } relay) return null;
+        using var timeout = new CancellationTokenSource(8000);
+        try { return await relay.InvaderPassAsync(timeout.Token).ConfigureAwait(false); }
+        catch (Exception e) when (e is OperationCanceledException or System.Net.Http.HttpRequestException or IOException) { return null; }
+    }
+
     private async Task StopRelayAsync()
     {
         if (_relay == null) return;

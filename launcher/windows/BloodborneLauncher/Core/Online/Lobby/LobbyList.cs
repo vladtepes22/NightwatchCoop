@@ -103,6 +103,7 @@ public static class LobbyText
             LobbyRefusal.GateClosed => L.T("This party takes no passwords for now: too many wrong ones were tried.") + Minutes(result.WaitSeconds),
             LobbyRefusal.Full => L.T("The party is full."),
             LobbyRefusal.Busy => L.T("The host is busy: try again in a moment."),
+            LobbyRefusal.NoInvasions => L.T("The host does not allow invasions right now."),
             LobbyRefusal.HostLeft => L.T("The host isn't hosting any more."),
             LobbyRefusal.NoAnswer => L.T("The host did not answer."),
             LobbyRefusal.Limit => L.T("Too many join requests this hour: try again later."),

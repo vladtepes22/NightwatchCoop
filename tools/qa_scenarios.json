@@ -557,8 +557,64 @@
       ]
     ]
   },
+  "relayinvade": {
+    "about": "An invader of a party with a password through the relay of last resort (the launcher's invade request, PROTOCOL.md 3.4 and 11): as 'relay' (the direct path blocked both ways, a local relay server), but the host has a password and Allow invaders on, and the second game starts as an invader by the host's plain address with no password, a guest token and a one-off relay secret (BB_PARTY_RELAY_KEY); the harness hands the host's game the same secret as the launcher's \"relay_invader\" command once it is registered (\"relay_invader\": true). The invader proves that secret to the host through the relay (not the party's key, which it does not have), is admitted as an invader and stands in the host's world.",
+    "seconds": 240,
+    "relay": true,
+    "relay_invader": true,
+    "host": "",
+    "guest": "",
+    "host_env": {
+      "BB_NET_SIM": "nat=1,block=47913",
+      "BB_PARTY_PASSWORD": "qa-invade-secret",
+      "BB_PARTY_INVADERS": "1"
+    },
+    "guest_env": {
+      "BB_NET_SIM": "nat=sym,block=47912"
+    },
+    "expect": [
+      [
+        "host",
+        "server relay: host: registered with the relay server"
+      ],
+      [
+        "host",
+        "server relay: the launcher let one invader in through the relay"
+      ],
+      [
+        "guest",
+        "Party: invade: this game invades the host's world"
+      ],
+      [
+        "guest",
+        "server relay: guest: the host is out of reach directly; trying the relay server"
+      ],
+      [
+        "guest",
+        "network path: party link over UDP through the relay server"
+      ],
+      [
+        "host",
+        "server relay: host: an invader at 127\\.0\\.0\\.1:[0-9]+ joined through the relay server"
+      ],
+      [
+        "host",
+        "Party: invade: an invader is admitted into slot \\d+"
+      ],
+      [
+        "host",
+        "Party: invade: invader slot \\d+: in the world"
+      ]
+    ],
+    "forbid": [
+      [
+        "guest",
+        "the host answers directly now"
+      ]
+    ]
+  },
   "relaykill": {
-    "about": "The relay of last resort dies mid-session: as 'relay', then 30 s into the joined session the harness kills the relay server (\"relay_kill_after_join\"). Both games notice nothing comes from it any more, try to open again, give up with 'the relay server did not answer' (the guest's datagrams for the host go their usual, blocked, way again: no hang on a dead path) and the guest's link is lost; neither game crashes.",
+    "about": "The relay of last resort dies mid-session: as 'relay', then 30 s into the joined session the harness kills the relay server (\"relay_kill_after_join\"). The guest hears nothing from its host through it for 10 s, tries to prove the key again and then to open again; the host notices nothing comes from the relay for 50 s and opens again; both give up with 'the relay server did not answer' (the guest's datagrams for the host go their usual, blocked, way again: no hang on a dead path) and the guest's link is lost; neither game crashes.",
     "seconds": 330,
     "relay": true,
     "relay_kill_after_join": 30,
@@ -584,7 +640,11 @@
       ],
       [
         "guest",
-        "server relay: nothing from the relay server for 50 s: opening again"
+        "server relay: guest: nothing from the host through the relay server for 10 s"
+      ],
+      [
+        "guest",
+        "server relay: guest: the host did not answer through the relay server"
       ],
       [
         "guest",

@@ -7,14 +7,22 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include <vector>
 #include <windows.h>
 
 static int quit_requests;
 extern "C" void bbgpu_request_quit() { ++quit_requests; }
 // The relay of last resort's side of the file (party/online_relay.h), stubbed: what the launcher hands over, and the
 // status fields the game writes.
-static std::string relay_token, relay_addr;
+static std::string relay_token, relay_addr, relay_invader;
+namespace coop::invade {
+std::vector<std::string> InvaderNames() { return {"Invader1"}; }
+}
 namespace party::online::relay {
+bool AddInvader(const std::string& key) {
+    relay_invader = key;
+    return true;
+}
 bool SetToken(const std::string& token, const std::string& addr, const char*) {
     relay_token = token;
     relay_addr = addr;
@@ -46,6 +54,7 @@ int main() {
     assert(json::str(value,"role")=="host");
     assert(json::num(value,"ng")==-1);  // online features: unknown until the world is up
     assert(json::str(value,"path")=="relay" && json::str(value,"relay")=="worked" && json::num(value,"relay_guests")==0);
+    assert(json::num(value,"invaders")==1);
     const auto& members=json::arr(value,"members");
     assert(members.size()==2 && json::str(members[1],"name")=="Guest");
     assert(json::num(members[1],"ping_ms")==30 && !json::flag(members[1],"in_world"));
@@ -125,6 +134,11 @@ int main() {
         "{\"seq\":3,\"action\":\"relay_token\",\"token\":7}]}";
     poll();
     assert(relay_token=="AQI" && relay_addr=="192.0.2.9:9410" && ack()=="00000000bbbbbbbb/3");  // a malformed one is skipped
+    // an invader's one-off relay secret (the launcher answered an invade request)
+    std::ofstream(root/"party_command.json") << "{\"v\":2,\"q\":\"00000000bbbbbbbb\",\"cmds\":[{\"seq\":4,\"action\":\"relay_invader\",\"key\":\"00ff\"},"
+        "{\"seq\":5,\"action\":\"relay_invader\",\"key\":7}]}";
+    poll();
+    assert(relay_invader=="00ff" && ack()=="00000000bbbbbbbb/5");
     fs::remove_all(root);
     puts("PASS: live roster serialization, member removal, graceful quit command, a question, the move's kinds refused, online_host, the relay token, the command queue (claim, order, ack, re-send)");
 }

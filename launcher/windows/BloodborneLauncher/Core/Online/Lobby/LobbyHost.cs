@@ -42,6 +42,12 @@ public sealed class LobbyHost : IDisposable
     public int Released { get; private set; }
     public int Refused { get; private set; }
     public int WrongAnswers { get; private set; }
+    /// <summary>Invade requests answered with the party's address.</summary>
+    public int InvadeAnswers { get; private set; }
+    /// <summary>The relay of last resort for one invader of this party (null: none now): makes the one-off secret, hands it
+    /// to the running game and returns it with a guest token (<see cref="RelayTokens.InvaderPassAsync"/>). Called once per
+    /// answered invade request.</summary>
+    public Func<Task<LobbyRelayPass?>>? InvaderRelay { get; set; }
     /// <summary>The Worker refused the row (<c>row_taken</c>, <c>lobby_ip_limit</c>, <c>lobby_full</c>, <c>bad_field</c>...).</summary>
     public string? RowError { get; private set; }
     public bool Listed => _session?.Posted != null;
@@ -110,7 +116,7 @@ public sealed class LobbyHost : IDisposable
             session.Gate.Closed += () => GateClosedNow?.Invoke();
             lock (_lock) _session = session;
             if (current != null) CryptographicOperations.ZeroMemory(current.SessPriv);
-            Asks = Released = Refused = WrongAnswers = 0;
+            Asks = Released = Refused = WrongAnswers = InvadeAnswers = 0;
             RowError = null;
             current = session;
             force = true;
@@ -188,13 +194,19 @@ public sealed class LobbyHost : IDisposable
         var now = _clock.NowMs;
         var opened = OnlineCrypto.Open(s.SessPriv, AeadKind.Lobby, s.RowId, guest, blob);
         var body = opened == null ? null : OnlineEnvelope.Read(opened, s.Guard, now, LobbyPayloads.MaxBody);
-        if (body == null || LobbyPayloads.ReadAsk(body) is not { } replyPub)
+        if (body == null || LobbyPayloads.ReadAsk(body) is not { } asked)
         {
             await _transport.SendAsync(LobbyPayloads.AskEnd(ask), CancellationToken.None);
             return;
         }
+        var replyPub = asked.ReplyPub;
         var guestKey = B64u.Encode(guest);
         var pending = new Pending(ask, guest, replyPub, RandomNumberGenerator.GetBytes(32), now);
+        if (asked.Want == LobbyWant.Invade)
+        {
+            await OnInvadeAsk(s, pending, guestKey, now);
+            return;
+        }
         JsonObject answer;
         var end = true;
         // One lock for every count: answers of several asks may finish their second at once on other threads.
@@ -222,6 +234,38 @@ public sealed class LobbyHost : IDisposable
             else if (end) Refused++;
         }
         await Reply(s, pending, answer, end, now);
+        Changed?.Invoke();
+    }
+
+    /// <summary>An invade request: the party's address (and maybe a relay pass) while the party allows invasions and has an
+    /// invader's seat, within the gate's caps. Never the code or the password, whatever the party's password is.</summary>
+    private async Task OnInvadeAsk(Session s, Pending pending, string guestKey, long now)
+    {
+        LobbyInvadeOffer? grant = null;
+        JsonObject answer;
+        lock (_lock)
+        {
+            Asks++;
+            if (s.Gate.AdmitAsk(guestKey, now) != LobbyGate.AskVerdict.Ok) answer = LobbyPayloads.Refuse(LobbyRefusal.Busy);
+            else if (s.Offer.Invade is not { } invade) answer = LobbyPayloads.Refuse(LobbyRefusal.NoInvasions);
+            else if (invade.Full || s.Offer.Players >= s.Offer.Max) answer = LobbyPayloads.Refuse(LobbyRefusal.Full);
+            else if (!s.Gate.AdmitInvade(guestKey, now)) answer = LobbyPayloads.Refuse(LobbyRefusal.Busy);
+            else
+            {
+                grant = invade;
+                answer = LobbyPayloads.Invade(invade.Address, null);
+                InvadeAnswers++;
+            }
+            if (grant == null) Refused++;
+        }
+        if (grant != null && InvaderRelay is { } relay)
+        {
+            LobbyRelayPass? pass = null;
+            try { pass = await relay(); }
+            catch (Exception e) when (e is System.Net.Http.HttpRequestException or System.IO.IOException or OperationCanceledException or InvalidOperationException) { }
+            if (pass != null) answer = LobbyPayloads.Invade(grant.Address, pass);
+        }
+        await Reply(s, pending, answer, end: true, _clock.NowMs);
         Changed?.Invoke();
     }
 
