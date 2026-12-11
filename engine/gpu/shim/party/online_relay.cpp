@@ -31,6 +31,7 @@ struct State {
     std::mutex mu;
     bool started = false, host = false, on = true, key_ok = false;
     bool ticket = false;  // guest: base is an invader's one-off secret (BB_PARTY_RELAY_KEY)
+    bool at_once = false;  // guest: an invader: the relay is tried from the first dial on
     crypto::Key base{};
     std::uint32_t h_addr = 0;  // guest: the host's key, network order
     std::uint16_t h_port = 0;
@@ -120,6 +121,7 @@ void configure_locked(State& s) {
     } else {
         udp::server_relay().guest(s.r_addr, s.r_port, s.token, s.base, s.h_addr, s.h_port, MakeCrypto(), udp::RClock::now(),
                                   s.ticket);
+        if (s.at_once) udp::server_relay().engage(udp::RClock::now());
     }
 }
 
@@ -238,7 +240,7 @@ void HostStart(bool /*loopback*/, const std::string& password, const std::array<
 }
 
 void GuestStart(const std::string& password, const std::array<std::uint8_t, 8>& secret, bool plain_code,
-                std::uint32_t host_addr_nbo, std::uint16_t host_port) {
+                std::uint32_t host_addr_nbo, std::uint16_t host_port, bool invader) {
     State& s = S();
     const bool on = SwitchOn(std::getenv("BB_PARTY_SERVER_RELAY"), BbSettings::Get().party_server_relay.load());
     {
@@ -259,12 +261,15 @@ void GuestStart(const std::string& password, const std::array<std::uint8_t, 8>& 
         s.on = on;
         s.key_ok = key_ok;
         s.ticket = by_ticket;
+        s.at_once = invader;
         s.base = base;
         s.h_addr = host_addr_nbo;
         s.h_port = static_cast<std::uint16_t>((host_port >> 8) | (host_port << 8));
         s.down_since = Clock::now();
     }
     Log(!on ? "server relay: off (BB_PARTY_SERVER_RELAY=0 / party_server_relay=0)"
+        : invader ? "server relay: on (an invader's dial goes through the relay of last resort from the start, sealed end "
+                    "to end, and moves to the direct path when the host's port answers)"
             : "server relay: on (if the host cannot be reached directly or through a member, the join goes through the "
               "relay of last resort, sealed end to end)");
     read_env_token();

@@ -26,9 +26,12 @@ namespace party::online::relay {
 void Configure(std::function<void(const std::string&)> log, std::function<void(const std::string&)> network);
 /// Host: after the link listens. `secret`: the party code's secret (the end-to-end key comes from it or the password).
 void HostStart(bool loopback, const std::string& password, const std::array<std::uint8_t, 8>& secret);
-/// Guest: before the link dials (host key network order address, host order port).
+/// Guest: before the link dials (host key network order address, host order port). `invader`: this game joins as an
+/// invader, whose link does not keep dialing (a refused dial ends it; its retries are new links on a socket of their
+/// own): the relay is tried from the first dial on, and the direct probes move the session to the direct path when
+/// the host's port answers.
 void GuestStart(const std::string& password, const std::array<std::uint8_t, 8>& secret, bool plain_code,
-                std::uint32_t host_addr_nbo, std::uint16_t host_port);
+                std::uint32_t host_addr_nbo, std::uint16_t host_port, bool invader = false);
 /// Guest: the link connected (true) or is down / trying (false).
 void GuestLink(bool connected);
 /// A token from the launcher (b64u) and the relay's address ("a.b.c.d:port"); `from` names the source for the log.

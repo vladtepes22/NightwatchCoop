@@ -558,7 +558,7 @@
     ]
   },
   "relayinvade": {
-    "about": "An invader of a party with a password through the relay of last resort (the launcher's invade request, PROTOCOL.md 3.4 and 11): as 'relay' (the direct path blocked both ways, a local relay server), but the host has a password and Allow invaders on, and the second game starts as an invader by the host's plain address with no password, a guest token and a one-off relay secret (BB_PARTY_RELAY_KEY); the harness hands the host's game the same secret as the launcher's \"relay_invader\" command once it is registered (\"relay_invader\": true). The invader proves that secret to the host through the relay (not the party's key, which it does not have), is admitted as an invader and stands in the host's world.",
+    "about": "An invader of a party with a password through the relay of last resort (the launcher's invade request, PROTOCOL.md 3.4 and 11): as 'relay' (the direct path blocked both ways, a local relay server), but the host has a password and Allow invaders on, and the second game starts as an invader by the host's plain address with no password, a guest token and a one-off relay secret (BB_PARTY_RELAY_KEY); the harness hands the host's game the same secret as the launcher's \"relay_invader\" command once it is registered (\"relay_invader\": true). The invader proves that secret to the host through the relay (not the party's key, which it does not have), is admitted as an invader and stands in the host's world. An invader's game tries the relay from its first dial (its link does not keep dialing), so the relay line comes before the invade line.",
     "seconds": 240,
     "relay": true,
     "relay_invader": true,
@@ -583,11 +583,11 @@
       ],
       [
         "guest",
-        "Party: invade: this game invades the host's world"
+        "server relay: guest: the host is out of reach directly; trying the relay server"
       ],
       [
         "guest",
-        "server relay: guest: the host is out of reach directly; trying the relay server"
+        "Party: invade: this game invades the host's world"
       ],
       [
         "guest",

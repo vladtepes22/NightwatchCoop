@@ -3269,7 +3269,8 @@ void start_guest(LinkConfig cfg) {
          (code.flags & kCodeFlagLan) ? " (LAN code)" : "");
     bbnet::party::remote_guest();  // the RemoteGuest transport exists before the game asks
     netroute::GuestStart(link, cfg, code, nbo, port, loopback_mode());  // F2 (0.7.1): IPv6, member relays
-    online::relay::GuestStart(cfg.password, code.secret, code.plain, nbo, port);  // Nightwatch: the relay of last resort
+    // Nightwatch: the relay of last resort (an invader's link does not keep dialing: the relay from its first dial on)
+    online::relay::GuestStart(cfg.password, code.secret, code.plain, nbo, port, coop::invade::JoinAsInvader());
     // The game's sockets take datagrams only from the host and from the peers the game registers
     // (p2p_add_peer: the other members; net/party_game_admit.h).
     if (!env_on("BB_PARTY_RELAY_OPEN"))
