@@ -2594,6 +2594,8 @@
   "Insight shop": "계몽 상점",
   "Items lying around the world swap places. Keys and anything you need to get further stay where they are.": "세계에 흩어진 아이템들이 자리를 바꿉니다. 열쇠와 더 나아가는 데 필요한 것은 그대로 둡니다.",
   "Joining again…": "다시 참가하는 중…",
+  "Joining {0}'s party…": "{0}의 파티에 참가하는 중…",
+  "Click or press a key to show the game": "클릭하거나 키를 누르면 게임이 표시됩니다",
   "Keep mine": "내 것 유지",
   "Kind": "종류",
   "Live FPS clock": "실시간 FPS 표시",

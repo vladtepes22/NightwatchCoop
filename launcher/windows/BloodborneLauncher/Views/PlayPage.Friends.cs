@@ -82,7 +82,12 @@ public sealed partial class PlayPage
                 try { await moves.BringGuestsAsync(name, party, FriendCrypto.KeyIdOf(hostKeyId ?? "")); }
                 catch (Exception e) when (e is System.IO.IOException or InvalidOperationException or ArgumentException or OperationCanceledException) { }
             }
+            // The character goes on in the new party: its window's place stays covered over the restart (RestartCoverRule).
+            var cover = keepPlaying != null
+                ? RestartCover.Over(Paths.PortDir, string.Format(L.T("Joining {0}'s party…"), name), () => Ws.Game.Running, () => SeamlessSession.Read(S))
+                : null;
             await Ws.StopGameAsync();
+            cover?.OldGameGone();
         }
         if (verdict.Vpn && !await ConnectVpnForJoin()) return;
         if (S.Str("party_mode") != "join")

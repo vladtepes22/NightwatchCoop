@@ -2594,6 +2594,8 @@
   "Insight shop": "Insight mağazası",
   "Items lying around the world swap places. Keys and anything you need to get further stay where they are.": "Dünyaya dağılmış eşyalar yer değiştirir. Anahtarlar ve ilerlemek için ihtiyacınız olan her şey olduğu yerde kalır.",
   "Joining again…": "Yeniden katılınıyor…",
+  "Joining {0}'s party…": "{0} adlı oyuncunun partisine katılınıyor…",
+  "Click or press a key to show the game": "Oyunu göstermek için tıklayın veya bir tuşa basın",
   "Keep mine": "Benimkini tut",
   "Kind": "Tür",
   "Live FPS clock": "Canlı FPS saati",

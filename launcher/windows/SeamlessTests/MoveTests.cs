@@ -84,6 +84,18 @@ internal static class MoveTests
               ComeAlongPlan.ContinueAfterJoin("guest", true) != null, "a join from the world continues the character");
         Check(ComeAlongPlan.ContinueAfterJoin("host", false) == null && ComeAlongPlan.ContinueAfterJoin(null, true) == null &&
               ComeAlongPlan.ContinueAfterJoin("", true) == null, "a join from the title or without a party game stops at the title");
+        // the cover over that restart (RestartCoverRule): it stays until the character is in the world, and every doubt ends it
+        Check(RestartCoverRule.Decide(1, -1, true, "", true, false) == RestartCoverRule.Verdict.Keep &&
+              RestartCoverRule.Decide(20, -1, false, "", false, false) == RestartCoverRule.Verdict.Keep, "cover: kept while the old game closes and the new one starts");
+        Check(RestartCoverRule.Decide(30, 20, true, "connecting", false, false) == RestartCoverRule.Verdict.Keep &&
+              RestartCoverRule.Decide(50, 40, true, "joined", false, false) == RestartCoverRule.Verdict.Keep, "cover: kept through boot, link and load");
+        Check(RestartCoverRule.Decide(50, 40, true, "joined", true, false) == RestartCoverRule.Verdict.Done, "cover: done when the character is in the world");
+        Check(RestartCoverRule.Decide(5, -1, true, "", false, true) == RestartCoverRule.Verdict.GiveUp &&
+              RestartCoverRule.Decide(50, 40, true, "joined", true, true) == RestartCoverRule.Verdict.GiveUp, "cover: a launcher window in front ends it");
+        Check(RestartCoverRule.Decide(RestartCoverRule.StartWaitS + 1, -1, false, "", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the new game never started");
+        Check(RestartCoverRule.Decide(40, 30, false, "", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the new game ended");
+        Check(RestartCoverRule.Decide(40, 30, true, "error", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the join failed");
+        Check(RestartCoverRule.Decide(200, RestartCoverRule.JoinWaitS + 1, true, "connecting", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the time limit");
         Check(!ComeAlongPlan.BringOnJoin("guest", 2, false, true) && !ComeAlongPlan.BringOnJoin(null, 2, false, true), "only a host brings guests");
     }
 

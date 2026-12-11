@@ -2594,6 +2594,8 @@
   "Insight shop": "啓蒙の店",
   "Items lying around the world swap places. Keys and anything you need to get further stay where they are.": "ワールドに落ちているアイテムは入れ替わります。鍵や先へ進むために必要なものはそのままです。",
   "Joining again…": "再度参加中…",
+  "Joining {0}'s party…": "{0} のパーティーに参加中…",
+  "Click or press a key to show the game": "クリックするかキーを押すとゲームを表示します",
   "Keep mine": "自分のものを残す",
   "Kind": "種類",
   "Live FPS clock": "ライブ FPS クロック",
