@@ -611,6 +611,20 @@ int main() {
     assert(s.party_guest_altar);
     assert(bb_test_setenv("BB_PARTY_GUEST_ALTAR", "") == 0);
     s.party_guest_altar = true;
+    // NW-a01f393: the members' gestures and chalices: this player's own, ON by default, ini key + variable
+    assert(bb_test_setenv("BB_PARTY_MEMBER_GIFTS", "") == 0);
+    BbSettings::Load();
+    assert(s.party_member_gifts);
+    s.party_member_gifts = false;
+    BbSettings::Save();
+    assert(Read(path).find("party_member_gifts=0\n") != std::string::npos);
+    BbSettings::Load();
+    assert(!s.party_member_gifts);
+    assert(bb_test_setenv("BB_PARTY_MEMBER_GIFTS", "1") == 0);
+    BbSettings::Load();
+    assert(s.party_member_gifts);
+    assert(bb_test_setenv("BB_PARTY_MEMBER_GIFTS", "") == 0);
+    s.party_member_gifts = true;
     // visy 0.8.1 (glyphdb081): Noxde's community glyph list: ON by default (Nightwatch 0.3.1), ini key + variable
     assert(bb_test_setenv("BB_CHALICE_GLYPHDB", "") == 0);
     BbSettings::Load();

@@ -700,6 +700,8 @@ static void RulesPages() {
           std::tuple{u"My party: Chalice", u"Ritual Altar as a guest", "party_guest_altar", &BbSettings::Values::party_guest_altar},
           std::tuple{u"My party: Your save", u"Room for rejoin guest", "party_title_room_hold",
                      &BbSettings::Values::party_title_room_hold},
+          std::tuple{u"My party: Your save", u"Gestures and chalices", "party_member_gifts",
+                     &BbSettings::Values::party_member_gifts},
           std::tuple{u"My party: Your save", u"Absolution", "absolution", &BbSettings::Values::absolution},
           std::tuple{u"Party rules: World", u"NPCs as in host's world", "party_npc_mirror", &BbSettings::Values::party_npc_mirror},
           std::tuple{u"Party rules: World", u"Party votes on travel", "party_travel_vote", &BbSettings::Values::party_travel_vote},

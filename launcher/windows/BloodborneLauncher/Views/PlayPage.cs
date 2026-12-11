@@ -321,6 +321,7 @@ public sealed partial class PlayPage : LauncherPage
         var progress = IniToggles(party, ("party_progress", L.T("Shared progression"), true))[0];
         IniToggles(Under(progress, party), ("party_progress_npc", L.T("Shared NPC quest choices"), true));
         IniToggles(party, ("party_story", L.T("Shared story and endings"), true));
+        IniToggles(party, ("party_member_gifts", L.T("Gestures and chalices from the party"), true));
         party = Section(L.T("What you keep"), InParty);
         var keyView = IniToggles(party, ("party_key_view", L.T("Own key items as a guest"), true))[0];
         IniToggles(Under(keyView, party), ("party_key_items_summoned", L.T("Key items at once"), true));
@@ -1343,6 +1344,7 @@ public sealed partial class PlayPage : LauncherPage
         "party_progress" => L.T("Bosses, lamps, shortcuts and key events are copied into every guest's save. Applies to host and guests on the next game start."),
         "party_progress_npc" => L.T("The first NPC quest choice anyone makes applies to every save (needs Shared progression). Takes effect on the next game start."),
         "party_story" => L.T("Guests see the host's cutscenes, time of day and ending. Applies to host and guests on the next game start."),
+        "party_member_gifts" => L.T("On by default. Gestures and chalices the other party members have are given to you too, host or guest. Off: you take none; yours still go to the others. Your own setting."),
         "party_story_mirror" => L.T("A guest in the host's world watches cutscenes with the host; off lets the guest watch them later in their own world. The host's rule: guests follow it."),
         "party_guest_revive_inplace" => L.T("A guest who dies gets up at the host's lamp right away, with no loading screen (after a fall: the respawn load). Off: every death takes the respawn loading screen. The host's rule: guests follow it."),
         "party_level_sync" => L.T("As in the game's own co-op: a hunter whose level is above the host's range is scaled down while it plays in the host's world (less maximum health and stamina, less defence and resistance) and gets a blue icon by its name. Anyone can still join at any level. Off: everyone keeps full stats. The host's rule: guests follow it."),

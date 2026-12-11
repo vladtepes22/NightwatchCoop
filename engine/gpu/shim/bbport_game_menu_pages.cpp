@@ -1411,6 +1411,10 @@ void DefineAll() {
     own(&Values::party_story, "Share cutscenes, endings", "Общие ролики и концовки",
         "The host's cutscenes, time of day and ending reach your save too. Host and guests. Next start",
         "Ролики хоста, время суток и концовка попадают и в ваше сохранение. Хост и гости. Со след. запуска");
+    // NW-a01f393: the members' gestures and fixed chalices (party_gestures.h, party_chalice.h); read live.
+    own(&Values::party_member_gifts, "Gestures and chalices", "Жесты и чаши группы",
+        "Gestures and chalices other party members have are given to you too. Off: none; yours still go out",
+        "Жесты и чаши других участников группы выдаются и вам. Выкл.: нет; ваши всё равно выдаются им");
     own(&Values::party_title_room_hold, "Room for rejoin guest", "Комната вернувш. гостю",
         "Host: your empty room stays open for a guest restarting its game and rejoining from its title. On",
         "Хост: пустая комната остаётся открытой для гостя, что перезапустил игру и входит с заставки. Вкл.");

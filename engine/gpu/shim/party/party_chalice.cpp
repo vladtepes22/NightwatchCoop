@@ -1449,6 +1449,16 @@ void Tick(bool host) {
                 g_guest_dirty = false;
             }
         }
+        // bbport.ini party_member_gifts off (this player's own, read live): none is taken.
+        if (!want.empty() && !BbSettings::Get().party_member_gifts.load(std::memory_order_relaxed)) {
+            static bool said = false;
+            if (!said) {
+                said = true;
+                std::printf("[coop] Party: chalice: the party members' chalices are not taken (party_member_gifts off)\n");
+                std::fflush(stdout);
+            }
+            want.clear();
+        }
         for (std::uint32_t id : want) {
             if (IsChaliceGoods(id) && GoodsCount(id) == 0) {
                 const bool ok = GiveGoods(id, 1);
