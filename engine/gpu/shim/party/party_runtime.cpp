@@ -2479,6 +2479,7 @@ bool new_code_impl(std::string* message) {
     write_text_file(fs::path(user_dir()) / "party_secret.txt", hex_of(secret.data(), secret.size()) + "\n");
     write_marker();
     cfg.secret = secret;
+    online::relay::HostNewSecret(cfg.password, secret);  // Nightwatch: the relay of last resort's key follows the code
     lan_responder_start(cfg, lb);
     if (rdv) {
         traversal::stop();

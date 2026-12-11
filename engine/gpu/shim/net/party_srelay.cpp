@@ -202,6 +202,11 @@ void ServerRelay::guest(std::uint32_t ra, std::uint16_t rp, std::vector<std::uin
 void ServerRelay::set_token(std::uint32_t ra, std::uint16_t rp, std::vector<std::uint8_t> token, RClock::time_point now) {
     std::lock_guard<std::mutex> lk(mu_);
     const bool moved = ra != relay_addr_ || rp != relay_port_;
+    // The token's party id (bytes 2..17, tools/relay-server/token.js): another one is the party's new code (its new
+    // mailbox). The relay keeps our session under the old id until we open again, so a host registers again at once:
+    // guests of the new code find it there, and the old code's sessions are gone with the old registration.
+    const bool other_party = role_ == Role::Host && token_.size() == kTokenLen && token.size() == kTokenLen &&
+                             !std::equal(token_.begin() + 2, token_.begin() + 18, token.begin() + 2);
     token_ = std::move(token);
     if (moved) {
         relay_addr_ = ra;
@@ -209,12 +214,24 @@ void ServerRelay::set_token(std::uint32_t ra, std::uint16_t rp, std::vector<std:
         loopback_ok_ = loopback(ra);
         note("the relay server moved to " + ep(ra, rp));
     }
-    // A host refused for its token (or moved): register again with the new one at once.
-    if (role_ == Role::Host && (moved || st_ == State::Failed)) {
+    if (other_party) {
+        note("host: the party has a new code: registering with the relay server again under it");
+        sessions_.clear();
+    }
+    // A host refused for its token (or moved, or with a new code): register again with the new one at once.
+    if (role_ == Role::Host && (moved || other_party || st_ == State::Failed)) {
         st_ = State::Opening;
         opened_at_ = now;
         open_sent_ = {};
     }
+}
+
+void ServerRelay::rekey(const Key& base) {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (role_ != Role::Host) return;
+    derive_pake_key(base);
+    // Half-open sessions answered under the old key go; confirmed ones keep their own keys until the new registration.
+    for (auto i = sessions_.begin(); i != sessions_.end();) i = i->second.confirmed ? std::next(i) : sessions_.erase(i);
 }
 
 void ServerRelay::engage(RClock::time_point now) {
@@ -413,7 +430,9 @@ bool ServerRelay::outgoing(std::uint32_t ta, std::uint16_t tp, const std::uint8_
     std::lock_guard<std::mutex> lk(mu_);
     if (role_ == Role::Guest) {
         if (!engaged_ || ta != h_addr_ || tp != h_port_) return false;
-        if (st_ == State::Opening || st_ == State::Handshake) return true;  // the handshake first; the link dials after it
+        // Until the host proved the key through the relay, datagrams go their usual way: an invader engages from its
+        // first dial and its link does not dial again, so holding them back would end a dial that works directly
+        // whenever the relay is slow, down, or has no host (the host's relay off). Through the relay once Ready.
         if (st_ != State::Ready || direct_until_ > now) return false;
         data_frame(peer_, seal_s(gk_, d, n), out);
         ++up_;
@@ -614,16 +633,20 @@ void ServerRelay::host_on_inner(std::uint32_t peer, std::uint32_t ga, std::uint1
         const Ticket* ticket = by_ticket ? find_ticket(in + 1, peer, now) : nullptr;
         if (by_ticket && !ticket) return;
         const Key& key = ticket ? ticket->key : pake_key_;
+        if (!key_allowed(peer, ga, gp, now)) {
+            note("host: refused a relayed guest at " + ep(ga, gp) + " (that address is a member's, ours or not a guest's)");
+            return;
+        }
+        // One new handshake per relay session a second (a guest starts one only after a give-up, kHandshakeGiveUp /
+        // kHostQuiet): anyone with the party's mailbox id gets guest tokens, and its few seats at the relay must not
+        // use up the budget below for the guest that has the key.
+        if (it != sessions_.end() && now - it->second.created < kHandshakeRetry) return;
         // Handshakes cost a curve operation: a budget for all of them.
         const double dt = std::chrono::duration<double>(now - hs_at_).count();
         hs_at_ = now;
         hs_tokens_ = std::min(2 * kHandshakeRate, hs_tokens_ + dt * kHandshakeRate);
         if (hs_tokens_ < 1) return;
         hs_tokens_ -= 1;
-        if (!key_allowed(peer, ga, gp, now)) {
-            note("host: refused a relayed guest at " + ep(ga, gp) + " (that address is a member's, ours or not a guest's)");
-            return;
-        }
         if (it == sessions_.end() && sessions_.size() >= kMaxSessions) {
             // Full: an unconfirmed session (a guest that never proved the key) makes room, the oldest first.
             auto victim = sessions_.end();

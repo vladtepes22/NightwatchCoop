@@ -329,8 +329,8 @@ void test_join_through_relay() {
     const std::uint8_t x[3] = {1, 2, 3};
     CHECK(!w.g1.sr.outgoing(w.host.addr, w.host.prt, x, 3, w.t, &out) && out.empty());
     w.g1.sr.engage(w.t);
-    // While the handshake runs, datagrams for the host are held back (dropped), never sent direct or in clear.
-    CHECK(w.g1.sr.outgoing(w.host.addr, w.host.prt, x, 3, w.t, &out) && out.empty());
+    // Until the host proved the key, datagrams for the host go their usual way (never into the relay unsealed).
+    CHECK(!w.g1.sr.outgoing(w.host.addr, w.host.prt, x, 3, w.t, &out) && out.empty());
     w.run(2);
     CHECK(w.g1.sr.status().state == ServerRelay::State::Ready);
     CHECK(w.g1.sr.carrying(w.t));
@@ -613,6 +613,110 @@ void test_two_guests() {
     CHECK(w.host.sr.status().sessions == 2);
 }
 
+// An engaged guest whose relay cannot carry it yet (the relay down, or no host on it: the host's relay off) still
+// reaches a host that answers directly: an invader engages from its first dial and its link does not dial again.
+void test_not_held_back() {
+    const std::uint8_t x[1] = {1};
+    {
+        World w;
+        setup(w);
+        w.relay.down = true;
+        w.direct = true;
+        w.g1.sr.engage(w.t);
+        w.run(2);
+        CHECK(w.g1.sr.status().state == ServerRelay::State::Opening);
+        w.send(w.g1, w.host.addr, w.host.prt, "DIAL");
+        CHECK(w.host.got.size() == 1 && w.host.got[0].second == FakeRelay::k(w.g1.addr, w.g1.prt));
+    }
+    {
+        World w;
+        w.g1.sr.guest(w.relay.addr, w.relay.prt, token(2), key(7), w.host.addr, w.host.prt, crypto_impl(), w.t);
+        w.direct = true;
+        w.g1.sr.engage(w.t);
+        w.run(2);
+        CHECK(w.g1.sr.status().state == ServerRelay::State::Handshake);  // no host on the relay
+        std::vector<udp::Wire> out;
+        CHECK(!w.g1.sr.outgoing(w.host.addr, w.host.prt, x, 1, w.t, &out) && out.empty());
+        w.send(w.g1, w.host.addr, w.host.prt, "DIAL");
+        CHECK(w.host.got.size() == 1);
+    }
+}
+
+// The host's new party code (party_runtime new_code_impl): a token of another party id registers again under it, and
+// the new code's key is the one new handshakes prove; the old code's key no longer gets in.
+std::vector<std::uint8_t> token_of(int role, std::uint8_t party) {
+    std::vector<std::uint8_t> t = token(role);
+    t[2] = party;
+    return t;
+}
+
+void test_new_code() {
+    World w;
+    setup(w);
+    w.run(1);
+    w.g1.sr.engage(w.t);
+    w.run(2);
+    w.send(w.g1, w.host.addr, w.host.prt, "old code");
+    CHECK(w.host.sr.status().sessions == 1);
+    // The 8-minute refresh (same party): nothing changes.
+    w.host.sr.set_token(w.relay.addr, w.relay.prt, token(1), w.t);
+    CHECK(w.host.sr.status().state == ServerRelay::State::Ready && w.host.sr.status().sessions == 1);
+    // New code: the key first (the game), then the new mailbox's token (the launcher).
+    w.host.sr.rekey(key(8));
+    w.host.sr.set_token(w.relay.addr, w.relay.prt, token_of(1, 1), w.t);
+    CHECK(w.host.sr.status().state == ServerRelay::State::Opening && w.host.sr.status().sessions == 0);
+    w.run(1);
+    CHECK(w.host.sr.status().state == ServerRelay::State::Ready);
+    w.g2.sr.guest(w.relay.addr, w.relay.prt, token_of(2, 1), key(8), w.host.addr, w.host.prt, crypto_impl(), w.t);
+    w.g2.sr.engage(w.t);
+    w.run(3);
+    CHECK(w.g2.sr.status().state == ServerRelay::State::Ready);
+    w.send(w.g2, w.host.addr, w.host.prt, "new code");
+    CHECK(w.host.got.size() == 2 && w.host.got[1].second == FakeRelay::k(w.g2.addr, w.g2.prt));
+    w.send(w.host, w.g2.addr, w.g2.prt, "welcome");
+    CHECK(w.g2.got.size() == 1);
+    // The old code's guest proves its key again (it hears nothing): refused.
+    w.send(w.g1, w.host.addr, w.host.prt, "unanswered");
+    w.run(30);
+    CHECK(w.g1.sr.status().state == ServerRelay::State::Failed && w.g1.sr.status().failure == ServerRelay::Failure::WrongKey);
+    CHECK(w.host.sr.status().sessions == 1);
+}
+
+// A relay session's handshakes: one a second. Anyone with a party's mailbox id gets guest tokens; its seats at the
+// relay must not use up the host's handshake budget (kHandshakeRate) for the guest that has the key.
+void test_handshake_flood() {
+    World w;
+    w.host.sr.host(w.relay.addr, w.relay.prt, token(1), key(7), crypto_impl(), w.t);
+    w.run(1);
+    CHECK(w.host.sr.status().state == ServerRelay::State::Ready);
+    std::uint8_t sk[32], pk[32];
+    party::crypto::random_bytes(sk, 32);
+    crypto_x25519_public_key(pk, sk);
+    auto hello = [&](std::uint32_t peer, std::uint8_t cn0) {
+        std::vector<std::uint8_t> f{0xf9, 'd', std::uint8_t(peer >> 24), std::uint8_t(peer >> 16), std::uint8_t(peer >> 8),
+                                    std::uint8_t(peer)};
+        const std::uint32_t a = ip(203, 0, 113, 50);
+        const std::uint16_t p = static_cast<std::uint16_t>(port(50000) + peer);
+        f.insert(f.end(), reinterpret_cast<const std::uint8_t*>(&a), reinterpret_cast<const std::uint8_t*>(&a) + 4);
+        f.insert(f.end(), reinterpret_cast<const std::uint8_t*>(&p), reinterpret_cast<const std::uint8_t*>(&p) + 2);
+        f.push_back('A');
+        for (int i = 0; i < 16; ++i) f.push_back(static_cast<std::uint8_t>(cn0 + i));
+        f.insert(f.end(), pk, pk + 32);
+        std::vector<udp::Wire> o;
+        std::vector<std::uint8_t> d;
+        std::uint32_t ka;
+        std::uint16_t kp;
+        w.host.sr.incoming(w.relay.addr, w.relay.prt, f.data(), f.size(), w.t, &d, &ka, &kp, &o);
+        return o.size();
+    };
+    std::size_t answered = 0;
+    for (int i = 0; i < 200; ++i) answered += hello(1, static_cast<std::uint8_t>(i));  // a fresh nonce every time
+    CHECK(answered == 1);
+    CHECK(hello(2, 0) == 1);  // another session still gets its answer
+    w.t += std::chrono::milliseconds(1100);
+    CHECK(hello(1, 77) == 1);
+}
+
 }  // namespace
 
 // An invader of a party with a password: a one-off secret from the host's launcher instead of the party's key.
@@ -704,6 +808,9 @@ int main() {
     test_relay_restart_and_kill();
     test_member_endpoint_refused();
     test_two_guests();
+    test_not_held_back();
+    test_new_code();
+    test_handshake_flood();
     if (g_fail) {
         std::fprintf(stderr, "party-srelay-test: %d failure(s)\n", g_fail);
         return 1;

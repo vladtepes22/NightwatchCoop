@@ -127,9 +127,12 @@ public:
                std::uint32_t host_addr, std::uint16_t host_port, Crypto c, RClock::time_point now, bool ticket = false);
     // Host: one relayed invader may prove `secret` instead of the party's key: one session, within kTicketLife.
     void add_ticket(const Key& secret, RClock::time_point now);
-    // A fresh token (and maybe another relay address) for the next opening; the session in use stays.
+    // A fresh token (and maybe another relay address) for the next opening; the session in use stays. Host: a token of
+    // another party id (the party's new code, a new mailbox) registers again at once under it.
     void set_token(std::uint32_t relay_addr, std::uint16_t relay_port, std::vector<std::uint8_t> token,
                    RClock::time_point now = RClock::now());
+    // Host: the party's relay key changed (a new party code): new handshakes take the new key.
+    void rekey(const Key& base);
     // Guest: use the relay now (the direct paths failed for a while); idempotent. disengage: back to Idle.
     void engage(RClock::time_point now);
     void disengage();
@@ -138,8 +141,8 @@ public:
     void set_member_check(std::function<bool(std::uint32_t addr, std::uint16_t port)> member);
 
     // ---- datagrams ----
-    // A datagram for key to_addr:to_port. True: this table took it (sent through the relay, or dropped while the
-    // relay's handshake runs); false: send it as usual.
+    // A datagram for key to_addr:to_port. True: this table took it (sent through the relay); false: send it as usual
+    // (also while a guest's relay opens or proves the key: an invader's only dial may work directly).
     bool outgoing(std::uint32_t to_addr, std::uint16_t to_port, const std::uint8_t* d, std::size_t n, RClock::time_point now,
                   std::vector<Wire>* out);
     enum class In : std::uint8_t { NotOurs, Consumed, Deliver };

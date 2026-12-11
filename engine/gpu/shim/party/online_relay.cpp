@@ -239,6 +239,23 @@ void HostStart(bool /*loopback*/, const std::string& password, const std::array<
     start_thread();
 }
 
+void HostNewSecret(const std::string& password, const std::array<std::uint8_t, 8>& secret) {
+    State& s = S();
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        if (!s.started || !s.host) return;
+    }
+    const crypto::Key base = EndToEndKey(password, secret);  // Argon2i: not under the lock
+    bool configured;
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        s.base = base;
+        configured = s.configured;
+    }
+    if (configured) udp::server_relay().rekey(base);
+    Log("server relay: the party's new code keys the relay from now on (it registers again with the launcher's next token)");
+}
+
 void GuestStart(const std::string& password, const std::array<std::uint8_t, 8>& secret, bool plain_code,
                 std::uint32_t host_addr_nbo, std::uint16_t host_port, bool invader) {
     State& s = S();
