@@ -141,15 +141,6 @@ foreach ($folder in 'patches', 'data') {
 }
 # Legacy CPU: bb-start reads the translation plan from engine\patches (start/cpu_compat.cpp).
 Copy-Item -LiteralPath (Join-Path $engine 'tools\legacy-cpu-plan.json') -Destination (Join-Path $destinationRoot 'engine\patches') -Force
-# Online play's first-time setup: the official OpenVPN installer; name and hash are pinned in the launcher.
-$vpnSetup = Get-Content -Raw -LiteralPath (Join-Path $repo 'launcher\windows\BloodborneLauncher\Core\OpenVpnSetup.cs')
-$vpnMsi = [regex]::Match($vpnSetup, 'MsiName = "([^"]+)"').Groups[1].Value
-$vpnHash = [regex]::Match($vpnSetup, 'MsiSha256 = "([^"]+)"').Groups[1].Value
-$vpnSource = Join-Path $repo "work\downloads\openvpn\$vpnMsi"
-if ((Test-Path -LiteralPath $vpnSource) -and (Get-FileHash -LiteralPath $vpnSource -Algorithm SHA256).Hash -eq $vpnHash) {
-    New-Item -ItemType Directory -Force -Path (Join-Path $destinationRoot 'openvpn') | Out-Null
-    Copy-Item -LiteralPath $vpnSource -Destination (Join-Path $destinationRoot "openvpn\$vpnMsi")
-} elseif ($Release) { throw "A release needs the OpenVPN installer with the pinned hash: work\downloads\openvpn\$vpnMsi" }
 $licenses = Join-Path $destinationRoot 'engine\licenses'
 New-Item -ItemType Directory -Force -Path (Join-Path $licenses 'msys2') | Out-Null
 Copy-Item -Path (Join-Path $MsysRoot 'clang64\share\licenses\*') -Destination (Join-Path $licenses 'msys2') -Recurse -Force
@@ -206,10 +197,6 @@ if ((Get-AuthenticodeSignature -FilePath (Join-Path $python 'python.exe')).Statu
 }
 
 # 4. The launcher (self-contained) and Bloodborne.exe (starts the game straight away).
-# A release needs the Nightwatch VPN's host and pin (BloodborneLauncher.csproj); they are not in the repo.
-if ($Release -and -not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.nightwatch-vpn.props'))) {
-    throw 'No %USERPROFILE%\.nightwatch-vpn.props: the launcher would ship with the Nightwatch VPN hidden.'
-}
 $published = Join-Path $repo 'work\published-launcher'
 dotnet publish (Join-Path $repo 'launcher\windows\BloodborneLauncher\BloodborneLauncher.csproj') `
     -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true `

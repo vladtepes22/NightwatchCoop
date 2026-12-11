@@ -592,7 +592,7 @@ BASE_LABEL = re.compile(r"[a-z0-9@._:+-]{1,180}")
 PROGRESS_STEPS = ("read", "plan", "maps", "effects", "items", "text", "write")
 
 
-LABEL_MAX = 255  # the lobby's mods label (VpnLobby.ValidModsLabel in the launcher)
+LABEL_MAX = 255  # the lobby's mods label (PartyDiscovery.ValidModsLabel in the launcher)
 
 
 def lobby_label(base_label, code, input_hash, build, roots=()):
