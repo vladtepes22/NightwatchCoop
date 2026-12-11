@@ -298,8 +298,10 @@ std::string RefusalNotice(RejectCode code, const std::string& reason, bool was_i
         todo = "Use the same bbport version, patches and mods as the host (launcher), then restart.";
         break;
     case RejectCode::Kicked:
-        title = "The host removed you from the party";
-        todo = "System > Party > Rejoin the host asks to join again.";
+        // Nightwatch: the host's kick bans the name, resume token and public address until it hosts again (party_link.cpp
+        // ban_member), so Rejoin cannot work before that.
+        title = was_in ? "The host removed you from the party" : "The host removed you from this party earlier";
+        todo = "You can't rejoin until the host hosts again.";
         break;
     case RejectCode::Invasion:
         // 0.8.1: "over" only for an invader that stood in the host's world; a refusal at the door reads "Can't invade".

@@ -50,8 +50,11 @@ namespace BloodborneLauncher
             var hostRules = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             hostRules.Tick += async (_, _) =>
             {
+                if (!ws.Game.Running) _kick.Reset();
                 if (_restarting || !ws.Game.Running) return;
                 var status = SeamlessSession.Read(ws.Settings);
+                if (_kick.Observe(status))  // any kind of join that hit the host's kick (KickWatch)
+                    ws.Log(L.T("Join refused: the host removed you from the party. You can't rejoin until the host hosts again."), LogLevel.Warn);
                 var matched = SeamlessSettings.TakeHostStartupRules(ws.Settings, ws.Ini, status);
                 if (matched.Count == 0)
                 {
@@ -178,6 +181,7 @@ namespace BloodborneLauncher
         }
 
         private bool _directPlay, _directKeepOpen;
+        private readonly KickWatch _kick = new();
         private bool _restarting;  // the start-up rules restart: the game stops on purpose and starts again
         private (string Label, DateTime Start)? _rejoinLooked;
 

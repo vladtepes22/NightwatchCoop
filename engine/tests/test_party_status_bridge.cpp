@@ -71,6 +71,10 @@ static int test_map_state() {
     f.reject = RejectCode::Kicked;
     f.reject_reason = "whatever";
     CHECK(MapState(f).state == State::Error && MapState(f).detail == "kicked by the host");
+    // the kick's ban lasts until the host hosts again: the notice says so, never "Rejoin the host"
+    CHECK(bridge::RefusalNotice(RejectCode::Kicked, "", true).rfind("Party: The host removed you from the party\nYou can't rejoin until the host hosts again.", 0) == 0);
+    CHECK(bridge::RefusalNotice(RejectCode::Kicked, "kicked by the host", false).find("removed you from this party earlier") != std::string::npos);
+    CHECK(bridge::RefusalNotice(RejectCode::Kicked, "", false).find("Rejoin") == std::string::npos);
     f.reject = RejectCode::Mismatch;
     f.reject_reason = "eboot.bin differs";
     CHECK(MapState(f).detail == "host refused: eboot.bin differs");
