@@ -154,7 +154,7 @@ internal static class FriendsE2E
             fa.Start();
             fb.Start();
             Report(await Until(() => fa.Connected && fb.Connected, 30), "both presence sockets are ready");
-            OwnState Launcher(string name) => new(false, "", "", 1, 4, -1, build, "", "", "", "", true, "", name);
+            OwnState Launcher(string name) => new(false, "", "", 1, 4, -1, build, "", "", "", "", "", name);
             await fa.UpdateOwnAsync(Launcher("Alder"));
             await fb.UpdateOwnAsync(Launcher("Birch"));
 
@@ -169,7 +169,7 @@ internal static class FriendsE2E
 
             // ---- a hosting status with the party code
             var code = PartyCodes.Encode(false, true, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(4));
-            var hosting = new OwnState(true, "host", "Old Town", 1, 4, -1, build, "", "", code, "hunter", true, "", "Birch");
+            var hosting = new OwnState(true, "host", "Old Town", 1, 4, -1, build, "", "", code, "hunter", "", "Birch");
             await fb.UpdateOwnAsync(hosting);
             // A password (user, 10 Dec): friends type it too, so the status carries only the lock.
             Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Locked: true, Code: "", Password: "" }, 15),
@@ -181,11 +181,8 @@ internal static class FriendsE2E
             Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Locked: false, Password: "" } s && s.Code == openCode, 15),
                 "no password: the status carries the code");
             Report(JoinGate.Decide(fa.Find(tb.OwnKeyId)?.Status, prefix) is { CanJoin: true, Password: false } openVerdict && openVerdict.Code == openCode, "Join at once with the code");
-            await fb.UpdateOwnAsync(hosting with { OpenToFriends = false });
-            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status is { State: FriendState.Hosting, Code: "", Password: "", Locked: false }, 15),
-                "Local's \"Friends can see and join my party\" off: hosting without code or lock");
             await fb.UpdateOwnAsync(hosting);
-            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status?.Locked == true, 15), "on again: the lock is back");
+            Report(await Until(() => fa.Find(tb.OwnKeyId)?.Status?.Locked == true, 15), "a password again: the lock is back");
 
             // ---- appear offline
             await fb.SetHiddenAsync(true);

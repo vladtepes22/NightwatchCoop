@@ -117,7 +117,7 @@ namespace BloodborneLauncher
             if (state != HostHelloState.SlotTaken || _slotNoticeShown) return;
             _slotNoticeShown = true;
             var ws = Workspace.Current;
-            // Online shows no party code (friends and the lobby carry it); Local hosts hand theirs out
+            // Online: friends and the lobby carry the new code; Local hosts hand theirs out
             var online = !HostTypes.IsLan(ws.Settings);
             if (!Prompt.Confirm(L.T("Someone else is using your party code"),
                     online

@@ -2,16 +2,15 @@ namespace BloodborneLauncher.Core;
 
 /// <summary>The host's visibility and network settings, applied only after a user choice.
 /// <para>Who can join (user, 10 Dec 2026, DECISIONS "replaces the same day's Who can join selector"): an <b>Online</b> party is
-/// always listed (the Internet lobby and the LAN announce) and always open to friends; its password, if any, is the only
-/// gate, and friends type it too (only an invite skips it). <b>Local</b> keeps
-/// its "Show my party in the lobby browser" switch (<see cref="LanListedKey"/>, settings.json) and "Friends can see and
-/// join my party" (friends_open).</para></summary>
+/// always listed (the Internet lobby and the LAN announce); its password, if any, is the only gate, and friends type it
+/// too (only an invite skips it). <b>Local</b> keeps its "Show my party in the lobby browser" switch
+/// (<see cref="LanListedKey"/>, settings.json). Both are always open to friends (user, 12 Dec 2026: Local's "Friends can
+/// see and join my party" is gone; an old friends_open key in settings.json is ignored).</para></summary>
 public static class CoopHostMode
 {
     /// <summary>The Local party type's "Show my party in the lobby browser" ("1" / "0"). It was bbport.ini party_discovery,
     /// which an Online party now always sets on, so the Local choice is kept here (settings_rev 8, <see cref="MigrateLanListed"/>).</summary>
     public const string LanListedKey = "party_lan_listed";
-    public const string FriendsOpenKey = "friends_open";
     /// <summary>"Appear offline" on the profile card ("1"), kept across restarts: friends see this player offline, the party
     /// has no lobby row, and only players it invites can join (an invite carries the code and the password).</summary>
     public const string AppearOfflineKey = "friends_appear_offline";
@@ -25,9 +24,6 @@ public static class CoopHostMode
     public static bool Listed(LauncherSettings s) => !HostTypes.IsLan(s) || LanListed(s);
 
     public static bool LanListed(LauncherSettings s) => s.Str(LanListedKey) != "0";
-
-    /// <summary>Do friends see Join (the status carries the code or the lock)? Online: always. Local: its switch.</summary>
-    public static bool FriendsOpen(LauncherSettings s) => !HostTypes.IsLan(s) || SeamlessSettings.Flag(s, FriendsOpenKey);
 
     /// <summary>The one-time move of the Local switch out of bbport.ini (settings_rev 8, keyed on the key being missing, so
     /// a settings file another install's launcher moved already, or one that ran rev 8 before this step, is handled once):

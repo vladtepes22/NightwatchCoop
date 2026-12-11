@@ -54,7 +54,7 @@ internal static class AreaNamesTests
         var game = new SeamlessSession.Status("host", "hosting", "", "", "", "", "", new[] { other, inDungeon });
         Check(BloodborneLauncher.Core.Online.Lobby.LobbyHostFeed.AreaOf(game) == 0x1d0018a5u && BloodborneLauncher.Core.Online.Lobby.LobbyHostFeed.AreaOf(null) == 0 &&
               BloodborneLauncher.Core.Online.Lobby.LobbyHostFeed.AreaOf(game with { members = new[] { other } }) == 0, "the lobby offer's area is the local member's");
-        var own = OwnStateReader.From(new OwnInputs(true, game, "", "", true, 4, "b", "", "Me"));
+        var own = OwnStateReader.From(new OwnInputs(true, game, "", "", 4, "b", "", "Me"));
         Check(own.Area == "Lower Pthumeru Chalice", "the own state names the chalice: " + own.Area);
         var wire = OwnStatus.Build(own);
         Check(wire.Area == "Lower Pthumeru Chalice" && System.Text.Encoding.UTF8.GetString(wire.ToJson()).Contains("\"area\":\"Lower Pthumeru Chalice\""), "the friend status carries the chalice name");

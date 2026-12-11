@@ -26,32 +26,27 @@ internal static class OnlineHostTests
         Console.WriteLine("PASS: Online host (always listed and open to friends, lock rows, friends type the password, invites skip it, Local unchanged, rev 8 step)");
     }
 
-    private static LauncherSettings Settings(string type, string? lanListed = null, bool? friendsOpen = null)
+    private static LauncherSettings Settings(string type, string? lanListed = null)
     {
         var s = new LauncherSettings();
         s.Set(HostTypes.TypeKey, type);
         if (lanListed != null) s.Set(CoopHostMode.LanListedKey, lanListed);
-        if (friendsOpen is { } f) s.Set(CoopHostMode.FriendsOpenKey, f);
         return s;
     }
 
     private static void Switches()
     {
-        // Online: listed and open to friends, whatever the old keys say.
+        // Online: listed, whatever the old key says.
         foreach (var lan in new string?[] { null, "0", "1" })
-        foreach (var friends in new bool?[] { null, false, true })
         {
-            var online = Settings(HostTypes.Online, lan, friends);
-            Check(CoopHostMode.Listed(online) && CoopHostMode.FriendsOpen(online), $"Online is listed and open to friends (lan {lan}, friends {friends})");
-            Check(CoopHostMode.Listed(Settings("", lan, friends)), "the default type (Online) is listed");
+            Check(CoopHostMode.Listed(Settings(HostTypes.Online, lan)), $"Online is listed (lan {lan})");
+            Check(CoopHostMode.Listed(Settings("", lan)), "the default type (Online) is listed");
         }
         Check(LobbyHostRules.Listed(true, true, true, CoopHostMode.Listed(Settings(HostTypes.Online, "0")), false, null),
             "an Online host whose old lobby switch was off gets an Internet row");
         // Local: its own switches, as before.
         Check(!CoopHostMode.Listed(Settings(HostTypes.Lan, "0")) && CoopHostMode.Listed(Settings(HostTypes.Lan, "1")) && CoopHostMode.Listed(Settings(HostTypes.Lan)),
             "Local: Show my party follows its switch (on when never set)");
-        Check(!CoopHostMode.FriendsOpen(Settings(HostTypes.Lan, friendsOpen: false)) && CoopHostMode.FriendsOpen(Settings(HostTypes.Lan, friendsOpen: true)) &&
-              CoopHostMode.FriendsOpen(Settings(HostTypes.Lan)), "Local: Friends can see and join follows its switch (on when never set)");
         Check(!LobbyHostRules.Listed(true, true, true, CoopHostMode.Listed(Settings(HostTypes.Lan, "1")), true, null),
             "a Local party is never in the Internet lobby");
     }
@@ -67,7 +62,7 @@ internal static class OnlineHostTests
         bool Run(LauncherSettings s, Dictionary<string, string> ini) =>
             CoopHostMode.Repair(CoopHostMode.Listed(s), (k, d) => ini.TryGetValue(k, out var v) ? v : d, (k, v) => ini[k] = v);
         // An Online host whose install still has the old "Show my party" off: listed at the game start; invaders untouched.
-        var online = Settings(HostTypes.Online, "0", false);
+        var online = Settings(HostTypes.Online, "0");
         var hidden = Ini("0", "0", invaders: "1");
         Check(Run(online, hidden) && hidden["party_discovery"] == "1" && hidden["party_open"] == "1" && hidden["party_invaders"] == "1",
             "Online: the game start lists the party (discovery and open on), the in-game invaders switch stays");
@@ -103,8 +98,8 @@ internal static class OnlineHostTests
     private static void Status()
     {
         var code = DemoFriendsTransport.DemoCode(1, true);
-        OwnState Host(string password, bool open = true) =>
-            new(true, "host", "Old Town", 1, 4, -1, "nightwatch-coop-9.9.9-x", "", "", code, password, open, "", "Me");
+        OwnState Host(string password) =>
+            new(true, "host", "Old Town", 1, 4, -1, "nightwatch-coop-9.9.9-x", "", "", code, password, "", "Me");
         var locked = OwnStatus.Build(Host("hunter")) with { T = 1700000000000, Seq = 1 };  // as published
         var json = System.Text.Encoding.UTF8.GetString(locked.ToJson());
         Check(locked is { Locked: true, Code: "", Password: "" } && json.Contains("\"lock\":true") && !json.Contains("code") && !json.Contains("hunter"),
@@ -113,7 +108,6 @@ internal static class OnlineHostTests
         var open = OwnStatus.Build(Host("")) with { T = 1700000000000, Seq = 1 };
         Check(open is { Locked: false, Password: "" } && open.Code == code && FriendStatus.Parse(open.ToJson()) is { Locked: false } back && back.Code == code,
             "no password: the code, no lock");
-        Check(OwnStatus.Build(Host("hunter", open: false)) is { Locked: false, Code: "" }, "Local with friends off: neither");
         // A status with both a code and a lock (not one we send): the code wins, no lock.
         var both = System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(open.ToJson()).Replace("}", ",\"lock\":true}"));
         Check(FriendStatus.Parse(both) is { Locked: false } mixed && mixed.Code == code, "a lock beside a code is ignored");

@@ -113,9 +113,10 @@ public sealed partial class PlayPage : LauncherPage
         _onlineHost = OnlineFeaturesRow(modRows);
         ShowGameMode();
         ModsPage.SwitchChanged += ShowGameMode; // the choice while it downloads, then the result
-        AddFriendsRows(host);  // friends.md D: "Friends can see and join my party", "New party code" (only with the friends features)
-        // The party code is Local's only (user, 10 Dec 2026): an Online party is found in the lobby or joined by invite. Its
-        // line, beside its Copy button, is text that can be clicked (copies it) or selected.
+        // Friends always see a hosting friend's party with Join, Local too, and there is no "New party code" button (user,
+        // 12 Dec 2026): a remove or block renews the secret by itself, and so does "Someone else is using your party code".
+        // Local's code is on the Host tab; an Online party's is under Advanced networking (Copy party code). The line, beside
+        // its Copy button, is text that can be clicked (copies it) or selected.
         _privateCodes = Rows(m => Hosting(m) && IsLan);
         _lanCard = Add(Card(SymbolRegular.Link24, L.T("Party code"), L.T("Friends on your local network paste this code in Join."),
             CodeLine(L.T("Copy LAN code"), out _lanButton, out _lanBox), out _lanHint, wide: true), _privateCodes);
@@ -177,7 +178,7 @@ public sealed partial class PlayPage : LauncherPage
             () => Ini.Get("party_member_relay", "1") == "1", v => Ini.Set("party_member_relay", v ? "1" : "0"), party);
         // The Nightwatch relay as a join's last measure (user, 11 Dec): one setting for Host and Join (RelayOption); off and
         // greyed while online features are off, the player's own choice kept for when they are on again.
-        _relay = ToggleRow(SymbolRegular.Server24, L.T("Relay to Frankfurt server as a last measure"), RelayInfo,
+        _relay = ToggleRow(SymbolRegular.Server24, L.T("Relay server"), RelayInfo,
             () => Core.Online.RelayOption.On(S), v => S.Set(Core.Online.RelayOption.Key, v ? "1" : "0"), party);
         SyncRelay();
         ToggleRow(SymbolRegular.Globe24, L.T("IPv6"), L.T("Try IPv6 when both PCs have it. A host without an open port then puts its IPv6 address into the party code."),
@@ -188,6 +189,11 @@ public sealed partial class PlayPage : LauncherPage
             new[] { new Choice(L.T("Normal"), ""), new Choice(L.T("Verbose"), "verbose"), new Choice(L.T("Trace"), "trace") },
             () => S.Str("party_log"), v => S.Set("party_log", v), party);
         host = Rows(Hosting, network);
+        // An Online party's code (user, 12 Dec 2026): the engine's Internet code while it hosts, for a player who joins by
+        // pasting it (friends and the lobby carry it by themselves).
+        Add(Card(SymbolRegular.Link24, L.T("Party code"), L.T("Players who paste this code in Join reach your party. The password still applies."),
+            CodeLine(L.T("Copy party code"), out _onlineCodeButton, out _onlineCodeBox), out _onlineCodeHint, wide: true),
+            Rows(m => Hosting(m) && !IsLan, network));
         TextRow(SymbolRegular.Globe24, L.T("Host public address"), L.T("Leave on Automatic unless guests reach you another way: your address on a network you share with them, or your public IP or DNS name when you forwarded the port yourself (host or host:port). The party code then carries it."), L.T("Automatic"),
             () => S.Str("party_public_addr"), v => S.Set("party_public_addr", v), host);
         Add(Card(SymbolRegular.Link24, L.T("Connect a guest"), L.T("Host: copy the guest's BBG1 code first, then add it here."),
@@ -503,24 +509,39 @@ public sealed partial class PlayPage : LauncherPage
     internal static string LanTypeNote => L.T("A local network. Your own VPN (Radmin, Hamachi, Tailscale, ZeroTier) counts as local too.");
 
     /// <summary>The relay option's tooltip (user, 11 Dec): when, what, what the server sees, what off means, in plain words.</summary>
-    internal static string RelayInfo => L.T("Used only when a direct connection, IPv6 and a relay through another party member all failed. Then the connection between that player and the host goes through the Nightwatch relay server in Frankfurt, which may add delay for that player only. The server sees which addresses talk to each other and how much; the game traffic itself stays encrypted between the players. Nothing is installed and no game restarts. Off: a join that cannot connect directly fails. Needs Online features.");
+    internal static string RelayInfo => L.T("If you can't connect to the host directly or through another player, route your connection through our relay server (Frankfurt). This may add some delay for you only.\nOff: the join fails instead.\nPrivacy: the server sees which IP addresses connect and how much data they send. Game traffic stays encrypted between players.\nRequires Online features.");
 
     /// <summary>The line under the Online features switch (Host tab and Join).</summary>
     internal static string AppearOfflineHint => L.T("Appear offline: click your name at the top right.");
 
-    /// <summary>The Online features switch's tooltip.</summary>
-    internal static string OnlineInfo => L.T("Friends, invites and the public lobby; guests' connection codes reach the host's launcher by themselves. While this is on, Cloudflare (which runs the server) sees this PC's IP address. The server stores this launcher's public keys and friend code, the day it registered and the month it was last online (unused for a year: deleted), who is friends with whom, pending friend requests (30 days) and blocks; never names. It counts players per day and week in a keyed sketch with no list of who, deleted when that day or week ends; these counts are private. A party listed in the public lobby without a password gives your IP address to anyone who presses Join. Off: no contact with the server at all; pasted codes and Local parties work as before.");
+    /// <summary>The Online features switch's tooltip (user, 12 Dec 2026); the full list is the privacy page
+    /// (<see cref="PrivacyPage"/>, the row's "What's stored" link: a tooltip cannot hold a link).</summary>
+    internal static string OnlineInfo => L.T("Connects to the Nightwatch server (hosted by Cloudflare) so guests can join without pasting codes.\nOff: no contact with the server; pasted codes and Local parties still work.\nThe server sees your IP address and stores your friend code, friends list and when you were last online. It never stores names.");
+
+    /// <summary>What the Nightwatch server stores, in full (docs/online-privacy.md, on the release line).</summary>
+    internal static string PrivacyPage => $"https://github.com/{Updater.Repository}/blob/main/docs/online-privacy.md";
 
     private ToggleSwitch _onlineHost = null!, _onlineJoin = null!, _relay = null!;
 
     /// <summary>One Online features row (the Host tab's and Join's show the same setting).</summary>
     private ToggleSwitch OnlineFeaturesRow(Panel into)
     {
-        var toggle = SettingToggle(SymbolRegular.Globe24, L.T("Online features (friends, lobby browser, ...)"), OnlineInfo,
+        var toggle = SettingToggle(SymbolRegular.Globe24, L.T("Online features"), OnlineInfo,
             Core.Online.OnlineService.SettingKey, into, OnlineFeaturesChanged);
         toggle.ToolTip = OnlineInfo;
-        // where "Appear offline" is, before a first join (promised to visy, 11 Dec)
-        if (into.Children.Count > 0 && into.Children[^1] is SettingRow row) SetHint(row.Hint, AppearOfflineHint);
+        if (into.Children.Count > 0 && into.Children[^1] is SettingRow row)
+        {
+            // where "Appear offline" is, before a first join (promised to visy, 11 Dec)
+            SetHint(row.Hint, AppearOfflineHint);
+            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(L.T("What's stored →"))) { NavigateUri = new Uri(PrivacyPage) };
+            link.RequestNavigate += (_, e) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                e.Handled = true;
+            };
+            row.TitleLine.Children.Add(new TextBlock { Inlines = { link }, FontSize = 11.5, Margin = new Thickness(10, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        }
         return toggle;
     }
 
@@ -543,7 +564,7 @@ public sealed partial class PlayPage : LauncherPage
     }
     private readonly TextBlock _hostTypeNote;
     /// <summary>The host's password tooltip (user, 10 Dec 2026): who it keeps out, and the IP, said once and calmly.</summary>
-    internal static string PasswordInfo => L.T("Without a password your party is open to everyone in the lobby. With one, it shows a lock and everyone types it, friends too; players you invite join without it. As in any P2P game, players in your party can see your IP address.");
+    internal static string PasswordInfo => L.T("Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.");
     private readonly SettingRow _lanCard;
     private readonly TextBlock _lanHint;
 
@@ -1040,9 +1061,9 @@ public sealed partial class PlayPage : LauncherPage
         }
     }
 
-    private readonly Wpf.Ui.Controls.Button _lanButton, _guestButton;
-    private readonly System.Windows.Controls.TextBox _lanBox, _guestBox;
-    private readonly TextBlock _guestHint;
+    private readonly Wpf.Ui.Controls.Button _lanButton, _guestButton, _onlineCodeButton;
+    private readonly System.Windows.Controls.TextBox _lanBox, _guestBox, _onlineCodeBox;
+    private readonly TextBlock _guestHint, _onlineCodeHint;
     private readonly System.Windows.Controls.ComboBox _vpnPick;
     private readonly FrameworkElement _vpnPickRow;
     private bool _syncingVpn;
@@ -1090,6 +1111,7 @@ public sealed partial class PlayPage : LauncherPage
     {
         _privateCodes.Visibility = S.Str("party_mode") == "host" && IsLan ? Visibility.Visible : Visibility.Collapsed;
         UpdateGuestCode();
+        UpdateOnlineCode();
         if (S.Str("party_mode") != "host" || !IsLan) { ShowCode(_lanBox, _lanButton, ""); return; }
         var password = S.PartyPassword.Length > 0;
         var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
@@ -1101,6 +1123,15 @@ public sealed partial class PlayPage : LauncherPage
         ShowCode(_lanBox, _lanButton, lan);
         // Only what is missing, and why; the code itself is on its line.
         SetHint(_lanHint, lan.Length == 0 ? L.T("LAN code unavailable: no local network found.") : null);
+    }
+
+    /// <summary>An Online host's party code: the engine's Internet code (party_code.txt) while its game runs; the launcher
+    /// makes none of its own (it needs the outside address, UPnP and IPv6 the game finds).</summary>
+    private void UpdateOnlineCode()
+    {
+        var code = S.Str("party_mode") == "host" && !IsLan && Ws.Game.Running ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Internet : "";
+        ShowCode(_onlineCodeBox, _onlineCodeButton, code);
+        SetHint(_onlineCodeHint, code.Length > 0 ? null : L.T("Start hosting to create party codes."));
     }
 
     /// <summary>The guest's connection code while its game runs and joins (party_status.json; the game makes it once it

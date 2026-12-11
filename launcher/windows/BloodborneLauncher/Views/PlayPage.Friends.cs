@@ -7,36 +7,13 @@ using Wpf.Ui.Controls;
 
 namespace BloodborneLauncher.Views;
 
-/// <summary>Play page, friends (friends.md D): Local's "Friends can see and join my party" and "New party code" (an Online
-/// party is always open to friends and has no code on screen: user, 10 Dec 2026), and Join from the friends column or an
-/// invite, which goes the same way as a pasted code (PendingJoin), with the host's Nocturne or randomized world set up first
-/// as the Join lists do it. A friend's passworded party asks the password through the lobby gate first; an invite skips it.</summary>
+/// <summary>Play page, friends (friends.md D): Join from the friends column or an invite, which goes the same way as a pasted
+/// code (PendingJoin), with the host's Nocturne or randomized world set up first as the Join lists do it. A friend's
+/// passworded party asks the password through the lobby gate first; an invite skips it. A hosting friend's party is always
+/// open to friends, Online and Local (user, 12 Dec 2026).</summary>
 public sealed partial class PlayPage
 {
-    /// <summary>Host tab, under the invasion and mod rows, Local only: added only while the friends features are there.
-    /// A remove or block still renews the party secret without this button (FriendsController.RenewPartyCode).</summary>
-    private void AddFriendsRows(Panel host)
-    {
-        if (!FriendsController.Available) return;
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        Rows(m => Hosting(m) && IsLan, host).Children.Add(grid);
-        var left = new StackPanel();
-        var right = new StackPanel();
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
-        ToggleRow(SymbolRegular.PeopleCommunity24, L.T("Friends can see and join my party"),
-            L.T("On: your friends list shows your party with Join. Off: friends see that you host, without Join; your invites still work."),
-            () => SeamlessSettings.Flag(S, FriendsController.OpenKey), v => S.Set(FriendsController.OpenKey, v), left);
-        var renew = SmallButton(L.T("New party code"), SymbolRegular.ArrowSync24, (_, _) => FriendsController.RenewPartyCode(privacy: false));
-        Add(Card(SymbolRegular.Key24, L.T("Party code"),
-            L.T("A new code at once: anyone who has the old code can no longer reach your party. Friends get the new one through the friends list."),
-            renew, out _), right);
-    }
-
-    /// <summary>The party codes again (after "New party code").</summary>
+    /// <summary>The party codes again (after the secret was renewed: a remove or block, or a code someone else used).</summary>
     public void RefreshPartyCode() => UpdateInvite();
 
     /// <summary>Join a friend's party (the column's Join, an invite's Join or YES in game): the same start as a pasted code,

@@ -15,9 +15,6 @@ namespace BloodborneLauncher.Views;
 /// </summary>
 public sealed class FriendsController : IFriendsColumnHost
 {
-    /// <summary>The launcher setting of the Host tab's "Friends can see and join my party" (default on, "Open" 1).</summary>
-    public const string OpenKey = "friends_open";
-
     /// <summary>The online client session sets this when it starts (its <see cref="IFriendsTransport"/> over OnlineService).
     /// Without it the friends features are absent unless BB_FRIENDS_DEMO=1.</summary>
     public static Func<IFriendsTransport?>? TransportFactory { get; set; }
@@ -82,7 +79,7 @@ public sealed class FriendsController : IFriendsColumnHost
         Service.InviteArrived += Arrived;
         Service.InviteDropped += (name, why) => Ws.Log($"Invite{(name.Length > 0 ? " from " + name : "")} not shown: {why}", LogLevel.Warn);
         Service.InviteGone += Gone;
-        Service.SecretRenewalNeeded += () => RenewPartyCode(privacy: true);
+        Service.SecretRenewalNeeded += RenewPartyCode;
         // a guest's invite joins its host's party: that host's key and name (PendingInvite.HostKeyId / HostName)
         Popup.JoinClicked += (invite, verdict) => { Service.Take(invite); _ = JoinAsync(invite.HostKeyId, invite.HostName, invite.Invite.Party, verdict, confirmed: false); };
         Popup.IgnoreClicked += invite => Service.Ignore(invite);
@@ -344,7 +341,7 @@ public sealed class FriendsController : IFriendsColumnHost
         var internet = hosting ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Internet : "";
         var max = int.TryParse(PartyDiscovery.PartySize(int.TryParse(S.Str("party_max"), out var m) ? m : 0) ?? "3", out var size) ? size : 3;
         return OwnStateReader.From(new OwnInputs(running, status, internet, SeamlessSettings.Password(S),
-            CoopHostMode.FriendsOpen(S), max, OwnPrefix, _modsLabel, SeamlessSettings.Name(S)));
+            max, OwnPrefix, _modsLabel, SeamlessSettings.Name(S)));
     }
 
     // ---------------------------------------------------------------- invites
@@ -441,9 +438,9 @@ public sealed class FriendsController : IFriendsColumnHost
 
     // ---------------------------------------------------------------- party code
 
-    /// <summary>A new party secret: at once while the game hosts (the game's new_code), else in party_secret.txt for the next
-    /// Host start. <paramref name="privacy"/>: after a remove / block, with the privacy notice (user, 10 Dec).</summary>
-    public static void RenewPartyCode(bool privacy)
+    /// <summary>A new party secret after a remove / block: at once while the game hosts (the game's new_code), else in
+    /// party_secret.txt for the next Host start; with the privacy notice (user, 10 Dec).</summary>
+    public static void RenewPartyCode()
     {
         var dir = GameEnvironment.UserDir(S);
         try
@@ -462,8 +459,6 @@ public sealed class FriendsController : IFriendsColumnHost
             return;
         }
         Current?._window.FriendsPlayPageIfMade()?.RefreshPartyCode();
-        Prompt.Tell(L.T("Party code"), privacy
-            ? L.T("To ensure your privacy, your code has been refreshed to keep this person from reaching your lobby.")
-            : L.T("Your party code is new. Anyone who had the old one needs the new code; friends get it through the friends list."));
+        Prompt.Tell(L.T("Party code"), L.T("To ensure your privacy, your code has been refreshed to keep this person from reaching your lobby."));
     }
 }

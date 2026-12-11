@@ -2,12 +2,12 @@ namespace BloodborneLauncher.Core.Online.Friends;
 
 /// <summary>What the launcher knows about this player right now, for its own status (<see cref="OwnStatus.Build"/>).</summary>
 public sealed record OwnState(bool GameRunning, string Role, string Area, int Players, int Max, int Ng, string Build, string Mods,
-    string World, string Code, string Password, bool OpenToFriends, string HostName, string Name);
+    string World, string Code, string Password, string HostName, string Name);
 
 public static class OwnStatus
 {
     /// <summary>My status from my state: in the launcher (no game), hosting (the party_status role "host"), in a party
-    /// ("guest"), else playing alone. Open to friends (always under Online, the switch under Local): the code when the
+    /// ("guest"), else playing alone. Always open to friends, Online and Local (user, 12 Dec): the code when the
     /// party has no password, else only the lock; the password never goes out in a status (friends type it, user 10 Dec).
     /// T and Seq are set when it is published.</summary>
     public static FriendStatus Build(OwnState s)
@@ -16,7 +16,7 @@ public static class OwnStatus
         if (!s.GameRunning) return new FriendStatus { State = FriendState.Launcher, Name = name };
         if (s.Role == "host")
         {
-            var open = s.OpenToFriends && s.Code.Length > 0;
+            var open = s.Code.Length > 0;
             var locked = s.Password.Length > 0;
             return new FriendStatus
             {
@@ -30,11 +30,11 @@ public static class OwnStatus
         return new FriendStatus { State = FriendState.Alone, Name = name, Area = NameRules.CleanArea(s.Area) };
     }
 
-    /// <summary>The party an invite carries: the hosting status with the code and the password, whatever the friends rule
-    /// says, so the invited player joins at once without typing it. Null when not hosting with a code.</summary>
+    /// <summary>The party an invite carries: the hosting status with the code and the password, so the invited player
+    /// joins at once without typing it. Null when not hosting with a code.</summary>
     public static FriendStatus? BuildInvite(OwnState s) =>
         s.GameRunning && s.Role == "host" && s.Code.Length > 0
-            ? Build(s with { OpenToFriends = true, Password = "" }) with { Code = s.Code, Password = s.Password, Locked = false }
+            ? Build(s with { Password = "" }) with { Code = s.Code, Password = s.Password, Locked = false }
             : null;
 
     /// <summary>The same content (time and sequence aside): no new status is sent.</summary>

@@ -48,5 +48,5 @@ them. These statistics (players, peak online, how joins connected) are private a
 A join that cannot connect directly goes through the Nightwatch relay by itself. Only when a direct connection, IPv6 and a relay through another party member all failed does
 the connection between that player and the host go through the relay server in Frankfurt; it sees which addresses
 talk to each other and how much, and the game traffic itself stays encrypted between the players. To turn it off:
-**Relay to Frankfurt server as a last measure** under **Advanced networking and troubleshooting** (off, a join
+**Relay server** under **Advanced networking and troubleshooting** (off, a join
 that cannot connect directly fails). It is off while Online features are off.
