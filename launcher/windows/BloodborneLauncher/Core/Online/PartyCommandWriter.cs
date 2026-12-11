@@ -99,14 +99,18 @@ public static class PartyCommandWriter
     /// <summary>A request id the game accepts and echoes: 8 to 32 characters of [0-9a-f] (online_ask_rules.h ValidId).</summary>
     public static bool ValidAskId(string? id) => id is { Length: >= 8 and <= 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    /// <summary>{"action":"ask","id","kind","who","target","count","install"}: a YES / NO question in game, answered in
-    /// party_requests.json. Names are the cleaned display names (the game cleans them again, at most 24 bytes).</summary>
-    public static byte[] SerializeAsk(string id, string kind, string who, string target = "", int count = 0, bool install = false)
+    /// <summary>{"action":"ask","id","kind","who","target","count","install"[,"via"]}: a YES / NO question in game, answered in
+    /// party_requests.json. Names are the cleaned display names (the game cleans them again, at most 24 bytes).
+    /// <paramref name="via"/>: an invite ("invite", "invite_host") sent by a guest of <paramref name="who"/>'s party (the
+    /// question names both: "&lt;via&gt; invites you to &lt;who&gt;'s party"); "" (and no key) for a host's own invite.</summary>
+    public static byte[] SerializeAsk(string id, string kind, string who, string target = "", int count = 0, bool install = false, string via = "")
     {
         if (!ValidAskId(id)) throw new ArgumentException("not an ask id");
         if (!AskKinds.Contains(kind)) throw new ArgumentException("not an ask kind");
         if (count is < 0 or > 8) throw new ArgumentOutOfRangeException(nameof(count));
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new AskCommand("ask", id, kind, NameRules.Clean(who), target.Length == 0 ? "" : NameRules.Clean(target), count, install));
+        if (via.Length > 0 && kind is not ("invite" or "invite_host")) throw new ArgumentException("only an invite names its sender");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new AskCommand("ask", id, kind, NameRules.Clean(who), target.Length == 0 ? "" : NameRules.Clean(target), count, install,
+            via.Length == 0 ? null : NameRules.Clean(via)));
         if (bytes.Length > MaxBytes) throw new ArgumentException("the command is too long for the game to read");
         return bytes;
     }
@@ -149,7 +153,8 @@ public static class PartyCommandWriter
 
     // property order and names are the file format: action first, then name
     private sealed record Command(string action, string name);
-    private sealed record AskCommand(string action, string id, string kind, string who, string target, int count, bool install);
+    private sealed record AskCommand(string action, string id, string kind, string who, string target, int count, bool install,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? via);
     private sealed record CancelCommand(string action, string id);
     private sealed record OnlineHostCommand(string action, string id, bool live);
 }

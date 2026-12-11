@@ -35,19 +35,25 @@ namespace BbMapPage { std::string PlaceHere(); }  // map/map_page.h (its Vulkan 
 namespace BbSettingsScreen {
 namespace {
 
-// The book's own tabs keep their ids (0x24..0x27, the chalice picker's) and their name texts (40435..40438); the two
-// after them get ids past the glyph browser's Custom tab (0x28) and menu text ids of ours (0xc8, not the game's).
+// The book's own tabs keep their ids (0x24..0x27, the chalice picker's) and their name texts (40435..40438); the ones
+// after them get ids past the glyph browser's Custom tab (0x28) and menu text ids of ours (0xc8, not the game's), and
+// are added in this order (bbport_glyph_screen.cpp MakeTabs), so a tab's index is its place here.
 // Frames: the generated inventory.gfx's (tools/engine/menu_assets.cpp SettingsTabPictures: 63..66; the glyph
-// screen's grey System icon 61) and the game's weapon hand (4); without that movie, game tab pictures stand in.
+// screen's grey System icon 61 and grey Status figure 62, GlyphTabPictures) and the game's weapon hand (4); without
+// that movie, game tab pictures stand in. Friends (user, 11 Dec 2026) has no picture of its own yet: the grey figure
+// (62, the glyph screen's Your Dungeons) stands in, and the picker's chalice frame no other tab here uses (0x3b).
 constexpr Tab kTabs[] = {
     {0x24, 63, 2, 40435, u"Display"},
     {0x25, 64, 8, 40436, u"Sound"},
     {0x26, 65, 0x3c, 40437, u"Enhancements"},
     {0x27, 4, 4, 40438, u"Controls"},
     {0x29, 66, 0x39, 263193, u"Party"},
+    {0x2b, 62, 0x3b, 263195, u"Friends"},
     {0x2a, 61, 0x3a, 263194, u"System"},
 };
 static_assert(std::size(kTabs) >= kBookTabs);
+constexpr int kPartyTab = 4, kFriendsTab = 5, kSystemTab = 6;  // their places in kTabs (the shown tab's index)
+static_assert(std::size(kTabs) == kSystemTab + 1);
 
 // ---- the rows: a PC row's value is the PC pages' setting (engine/option_menu.cpp, by its name's text id), read when
 // the tab is made and saved as it changes; the others are the screen's own until they are wired ----
@@ -323,13 +329,20 @@ Row FromPartyRow(const P::Row& pr) {
     }
     return r;
 }
+// The party pages this tab shows: all but the friends page, which is the Friends tab here (FriendRows).
+std::vector<int> PartyTabPages() {
+    std::vector<int> out;
+    for (const int i : P::PartySettingsEntries())
+        if (i != P::FriendsPage()) out.push_back(i);
+    return out;
+}
 Rows PartyRows() {
     static const char16_t* const kSections[] = {u"Current Party", u"Party Rules", u"My Party", u"Network & Access"};
     Rows rows;
     const auto& pages = P::All();
     for (int section = 0; section < 4; ++section) {
         bool headed = false;
-        for (const int i : P::PartySettingsEntries()) {
+        for (const int i : PartyTabPages()) {
             const P::Page& page = pages[std::size_t(i)];
             if (PartySection(page) != section) continue;
             for (const P::Row* pr : P::ShownRows(page)) {
@@ -340,13 +353,36 @@ Rows PartyRows() {
     }
     return rows;
 }
-// What the party tab shows now, as one key (its rows change with the party's state).
-std::string PartyShown() {
+// Friends (user, 11 Dec 2026): the "Party: friends" page's rows, the same rows, texts and invites as that page in the
+// Party Settings list (one implementation, BbGameMenu::Pages RefreshFriends): one row per friend from the launcher's
+// list (or "No friends online"), Confirm (after Yes) invites as the launcher decides it (a host, a guest into its host's
+// party, or in nobody's party hosting first). The rows' names and helps are run-time texts that change in place; the
+// rows themselves follow the list (FriendsShown).
+Rows FriendRows() {
+    Rows rows;
+    const int i = P::FriendsPage();
+    if (i < 0 || std::size_t(i) >= P::All().size()) return rows;
+    for (const P::Row* pr : P::ShownRows(P::All()[std::size_t(i)])) {
+        if (rows.empty()) rows.push_back({Kind::Head, u"Friends", nullptr});
+        rows.push_back(FromPartyRow(*pr));
+    }
+    return rows;
+}
+// What a party-backed tab (Party, Friends) shows now, as one key (its rows change with the party's state and the
+// friends list).
+std::string ShownKey(const std::vector<int>& page_indices) {
     std::string key;
-    for (const int i : P::PartySettingsEntries())
+    for (const int i : page_indices)
         for (const P::Row* pr : P::ShownRows(P::All()[std::size_t(i)])) key += std::to_string(pr->field) + ",";
     return key;
 }
+std::string PartyShown() { return ShownKey(PartyTabPages()); }
+std::string FriendsShown() {
+    const int i = P::FriendsPage();
+    return i < 0 || std::size_t(i) >= P::All().size() ? std::string() : ShownKey({i});
+}
+bool PartyBacked(int tab) { return tab == kPartyTab || tab == kFriendsTab; }
+std::string ShownOf(int tab) { return tab == kPartyTab ? PartyShown() : tab == kFriendsTab ? FriendsShown() : std::string(); }
 std::int64_t NowMs() {
     using namespace std::chrono;
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
@@ -508,8 +544,9 @@ Rows RowsOf(int tab) {
     case 1: return SoundRows();
     case 2: return EnhancementRows();
     case 3: return ControlsRows();
-    case 4: return PartyRows();
-    case 5: return SystemRows();
+    case kPartyTab: return PartyRows();
+    case kFriendsTab: return FriendRows();
+    case kSystemTab: return SystemRows();
     default: return {};
     }
 }
@@ -977,7 +1014,7 @@ std::u16string PlaceName(const coop::GameSnapshot& s) {
 bool Profile(std::u16string* name, std::vector<std::u16string>* lines) {
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        if (g_state.tab != 5) return false;  // System
+        if (g_state.tab != kSystemTab) return false;
     }
     *name = coop::CharacterName();
     lines->clear();
@@ -1036,9 +1073,9 @@ bool Update(std::uint64_t root, int tab, const Pointer& pointer) {
     }
     if (tab != s.tab) {
         s.tab = tab;
-        if (tab == 4) P::Load();  // the party rows' values from the settings (as a party page opening)
+        if (PartyBacked(tab)) P::Load();  // the party rows' values from the settings (as a party page opening)
         s.rows = RowsOf(tab);
-        s.party_shown = tab == 4 ? PartyShown() : "";
+        s.party_shown = ShownOf(tab);
         for (Row& r : s.rows) r.def = r.value;
         LoadValues(s.rows, true);
         s.popup = false;
@@ -1053,14 +1090,15 @@ bool Update(std::uint64_t root, int tab, const Pointer& pointer) {
         std::printf("Settings screen: tab %d, %zu rows on %zu lines\n", tab, s.rows.size(), s.lines.size());
         std::fflush(stdout);
     }
-    // Party: the rows follow the party's state (a guest's lines for the host's rules, the flow's own rows ...)
-    if (s.tab == 4 && !s.popup && std::chrono::steady_clock::now() >= s.party_check) {
+    // Party: the rows follow the party's state (a guest's lines for the host's rules, the flow's own rows ...);
+    // Friends: the launcher's list (a friend more or less)
+    if (PartyBacked(s.tab) && !s.popup && std::chrono::steady_clock::now() >= s.party_check) {
         s.party_check = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
-        if (std::string now = PartyShown(); now != s.party_shown) {
+        if (std::string now = ShownOf(s.tab); now != s.party_shown) {
             const Row* at = CurrentRow(s);
             const int field = at ? at->party : -1;
             s.party_shown = std::move(now);
-            s.rows = PartyRows();
+            s.rows = RowsOf(s.tab);
             LoadValues(s.rows, true);
             s.lines = LinesOf(s.rows);
             s.cursor = FirstSelectable(s);
@@ -1070,7 +1108,7 @@ bool Update(std::uint64_t root, int tab, const Pointer& pointer) {
             for (auto& k : s.shown) k = u"\x1";
             s.scroll_shown = -2;
             help_changed = true;
-            std::printf("Settings screen: the party tab's rows changed (%zu rows)\n", s.rows.size());
+            std::printf("Settings screen: tab %d's rows changed (%zu rows)\n", s.tab, s.rows.size());
             std::fflush(stdout);
         }
     }

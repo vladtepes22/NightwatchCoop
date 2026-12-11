@@ -18,13 +18,15 @@ public enum PartyRoute { Direct, Vpn }
 /// <code>
 /// {"v":1,"t":ms,"id":"b64u 16 B","seq":n,"state":"launcher|alone|hosting|in_party","name":"...",
 ///  "area":"...","players":n,"max":n,"ng":n,"build":"...","mods":"...","world":"...","route":"direct|vpn",
-///  "code":"...","password":"...","lock":true,"host":"..."}
+///  "code":"...","password":"...","lock":true,"host":"...","hk":"b64u 16 B"}
 /// </code>
 /// "t", "id", "seq", "state" are always there. Hosting adds area / players / max / ng / build / mods / world / route; a
 /// party open to friends (<see cref="Open"/>: always under Online, the switch under VPN / LAN) adds its party code when it
 /// has no password, else "lock" (friends type the password through the lobby gate like anyone: user, 10 Dec). The password
 /// itself travels only in an invite's party (<see cref="OwnStatus.BuildInvite"/>), which joins without typing it. A
-/// randomized party adds its world code. In a party adds "host" (the host's name). Unknown keys are ignored (a newer launcher may add some);
+/// randomized party adds its world code. In a party adds "host" (the host's name). "hk" only in a guest's invite
+/// (<see cref="GuestInvites"/>): the key id of the party's host, which the invited player's join then expects instead of
+/// the inviter's (review S4); "name" is then the host's name. Unknown keys are ignored (a newer launcher may add some);
 /// a known key of the wrong type or out of range is dropped, never guessed. The status is never logged or written to disk.
 ///
 /// Freshness (PROTOCOL 1.4, kinds 5 and 6): a receiver keeps a status only when its (seq, t) is newer than the last one it
@@ -62,6 +64,9 @@ public sealed record FriendStatus
     public bool Locked { get; init; }
     /// <summary>In a party: the host's name (cleaned).</summary>
     public string Host { get; init; } = "";
+    /// <summary>A guest's invite only: the party host's key id (32 lowercase hex) that the invited join pins; "" in a host's
+    /// own invite and in every status.</summary>
+    public string HostKey { get; init; } = "";
 
     /// <summary>The host lets friends join: the status carries a code, or the lock of a passworded party.</summary>
     public bool Open => State == FriendState.Hosting && (Code.Length > 0 || Locked);
@@ -110,6 +115,7 @@ public sealed record FriendStatus
             {
                 o["code"] = Code;
                 if (Password.Length > 0) o["password"] = Password;
+                if (HostKey.Length > 0) o["hk"] = B64u.Encode(FriendCrypto.KeyIdOf(HostKey) ?? throw new ArgumentException("not a key id"));
             }
             else if (Locked) o["lock"] = true;
         }
@@ -139,6 +145,13 @@ public sealed record FriendStatus
         if (code.Length > MaxCode || code.Any(char.IsControl)) code = "";
         var password = code.Length > 0 ? Str(o, "password") ?? "" : "";
         if (password.Length > MaxPassword || password.Any(char.IsControl)) { code = ""; password = ""; }
+        // a guest's invite: the host key it names, strictly; a bad one takes the code with it (never the inviter's key instead)
+        var hostKey = "";
+        if (code.Length > 0 && o.ContainsKey("hk"))
+        {
+            if (StrictJson.NodeStr(o["hk"]) is { } hk && B64u.Decode(hk, OnlineCrypto.KeyIdLength) is { } key) hostKey = FriendCrypto.Hex(key);
+            else { code = ""; password = ""; }
+        }
         var max = hosting && Int(o, "max") is { } m and >= 1 and <= MaxPlayers ? (int)m : 0;
         var players = hosting && Int(o, "players") is { } p and >= 0 and <= MaxPlayers ? (int)p : 0;
         if (max > 0 && players > max) players = max;
@@ -160,6 +173,7 @@ public sealed record FriendStatus
             Password = password,
             Locked = hosting && code.Length == 0 && o["lock"] is JsonValue lv && lv.GetValueKind() == JsonValueKind.True,
             Host = state == FriendState.InParty && Str(o, "host") is { } host ? NameRules.Clean(host) : "",
+            HostKey = hostKey,
         };
     }
 

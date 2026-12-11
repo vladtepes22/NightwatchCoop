@@ -463,6 +463,11 @@ friend has no wrap until you send one). A status of more than 100 friends goes a
 
 The receiver of a `status` applies 1.4's `(seq, t)` rule: the cached copy it gets after `ready` may be old.
 Invites: 30 per 10 minutes per identity (error `invite_limit`).
+An invite's plaintext (launcher only; the Worker sees the blob's length) is the party's hosting status with `code` and
+`password` (`Invites.cs`). A guest of someone's party may invite its own friends to that host's party: its invite adds
+`hk` (b64u of the host's 16-byte key id, which the guest's own join pinned) and `name` is the host's; the invited join
+then expects that key, not the sender's, to answer the party's mailbox (`GuestInvites.cs`). A launcher that does not
+know `hk` pins the sender and its join fails closed (the host's hello is not the sender's).
 
 ### 3.3 Mailbox socket (`/v1/ws/mbox`)
 

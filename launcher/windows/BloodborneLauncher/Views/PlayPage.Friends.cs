@@ -127,6 +127,45 @@ public sealed partial class PlayPage
         Start();
     }
 
+    /// <summary>Invite from nobody's party (Friends.GuestInvites, user 11 Dec 2026): the game hosts an Online party so the
+    /// invite has a party to carry. <paramref name="restart"/>: a running (unlinked Join) game closes under the black cover
+    /// (RestartCoverRule) and starts again as a host whose character continues (MoveEnv.HostRestart); otherwise a closed
+    /// game starts as a host (the title: the player picks the character). The Host tab's type becomes Online (VPN / LAN has
+    /// no party code to invite with). True when the game runs as a host.</summary>
+    public async Task<bool> HostForInviteAsync(bool restart, string friendName)
+    {
+        if (Ws.Game.Running)
+        {
+            if (!restart) return true;
+            Ws.Log("Invite: the game restarts as a host, the character continues", LogLevel.Step);
+            var cover = RestartCover.Over(Paths.PortDir, string.Format(L.T("Hosting a party for {0}…"), friendName), () => Ws.Game.Running,
+                () => SeamlessSession.Read(S));
+            await Ws.StopGameAsync();
+            if (Ws.Game.Running)
+            {
+                cover?.Close();  // the stop was refused: the game stays as it was
+                return false;
+            }
+            cover?.OldGameGone();
+        }
+        if (S.Str("party_mode") != "host") S.Set("party_mode", "host");
+        if (IsLan)
+        {
+            S.Set(HostTypes.TypeKey, HostTypes.Online);
+            S.Set(HostTypes.RouteKey, "0");
+            ApplyHostMode(false);
+            _hostMode.Select(0, notify: false);
+            ShowHostTypeNote();
+        }
+        Ws.SaveSoon();
+        ShowMode();
+        UpdateInvite();
+        SeamlessSettings.PendingEnv = restart ? Core.Online.Move.MoveEnv.HostRestart() : null;
+        try { await MainWindow.Instance!.PlayOrStopAsync(); }
+        finally { SeamlessSettings.PendingEnv = null; }
+        return Ws.Game.Running;
+    }
+
     /// <summary>The Nightwatch VPN up before a join on the VPN route ("Connect and play"); false when it could not connect.</summary>
     private async Task<bool> ConnectVpnForJoin()
     {

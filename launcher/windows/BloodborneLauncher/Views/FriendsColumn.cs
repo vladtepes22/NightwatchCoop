@@ -17,6 +17,8 @@ namespace BloodborneLauncher.Views
         string OwnName { get; }
         string OwnBuildPrefix { get; }
         bool SelfHosting { get; }
+        /// <summary>This player's Invite now (a host, a guest of someone's party, or hosting first); by default the host's rule.</summary>
+        InviteOffer Invites => SelfHosting ? InviteOffer.Hosting : InviteOffer.NotHosting;
         /// <summary>A short text when the host's mods may not match this PC (Join then reads "Join anyway"); null otherwise.</summary>
         string? ModsDoubt(FriendStatus status);
         void Join(Friend friend, JoinVerdict verdict);
@@ -255,7 +257,7 @@ namespace BloodborneLauncher.Views
             var focusedKey = _rows.FirstOrDefault(p => p.Value.IsKeyboardFocusWithin).Key;
             _list.Children.Clear();
             _rows.Clear();
-            var groups = _service.Groups(_host.OwnBuildPrefix, _host.SelfHosting, _search.Text, _host.ModsDoubt);
+            var groups = _service.Groups(_host.OwnBuildPrefix, _host.Invites, _search.Text, _host.ModsDoubt);
             if (groups.Count == 0)
             {
                 var empty = Plain(12, "TextFillColorTertiaryBrush", text: _service.Friends.Count == 0
@@ -384,11 +386,19 @@ namespace BloodborneLauncher.Views
                 join.ToolTip = row.Join.Why;
                 actions.Children.Add(join);
             }
-            if (row.CanInvite)
+            // Invite: as the host, as a guest (to the host's party), or hosting first (its tip says which); off for a guest
+            // whose launcher can't vouch for the host, shown disabled with the reason
+            if (row.CanInvite || row.InviteTip != null)
             {
                 var invite = LauncherPage.SmallButton(L.T("Invite"), SymbolRegular.PersonAdd24, (_, _) => _host.Invite(friend));
                 invite.Padding = new Thickness(8, 3, 8, 3);
                 invite.FontSize = 12;
+                invite.IsEnabled = row.CanInvite;
+                if (row.InviteTip != null)
+                {
+                    invite.ToolTip = row.InviteTip;
+                    ToolTipService.SetShowOnDisabled(invite, true);
+                }
                 actions.Children.Add(invite);
             }
             var more = new Button { Icon = new SymbolIcon { Symbol = SymbolRegular.MoreHorizontal24 }, Appearance = ControlAppearance.Transparent,
@@ -401,7 +411,7 @@ namespace BloodborneLauncher.Views
             grid.Children.Add(right);
 
             var border = new Border { Child = grid, Padding = new Thickness(8, 6, 6, 6), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent,
-                                      Focusable = true, FocusVisualStyle = null, Tag = (markers, actions, tail, row.Join.Label.Length + (row.CanInvite ? 7 : 0) > 8), Cursor = row.Join.CanJoin ? Cursors.Hand : Cursors.Arrow };
+                                      Focusable = true, FocusVisualStyle = null, Tag = (markers, actions, tail, row.Join.Label.Length + (row.CanInvite || row.InviteTip != null ? 7 : 0) > 8), Cursor = row.Join.CanJoin ? Cursors.Hand : Cursors.Arrow };
             if (row.State == FriendState.Offline) text.Opacity = 0.65;
             AutomationName(border, row.Name + ", " + row.Line);
             void Show(bool on)

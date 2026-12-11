@@ -97,9 +97,11 @@ public static class JoinGate
     }
 }
 
-/// <summary>A row of the friends column (and of the in-game Friends page): plain strings only, rendered as text.</summary>
+/// <summary>A row of the friends column (and of the in-game Friends page): plain strings only, rendered as text.
+/// <paramref name="InviteTip"/>: the Invite button's tooltip (what it does: a guest's invite, a restart as host; or, with
+/// <paramref name="CanInvite"/> false, why the button shown disabled is off); null: no tooltip, and no button when off.</summary>
 public sealed record FriendRow(string KeyId, string Name, string Tail, FriendState State, string Line, IReadOnlyList<string> Markers,
-    JoinVerdict Join, bool CanInvite);
+    JoinVerdict Join, bool CanInvite, string? InviteTip = null);
 
 /// <summary>A collapsible group: its title with the count ("Hosting - 2", "Offline - 5/9") and its rows.</summary>
 public sealed record FriendGroup(string Key, string Title, IReadOnlyList<FriendRow> Rows);
@@ -154,8 +156,16 @@ public static class FriendRows
     }
 
     public static FriendRow Row(Friend friend, string ownBuildPrefix, bool selfHosting, Func<FriendStatus, string?>? modsDoubt = null) =>
-        new(friend.KeyId, friend.Name, friend.Tail, friend.State, Line(friend.Status), Markers(friend.Status),
-            JoinGate.Decide(friend.Status, ownBuildPrefix, modsDoubt), selfHosting && friend.Online && friend.State != FriendState.InParty);
+        Row(friend, ownBuildPrefix, selfHosting ? InviteOffer.Hosting : InviteOffer.NotHosting, modsDoubt);
+
+    /// <summary>A row with this player's Invite offer (<see cref="GuestInvites.Offer"/>): Invite on an online friend not in a
+    /// party (and not the party's own host), with what it does as the tip; off for a guest-side reason, the reason.</summary>
+    public static FriendRow Row(Friend friend, string ownBuildPrefix, InviteOffer offer, Func<FriendStatus, string?>? modsDoubt = null)
+    {
+        var can = offer.For(friend);
+        return new(friend.KeyId, friend.Name, friend.Tail, friend.State, Line(friend.Status), Markers(friend.Status),
+            JoinGate.Decide(friend.Status, ownBuildPrefix, modsDoubt), can, can || offer.ShowsWhy(friend) ? offer.Tip : null);
+    }
 
     /// <summary>Does a friend match the search box: a part of its name (any case) or of its friend code (dashes ignored)?</summary>
     public static bool Matches(Friend friend, string? search)
@@ -170,12 +180,16 @@ public static class FriendRows
     /// <summary>The column's groups, in order Hosting, In a party, Online, Offline; empty groups left out except Offline when
     /// there are friends. Counts are of the friends that match the search; Offline shows "offline/all".</summary>
     public static IReadOnlyList<FriendGroup> Groups(IEnumerable<Friend> friends, string ownBuildPrefix, bool selfHosting, string? search = null,
+        Func<FriendStatus, string?>? modsDoubt = null) =>
+        Groups(friends, ownBuildPrefix, selfHosting ? InviteOffer.Hosting : InviteOffer.NotHosting, search, modsDoubt);
+
+    public static IReadOnlyList<FriendGroup> Groups(IEnumerable<Friend> friends, string ownBuildPrefix, InviteOffer offer, string? search = null,
         Func<FriendStatus, string?>? modsDoubt = null)
     {
         var all = friends.ToList();
         var shown = all.Where(f => Matches(f, search)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.KeyId, StringComparer.Ordinal).ToList();
         List<FriendRow> Of(params FriendState[] states) =>
-            shown.Where(f => states.Contains(f.State)).Select(f => Row(f, ownBuildPrefix, selfHosting, modsDoubt)).ToList();
+            shown.Where(f => states.Contains(f.State)).Select(f => Row(f, ownBuildPrefix, offer, modsDoubt)).ToList();
         var groups = new List<FriendGroup>();
         void Group(string key, string title, List<FriendRow> rows, bool always = false)
         {

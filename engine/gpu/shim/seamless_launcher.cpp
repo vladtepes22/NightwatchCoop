@@ -49,6 +49,7 @@ static void Apply(const json::Value& value) {
                 a.kind = party::online::ParseAskKind(text("kind"));
                 a.who = text("who");
                 a.target = text("target");
+                a.via = text("via");  // a guest's invite to its host's party (online_ask_rules.h Ask::via)
                 const auto* n = value.find("count");
                 if (n && n->type == json::Value::Type::Number && n->number >= 0 && n->number <= 8)
                     a.count = static_cast<int>(n->number);

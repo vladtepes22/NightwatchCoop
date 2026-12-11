@@ -79,11 +79,25 @@ int main() {
         CHECK(QuestionEnglish(a).find("Ann invites you to their party.") == 0);
         a.target = "Bob";
         CHECK(QuestionEnglish(a).find("Leave Bob's party and join Ann?") != std::string::npos);
+        // a guest's invite to its host's party (user, 11 Dec 2026): both names, who = the host, via = the guest
+        a = MakeAsk("0123abcd", AskKind::Invite, "Hanna");
+        a.via = "Gus";
+        CHECK(QuestionEnglish(a).find("Gus invites you to Hanna's party.\nYES: join (the game restarts).") == 0);
+        a.target = "Bob";
+        CHECK(QuestionEnglish(a).find("Gus invites you to Hanna's party.\nLeave Bob's party and join Hanna?") == 0);
+        CHECK(QuestionRussian(a).find("Gus приглашает вас в группу Hanna.") == 0);
+        CHECK(QuestionRussian(a).find("Bob") != std::string::npos);
+        a.via = "\x01";  // a via that cleans to nothing still names someone
+        CHECK(QuestionEnglish(a).find("A player invites you to Hanna's party.") == 0);
         a = MakeAsk("0123abcd", AskKind::InviteHost);
         a.count = 1;
         CHECK(QuestionEnglish(a).find("bring your 1 guest?") != std::string::npos);
         a.count = 3;
         CHECK(QuestionEnglish(a).find("bring your 3 guests?") != std::string::npos);
+        a.via = "Gus";
+        CHECK(QuestionEnglish(a).find("Gus invites you to Ann's party.\nJoin and bring your 3 guests? Each guest is asked.") == 0);
+        CHECK(QuestionRussian(a).find("Gus приглашает вас в группу Ann.") == 0 && QuestionRussian(a).find("(3)") != std::string::npos);
+        CHECK(NoFirst(AskKind::Invite) && NoFirst(AskKind::InviteHost));  // still NO first: YES restarts the game
         a = MakeAsk("0123abcd", AskKind::ComeAlong);
         a.target = "Cid";
         CHECK(QuestionEnglish(a).find("Ann is moving to Cid's party.") == 0);
@@ -95,6 +109,11 @@ int main() {
             b.count = 3;
             CHECK(QuestionEnglish(b).size() < 255);  // the run-time text buffer (DynamicCapacity 256)
             CHECK(QuestionRussian(b).size() < 2 * 255);
+            if (k == AskKind::Invite || k == AskKind::InviteHost) {
+                b.via = "Third_long_player_name_1";  // three long names in a guest's invite still fit
+                CHECK(QuestionEnglish(b).size() < 255);
+                CHECK(QuestionRussian(b).size() < 2 * 255);
+            }
         }
         CHECK(QuestionEnglish(MakeAsk("0123abcd", AskKind::None)).empty());
     }
@@ -273,6 +292,43 @@ int main() {
         std::string many = "{\"friends\":[";
         for (int i = 0; i < 80; ++i) many += std::string(i ? "," : "") + "{\"id\":\"" + good + "\",\"name\":\"x\",\"state\":\"online\"}";
         CHECK(ParseFriends(many + "]}", &f) && f.size() == kMaxFriends);
+        // the launcher decides Invite (a guest's too): "restart" and "why" read strictly, an unknown why dropped
+        const std::string guest = "{\"v\":1,\"friends\":["
+                                  "{\"id\":\"" + good + "\",\"name\":\"Ann\",\"state\":\"online\",\"line\":\"In the launcher\",\"can_invite\":true,\"restart\":true},"
+                                  "{\"id\":\"" + good + "\",\"name\":\"Bea\",\"state\":\"online\",\"line\":\"\",\"can_invite\":false,\"why\":\"pasted\"},"
+                                  "{\"id\":\"" + good + "\",\"name\":\"Cid\",\"state\":\"online\",\"line\":\"x\",\"can_invite\":false,\"why\":\"rm -rf\",\"restart\":\"yes\"},"
+                                  "{\"id\":\"" + good + "\",\"name\":\"Dee\",\"state\":\"offline\",\"line\":\"Offline\",\"can_invite\":true,\"why\":\"route\"},"
+                                  "{\"id\":\"" + good + "\",\"name\":\"Eve\",\"state\":\"in_party\",\"line\":\"with Ann\",\"can_invite\":true}]}";
+        CHECK(ParseFriends(guest, &f) && f.size() == 5);
+        CHECK(f[0].restart && f[0].why.empty() && Invitable(f[0]));
+        CHECK(!f[1].restart && f[1].why == "pasted" && !Invitable(f[1]));
+        CHECK(!f[2].restart && f[2].why.empty());
+        CHECK(!Invitable(f[3]));  // offline: never, whatever the launcher says
+        CHECK(Invitable(f[4]));   // the launcher's word (a host may invite a friend the launcher lets it)
+        CHECK(FriendHelp(f[0], false) == "In the launcher. Press: host and invite (restarts)");
+        CHECK(FriendHelp(f[0], true).find("In the launcher. ") == 0 && FriendHelp(f[0], true).size() > 17);
+        // one press (the Settings book asks Yes / No; the game's own list says "Press again to confirm"): never "twice"
+        for (const Friend& x : f)
+            CHECK(FriendHelp(x, false).find("twice") == std::string::npos && FriendHelp(x, true).find("дважды") == std::string::npos);
+        CHECK(FriendHelp(f[1], false) == "Only the host can invite: you joined with a pasted code");
+        CHECK(!FriendHelp(f[1], true).empty());
+        CHECK(FriendHelp(f[2], false) == "x");          // off without a known reason: the line alone
+        CHECK(FriendHelp(f[3], false) == "Offline");    // offline: no invite text, no reason
+        CHECK(FriendHelp(f[4], false) == "with Ann. Press: invite");
+        Friend plain;
+        plain.id = good;
+        plain.state = "online";
+        plain.can_invite = true;
+        CHECK(FriendHelp(plain, false) == "Press: invite to the party");
+        plain.restart = true;
+        CHECK(FriendHelp(plain, false) == "Press: host a party and invite (the game restarts)");
+        plain.can_invite = false;
+        plain.restart = false;
+        for (const char* why : {"route", "host_only", "reconnecting", "no_coop", "no_code"}) {
+            plain.why = why;
+            CHECK(!FriendHelp(plain, false).empty() && !FriendHelp(plain, true).empty());
+            CHECK(FriendHelp(plain, false).size() <= 110);  // the page's help length (MaxHelpLength)
+        }
     }
     std::puts("party-online-ask-test: ok");
     return 0;

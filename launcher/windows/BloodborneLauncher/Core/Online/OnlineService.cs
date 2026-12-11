@@ -139,6 +139,22 @@ public sealed class OnlineService : IAsyncDisposable
     internal MailboxHost? Host => _host;
     internal MailboxGuest? Guest => _guest;
     public GuestJoinState? GuestState => _guest?.State;
+
+    /// <summary>The party this launcher's game joined, for a guest's invites (Friends.GuestInvites): null when the watched run
+    /// is not a join. Mailbox: the code is an Internet party code (its guest session exists); HostKey: the key id that join
+    /// pinned from a trusted source, "" when it trusted the first hello (a pasted code).</summary>
+    public Friends.GuestParty? GuestParty
+    {
+        get
+        {
+            var run = _run;
+            var guest = _guest;
+            if (run is not { Mode: "join" }) return null;  // a moved guest (no code, the VPN): no mailbox, so OwnRoute
+            var key = guest?.ExpectedHostKeyId;
+            return new Friends.GuestParty(run.Code, run.Password, run.MaxPlayers, guest != null,
+                key is { Length: OnlineCrypto.KeyIdLength } ? Friends.FriendCrypto.Hex(key) : "", run.HostName);
+        }
+    }
     /// <summary>The last join outcome sent to the statistics (tests).</summary>
     public JoinOutcome? LastOutcome { get; private set; }
     /// <summary>The window's side of a party move (piece F, come along); set before <see cref="Start"/>. Null: no moves.</summary>
