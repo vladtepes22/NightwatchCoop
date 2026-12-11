@@ -89,6 +89,8 @@ Write-Json @{engine=$engineId; incomplete=$true} (Join-Path $destinationRoot 'pa
 # 1. The base package, without anything a player's start generated or the release's own identity.
 robocopy $base $destinationRoot /E /XF package.json 'Lantern Engine.exe' 'Bloodborne Launcher.exe' Bloodborne.exe lantern.default.ini /XD user logs mods network engine-assets /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying the base package failed (robocopy $LASTEXITCODE)." }
+# The Nightwatch VPN is gone: a destination packaged before keeps no OpenVPN installer.
+Remove-Item -LiteralPath (Join-Path $destinationRoot 'openvpn') -Recurse -Force -ErrorAction SilentlyContinue
 # Since Lantern 0.9.37 beta 2 the base ships its settings as engine\lantern.default.ini: they are
 # this package's bbport.ini (the name the engine and launcher read; an update never replaces it).
 $shippedSettings = Join-Path $base 'engine\lantern.default.ini'
