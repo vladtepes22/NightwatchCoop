@@ -263,9 +263,22 @@ internal static class FriendsLiveTests
         link.Push(new JsonObject { ["type"] = "error", ["code"] = "no_status", ["ref"] = "status_more" });
         Check(await Until(() => link.Sent.Count == sentBefore + 4), "no_status on status_more: the whole status again");
 
+        // The Worker's "online" frame (PROTOCOL 3.2): the number is exposed, raised on change only, and gone with the socket.
+        var counts = new List<int?>();
+        t.OnlinePlayersChanged += n => counts.Add(n);
+        Check(t.OnlinePlayers == null, "no number before the first online frame");
+        link.Push(new JsonObject { ["type"] = "online", ["n"] = 17 });
+        link.Push(new JsonObject { ["type"] = "online", ["n"] = 17 });
+        Check(ServerFrames.Parse("{\"type\":\"online\",\"n\":-1}") == null && ServerFrames.Parse("{\"type\":\"online\",\"n\":\"many\"}") == null, "online: a bad number is no frame");
+        link.Push(new JsonObject { ["type"] = "online_later", ["n"] = 3 });
+        Check(t.OnlinePlayers == 17 && counts.SequenceEqual(new int?[] { 17 }), "online: the number, raised once; an unknown type ignored");
+        link.Push(new JsonObject { ["type"] = "online", ["n"] = 18 });
+        Check(t.OnlinePlayers == 18 && counts.Count == 2, "online: a new number replaces it");
+
         // The socket goes: disconnected, sends fail as offline.
         link.Up = false;
         link.RaiseDown();
+        Check(t.OnlinePlayers == null && counts[^1] == null, "down: the number is cleared, never kept");
         Check(!t.Connected && connection.SequenceEqual(new[] { true, false }), "down: disconnected");
         Check(await Fails(() => t.PublishHiddenAsync()) == "offline", "a send on a closed socket = offline");
         t.Dispose();

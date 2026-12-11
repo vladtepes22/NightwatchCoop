@@ -35,6 +35,7 @@ export const POW_STEPS = [[250, 2], [500, 4], [1000, 6], [1500, 8], [1750, 10]];
 export const POW_BITS_MAX = 32; // launchers refuse to do more
 export const POW_DAY_GRACE_MS = 600_000; // yesterday's work still counts this long after 00:00 UTC
 export const IDS_UNSEEN_MONTHS = 12; // an identity unseen for 12 full calendar months is deleted
+export const ONLINE_MIN_MS = 60_000; // the `online` frame changes at most once a minute
 export const FRIENDS_MAX = 200;
 export const PENDING_IN_MAX = 50;
 export const PENDING_IN_YOUNG = 10; // of those, at most 10 from identities younger than YOUNG_DAYS

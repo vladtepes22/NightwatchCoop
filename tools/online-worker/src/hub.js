@@ -106,6 +106,8 @@ export class Hub extends DurableObject {
     this.wsSrc = new Map(); // sid -> src (memory only, never in the attachment)
     this.bySid = new Map(); // sid -> ws
     this.byKey = new Map(); // key -> Set(sid)
+    this.onlineShown = null; // the `online` count last handed to sockets (memory only), and when it last changed
+    this.onlineAt = 0;
     this.status = new Map(); // key -> { hidden, body, wraps: Map(friend -> wrap) }
     this.friendCache = new Map();
     this.pubs = new Map(); // key -> { sign_pub, code }
@@ -152,6 +154,23 @@ export class Hub extends DurableObject {
     let set = this.byKey.get(key);
     if (!set) this.byKey.set(key, (set = new Set()));
     set.add(sid);
+  }
+
+  // The `online` frame (PROTOCOL 3.2): every socket holds `onlineShown`. It follows the live count (byKey.size, the
+  // stats' online_now) at most once a minute, and only when it changed; it moves only inside events that already
+  // run (no timer, no alarm), so a sleeping object is never woken for it. A new socket gets the shown value.
+  onlineSync(now, newSid) {
+    const n = this.byKey.size;
+    if (this.onlineShown === null || (n !== this.onlineShown && now - this.onlineAt >= L.ONLINE_MIN_MS)) {
+      const changed = this.onlineShown !== null;
+      this.onlineShown = n;
+      this.onlineAt = now;
+      if (changed) {
+        for (const [, sids] of this.byKey) for (const sid of sids) this.sendSid(sid, { type: "online", n });
+        return;
+      }
+    }
+    if (newSid) this.sendSid(newSid, { type: "online", n: this.onlineShown });
   }
 
   sendSid(sid, obj) {
@@ -601,6 +620,7 @@ export class Hub extends DurableObject {
     const a = ws.deserializeAttachment();
     if (!a || this.closed.has(a.s)) return;
     const now = this.now();
+    if (a.k) this.onlineSync(now, null);
     const size = frameBytes(message);
     if (size < 0) return this.drop(ws, a, CLOSE.UNSUPPORTED, "binary");
     if (size > L.FRAME_CAP || !takeToken(a, now)) {
@@ -664,6 +684,7 @@ export class Hub extends DurableObject {
     ws.serializeAttachment(a);
     this.index(key, a.s);
     send(ws, { type: "ready", server_ms: now, sockets: this.byKey.get(key).size });
+    this.onlineSync(now, a.s);
     // Statuses of online friends that carry a wrap for this identity.
     for (const f2 of this.friends(key)) {
       const st = this.status.get(f2);
@@ -731,6 +752,7 @@ export class Hub extends DurableObject {
   async webSocketClose(ws, code) {
     this.wake();
     this.forget(ws.deserializeAttachment());
+    this.onlineSync(this.now(), null);
     closeWs(ws, code === 1005 || code === 1006 ? 1000 : code, "");
   }
 

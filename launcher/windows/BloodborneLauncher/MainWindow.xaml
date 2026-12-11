@@ -421,10 +421,13 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Ellipse x:Name="StatusDot" Width="5" Height="5" VerticalAlignment="Center" Fill="{DynamicResource StatusDotIdleBrush}" />
                     <TextBlock Grid.Column="1" x:Name="StatusText" Text="{loc:Tr &#x27;Ready&#x27;}" FontSize="10.5" Margin="8,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="620" />
+                    <TextBlock Grid.Column="3" x:Name="OnlineText" FontSize="10.5" Margin="14,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                     <ProgressBar Grid.Column="2" x:Name="BuildBar" Width="140" Height="4" Minimum="0" Maximum="1" Margin="10,0,0,0" VerticalAlignment="Center"
                                  Visibility="Collapsed">
                         <ProgressBar.Template>

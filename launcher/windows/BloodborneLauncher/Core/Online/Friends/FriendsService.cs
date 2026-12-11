@@ -96,12 +96,23 @@ public sealed class FriendsService : IDisposable
         transport.InviteReceived += (from, invite) => Post(() => OnInvite(from, invite));
         transport.FriendsChanged += () => Post(() => _ = RefreshAsync());
         transport.ConnectionChanged += up => Post(() => OnConnection(up));
+        transport.OnlinePlayersChanged += n => Post(() =>
+        {
+            OnlinePlayers = n;
+            Changed?.Invoke();
+            OnlinePlayersShown?.Invoke(n);
+        });
         transport.SocketsChanged += n => Post(() => { OtherWindows = Math.Max(0, n - 1); Changed?.Invoke(); });
     }
 
     public IFriendsTransport Transport => _transport;
     public string OwnCode => _transport.OwnCode;
     public bool Connected => _transport.Connected;
+    /// <summary>The players online now (the Worker's count, PROTOCOL 3.2) while the presence socket is up; null otherwise.</summary>
+    public int? OnlinePlayers { get; private set; }
+    /// <summary>Any service's <see cref="OnlinePlayers"/> changed (a value, or null when its socket closed): the main window's
+    /// "Online players" text follows it, whichever service exists (none = the online features are off).</summary>
+    public static event Action<int?>? OnlinePlayersShown;
     /// <summary>Other launcher windows open on this identity ("also open elsewhere").</summary>
     public int OtherWindows { get; private set; }
     public IReadOnlyCollection<Friend> Friends => _friends.Values;

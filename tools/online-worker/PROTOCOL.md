@@ -459,9 +459,13 @@ friend has no wrap until you send one). A status of more than 100 friends goes a
 | `offline` | `from` | that friend closed its last socket, went hidden, or the friendship ended |
 | `invite` | `from`, `blob` | an invite |
 | `friends_changed` | - | your friend list or requests changed: call `friends/list` |
+| `online` | `n` | players online: the stats' `online_now` (identities with an authenticated presence socket, one per identity, "appear offline" included), as the Worker last published it. Sent right after `ready`, then to every socket when the number changed, at most once a minute, and only while the object handles some event anyway (no timer: it never wakes a sleeping object; a launcher may see a number up to a minute old, or older after a quiet spell) |
 | `resync` | - | 3.1 |
 | `lobby_ok`, `ask`, `ask_msg`, `ask_reply`, `ask_end` | 3.4 | lobby |
 | `error` | `code`, `field`?, `ref` | 3.1; codes in 5 |
+
+`online` costs no request: it is a frame out of an event the Hub already runs (billed at the 20:1 frame ratio like any
+other, section 9). A launcher shows `n` while its presence socket is up and drops it when the socket closes.
 
 The receiver of a `status` applies 1.4's `(seq, t)` rule: the cached copy it gets after `ready` may be old.
 Invites: 30 per 10 minutes per identity (error `invite_limit`).
@@ -639,6 +643,7 @@ host launcher's own gate and ask counters also hold while that launcher runs.
   use (at least one year after the release that moves to v2, as with a domain change; the SQLite data is shared).
 - `GET /v1/info` `versions` lists what the Worker answers. A launcher whose version is not listed turns online
   features off and says that an update is needed.
+- 11 Dec 2026: server frame `online {n}` on the presence socket (3.2); old launchers ignore it (3.1).
 - Storage only grows (`CREATE TABLE IF NOT EXISTS`, new columns with defaults); no migration drops data that an
   older launcher still needs. (The first version's `period_salts` / `period_seen` statistics tables are dropped at
   start-up: no launcher reads them, and keeping them is what review S6 objected to.)
