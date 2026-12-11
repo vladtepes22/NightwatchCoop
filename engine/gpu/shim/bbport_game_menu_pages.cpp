@@ -88,6 +88,9 @@ struct Field {
     std::function<void()> run;                       ///< a button's action (null: a read-only line)
     bool confirm = false;  ///< a button that arms on the first press and runs on the second
     bool debounce = false; ///< applied once the value rests for 0.4 s (re-creates targets)
+    /// A button that only works now and then (a friend row: Invite only where the launcher says so): while this says
+    /// false a press neither arms nor runs it, and the Settings book does not ask about it. Null: always.
+    std::function<bool()> available;
 };
 std::vector<Field> fields;
 std::vector<int> values, defaults, applied, resting;
@@ -151,11 +154,12 @@ int Button(std::function<void()> fn) {
 /// A confirmed button: the first press arms it (its help line says "press again to confirm"),
 /// a second press within ConfirmMs runs `fn`.
 constexpr std::int64_t ConfirmMs = 10000;
-int Confirmed(std::function<void()> fn) {
+int Confirmed(std::function<void()> fn, std::function<bool()> available = nullptr) {
     Field f;
     f.kind = Kind::Button;
     f.run = std::move(fn);
     f.confirm = true;
+    f.available = std::move(available);
     return AddField(std::move(f));
 }
 
@@ -859,10 +863,14 @@ void DefineAll() {
         friend_texts.name[k] = AddDynamic(MaxNameLength);
         friend_texts.value[k] = AddDynamic(MaxValueLength);
         friend_texts.help[k] = AddDynamic(MaxHelpLength);
+        // Invite asks once (user, 11 Dec 2026): in the Settings book its Yes / No box (one press, then Yes); in the
+        // game's own Party Settings list, which has no box, the pages' "Press again to confirm". A row that can't
+        // invite (an offline friend, a reason from the launcher) takes no press at all.
         AddRow(Confirmed([k] {
                    if (friend_invitable[k] && !friend_ids[k].empty() && party::online::InviteFriend(friend_ids[k]))
                        party::status::SetLastEvent("Invite sent");
-               }),
+               },
+               [k] { return friend_invitable[k] && !friend_ids[k].empty(); }),
                friend_texts.name[k], friend_texts.help[k], {friend_texts.value[k]}, Kind::Button,
                [k] { return k < friend_rows; });
     }
@@ -1988,7 +1996,11 @@ bool IsButton(int field) {
     return field >= 0 && std::size_t(field) < fields.size() && fields[std::size_t(field)].kind == Kind::Button;
 }
 
-bool Runs(int field) { return IsButton(field) && fields[std::size_t(field)].run != nullptr; }
+bool Runs(int field) {
+    if (!IsButton(field)) return false;
+    const Field& f = fields[std::size_t(field)];
+    return f.run != nullptr && (!f.available || f.available());
+}
 bool Confirmed(int field) { return Runs(field) && fields[std::size_t(field)].confirm; }
 
 void Press(int field, std::int64_t now_ms) {
@@ -1996,6 +2008,11 @@ void Press(int field, std::int64_t now_ms) {
     if (!IsButton(field)) return;
     const Field& f = fields[std::size_t(field)];
     if (!f.run) return;
+    if (f.available && !f.available()) {  // not now (a friend row that can't invite): no arming, no run
+        armed_at[std::size_t(field)] = -1000000;
+        RefreshConfirmHelps();
+        return;
+    }
     if (f.confirm && !Armed(field, now_ms)) {
         armed_at[std::size_t(field)] = now_ms;
         RefreshConfirmHelps();

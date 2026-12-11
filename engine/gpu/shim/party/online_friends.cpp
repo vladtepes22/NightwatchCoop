@@ -73,11 +73,11 @@ std::string FriendHelp(const Friend& f, bool ru) {
     auto add = [&](const char* alone, const char* after) { text += text.empty() ? alone : after; };
     if (Invitable(f)) {
         if (f.restart)
-            add(ru ? "Нажмите дважды: стать хостом и пригласить (игра перезапустится)" : "Press twice: host a party and invite (the game restarts)",
-                ru ? ". Дважды: стать хостом и пригласить (перезапуск)" : ". Press twice: host and invite (restarts)");
+            add(ru ? "Нажмите: стать хостом и пригласить (игра перезапустится)" : "Press: host a party and invite (the game restarts)",
+                ru ? ". Нажмите: стать хостом и пригласить (перезапуск)" : ". Press: host and invite (restarts)");
         else
-            add(ru ? "Нажмите дважды: пригласить в группу" : "Press twice: invite to the party",
-                ru ? ". Нажмите дважды: пригласить" : ". Press twice: invite");
+            add(ru ? "Нажмите: пригласить в группу" : "Press: invite to the party",
+                ru ? ". Нажмите: пригласить" : ". Press: invite");
         return text;
     }
     if (f.state == "offline" || f.why.empty()) return text;

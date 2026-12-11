@@ -305,20 +305,23 @@ int main() {
         CHECK(!f[2].restart && f[2].why.empty());
         CHECK(!Invitable(f[3]));  // offline: never, whatever the launcher says
         CHECK(Invitable(f[4]));   // the launcher's word (a host may invite a friend the launcher lets it)
-        CHECK(FriendHelp(f[0], false) == "In the launcher. Press twice: host and invite (restarts)");
+        CHECK(FriendHelp(f[0], false) == "In the launcher. Press: host and invite (restarts)");
         CHECK(FriendHelp(f[0], true).find("In the launcher. ") == 0 && FriendHelp(f[0], true).size() > 17);
+        // one press (the Settings book asks Yes / No; the game's own list says "Press again to confirm"): never "twice"
+        for (const Friend& x : f)
+            CHECK(FriendHelp(x, false).find("twice") == std::string::npos && FriendHelp(x, true).find("дважды") == std::string::npos);
         CHECK(FriendHelp(f[1], false) == "Only the host can invite: you joined with a pasted code");
         CHECK(!FriendHelp(f[1], true).empty());
         CHECK(FriendHelp(f[2], false) == "x");          // off without a known reason: the line alone
         CHECK(FriendHelp(f[3], false) == "Offline");    // offline: no invite text, no reason
-        CHECK(FriendHelp(f[4], false) == "with Ann. Press twice: invite");
+        CHECK(FriendHelp(f[4], false) == "with Ann. Press: invite");
         Friend plain;
         plain.id = good;
         plain.state = "online";
         plain.can_invite = true;
-        CHECK(FriendHelp(plain, false) == "Press twice: invite to the party");
+        CHECK(FriendHelp(plain, false) == "Press: invite to the party");
         plain.restart = true;
-        CHECK(FriendHelp(plain, false) == "Press twice: host a party and invite (the game restarts)");
+        CHECK(FriendHelp(plain, false) == "Press: host a party and invite (the game restarts)");
         plain.can_invite = false;
         plain.restart = false;
         for (const char* why : {"route", "host_only", "reconnecting", "no_coop", "no_code"}) {
