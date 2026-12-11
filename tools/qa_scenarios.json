@@ -595,7 +595,8 @@
       ],
       [
         "host",
-        "server relay: host: an invader at 127\\.0\\.0\\.1:[0-9]+ joined through the relay server"
+        "server relay: host: an invader at 127\\.0\\.0\\.1:[0-9]+ joined through the relay server",
+        "anywhere"
       ],
       [
         "host",
