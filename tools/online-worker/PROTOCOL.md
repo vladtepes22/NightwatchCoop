@@ -557,7 +557,7 @@ public IPv4 address and port (from its code), or a refusal (`no_invasions`: inva
 invaders are in as the host takes, or the party is full; `busy`: a cap). Never the party code, its secret or the
 password: the invader's game dials the plain address with the invader role (engine `docs/party/invasions.md`: the
 public invader key, no password; a plain address gives no mailbox and no cooperator's join). The host's launcher
-answers at most 3 invade requests an hour per asking identity and 20 an hour in all, on top of the ask caps (10 an
+answers at most 3 invade requests per 10 minutes per asking identity and 40 an hour in all, on top of the ask caps (10 an
 hour per identity, 60 per host; the Worker's per address and per source); an invade request is an ask, so one
 identity learns hosts' addresses no faster than it gets codes. A launcher that does not know the request ends the ask
 (`ask_end`); a guest's launcher accepts an address only when it is public (the code rules' address check).

@@ -692,12 +692,12 @@ internal static class LobbyTests
         Check(withPass.Invade is { Relay: { Addr: "198.51.100.7:9410" } p1 } && p1.Token == token && p1.Key == new string('a', 64) && passes == 1, "a relay pass in the answer");
         party.Host.InvaderRelay = () => throw new System.Net.Http.HttpRequestException("down");
         Check((await invader.InvadeAsync(row)).Invade is { Address: address, Relay: null }, "no pass when the relay's token cannot be had: the address alone");
-        // 3 answers an hour per asking identity
-        Check((await invader.InvadeAsync(row)).Refusal == LobbyRefusal.Busy && party.Host.InvadeAnswers == 3, "the fourth request of one identity in an hour is refused");
+        // 3 answers per 10 minutes per asking identity
+        Check((await invader.InvadeAsync(row)).Refusal == LobbyRefusal.Busy && party.Host.InvadeAnswers == 3, "the fourth request of one identity in 10 minutes is refused");
         var (other, _, _) = party.Guest();
         Check((await other.InvadeAsync(row)).Invade != null, "another identity is answered");
-        party.Clock.Now += LobbyGate.Hour + 1;
-        Check((await invader.InvadeAsync(row)).Invade != null, "an hour later the first is answered again");
+        party.Clock.Now += LobbyGate.InvadeWindow + 1;
+        Check((await invader.InvadeAsync(row)).Invade != null, "10 minutes later the first is answered again");
         // invasions off, or the invader seats taken: no address
         await party.Host.UpdateAsync(offer with { Invade = null });
         var (third, _, _) = party.Guest();
@@ -706,7 +706,7 @@ internal static class LobbyTests
         Check((await third.InvadeAsync(row)).Refusal == LobbyRefusal.Full, "an invader is in already: refused");
         await party.Host.UpdateAsync(offer with { Players = 4 });
         Check((await third.InvadeAsync(row)).Refusal == LobbyRefusal.Full, "a full party: refused");
-        // 20 answers an hour for the host, whoever asks
+        // 40 answers an hour for the host, whoever asks
         using var busy = new Party();
         var busyRow = await busy.List(offer);
         var answered = 0;
