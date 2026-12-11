@@ -1298,7 +1298,8 @@ namespace BloodborneLauncher
             // Boot splash over a minimized launcher (the direct --play launcher is already hidden).
             // If the game ends before its window shows, the launcher comes back.
             if (!_directPlay) WindowState = WindowState.Minimized;
-            var splash = SplashWindow.Open(() => ws.Game.Running, s.Bool("splash_off"));
+            // not under a join's restart cover: that black window stays until the character is in the new party
+            var splash = SplashWindow.Open(() => ws.Game.Running, s.Bool("splash_off") || Views.RestartCover.Showing);
             if (splash != null)
                 splash.Finished += gameEnded =>
                 {

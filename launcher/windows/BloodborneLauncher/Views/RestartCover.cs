@@ -26,6 +26,9 @@ public sealed class RestartCover : Window
     private Stopwatch? _started;
     private bool _stoppedSeen;
 
+    /// <summary>A cover is up: the start it covers shows no boot splash (the cover is that start's only screen).</summary>
+    public static bool Showing { get; private set; }
+
     /// <summary>Covers this install's game window; null when it has none to cover (no window, or it is minimized).</summary>
     public static RestartCover? Over(string installDir, string text, Func<bool> gameRunning, Func<SeamlessSession.Status?> status)
     {
@@ -72,7 +75,8 @@ public sealed class RestartCover : Window
         MouseDown += (_, _) => End(false);
         KeyDown += (_, _) => End(false);
         _timer.Tick += (_, _) => Tick();
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) => { _timer.Stop(); Showing = false; };
+        Showing = true;
     }
 
     /// <summary>The old game has closed: a game that runs from now on is the new one.</summary>
@@ -90,7 +94,9 @@ public sealed class RestartCover : Window
         var front = GetForegroundWindow();
         var mine = new WindowInteropHelper(this).Handle;
         var launcherInFront = false;
-        if (front != IntPtr.Zero && front != mine)
+        // a question or an error of the launcher; its main window alone (it comes forward as the old game closes) is not one
+        var main = Application.Current?.MainWindow is { } w ? new WindowInteropHelper(w).Handle : IntPtr.Zero;
+        if (front != IntPtr.Zero && front != mine && front != main)
         {
             GetWindowThreadProcessId(front, out var pid);
             launcherInFront = pid == (uint)Environment.ProcessId;
