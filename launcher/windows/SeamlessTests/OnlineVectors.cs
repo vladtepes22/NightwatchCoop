@@ -21,6 +21,7 @@ internal static class OnlineVectors
     {
         "key_id", "friend_code", "friend_code_parse", "dh_sig", "http_sig", "ws_sig", "high_s", "hello_sig", "mbox_own_sig",
         "lobby_sess_sig", "hkdf", "hkdf_expand", "pbkdf2", "aad", "aead", "ecdh", "seal", "friend_key", "status", "mailbox", "gate", "work",
+        "broadcast_sig", "broadcast_text",
     };
 
     private static string X(ReadOnlySpan<byte> b) => Convert.ToHexString(b).ToLowerInvariant();
@@ -274,6 +275,9 @@ internal static class OnlineVectors
             Work("the 18-bit counter on the next day", a.KeyId, day + 1, n18);
         }
 
+        // 12 owner broadcasts (BroadcastTests.cs)
+        BroadcastVectors.Generate(Add);
+
         var document = new JsonObject { ["schema"] = 1, ["producer"] = "cs", ["keys"] = keys, ["vectors"] = vectors };
         return document.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
             .Replace("\r\n", "\n") + "\n";
@@ -429,6 +433,13 @@ internal static class OnlineVectors
                     Check(X(message) == o["message"]!.GetValue<string>(), "message differs");
                     Check(X(SHA256.HashData(message)) == o["hash"]!.GetValue<string>(), "hash differs");
                     Check(RegisterWork.Bits(keyId, day, counter) == o["bits"]!.GetValue<int>(), "bits differ");
+                    break;
+                }
+                case "broadcast_sig":
+                case "broadcast_text":
+                {
+                    var why = BroadcastVectors.Check(op, i, o);
+                    Check(why == null, why ?? "");
                     break;
                 }
                 default:

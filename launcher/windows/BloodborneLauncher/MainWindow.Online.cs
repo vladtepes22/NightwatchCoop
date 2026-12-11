@@ -24,11 +24,13 @@ namespace BloodborneLauncher
                 : () => OnlineService.Current is { } current ? new LiveFriendsTransport(new OnlineFriendsLink(current)) : null;
             SyncFriends();
             SyncLobby(service);
+            if (service == null) _broadcasts?.Off();  // the owner's broadcast goes with the online features
             if (_onlineTimer == null)
             {
                 _onlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
                 _onlineTimer.Tick += (_, _) =>
                 {
+                    _broadcasts?.Tick();
                     if (OnlineService.Current is { } current)
                         current.Update(new GameView(ws.Game.Running, GameEnvironment.UserDir(ws.Settings)));
                 };

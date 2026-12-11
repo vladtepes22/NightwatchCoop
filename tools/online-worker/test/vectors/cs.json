@@ -804,6 +804,294 @@
         "hash": "67567e9f067bb3bedd626de33267d074e4984a02826330e8c8affa44305ec8ba",
         "bits": 1
       }
+    },
+    {
+      "name": "broadcast_sig info",
+      "op": "broadcast_sig",
+      "in": {
+        "pub": "2ca90e12627f40562ca45192d8ac5e2916ede5a8539cba466077fb78046e315e",
+        "id": "048a9f4842b4b106340bdba1b010c545",
+        "text": "Beta 4 is out",
+        "issued_ms": 1797000000000,
+        "expires_ms": 1797086400000,
+        "level": "info",
+        "sig": "78912393cc93436e0c4d02c96041e2ecebe2ad5fdcda94817838342f4bd63bbbff06f1dc589c941f5bae1c769a9b92afff6f61f25d763583f0034bb69c1dbf06"
+      },
+      "out": {
+        "message": "6e772d62726f6164636173742d7631048a9f4842b4b106340bdba1b010c545000001a2658bf200000001a26ab24e0001000d426574612034206973206f7574",
+        "valid": true
+      }
+    },
+    {
+      "name": "broadcast_sig info (flipped bit)",
+      "op": "broadcast_sig",
+      "in": {
+        "pub": "2ca90e12627f40562ca45192d8ac5e2916ede5a8539cba466077fb78046e315e",
+        "id": "048a9f4842b4b106340bdba1b010c545",
+        "text": "Beta 4 is out",
+        "issued_ms": 1797000000000,
+        "expires_ms": 1797086400000,
+        "level": "info",
+        "sig": "78912393cc92436e0c4d02c96041e2ecebe2ad5fdcda94817838342f4bd63bbbff06f1dc589c941f5bae1c769a9b92afff6f61f25d763583f0034bb69c1dbf06"
+      },
+      "out": {
+        "message": "6e772d62726f6164636173742d7631048a9f4842b4b106340bdba1b010c545000001a2658bf200000001a26ab24e0001000d426574612034206973206f7574",
+        "valid": false
+      }
+    },
+    {
+      "name": "broadcast_sig warning, 3 lines, non-ASCII",
+      "op": "broadcast_sig",
+      "in": {
+        "pub": "2ca90e12627f40562ca45192d8ac5e2916ede5a8539cba466077fb78046e315e",
+        "id": "01ab9e98dea73dc16218fc7b440604c1",
+        "text": "Relay down – one hour.\nCafé \uD83D\uDD6F\nThanks",
+        "issued_ms": 1797000000000,
+        "expires_ms": 1798209600000,
+        "level": "warning",
+        "sig": "81cc3e2efdf46cde805def3b5eb899fc6afcac57a04899eaaac1978e6f556728de79dbcbc423c3d58b234aaecacf4419e0538c3c2bb8ea7a6c22dba387b32001"
+      },
+      "out": {
+        "message": "6e772d62726f6164636173742d763101ab9e98dea73dc16218fc7b440604c1000001a2658bf200000001a2ada4fa0002002a52656c617920646f776e20e28093206f6e6520686f75722e0a436166c3a920f09f95af0a5468616e6b73",
+        "valid": true
+      }
+    },
+    {
+      "name": "broadcast_sig warning, 3 lines, non-ASCII (flipped bit)",
+      "op": "broadcast_sig",
+      "in": {
+        "pub": "2ca90e12627f40562ca45192d8ac5e2916ede5a8539cba466077fb78046e315e",
+        "id": "01ab9e98dea73dc16218fc7b440604c1",
+        "text": "Relay down – one hour.\nCafé \uD83D\uDD6F\nThanks",
+        "issued_ms": 1797000000000,
+        "expires_ms": 1798209600000,
+        "level": "warning",
+        "sig": "81cc3e2efdf56cde805def3b5eb899fc6afcac57a04899eaaac1978e6f556728de79dbcbc423c3d58b234aaecacf4419e0538c3c2bb8ea7a6c22dba387b32001"
+      },
+      "out": {
+        "message": "6e772d62726f6164636173742d763101ab9e98dea73dc16218fc7b440604c1000001a2658bf200000001a2ada4fa0002002a52656c617920646f776e20e28093206f6e6520686f75722e0a436166c3a920f09f95af0a5468616e6b73",
+        "valid": false
+      }
+    },
+    {
+      "name": "broadcast_text plain",
+      "op": "broadcast_text",
+      "in": {
+        "text": "Beta 4 is out"
+      },
+      "out": {
+        "ok": true
+      }
+    },
+    {
+      "name": "broadcast_text 280 characters",
+      "op": "broadcast_text",
+      "in": {
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "out": {
+        "ok": true
+      }
+    },
+    {
+      "name": "broadcast_text 281 characters",
+      "op": "broadcast_text",
+      "in": {
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text 280 emoji (560 UTF-16 units)",
+      "op": "broadcast_text",
+      "in": {
+        "text": "\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F\uD83D\uDD6F"
+      },
+      "out": {
+        "ok": true
+      }
+    },
+    {
+      "name": "broadcast_text 3 lines",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\nb\nc"
+      },
+      "out": {
+        "ok": true
+      }
+    },
+    {
+      "name": "broadcast_text 4 lines",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\nb\nc\nd"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text empty middle line",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\n\nc"
+      },
+      "out": {
+        "ok": true
+      }
+    },
+    {
+      "name": "broadcast_text tab",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\tb"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text CR LF",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\r\nb"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text NUL",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\u0000b"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text DEL",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\u007Fb"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text C1 NEL",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\u0085b"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text bidi override",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a‮b"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text zero width space",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a​b"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text byte order mark",
+      "op": "broadcast_text",
+      "in": {
+        "text": "\uFEFFa"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text line separator",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\u2028b"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text private use",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\uE000b"
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text no-break space",
+      "op": "broadcast_text",
+      "in": {
+        "text": "a\u00A0b"
+      },
+      "out": {
+        "ok": true
+      }
+    },
+    {
+      "name": "broadcast_text combining mark",
+      "op": "broadcast_text",
+      "in": {
+        "text": "é"
+      },
+      "out": {
+        "ok": true
+      }
+    },
+    {
+      "name": "broadcast_text spaces and line feeds only",
+      "op": "broadcast_text",
+      "in": {
+        "text": " \n "
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text empty",
+      "op": "broadcast_text",
+      "in": {
+        "text": ""
+      },
+      "out": {
+        "ok": false
+      }
+    },
+    {
+      "name": "broadcast_text a URL is text",
+      "op": "broadcast_text",
+      "in": {
+        "text": "See https://example.invalid/x?a=1 <b>not bold</b>"
+      },
+      "out": {
+        "ok": true
+      }
     }
   ]
 }

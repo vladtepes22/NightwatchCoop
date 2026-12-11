@@ -9,7 +9,9 @@
     "test": "vitest run && node scripts/vectors.mjs --check",
     "vectors": "node scripts/vectors.mjs --write",
     "load": "node scripts/load.mjs",
-    "stats": "node scripts/stats.mjs"
+    "stats": "node scripts/stats.mjs",
+    "broadcast": "node scripts/broadcast.mjs",
+    "broadcast-keygen": "node scripts/broadcast.mjs --keygen"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.1",

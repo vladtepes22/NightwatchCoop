@@ -45,6 +45,7 @@ internal static class UiRenderOnline
                 var surface = new Border { Background = new SolidColorBrush(Color.FromRgb(32, 32, 36)), Child = box };
                 surface.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
                 Render(surface, 640, 360, Path.Combine(directory, "connection-check-router-tip.png"));
+                BroadcastTests.Render(directory);  // the owner's broadcast banner, both themes
             }
             catch (Exception e) { failure = e; }
         });

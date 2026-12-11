@@ -326,6 +326,7 @@
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -356,7 +357,10 @@
             <views:ProfileChip x:Name="Profile" Grid.Column="1" Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Center"
                                Margin="0,12,14,4" Click="Profile_Click" />
 
-            <Frame x:Name="PageFrame" Grid.Column="1" Grid.Row="1" NavigationUIVisibility="Hidden"
+            <!-- The owner's broadcast (PROTOCOL.md 12; MainWindow.xaml.cs ShowBroadcast): under the tabs, collapsed when none. -->
+            <views:BroadcastBanner x:Name="BroadcastStrip" Grid.Column="1" Grid.Row="1" />
+
+            <Frame x:Name="PageFrame" Grid.Column="1" Grid.Row="2" NavigationUIVisibility="Hidden"
                    JournalOwnership="OwnsJournal" Focusable="False" Background="Transparent"
                    Navigated="PageFrame_Navigated" />
         </Grid>

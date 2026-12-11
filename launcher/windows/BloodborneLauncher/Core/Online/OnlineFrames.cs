@@ -90,6 +90,8 @@ public static partial class ServerFrames
         "offline" => Id(f, "from"),
         // 3.2: the players online now (PROTOCOL.md; a launcher before this frame ignored it as an unknown type)
         "online" => f.Int("n") is >= 0 and <= 1_000_000,
+        // 12: the owner's broadcast ("msg": the signed object, checked by Broadcasts.Open) or null (cleared)
+        "broadcast" => f.Raw("msg") is { ValueKind: JsonValueKind.Null or JsonValueKind.Object },
         "invite" => Id(f, "from") && Blob(f, "blob"),
         "lobby_ok" => f.Raw("row_id") is { ValueKind: JsonValueKind.Null } || Id(f, "row_id"),
         "ask" => Id(f, "ask") && Id(f, "row") && Id(f, "from") && f.Bytes("sign_pub", P256.PublicLength) != null && Blob(f, "blob"),

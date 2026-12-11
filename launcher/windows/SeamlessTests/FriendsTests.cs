@@ -281,6 +281,7 @@ internal static class FriendsTests
         public event Action<int?>? OnlinePlayersChanged;
         public int? OnlinePlayers { get; private set; }
         public void Online(int? n) { OnlinePlayers = n; OnlinePlayersChanged?.Invoke(n); }
+        public event Action<BloodborneLauncher.Core.Online.Broadcast?>? BroadcastReceived { add { } remove { } }
         public void Status(string from, FriendStatus s) => StatusReceived?.Invoke(from, s);
         public void Offline(string from) => FriendOffline?.Invoke(from);
         public void Invite(string from, Invite i) => InviteReceived?.Invoke(from, i);

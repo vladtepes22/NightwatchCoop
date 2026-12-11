@@ -94,6 +94,8 @@ public interface IFriendsTransport : IDisposable
     int? OnlinePlayers { get; }
     /// <summary>The number changed (a value), or went away with the socket (null).</summary>
     event Action<int?>? OnlinePlayersChanged;
+    /// <summary>The owner's broadcast (PROTOCOL 12) once its signature verified, or null when the Worker cleared it.</summary>
+    event Action<Broadcast?>? BroadcastReceived;
     /// <summary>"ready" said sockets &gt; 1: the identity is open elsewhere too (the small "also open elsewhere" note).</summary>
     event Action<int>? SocketsChanged;
 }
