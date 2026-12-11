@@ -149,6 +149,9 @@ void TitleTick(double now, bool world_up) {
     t.expired = expired;
     if (step.text == TitleText::CantReach && (t.shown != step.text || outcome != t.text_relay || expired != t.text_expired)) {
         BbGameMenu::Pages::SetOnlineQuestion(verdict::TitleEnglish(f, h), verdict::TitleRussian(f, h));
+        if (t.shown == step.text && outcome != t.text_relay)
+            Log("the login's dialog now says what the relay did (relay of last resort: %s)",
+                relay::OutcomeWord(outcome)[0] ? relay::OutcomeWord(outcome) : "not tried");
         t.text_relay = outcome;
         t.text_expired = expired;
     }

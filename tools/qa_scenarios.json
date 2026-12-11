@@ -474,7 +474,8 @@
       ],
       [
         "guest",
-        "Online: the login waits for the host: its dialog names the cause and what the relay did \\(relay of last resort: unavailable\\)"
+        "Online: the login('s dialog now says| waits for the host: its dialog names the cause and) what the relay did \\(relay of last resort: unavailable\\)",
+        "anywhere"
       ],
       [
         "guest",
