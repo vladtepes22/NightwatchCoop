@@ -538,52 +538,15 @@ namespace BloodborneLauncher.Views
             }
         }
 
-        /// <summary>How Accept and Decline of a friend request look. The three were shown as pictures
-        /// (work/renders/package-2/friend-requests); to take another, change <see cref="RequestButtons"/>.</summary>
-        internal enum RequestLook
-        {
-            /// <summary>A: the launcher's small buttons without their words: the check filled in the accent colour, the cross in
-            /// the action grey, Block as an outlined icon.</summary>
-            FilledSquares,
-            /// <summary>B: three rings: a green check, a plain cross, a faint Block.</summary>
-            Rings,
-            /// <summary>C: three outlined icons of one kind, the check in the accent colour.</summary>
-            Outlined,
-        }
-
-        internal static RequestLook RequestButtons = RequestLook.Outlined;
-
         internal enum RequestAnswer { Accept, Decline, Block }
 
-        /// <summary>Accept, Decline or Block of a request as an icon button; its word is the hover text and the screen-reader name.</summary>
+        /// <summary>Accept, Decline or Block of a request as an outlined icon button, the check in the accent colour; its word is
+        /// the hover text and the screen-reader name.</summary>
         internal static Button RequestIcon(SymbolRegular symbol, string word, RequestAnswer answer, RoutedEventHandler click)
         {
             var icon = new SymbolIcon { Symbol = symbol, FontSize = 15 };
-            var main = answer == RequestAnswer.Accept;
-            Button button;
-            switch (answer == RequestAnswer.Block && RequestButtons == RequestLook.FilledSquares ? RequestLook.Outlined : RequestButtons)
-            {
-                case RequestLook.Rings:
-                    button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 28, Padding = new Thickness(0),
-                                          CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1.2) };
-                    button.SetResourceReference(Control.BorderBrushProperty, main ? "PresenceOnlineBrush" : answer == RequestAnswer.Decline ? "TextFillColorTertiaryBrush" : "CardStrokeColorDefaultBrush");
-                    icon.SetResourceReference(Control.ForegroundProperty, main ? "PresenceOnlineBrush" : answer == RequestAnswer.Decline ? "TextFillColorSecondaryBrush" : "TextFillColorTertiaryBrush");
-                    break;
-                case RequestLook.Outlined:
-                    button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 26, Padding = new Thickness(0) };
-                    if (main) icon.SetResourceReference(Control.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
-                    break;
-                default:
-                    button = new Button { Icon = icon, Appearance = main ? ControlAppearance.Primary : ControlAppearance.Secondary, Width = 32, Height = 26,
-                                          Padding = new Thickness(0) };
-                    if (!main)
-                    {
-                        button.SetResourceReference(Control.BackgroundProperty, "ActionButtonBrush");
-                        button.SetResourceReference(Button.MouseOverBackgroundProperty, "ActionButtonHoverBrush");
-                        button.SetResourceReference(Button.PressedBackgroundProperty, "ActionButtonPressedBrush");
-                    }
-                    break;
-            }
+            var button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 26, Padding = new Thickness(0) };
+            if (answer == RequestAnswer.Accept) icon.SetResourceReference(Control.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
             button.Margin = new Thickness(answer == RequestAnswer.Block ? 10 : 6, 0, 0, 0);  // Block stands a little apart: no slip of the pointer
             button.VerticalAlignment = VerticalAlignment.Center;
             button.Cursor = Cursors.Hand;

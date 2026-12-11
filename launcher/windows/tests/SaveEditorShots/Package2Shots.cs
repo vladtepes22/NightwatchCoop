@@ -17,9 +17,8 @@ using Path = System.IO.Path;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 /// <summary>The friends column's small fixes of the second online test package, off-screen on the real controls (demo
-/// friends, invented names), in Classic and Eldritch with the launcher's glass palette: the three looks of a friend
-/// request's Accept / Decline (A filled squares, B rings, C bare icons) beside the buttons with words they replace, the own
-/// card with the pencil as it is and under the pointer, Copy my friend code saying "Copied", and rows with 8-symbol tags.
+/// friends, invented names), in Classic and Eldritch with the launcher's glass palette: a friend request's Accept / Decline /
+/// Block as outlined icons, the own card with the pencil as it is and under the pointer, Copy my friend code saying "Copied", and rows with 8-symbol tags.
 /// What a picture can't show is checked on the controls: hand cursors, hover texts, the "Copied" state and its end, and
 /// that a row's Manage menu hangs on the column, which a rebuild of the rows leaves alone.</summary>
 internal static class Package2Shots
@@ -64,26 +63,19 @@ internal static class Package2Shots
             LauncherTheme.Apply(settings, true);
             var shade = LauncherTheme.ShadeColour(settings);
 
-            // ---- friend requests: before (words), then A, B, C
-            foreach (var (name, variant) in new (string, FriendsColumn.RequestLook?)[]
-                     {
-                         ("before", null), ("A", FriendsColumn.RequestLook.FilledSquares), ("B", FriendsColumn.RequestLook.Rings), ("C", FriendsColumn.RequestLook.Outlined),
-                     })
+            // ---- friend requests: Accept / Decline / Block as outlined icons
             {
-                FriendsColumn.RequestButtons = variant ?? FriendsColumn.RequestLook.FilledSquares;
                 var (column, _, _) = Column(requests: true);
                 var list = (StackPanel)typeof(FriendsColumn).GetField("_requestsList", Private)!.GetValue(column)!;
-                if (variant == null) WordsAgain(list);
-                else RequestChecks(list, name);
+                RequestChecks(list);
                 WidenTags(list, only: 1);  // the long name gets the long tag
                 var root = Frame(column, shade);
                 Layout(root, FriendsColumn.ColumnWidth, 560);
                 var panel = (FrameworkElement)VisualTreeHelper.GetParent(list);
                 var top = panel.TransformToAncestor(root).Transform(new Point(0, 0)).Y;
                 Save(root, FriendsColumn.ColumnWidth, 560, new Rect(0, Math.Max(0, top - 52), FriendsColumn.ColumnWidth, panel.ActualHeight + 64),
-                    Path.Combine(output, $"requests-{name}-{look}.png")); shots++;
+                    Path.Combine(output, $"requests-{look}.png")); shots++;
             }
-            FriendsColumn.RequestButtons = FriendsColumn.RequestLook.FilledSquares;
 
             // ---- the own card: as it is, the pencil under the pointer, "Copied"
             foreach (var state in new[] { "card", "card-pencil-hover", "card-copied" })
@@ -148,40 +140,22 @@ internal static class Package2Shots
 
     /// <summary>Accept and Decline of every request: icon buttons without words, the word as hover text and screen-reader
     /// name, a hand cursor; the same height in a row.</summary>
-    private static void RequestChecks(StackPanel list, string variant)
+    private static void RequestChecks(StackPanel list)
     {
         var buttons = Logical(list).OfType<Wpf.Ui.Controls.Button>().ToList();
         var accepts = buttons.Where(b => (string?)b.ToolTip == "Accept").ToList();
         var declines = buttons.Where(b => (string?)b.ToolTip == "Decline").ToList();
         var blocks = buttons.Where(b => (string?)b.ToolTip == "Block").ToList();
-        Require(accepts.Count == 3 && declines.Count == 3 && blocks.Count == 3, $"{variant}: three requests with Accept, Decline and Block, found {accepts.Count} / {declines.Count} / {blocks.Count}");
+        Require(accepts.Count == 3 && declines.Count == 3 && blocks.Count == 3, "requests: three requests with Accept, Decline and Block, found {accepts.Count} / {declines.Count} / {blocks.Count}");
         foreach (var b in accepts.Concat(declines).Concat(blocks))
         {
-            Require(b.Content == null && b.Icon is SymbolIcon, $"{variant}: an answer button carries words");
-            Require(b.Cursor == Cursors.Hand, $"{variant}: no hand cursor");
-            Require(System.Windows.Automation.AutomationProperties.GetName(b) == (string)b.ToolTip, $"{variant}: no screen-reader name");
-            Require(b.Width <= 32 && b.Height <= 28, $"{variant}: an answer button is larger than an icon");
+            Require(b.Content == null && b.Icon is SymbolIcon, "requests: an answer button carries words");
+            Require(b.Cursor == Cursors.Hand, "requests: no hand cursor");
+            Require(System.Windows.Automation.AutomationProperties.GetName(b) == (string)b.ToolTip, "requests: no screen-reader name");
+            Require(b.Width <= 32 && b.Height <= 28, "requests: an answer button is larger than an icon");
         }
         Require(accepts.All(a => ((SymbolIcon)a.Icon!).Symbol == SymbolRegular.Checkmark24) && declines.All(d => ((SymbolIcon)d.Icon!).Symbol == SymbolRegular.Dismiss24),
-            $"{variant}: a check mark and a cross");
-    }
-
-    /// <summary>The buttons with words that test package 1 had, for the "before" picture.</summary>
-    private static void WordsAgain(StackPanel list)
-    {
-        foreach (var actions in Logical(list).OfType<WrapPanel>().ToList())
-            for (var i = 0; i < actions.Children.Count; i++)
-            {
-                if (actions.Children[i] is Wpf.Ui.Controls.Button { ToolTip: "Block" } block) { block.Margin = new Thickness(4, 0, 0, 0); block.Width = block.Height = double.NaN; block.Padding = new Thickness(4); }
-                if (actions.Children[i] is not Wpf.Ui.Controls.Button { ToolTip: "Accept" or "Decline" } icon) continue;
-                var accept = (string)icon.ToolTip == "Accept";
-                var words = LauncherPage.SmallButton(accept ? "Accept" : "Decline", accept ? SymbolRegular.Checkmark24 : SymbolRegular.Dismiss24, (_, _) => { },
-                    accept ? ControlAppearance.Primary : ControlAppearance.Secondary);
-                words.Padding = new Thickness(7, 3, 7, 3);
-                words.FontSize = 11.5;
-                actions.Children.RemoveAt(i);
-                actions.Children.Insert(i, words);
-            }
+            "requests: a check mark and a cross");
     }
 
     /// <summary>Copy my friend code: a click copies and the line reads "Copied" with a check mark; it reads its own text again
