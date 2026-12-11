@@ -505,7 +505,7 @@
     ]
   },
   "relay": {
-    "about": "The relay of last resort (tools/relay-server, gpu/shim/net/party_srelay.h): the direct path is blocked as in 'unreachable' (guest nat=sym, host nat=1: no TCP listener, no unsolicited UDP, the host's punch misses), and a local relay server runs with host and guest tokens of one party (test-only key; \"relay\": true). The host registers with the relay; the guest, 8 s without a link, opens a session, proves the party's key to the host through it (CPace, everything sealed end to end), and its party link and game traffic go through the relay: it joins the host's world. Both logs name the relay path.",
+    "about": "The relay of last resort (tools/relay-server, gpu/shim/net/party_srelay.h): the direct path is blocked: as in 'unreachable' (guest nat=sym, host nat=1: no TCP listener, no unsolicited UDP) and every UDP datagram between the two games' party ports dropped both ways (block=, at the default port base 47912: host 47912, guest 47913), so not even the host's punch or the guest's direct probes get through, and a local relay server runs with host and guest tokens of one party (test-only key; \"relay\": true). The host registers with the relay; the guest, 8 s without a link, opens a session, proves the party's key to the host through it (CPace, everything sealed end to end), and its party link and game traffic go through the relay: it joins the host's world. Both logs name the relay path. Without the block the host's punch opens the direct path after the join and the guest's probes move the session there (seen on 11 Dec); the block keeps it on the relay for the whole run.",
     "seconds": 240,
     "relay": true,
     "host": "",
@@ -514,10 +514,10 @@
       "BB_PARTY_GUEST_CODE_FILE": "{artifacts}\\guest_code.txt"
     },
     "host_env": {
-      "BB_NET_SIM": "nat=1"
+      "BB_NET_SIM": "nat=1,block=47913"
     },
     "guest_env": {
-      "BB_NET_SIM": "nat=sym"
+      "BB_NET_SIM": "nat=sym,block=47912"
     },
     "expect": [
       [
@@ -549,6 +549,10 @@
       [
         "guest",
         "join failed"
+      ],
+      [
+        "guest",
+        "the host answers directly now"
       ]
     ]
   },
@@ -563,10 +567,10 @@
       "BB_PARTY_GUEST_CODE_FILE": "{artifacts}\\guest_code.txt"
     },
     "host_env": {
-      "BB_NET_SIM": "nat=1"
+      "BB_NET_SIM": "nat=1,block=47913"
     },
     "guest_env": {
-      "BB_NET_SIM": "nat=sym"
+      "BB_NET_SIM": "nat=sym,block=47912"
     },
     "expect": [
       [
