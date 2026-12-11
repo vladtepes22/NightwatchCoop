@@ -170,6 +170,11 @@ int main() {
         w.loading = true;
         CHECK(std::string(NotNowReason(w)) == "loading");
         w = v;
+        w.since_load_s = kLoadCalmS - 0.1;  // the world is up but the loading screen may still be on
+        CHECK(std::string(NotNowReason(w)) == "loading");
+        w.since_load_s = kLoadCalmS;
+        CHECK(NotNowReason(w) == nullptr);
+        w = v;
         w.alive = false;
         CHECK(std::string(NotNowReason(w)) == "dead");
         w = v;

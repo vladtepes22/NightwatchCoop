@@ -220,12 +220,13 @@ double SinceHurt(bool world_up, double now, int* hp_out) {
 }
 
 // The player's state for NotNowReason (the gather's ReadGuestView without its own refusals).
-PlayView ReadPlayView(bool world_up, double since_hurt_s, int hp) {
+PlayView ReadPlayView(bool world_up, double since_hurt_s, double since_load_s, int hp) {
     PlayView v;
     v.world_up = world_up;
     v.loading = !world_up;
     if (!world_up) return v;
     v.since_hurt_s = since_hurt_s;
+    v.since_load_s = since_load_s;
     v.alive = hp > 0;
     v.spectating = coop::b2::Spectating();
     v.cutscene = coop::CutscenePlaying();
@@ -273,6 +274,10 @@ void Tick(double now, bool world_up) {
     }
     int hp = -1;
     const double since_hurt = SinceHurt(world_up, now, &hp);
+    static double world_at_s = -1;  // when the world last came up (-1 while it is down: a load, the title)
+    if (!world_up) world_at_s = -1;
+    else if (world_at_s < 0) world_at_s = now;
+    const double since_load = world_up ? now - world_at_s : 0;
     if (!o.active) {
         if (!world_up) return;
         if (PopAsk(&o.ask)) {
@@ -302,7 +307,7 @@ void Tick(double now, bool world_up) {
             return;
         }
         if (now < o.back_at) return;
-        if (const char* why = NotNowReason(ReadPlayView(world_up, since_hurt, hp))) {
+        if (const char* why = NotNowReason(ReadPlayView(world_up, since_hurt, since_load, hp))) {
             if (why != o.waiting) {
                 Log("%s %s: waits (%s)", AskKindName(o.ask.kind), o.ask.id.c_str(), why);
                 if (o.ask.kind == AskKind::MoveHost && !o.waiting) party::status::SetLastEvent(WaitingNoticeEnglish(o.ask));

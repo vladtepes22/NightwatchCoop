@@ -183,11 +183,15 @@ struct PlayView {
     bool cutscene = false, boss_fight = false, travelling = false;
     bool menu = false, dialog = false;
     double since_hurt_s = 1e9;  // seconds since the player last lost HP
+    double since_load_s = 1e9;  // seconds since the world came up (a load ended)
 };
 constexpr double kHurtCalmS = 4.0;
+// The world is up a moment before the loading screen is gone and the pad is the player's: a question that opened then
+// sat on the loading screen and took the first press.
+constexpr double kLoadCalmS = 5.0;
 /// Why the question waits now (nullptr: open it now).
 inline const char* NotNowReason(const PlayView& v) {
-    if (!v.world_up || v.loading) return "loading";
+    if (!v.world_up || v.loading || v.since_load_s < kLoadCalmS) return "loading";
     if (v.spectating || !v.alive) return "dead";
     if (v.cutscene) return "cutscene";
     if (v.boss_fight) return "boss fight";
