@@ -394,6 +394,9 @@ struct Values {
     /// 0.7.9 (CL-13f7d1): a summoned guest can use the Ritual Altar in the host's Dream (conduct a ritual with its own
     /// chalice and materials, enter its dungeons). This player's own, read live; ON by default (settings_rev 4).
     std::atomic<bool> party_guest_altar{true};
+    /// The party members' gestures (party_gestures.h) and fixed chalices (party_chalice.h) reach this player's own
+    /// save. Off: none is taken (its own still go to the others). This player's own, read live; ON by default.
+    std::atomic<bool> party_member_gifts{true};
     /// visy 0.8.1 (glyphdb081): Noxde's community Chalice glyph list at the Ritual Altar (solo and party host; the
     /// launcher fetches it). ON by default (Nightwatch 0.3.1; visy: off).
     std::atomic<bool> chalice_glyphdb{true};

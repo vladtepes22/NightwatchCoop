@@ -176,6 +176,7 @@ Step Decide(bool home, int learned, bool summoned_before) {
 #include "party_flow.h"
 #include "party_progress.h"
 
+#include "../bbport_settings.h"
 #include "../net/bbnet_internal.h"
 
 #include <chrono>
@@ -518,6 +519,15 @@ void Tick(bool host) {
         }
     }
     // A peer's gestures this save lacks are owed; learned below (a host: a guest's at once).
+    // bbport.ini party_member_gifts off (this player's own, read live): none is taken.
+    if (!g_peer.empty() && !BbSettings::Get().party_member_gifts.load(std::memory_order_relaxed)) {
+        static bool said = false;
+        if (!said) {
+            said = true;
+            Log("the party members' gestures are not taken (party_member_gifts off)");
+        }
+        g_peer.clear();
+    }
     if (!g_peer.empty()) {
         for (std::uint32_t g : NewlyOwed(g_peer, learned, g_store, slot)) {
             if (g_store.Add(slot, g)) {

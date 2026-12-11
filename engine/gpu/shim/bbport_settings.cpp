@@ -57,6 +57,7 @@ const PartySwitch PartySwitches[] = {
     {"party_layer_travel", "BB_PARTY_LAYER_TRAVEL", &Values::party_layer_travel, false},  // 0.7.7, CL-48ee07
     {"party_glyph_list", "BB_PARTY_GLYPH_LIST", &Values::party_glyph_list, false},  // 0.7.8, CL-420d9f
     {"party_guest_altar", "BB_PARTY_GUEST_ALTAR", &Values::party_guest_altar, false},  // 0.7.9, CL-13f7d1
+    {"party_member_gifts", "BB_PARTY_MEMBER_GIFTS", &Values::party_member_gifts, false},  // Nightwatch, NW-a01f393
     {"chalice_glyphdb", "BB_CHALICE_GLYPHDB", &Values::chalice_glyphdb, false},  // visy 0.8.1, glyphdb081
     {"chalice_glyph_browser", "BB_CHALICE_GLYPH_BROWSER", &Values::chalice_glyph_browser, false},  // Nightwatch
     {"chalice_glyphdb", "BB_CHALICE_GLYPHDB", &Values::chalice_glyphdb, false},  // 0.8.1, glyphdb081
