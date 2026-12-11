@@ -700,6 +700,13 @@ if (System.IO.File.Exists(System.IO.Path.Combine(msysSdl, "SDL3.dll")) && System
     var heard = PartyDiscovery.Networks(new[] { lan, radmin, tailscale, lan with { Name = "Wi-Fi / Intel", Ip = NetworkRoute.Parse("192.168.5.2") } });
     Check(heard.Networks.SequenceEqual(new[] { "LAN", "Radmin VPN" }) && heard.Tailscale, "Join list networks or the Tailscale note");
     Check(PartyDiscovery.Networks(new[] { lan }) is { Tailscale: false, Networks: ["LAN"] }, "A LAN-only PC's join list networks");
+    // A Radmin adapter stays Up with its address while the app is disconnected: the Join list's line does not name it.
+    Check(PartyDiscovery.Networks(new[] { lan, offRadmin }) is { Networks: ["LAN"] } &&
+        PartyDiscovery.Networks(new[] { lan, radmin with { Rx1 = still, Rx2 = still } }) is { Networks: ["LAN"] },
+        "A disconnected Radmin (its log, or quiet counters) was named in the join list's line");
+    Check(PartyDiscovery.Networks(new[] { lan, onRadmin with { Rx1 = still, Rx2 = still } }).Networks.SequenceEqual(new[] { "LAN", "Radmin VPN" }) &&
+        PartyDiscovery.Networks(new[] { lan, busy }).Networks.SequenceEqual(new[] { "LAN", "Hamachi" }), "A connected VPN was left out of the join list's line");
+    Check(!PartyDiscovery.Networks(new[] { lan, tailscale with { Vendor = "offline" } }).Tailscale, "The Tailscale note for a stopped Tailscale");
     Check(NetworkRoute.Enumerate() != null, "Enumerate failed");
 }
 

@@ -189,10 +189,12 @@ public static class PartyDiscovery
     }
 
     /// <summary>The networks the list hears parties on ("LAN" for a plain local network), and whether a Tailscale
-    /// adapter is up (its parties never show: discovery skips Tailscale, NetworkRoute.DiscoveryOk).</summary>
+    /// adapter is up (its parties never show: discovery skips Tailscale, NetworkRoute.DiscoveryOk). A VPN whose app is not
+    /// connected is not named: Windows keeps a disconnected Radmin adapter "Up" with its address, so the same evidence as
+    /// Automatic's route counts (<see cref="NetworkRoute.AdapterOffline"/>: the app's own status, then receive counters).</summary>
     public static (List<string> Networks, bool Tailscale) Networks(IEnumerable<NetAdapter> adapters)
     {
-        var list = adapters.ToList();
+        var list = adapters.Where(a => !NetworkRoute.AdapterOffline(a)).ToList();
         var nets = list.Where(NetworkRoute.DiscoveryOk)
             .Select(a => NetworkRoute.KindOf(a) == VpnKind.None ? "LAN" : NetworkRoute.Label(a)).Distinct().ToList();
         return (nets, list.Any(a => a.Ip != 0 && NetworkRoute.KindOf(a) == VpnKind.Tailscale));
