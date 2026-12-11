@@ -757,6 +757,15 @@ public static class ComeAlongPlan
     /// invite, the column's Join, come along): the restarted game continues that character by itself once the link is up,
     /// as the move to the VPN does (the user, 11 Dec: the invited host joined but stayed on the title). Null (the title, as a
     /// join from a closed game: the player picks the character) when no party game runs, or it is on its own title.</summary>
+    public static Dictionary<string, string>? ContinueAfterJoin(SeamlessSession.Status? status) =>
+        ContinueAfterJoin(status?.role, CharacterLoaded(status));
+
+    /// <summary>This player's character is loaded: its own member row is in the host's world, or names an area. The row's
+    /// in_world alone is not it: for a guest it means "in the host's world", so a guest who waits in its own world for the
+    /// summons reads false there (the user's two-launcher test, 11 Dec); at the title a row has no area.</summary>
+    public static bool CharacterLoaded(SeamlessSession.Status? status) =>
+        status?.members?.Any(m => m.local && (m.in_world || m.area.Length > 0)) == true;
+
     public static Dictionary<string, string>? ContinueAfterJoin(string? role, bool characterInWorld) =>
         role is "host" or "guest" && characterInWorld ? new() { ["BB_PARTY_AUTOCONTINUE"] = "1" } : null;
 

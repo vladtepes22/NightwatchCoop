@@ -84,6 +84,13 @@ internal static class MoveTests
               ComeAlongPlan.ContinueAfterJoin("guest", true) != null, "a join from the world continues the character");
         Check(ComeAlongPlan.ContinueAfterJoin("host", false) == null && ComeAlongPlan.ContinueAfterJoin(null, true) == null &&
               ComeAlongPlan.ContinueAfterJoin("", true) == null, "a join from the title or without a party game stops at the title");
+        SeamlessSession.Status Row(string role, bool inWorld, string area) => new(role, "", "", "", "", "", "",
+            new[] { new SeamlessSession.Member("host", true, true, false, 0, "m24_01_00_00"), new SeamlessSession.Member("me", true, inWorld, true, 0, area) });
+        Check(ComeAlongPlan.ContinueAfterJoin(Row("guest", false, "m21_00_00_00")) != null, "a guest waiting in its own world for the summons is loaded");
+        Check(ComeAlongPlan.ContinueAfterJoin(Row("guest", true, "")) != null && ComeAlongPlan.ContinueAfterJoin(Row("host", true, "m24_01_00_00")) != null,
+            "in the host's world, or hosting in the world: loaded");
+        Check(ComeAlongPlan.ContinueAfterJoin(Row("guest", false, "")) == null && ComeAlongPlan.ContinueAfterJoin((SeamlessSession.Status?)null) == null,
+            "at the title (no area) or without a status: the title");
         // the cover over that restart (RestartCoverRule): it stays until the character is in the world, and every doubt ends it
         Check(RestartCoverRule.Decide(1, -1, true, "", true, false) == RestartCoverRule.Verdict.Keep &&
               RestartCoverRule.Decide(20, -1, false, "", false, false) == RestartCoverRule.Verdict.Keep, "cover: kept while the old game closes and the new one starts");

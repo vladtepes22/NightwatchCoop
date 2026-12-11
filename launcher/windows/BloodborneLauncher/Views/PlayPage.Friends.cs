@@ -64,7 +64,9 @@ public sealed partial class PlayPage
         if (Ws.Game.Running)
         {
             var status = SeamlessSession.Read(S);
-            keepPlaying = Core.Online.Move.ComeAlongPlan.ContinueAfterJoin(status?.role, status?.members?.Any(m => m.local && m.in_world) == true);
+            keepPlaying = Core.Online.Move.ComeAlongPlan.ContinueAfterJoin(status);
+            Ws.Log(keepPlaying != null ? "Join: the character in the world continues in the new party"
+                : $"Join: the game restarts to its title (role {status?.role ?? "none"}, state {status?.state ?? "none"})", LogLevel.Step);
             // Hosting with guests: they are asked to come along (friends.md D), as for an invite taken in game.
             var moves = Core.Online.OnlineService.Current?.Moves;
             var guests = moves?.ReachableGuests ?? 0;
