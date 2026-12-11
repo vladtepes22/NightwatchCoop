@@ -53,11 +53,7 @@ internal sealed class MoveActions : IMoveActions
         if (Ws.Game.Running) return true;
         // a guest that waits at its title for the new code (and may be asked to play alone there) is not covered that long
         if (env.ContainsKey("BB_PARTY_CODE_WAIT")) RestartCover.Current?.TitleOnly();
-        if (Ws.Settings.Str("party_mode") != "join")
-        {
-            Ws.Settings.Set("party_mode", "join");
-            Ws.SaveSoon();
-        }
+        MainWindow.Instance!.FriendsPlayPage().StartJoining();
         SeamlessSettings.PendingJoin = (joinCode, password);
         // the same host on another route: its player limit and rules as the join before the move had them
         SeamlessSettings.PendingHostOptions = SeamlessSettings.HostOptionsOfLastJoin(joinCode);

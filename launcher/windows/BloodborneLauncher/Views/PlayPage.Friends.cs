@@ -91,11 +91,7 @@ public sealed partial class PlayPage
             cover?.OldGameGone();
         }
         if (verdict.Vpn && !await ConnectVpnForJoin()) return;
-        if (S.Str("party_mode") != "join")
-        {
-            S.Set("party_mode", "join");
-            Ws.SaveSoon();
-        }
+        StartJoining();
         async void Start()
         {
             Core.Online.OnlineService.ExpectHost(code, expect);
@@ -148,7 +144,7 @@ public sealed partial class PlayPage
             }
             cover?.OldGameGone();
         }
-        if (S.Str("party_mode") != "host") S.Set("party_mode", "host");
+        StartHosting();
         if (IsLan)
         {
             S.Set(HostTypes.TypeKey, HostTypes.Online);

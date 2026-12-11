@@ -513,6 +513,12 @@ public sealed partial class PlayPage : LauncherPage
     {
         if (S.Str("party_mode") != "host") _mode.Select(1, notify: true);
     }
+    /// <summary>Puts the party mode on Join, as picking it by hand does: a join the launcher starts by itself (a friend's
+    /// Join, an invite, a move) leaves the page, its Play button and its tabs on the mode the game really runs in.</summary>
+    public void StartJoining()
+    {
+        if (S.Str("party_mode") != "join") _mode.Select(2, notify: true);
+    }
     /// <summary>An Online party on the Nightwatch VPN route (HostTypes; the old Nightwatch Online type's way of hosting).</summary>
     private bool IsPublic => _previewPublic ?? HostTypes.OnVpnRoute(S);
     /// <summary>The VPN / LAN party type (else Online).</summary>
