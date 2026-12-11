@@ -139,6 +139,24 @@ namespace BloodborneLauncher.Views
             return block;
         }
 
+        /// <summary>Is the text cut by its ellipsis (wider than the room it got)?</summary>
+        internal static bool IsCut(TextBlock block)
+        {
+            if (block.ActualWidth <= 0 || block.Text.Length == 0) return false;
+            var text = new FormattedText(block.Text, System.Globalization.CultureInfo.CurrentUICulture, block.FlowDirection,
+                new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch), block.FontSize, Brushes.Black,
+                VisualTreeHelper.GetDpi(block).PixelsPerDip);
+            return text.WidthIncludingTrailingWhitespace + block.Padding.Left + block.Padding.Right > block.ActualWidth + 1;
+        }
+
+        /// <summary>A cut name's hover text: the whole name, then <paramref name="also"/> (the hover text of what holds it, which
+        /// the name's own covers); none while the name fits, so the holder's shows.</summary>
+        internal static void SetCutTip(TextBlock block, string? also = null) =>
+            block.ToolTip = IsCut(block) ? (also == null ? block.Text : block.Text + "\n" + also) : null;
+
+        /// <summary>Keeps <see cref="SetCutTip"/> current while the name's room changes.</summary>
+        internal static void CutTip(TextBlock block, string? also = null) => block.SizeChanged += (_, _) => SetCutTip(block, also);
+
         private static Button ToolButton(string text, SymbolRegular icon, UIElement? extra = null)
         {
             var content = new StackPanel { Orientation = Orientation.Horizontal };
@@ -341,6 +359,7 @@ namespace BloodborneLauncher.Views
             DockPanel.SetDock(tail, Dock.Right);
             nameLine.Children.Add(tail);
             var name = Plain(13, "TextFillColorPrimaryBrush", FontWeights.Medium, row.Name);
+            CutTip(name, row.Join.Why);  // a long name is cut, the tag and the markers stay whole
             nameLine.Children.Add(name);
             text.Children.Add(nameLine);
             var status = Plain(11.5, row.State == FriendState.Hosting ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush", text: row.Line);
@@ -538,52 +557,15 @@ namespace BloodborneLauncher.Views
             }
         }
 
-        /// <summary>How Accept and Decline of a friend request look. The three were shown as pictures
-        /// (work/renders/package-2/friend-requests); to take another, change <see cref="RequestButtons"/>.</summary>
-        internal enum RequestLook
-        {
-            /// <summary>A: the launcher's small buttons without their words: the check filled in the accent colour, the cross in
-            /// the action grey, Block as an outlined icon.</summary>
-            FilledSquares,
-            /// <summary>B: three rings: a green check, a plain cross, a faint Block.</summary>
-            Rings,
-            /// <summary>C: three outlined icons of one kind, the check in the accent colour.</summary>
-            Outlined,
-        }
-
-        internal static RequestLook RequestButtons = RequestLook.Outlined;
-
         internal enum RequestAnswer { Accept, Decline, Block }
 
-        /// <summary>Accept, Decline or Block of a request as an icon button; its word is the hover text and the screen-reader name.</summary>
+        /// <summary>Accept, Decline or Block of a request as an outlined icon button, the check in the accent colour; its word is
+        /// the hover text and the screen-reader name.</summary>
         internal static Button RequestIcon(SymbolRegular symbol, string word, RequestAnswer answer, RoutedEventHandler click)
         {
             var icon = new SymbolIcon { Symbol = symbol, FontSize = 15 };
-            var main = answer == RequestAnswer.Accept;
-            Button button;
-            switch (answer == RequestAnswer.Block && RequestButtons == RequestLook.FilledSquares ? RequestLook.Outlined : RequestButtons)
-            {
-                case RequestLook.Rings:
-                    button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 28, Padding = new Thickness(0),
-                                          CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1.2) };
-                    button.SetResourceReference(Control.BorderBrushProperty, main ? "PresenceOnlineBrush" : answer == RequestAnswer.Decline ? "TextFillColorTertiaryBrush" : "CardStrokeColorDefaultBrush");
-                    icon.SetResourceReference(Control.ForegroundProperty, main ? "PresenceOnlineBrush" : answer == RequestAnswer.Decline ? "TextFillColorSecondaryBrush" : "TextFillColorTertiaryBrush");
-                    break;
-                case RequestLook.Outlined:
-                    button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 26, Padding = new Thickness(0) };
-                    if (main) icon.SetResourceReference(Control.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
-                    break;
-                default:
-                    button = new Button { Icon = icon, Appearance = main ? ControlAppearance.Primary : ControlAppearance.Secondary, Width = 32, Height = 26,
-                                          Padding = new Thickness(0) };
-                    if (!main)
-                    {
-                        button.SetResourceReference(Control.BackgroundProperty, "ActionButtonBrush");
-                        button.SetResourceReference(Button.MouseOverBackgroundProperty, "ActionButtonHoverBrush");
-                        button.SetResourceReference(Button.PressedBackgroundProperty, "ActionButtonPressedBrush");
-                    }
-                    break;
-            }
+            var button = new Button { Icon = icon, Appearance = ControlAppearance.Transparent, Width = 28, Height = 26, Padding = new Thickness(0) };
+            if (answer == RequestAnswer.Accept) icon.SetResourceReference(Control.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
             button.Margin = new Thickness(answer == RequestAnswer.Block ? 10 : 6, 0, 0, 0);  // Block stands a little apart: no slip of the pointer
             button.VerticalAlignment = VerticalAlignment.Center;
             button.Cursor = Cursors.Hand;
@@ -599,7 +581,9 @@ namespace BloodborneLauncher.Views
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var who = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            who.Children.Add(Plain(12.5, "TextFillColorPrimaryBrush", FontWeights.Medium, name));
+            var shown = Plain(12.5, "TextFillColorPrimaryBrush", FontWeights.Medium, name);
+            CutTip(shown);
+            who.Children.Add(shown);
             var t = Plain(10.5, "TextFillColorTertiaryBrush", text: (tailLabel != null ? tailLabel + " " : "#") + tail);
             t.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
             who.Children.Add(t);

@@ -157,8 +157,8 @@ void TitleTick(double now, bool world_up) {
     if (expired && !t.expired)  // longer than Log's buffer
         coop::asyncio::Print("Online: " + verdict::LogLine(TitleFacts(word), h.empty() ? "the host" : h) + "\n");
     t.expired = expired;
-    if (step.text != t.shown || (step.text == TitleText::Vpn && (expired != t.text_word_expired || word != t.text_word))) {
-        if (step.text == TitleText::Vpn) {
+    if (step.text != t.shown || (step.text == TitleText::CantReach && (expired != t.text_word_expired || word != t.text_word))) {
+        if (step.text == TitleText::CantReach) {
             const char* inst = std::getenv("BB_ONLINE_VPN_MISSING");
             const bool install = inst && inst[0] == '1';
             const verdict::Facts f = TitleFacts(word);
@@ -177,7 +177,7 @@ void TitleTick(double now, bool world_up) {
             t.presses = 0;
         }
         Log("the login %s for the host: its dialog %s (launcher: %s)", expired ? "waited in vain" : "waits",
-            step.text == TitleText::Vpn          ? "names the cause and offers the fallback (the Nightwatch VPN)"
+            step.text == TitleText::CantReach    ? "names the cause and offers the fallback (the Nightwatch VPN)"
             : step.text == TitleText::NotHosting ? "says the host isn't hosting (no offer)"
                                                  : "has the game's own texts again",
             word == HostWord::Live ? "host live" : word == HostWord::Gone ? "host gone" : "no word");
@@ -197,7 +197,7 @@ void TitleTick(double now, bool world_up) {
     // Test aid: OK = Cross; CANCEL = Right, then Cross (the cursor starts on OK), once the dialog is up (or 5 s after the
     // wait ran out when no dialog is seen). One answer per text: later presses would land on the title menu.
     const bool box = (t.dialog && now - t.dialog_at > 1.5) || (expired && now - t.expired_at > 5.0);
-    if (const char* test = TestAnswer(); test && t.shown == TitleText::Vpn && expired && box && now - t.patched_at > 5.0 &&
+    if (const char* test = TestAnswer(); test && t.shown == TitleText::CantReach && expired && box && now - t.patched_at > 5.0 &&
                                          now - t.pressed_at > 3.0 && t.presses < (test[0] == 'y' ? 1 : 2)) {
         t.pressed_at = now;
         const bool cross = test[0] == 'y' || t.presses % 2 == 1;

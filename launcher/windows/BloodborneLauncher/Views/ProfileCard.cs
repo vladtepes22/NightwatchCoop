@@ -72,6 +72,7 @@ namespace BloodborneLauncher.Views
                 DockPanel.SetDock(_tag, Dock.Right);
                 line.Children.Add(_tag);
             }
+            FriendsColumn.CutTip(_name, L.T("Click to change your name"));
             line.Children.Add(_name);
             // One button for the name, the tag and the pencil: a hand cursor, and the pencil lights up as an icon button does
             // while the pointer is over it or the keyboard focus is on it.
@@ -163,6 +164,7 @@ namespace BloodborneLauncher.Views
         {
             var name = SeamlessSettings.Name(S);
             _name.Text = name;
+            FriendsColumn.SetCutTip(_name, L.T("Click to change your name"));  // a new name in the same room
             if (_service == null) return;
             var code = _service.OwnCode;
             _tag.Text = "#" + FriendRows.Tail(code);

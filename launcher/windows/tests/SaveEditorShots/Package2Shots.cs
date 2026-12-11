@@ -17,10 +17,9 @@ using Path = System.IO.Path;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 /// <summary>The friends column's small fixes of the second online test package, off-screen on the real controls (demo
-/// friends, invented names), in Classic and Eldritch with the launcher's glass palette: the three looks of a friend
-/// request's Accept / Decline (A filled squares, B rings, C bare icons) beside the buttons with words they replace, the own
-/// card with the pencil as it is and under the pointer, Copy my friend code saying "Copied", and rows with 8-symbol tags.
-/// What a picture can't show is checked on the controls: hand cursors, hover texts, the "Copied" state and its end, and
+/// friends, invented names), in Classic and Eldritch with the launcher's glass palette: a friend request's Accept / Decline /
+/// Block as outlined icons, the own card with the pencil as it is and under the pointer, Copy my friend code saying "Copied",
+/// rows with 8-symbol tags, and the longest names cut beside a whole tag. What a picture can't show is checked on the controls: hand cursors, hover texts, the "Copied" state and its end, and
 /// that a row's Manage menu hangs on the column, which a rebuild of the rows leaves alone.</summary>
 internal static class Package2Shots
 {
@@ -64,26 +63,21 @@ internal static class Package2Shots
             LauncherTheme.Apply(settings, true);
             var shade = LauncherTheme.ShadeColour(settings);
 
-            // ---- friend requests: before (words), then A, B, C
-            foreach (var (name, variant) in new (string, FriendsColumn.RequestLook?)[]
-                     {
-                         ("before", null), ("A", FriendsColumn.RequestLook.FilledSquares), ("B", FriendsColumn.RequestLook.Rings), ("C", FriendsColumn.RequestLook.Outlined),
-                     })
+            // ---- friend requests: Accept / Decline / Block as outlined icons
             {
-                FriendsColumn.RequestButtons = variant ?? FriendsColumn.RequestLook.FilledSquares;
                 var (column, _, _) = Column(requests: true);
                 var list = (StackPanel)typeof(FriendsColumn).GetField("_requestsList", Private)!.GetValue(column)!;
-                if (variant == null) WordsAgain(list);
-                else RequestChecks(list, name);
+                RequestChecks(list);
                 WidenTags(list, only: 1);  // the long name gets the long tag
                 var root = Frame(column, shade);
                 Layout(root, FriendsColumn.ColumnWidth, 560);
+                var longName = Logical(list).OfType<TextBlock>().Single(t => t.Text == "Wintermere_Hollow_Warden");
+                Require(FriendsColumn.IsCut(longName) && (string?)longName.ToolTip == longName.Text, "requests: the cut long name has no hover text with the full name");
                 var panel = (FrameworkElement)VisualTreeHelper.GetParent(list);
                 var top = panel.TransformToAncestor(root).Transform(new Point(0, 0)).Y;
                 Save(root, FriendsColumn.ColumnWidth, 560, new Rect(0, Math.Max(0, top - 52), FriendsColumn.ColumnWidth, panel.ActualHeight + 64),
-                    Path.Combine(output, $"requests-{name}-{look}.png")); shots++;
+                    Path.Combine(output, $"requests-{look}.png")); shots++;
             }
-            FriendsColumn.RequestButtons = FriendsColumn.RequestLook.FilledSquares;
 
             // ---- the own card: as it is, the pencil under the pointer, "Copied"
             foreach (var state in new[] { "card", "card-pencil-hover", "card-copied" })
@@ -107,6 +101,22 @@ internal static class Package2Shots
                 Save(root, FriendsColumn.ColumnWidth, 560, null, Path.Combine(output, $"tags-8-symbols-{look}.png")); shots++;
                 settings.Set("party_name", "Nightjar");
             }
+
+            // ---- the longest names: 24-element friends (one hovered, Join shown), a 16-letter own name of wide letters. The
+            // name is cut with an ellipsis; the tag, the markers and the buttons stay whole; the cut name has its full hover text.
+            {
+                settings.Set("party_name", "WWWWWWWWWWWWWWWW");
+                DemoFriendsTransport.LongNames = true;
+                var (column, _, _) = Column(requests: false);
+                var hovered = DemoFriendsTransport.Fake("Maximilian the Unbroken VI").KeyId;
+                column.ShowActions(hovered);
+                var root = Frame(column, shade);
+                Layout(root, FriendsColumn.ColumnWidth, 760);
+                Save(root, FriendsColumn.ColumnWidth, 760, null, Path.Combine(output, $"long-names-{look}.png")); shots++;
+                LongNameChecks(column, root);
+                DemoFriendsTransport.LongNames = false;
+                settings.Set("party_name", "Nightjar");
+            }
         }
         CardChecks();
         MenuChecks();
@@ -120,7 +130,7 @@ internal static class Package2Shots
         if (requests)
         {
             var incoming = (List<FriendIdentity>)typeof(DemoFriendsTransport).GetField("_incoming", Private)!.GetValue(demo)!;
-            foreach (var name in new[] { "Wintermere_Hollow", "Tam" })
+            foreach (var name in new[] { "Wintermere_Hollow_Warden", "Tam" })
             {
                 var (id, code) = DemoFriendsTransport.Fake(name);
                 incoming.Add(new FriendIdentity(id, code, name));
@@ -148,40 +158,46 @@ internal static class Package2Shots
 
     /// <summary>Accept and Decline of every request: icon buttons without words, the word as hover text and screen-reader
     /// name, a hand cursor; the same height in a row.</summary>
-    private static void RequestChecks(StackPanel list, string variant)
+    private static void RequestChecks(StackPanel list)
     {
         var buttons = Logical(list).OfType<Wpf.Ui.Controls.Button>().ToList();
         var accepts = buttons.Where(b => (string?)b.ToolTip == "Accept").ToList();
         var declines = buttons.Where(b => (string?)b.ToolTip == "Decline").ToList();
         var blocks = buttons.Where(b => (string?)b.ToolTip == "Block").ToList();
-        Require(accepts.Count == 3 && declines.Count == 3 && blocks.Count == 3, $"{variant}: three requests with Accept, Decline and Block, found {accepts.Count} / {declines.Count} / {blocks.Count}");
+        Require(accepts.Count == 3 && declines.Count == 3 && blocks.Count == 3, "requests: three requests with Accept, Decline and Block, found {accepts.Count} / {declines.Count} / {blocks.Count}");
         foreach (var b in accepts.Concat(declines).Concat(blocks))
         {
-            Require(b.Content == null && b.Icon is SymbolIcon, $"{variant}: an answer button carries words");
-            Require(b.Cursor == Cursors.Hand, $"{variant}: no hand cursor");
-            Require(System.Windows.Automation.AutomationProperties.GetName(b) == (string)b.ToolTip, $"{variant}: no screen-reader name");
-            Require(b.Width <= 32 && b.Height <= 28, $"{variant}: an answer button is larger than an icon");
+            Require(b.Content == null && b.Icon is SymbolIcon, "requests: an answer button carries words");
+            Require(b.Cursor == Cursors.Hand, "requests: no hand cursor");
+            Require(System.Windows.Automation.AutomationProperties.GetName(b) == (string)b.ToolTip, "requests: no screen-reader name");
+            Require(b.Width <= 32 && b.Height <= 28, "requests: an answer button is larger than an icon");
         }
         Require(accepts.All(a => ((SymbolIcon)a.Icon!).Symbol == SymbolRegular.Checkmark24) && declines.All(d => ((SymbolIcon)d.Icon!).Symbol == SymbolRegular.Dismiss24),
-            $"{variant}: a check mark and a cross");
+            "requests: a check mark and a cross");
     }
 
-    /// <summary>The buttons with words that test package 1 had, for the "before" picture.</summary>
-    private static void WordsAgain(StackPanel list)
+    /// <summary>The longest names: every friend's, request's and the own name is whole or cut with its full name as hover text;
+    /// no tag (#...) is cut; the markers, the hovered row's buttons and the card's pencil lie inside the column.</summary>
+    private static void LongNameChecks(FriendsColumn column, FrameworkElement root)
     {
-        foreach (var actions in Logical(list).OfType<WrapPanel>().ToList())
-            for (var i = 0; i < actions.Children.Count; i++)
-            {
-                if (actions.Children[i] is Wpf.Ui.Controls.Button { ToolTip: "Block" } block) { block.Margin = new Thickness(4, 0, 0, 0); block.Width = block.Height = double.NaN; block.Padding = new Thickness(4); }
-                if (actions.Children[i] is not Wpf.Ui.Controls.Button { ToolTip: "Accept" or "Decline" } icon) continue;
-                var accept = (string)icon.ToolTip == "Accept";
-                var words = LauncherPage.SmallButton(accept ? "Accept" : "Decline", accept ? SymbolRegular.Checkmark24 : SymbolRegular.Dismiss24, (_, _) => { },
-                    accept ? ControlAppearance.Primary : ControlAppearance.Secondary);
-                words.Padding = new Thickness(7, 3, 7, 3);
-                words.FontSize = 11.5;
-                actions.Children.RemoveAt(i);
-                actions.Children.Insert(i, words);
-            }
+        var texts = Visual(column).OfType<TextBlock>().Where(t => t.ActualWidth > 0).ToList();
+        foreach (var start in new[] { "Maximilian", "Ottoline", "WWWWWWWWWWWWWWWW" })  // the names as the rows clean them
+        {
+            var block = texts.FirstOrDefault(t => t.Text.StartsWith(start, StringComparison.Ordinal));
+            Require(block != null, $"long names: {start}... is not shown");
+            Require(FriendsColumn.IsCut(block!), $"long names: {block!.Text} fits, so the render shows no cut");
+            Require(block.ToolTip is string tip && tip.StartsWith(block.Text, StringComparison.Ordinal), $"long names: the cut {block.Text} has no hover text with the full name");
+        }
+        var plain = texts.FirstOrDefault(t => t.Text == "Corvane");
+        Require(plain != null && !FriendsColumn.IsCut(plain) && plain.ToolTip == null, "long names: a short name has a hover text of its own");
+        foreach (var tag in texts.Where(t => Regex.IsMatch(t.Text, "^#[0-9A-Z]{4}-[0-9A-Z]{4}$")))
+            Require(!FriendsColumn.IsCut(tag), $"long names: the tag {tag.Text} is cut");
+        var width = column.ActualWidth;
+        foreach (var e in Visual(column).OfType<FrameworkElement>().Where(e => e.ActualWidth > 0 && e is Border { Child: TextBlock } or Wpf.Ui.Controls.Button))
+        {
+            var box = e.TransformToAncestor(root).TransformBounds(new Rect(0, 0, e.ActualWidth, e.ActualHeight));
+            Require(box.Left >= -0.5 && box.Right <= width + 0.5, $"long names: {e.GetType().Name} sticks out of the column ({box.Left:0}-{box.Right:0} of {width:0})");
+        }
     }
 
     /// <summary>Copy my friend code: a click copies and the line reads "Copied" with a check mark; it reads its own text again

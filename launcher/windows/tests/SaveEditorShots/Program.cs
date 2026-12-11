@@ -35,7 +35,7 @@ internal static class Program
             if (args.Length == 2 && args[1] == "--package2") { Package2Shots.Run(args[0]); app.Shutdown(); return 0; }  // the friends column's fixes of online test package 2
             if (args.Length == 2 && args[1] == "--visy083") { VisyRowShots.Run(args[0]); app.Shutdown(); return 0; }  // the rows of visy 0.8.3 (cheat watch, Absolution, loading log)
             if (args.Length == 2 && args[1] == "--areas") { AreaShots.Run(args[0]); app.Shutdown(); return 0; }  // real area names in the lobby rows and the friends column
-            if (args.Length == 2 && args[1] == "--profile") { ProfileShots.Run(args[0]); app.Shutdown(); return 0; }  // the profile chip mockups (work/renders/profile)
+            if (args.Length == 2 && args[1] == "--profile") { ProfileShots.Run(args[0]); app.Shutdown(); return 0; }  // the profile chip as built (work/renders/profile)
             if (args.Length == 2 && args[1] == "--merge") { MergeShots(args[0]); app.Shutdown(); return 0; }
             if (args.Length == 2 && args[1] == "--randomizer") { RandomizerShots(args[0]); app.Shutdown(); return 0; }
             if (args.Length == 2) { CoopShots(args[0]); app.Shutdown(); return 0; }

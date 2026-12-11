@@ -242,7 +242,7 @@ inline std::string TitleNotHostingRussian(const std::string& host) {
 enum class HostWord : std::uint8_t { Unknown, Live, Gone };
 
 /// What the title's login dialog says: the game's own text, the VPN question, or "isn't hosting".
-enum class TitleText : std::uint8_t { Game, Vpn, NotHosting };
+enum class TitleText : std::uint8_t { Game, CantReach, NotHosting };
 
 struct TitleStep {
     TitleText text = TitleText::Game;
@@ -270,18 +270,18 @@ public:
         const bool live = word == HostWord::Live;
         if (yes_) {
             if (live) {
-                step.text = text_ = TitleText::Vpn;
+                step.text = text_ = TitleText::CantReach;
                 step.holds = true;
                 return step;
             }
             yes_ = false;  // the launcher cannot move the party: released, "isn't hosting"
         }
-        const TitleText want = live ? TitleText::Vpn : TitleText::NotHosting;
+        const TitleText want = live ? TitleText::CantReach : TitleText::NotHosting;
         if (want != text_) {
             text_ = want;
             base_ = retries;  // (re)armed: a YES is a retry from here on
         }
-        if (text_ == TitleText::Vpn && retries > base_) {
+        if (text_ == TitleText::CantReach && retries > base_) {
             yes_ = true;
             step.text = text_;
             step.holds = true;
@@ -295,7 +295,7 @@ public:
             return step;
         }
         step.text = text_;
-        step.holds = text_ == TitleText::Vpn;
+        step.holds = text_ == TitleText::CantReach;
         return step;
     }
 
