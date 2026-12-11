@@ -273,6 +273,7 @@ public static partial class SeamlessSettings
         env["BB_RELAUNCH_LOOP"] = "1";
         env["BB_PARTY_LOG"] = s.Str("party_log");
         foreach (var option in Switches) env[option.Environment] = Flag(s, option.Key) ? "1" : "0";
+        env[Online.RelayOption.Env] = Online.RelayOption.On(s) ? "1" : "0";  // the relay of last resort (RelayOption.cs)
         var hostOptions = s.Str("party_mode") == "join" ? ApplyHostOptions(s, env, consume: forStart) : null;
         if (PendingInvade && PendingJoin != null)
         {

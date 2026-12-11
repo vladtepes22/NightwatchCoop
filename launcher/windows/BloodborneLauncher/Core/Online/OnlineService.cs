@@ -76,6 +76,8 @@ public sealed record PartyRun(string Mode, string Code, string Password, int Max
     public string HostName { get; init; } = "";
     /// <summary>BB_PARTY_CODE_FILE: a moved guest waits for its code there (the join is on the Nightwatch VPN).</summary>
     public string CodeFile { get; init; } = "";
+    /// <summary>The relay of last resort's switch as this run got it (<see cref="RelayOption"/>): off, no token is fetched.</summary>
+    public bool Relay { get; init; } = true;
 
     public static PartyRun? From(IDictionary<string, string?> env)
     {
@@ -86,6 +88,7 @@ public sealed record PartyRun(string Mode, string Code, string Password, int Max
             int.TryParse(Get("BB_PARTY_MAX"), out var max) ? Math.Clamp(max, 2, 8) : 4, OnlineEnvelope.NowMs())
         {
             JoinId = Get("BB_ONLINE_HELP") == "1" ? Get("BB_ONLINE_JOIN_ID") : "", HostName = Get("BB_ONLINE_HOST_NAME"), CodeFile = Get("BB_PARTY_CODE_FILE"),
+            Relay = Get(RelayOption.Env) != "0",
         };
     }
 }
@@ -190,6 +193,7 @@ public sealed class OnlineService : IAsyncDisposable
     private JoinWatch? _watch;
     private OnlineSocket? _presence;
     private HostPins? _pins;
+    private RelayTokens? _relay;  // the relay of last resort's tokens for this run (RelayTokens.cs)
 
     public OnlineService(OnlineOptions options) => Options = options;
 
@@ -385,6 +389,7 @@ public sealed class OnlineService : IAsyncDisposable
         _hostTag = tag;
         host.UpdateGame(status);
         host.Start();
+        await StartRelayAsync(run, keys, true, view.UserDir).ConfigureAwait(false);
     }
 
     private async Task GuestTickAsync(PartyRun run, GameView view, SeamlessSession.Status? status)
@@ -401,8 +406,26 @@ public sealed class OnlineService : IAsyncDisposable
             guest.StateChanged += s => GuestStateChanged?.Invoke(s);
             _guest = guest;
             guest.Start();
+            await StartRelayAsync(run, keys, false, view.UserDir).ConfigureAwait(false);
         }
         _guest.Update(status);
+    }
+
+    /// <summary>The relay of last resort's tokens for this run (the player's option on; none for a moved guest).</summary>
+    private async Task StartRelayAsync(PartyRun run, MailboxKeys keys, bool host, string userDir)
+    {
+        await StopRelayAsync().ConfigureAwait(false);
+        if (!run.Relay || Client == null) return;
+        _relay = new RelayTokens(Client, keys.Id, host, userDir);
+        _relay.Start();
+    }
+
+    private async Task StopRelayAsync()
+    {
+        if (_relay == null) return;
+        var relay = _relay;
+        _relay = null;
+        await relay.DisposeAsync().ConfigureAwait(false);
     }
 
     private async Task<MailboxKeys> KeysAsync(string tag, PartyCodeInfo code, string password)
@@ -427,6 +450,7 @@ public sealed class OnlineService : IAsyncDisposable
         if (_watch?.End(OnlineEnvelope.NowMs()) is { } outcome) await ReportAsync(outcome).ConfigureAwait(false);
         _watch = null;
         _run = null;
+        await StopRelayAsync().ConfigureAwait(false);
         await StopHostAsync().ConfigureAwait(false);
         if (_guest != null)
         {
