@@ -294,6 +294,7 @@ struct FriendTexts {
 std::string friend_ids[MaxFriendRows];
 bool friend_invitable[MaxFriendRows]{};
 int friend_rows = 1;
+int friends_page = -1;  // its index in `pages` (FriendsPage)
 
 /// The Party page: its action table (built-in rows and AddPartyRow's), each with its run-time
 /// texts and the field its game row edits.
@@ -848,9 +849,12 @@ void DefineAll() {
            toggle, Kind::Toggle, [] { return member_rows + 1 <= int(RowsPerPage); });
 
     // ---- Online features: friends to invite (party/online_friends.h; the launcher sends the invite). A guest's request to
-    // move the party comes as an in-game question (party/online_ask.cpp), not from here. ----
+    // move the party comes as an in-game question (party/online_ask.cpp), not from here. The Settings book shows this
+    // page as its own Friends tab (bbport_settings_screen.cpp FriendRows, FriendsPage); the Party Settings list keeps it
+    // as one of its pages. ----
     AddPage("Party: friends", "Группа: друзья",
             "Your friends from the launcher: invite them to your party", "Друзья из лаунчера: пригласите их в группу");
+    friends_page = int(pages.size()) - 1;
     for (int k = 0; k < MaxFriendRows; ++k) {
         friend_texts.name[k] = AddDynamic(MaxNameLength);
         friend_texts.value[k] = AddDynamic(MaxValueLength);
@@ -1814,6 +1818,10 @@ void Define() {
 
 const std::vector<Page>& All() {
     return pages;
+}
+
+int FriendsPage() {
+    return friends_page;
 }
 
 int FieldCount() {

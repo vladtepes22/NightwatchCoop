@@ -93,6 +93,9 @@ constexpr int PartySettingsEntry = -1;
 bool IsPartyPage(const Page& page);
 std::vector<int> SystemEntries();
 std::vector<int> PartySettingsEntries(); ///< the party pages' indices, in All() order
+/// The "Party: friends" page's index in All() (-1 before Define): one of the Party Settings list's pages, and in the
+/// Settings book its own Friends tab (bbport_settings_screen.cpp), which the book's Party tab leaves out.
+int FriendsPage();
 u32 PartySettingsName();
 u32 PartySettingsHelp();
 

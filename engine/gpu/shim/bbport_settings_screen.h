@@ -21,7 +21,7 @@ struct Tab {
     std::uint32_t text;    ///< its name's menu text id (category 0xc8)
     const char16_t* name;  ///< English
 };
-/// The tabs, left to right: Display, Sound, Enhancements, Controls, Party, System.
+/// The tabs, left to right: Display, Sound, Enhancements, Controls, Party, Friends, System.
 std::span<const Tab> Tabs();
 /// The tabs the book's own maker does not make (added after its four).
 inline constexpr std::size_t kBookTabs = 4;
@@ -48,7 +48,7 @@ struct Pointer {
     bool (*take_click)() = nullptr;
 };
 
-/// Each frame while it is up: `root` the list movie's root wrapper, `tab` the shown tab (0 Display .. 5 System).
+/// Each frame while it is up: `root` the list movie's root wrapper, `tab` the shown tab (0 Display .. 5 Friends, 6 System).
 /// Reads the pad and the mouse, moves the cursor, changes values, opens and drives a list's choices pop-up, draws
 /// the rows (ItemList/SettingsRows). True: the help line should be refreshed (another row or tab).
 bool Update(std::uint64_t root, int tab, const Pointer& pointer);
