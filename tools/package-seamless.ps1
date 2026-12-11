@@ -237,6 +237,9 @@ try {
 # The game window's icon until the launcher writes the chosen one (AppIcon.SyncGameWindow).
 Copy-Item -LiteralPath (Join-Path $repo 'launcher\windows\BloodborneLauncher\app.ico') -Destination (Join-Path $destinationRoot 'engine\out\bloodborne.ico') -Force
 Copy-Item -LiteralPath (Join-Path $repo 'README.md') -Destination (Join-Path $destinationRoot 'README.md') -Force
+# The README links to its guide pages (docs\) and to the full credits: they ship beside it.
+Copy-Item -LiteralPath (Join-Path $repo 'CREDITS.md') -Destination (Join-Path $destinationRoot 'CREDITS.md') -Force
+Copy-Item -LiteralPath (Join-Path $repo 'docs') -Destination $destinationRoot -Recurse -Force
 # The licence and Lantern Engine's NOTICE (its GPL-3.0 section 7 terms: the attribution ships with every copy).
 foreach ($file in 'LICENSE', 'NOTICE') {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination (Join-Path $destinationRoot $file) -Force
