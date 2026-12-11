@@ -1,0 +1,33 @@
+[Unit]
+Description=Nightwatch co-op relay (UDP, end-to-end sealed datagrams; no state on disk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nwrelay
+Group=nwrelay
+WorkingDirectory=/opt/nightwatch-relay
+# NW_RELAY_PUBKEY (and optionally NW_RELAY_PORT, NW_RELAY_BIND, NW_RELAY_STATS_S) live here: see DEPLOY.md.
+EnvironmentFile=/etc/nightwatch-relay.env
+ExecStart=/usr/bin/node /opt/nightwatch-relay/server.js
+ExecReload=/bin/kill -USR1 $MAINPID
+Restart=always
+RestartSec=2
+# Hardening: the relay needs one UDP socket and nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=512M
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

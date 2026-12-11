@@ -21,6 +21,8 @@
 
   // Secret STATS_TOKEN (`wrangler secret put STATS_TOKEN`, 32+ characters; `.dev.vars` for `npm run dev`) opens the
   // private GET /v1/stats. Without it the route answers 404 like an unknown one.
+  // The relay of last resort (PROTOCOL.md 11): variable RELAY_ADDRS ("relay.nightwatchlauncher.com:9410") and secret
+  // RELAY_KEY (tools/relay-server `npm run keygen`). Unset: every relay token request answers {"relay": null}.
 
   "durable_objects": {
     "bindings": [

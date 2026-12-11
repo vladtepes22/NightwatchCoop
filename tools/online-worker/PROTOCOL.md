@@ -241,6 +241,8 @@ and retry once with `ts = local_ms + offset` and a new nonce; on `replay` retry 
 | `POST /v1/mbox/hello` | owner | `{"mbox","owner_pub","ts","nonce","sig","blob"}` | `{}` |
 | `POST /v1/mbox/take` | owner | `{"mbox","owner_pub","ts","nonce","sig"}` | `{"blobs"}` |
 | `GET /v1/lobby` | none | - | `{"rows","server_ms"}` (cached 10 s) |
+| `POST /v1/relay/host` | owner | `{"mbox","owner_pub","ts","nonce","sig"}` | `{"relay": null}` or `{"relay":{"addrs","token","exp"}}` (11) |
+| `POST /v1/relay/guest` | none | `{"mbox"}` | the same (11) |
 | `POST /v1/stats/join` | none | `{"outcome"}` | `{}` |
 | `GET /v1/stats` | `Authorization: Bearer <STATS_TOKEN>` | - | `{"server_ms","online_now","max_online","max_daily_players","max_weekly_players","days","weeks"}` (private, never cached) |
 | `GET /v1/ws/presence` | socket (3.2) | - | 101 |
@@ -848,3 +850,50 @@ request: it keeps playing and re-posts every 30 s (review T6). A repost is a del
 alone that gets `move` or `code` is asked in game first ("<host> is moving the party ... Join now?"): YES closes its
 game and restarts it into the join, NO keeps it playing and ends the request; `stay` never quits the guest's game. Message kinds and keys are unchanged; the Worker sees only more `mbox/put` calls (at most 3 a minute per waiting
 guest, under its source's 20 writes a minute).
+
+## 11. Relay tokens (the relay of last resort)
+
+When a guest reaches its host neither directly (IPv4, IPv6, hole punching) nor through a member, both games carry the
+party traffic through a small UDP relay that the project runs (`tools/relay-server`, `DEPLOY.md` there). The relay
+admits a session only with a token this Worker signed; it verifies it offline with the Worker's public key. Everything
+the games send through it is sealed end to end (the engine's `gpu/shim/net/party_srelay.h`): the relay sees who talks
+to whom and how much, never game traffic or names.
+
+**On / off.** Worker variable `RELAY_ADDRS` (`name:port`, comma-separated, 1-4 entries, e.g.
+`relay.nightwatchlauncher.com:9410`) and secret `RELAY_KEY` (b64u of a 32-byte Ed25519 seed; `npm run keygen` in
+`tools/relay-server` prints it and the relay's public key). Until both are set and well-formed, both routes answer
+**200 `{"relay": null}`** at once (after the schema, before any signature check or object call) and launchers behave
+as without a relay. Moving the relay or turning it off needs no launcher or game update.
+
+**Routes.** `POST /v1/relay/guest` `{"mbox"}`: anyone who has the party code (the mailbox id, 1.8) gets a guest token.
+`POST /v1/relay/host`: 1.9's owner auth in the body (as `mbox/take`); the Mailbox checks the nonce (409 `replay`) and
+that the key owns the slot now (the live hello's key or an open owner socket's; else **403** `not_owner`), records the
+nonce, and only then is the token signed. Answer:
+
+```
+{"relay": {"addrs": ["relay.nightwatchlauncher.com:9410"], "token": <b64u, 90 B>, "exp": <Unix ms>}}
+```
+
+**Token** (`tools/relay-server/token.js`, shared by the Worker and the relay; vectors in
+`tools/relay-server/test/vectors.json`, checked by both test suites):
+
+```
+party = SHA-256("nw-relay-party-v1" || mbox)[0..16]       # the relay never learns the mailbox id
+body  = u8(1) || u8(role) || party(16) || u64be(exp)       # role 1 host, 2 guest; exp = now + 20 min
+token = body || Ed25519-Sign(RELAY_KEY, "nw-relay-token-v1" || body)
+```
+
+The relay refuses a token that is expired, valid more than an hour ahead, of another key, or malformed. A token only
+opens a session: keepalives (every ~20 s) keep it, so a game needs a fresh token only to open again (a relay restart,
+a new address). Launcher rule: fetch a token when the game hosts an Internet party (after its first hello) or joins
+with an Internet party code, and again every 8 minutes while that run lasts; hand each to the game through the command
+queue (`relay_token`, 10); fetch nothing when online features are off or the player turned the relay off
+(`party_relay` = `0`). Errors follow 5; a launcher retries a failed fetch at the next 8-minute turn.
+
+**Limits.** The routes count against the per-address request limits of 4 (`RL_IP`, `RL_ANON`; the host route also
+`RL_KEY`). The relay's own caps are in `tools/relay-server/DEPLOY.md`.
+
+**Party id and privacy.** The party id is a hash of the mailbox id, so the relay's operator can link sessions of one
+party but not to a mailbox without the Worker's data, nor to a party code (1.8: PBKDF2 of the code's secret and the
+password). The relay sees the players' addresses (it forwards to them) and keeps them in memory only.
+

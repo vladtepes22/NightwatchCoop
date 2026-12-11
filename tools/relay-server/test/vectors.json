@@ -1,0 +1,10 @@
+{
+  "note": "Test-only key: never deploy this seed. Ed25519 is deterministic, so the Worker must produce the same token.",
+  "seed": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw",
+  "pub": "dVxMuSVsp83ErP3Gz-7ahJAX5bn5UU6ZGRvWfgsNQnY",
+  "mbox": "oKGio6SlpqeoqaqrrK2urw",
+  "party": "NBzvx99lTDWWT1Id3yKa2g",
+  "role": 2,
+  "exp": 1800000600000,
+  "token": "AQI0HO_H32VMNZZPUh3fIpraAAABoxhld8CueItvF5dwfNWqFHefoeYXYglxs6uZtLFChEUQszMHjwwwFx1BgR7tfs9L4jnMG-1riM7C_Ni7TjjPDIvS2RcI"
+}

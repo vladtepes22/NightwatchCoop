@@ -1,0 +1,14 @@
+{
+  "name": "nightwatch-relay-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "UDP relay of last resort for Nightwatch co-op: forwards end-to-end sealed datagrams between a party's host and guests.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "keygen": "node scripts/keygen.mjs",
+    "token": "node scripts/token.mjs"
+  }
+}

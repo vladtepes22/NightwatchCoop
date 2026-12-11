@@ -9,6 +9,7 @@ import { counters, count } from "./counters.js";
 import { addrKeys, isLoopback } from "./ip.js";
 import { statsSecretOk } from "./stats.js";
 import { workBase, workDay } from "./work.js";
+import { relayConfig, relayAnswer } from "./relay.js";
 
 export { Hub } from "./hub.js";
 export { Mailbox } from "./mailbox.js";
@@ -55,6 +56,9 @@ const ROUTES = {
   "GET /v1/ws/mbox": { kind: "ws_mbox" },
   "GET /v1/lobby": { kind: "lobby" },
   "POST /v1/stats/join": { auth: "none", hub: "statJoin", schema: { outcome: T.oneOf(L.STATS_OUTCOMES) } },
+  // Relay tokens (PROTOCOL 11): the host's needs the mailbox owner's signature, a guest's only the mailbox id.
+  "POST /v1/relay/host": { auth: "own", relay: "host", schema: { mbox: b16, owner_pub: b65, ts: tsInt, nonce: b16, sig: b64 } },
+  "POST /v1/relay/guest": { auth: "none", relay: "guest", schema: { mbox: b16 } },
   "GET /v1/stats": { kind: "stats" }, // private: Authorization: Bearer <STATS_TOKEN>, else 404 like an unknown route
   "GET /v1/dev/counters": { kind: "dev" },
 };
@@ -195,6 +199,9 @@ async function handle(route, name, url, request, env, ctx) {
   // Join statistics: one global budget for all clients (per location), so many /64s cannot flood the Hub through
   // this anonymous route. Legitimate volume is ~2 a player-day. Off under `wrangler dev` (load tests).
   if (route.hub === "statJoin" && env.NW_DEV !== "1") await limit(env.RL_GLOBAL, L.STATS_JOIN_GLOBAL_KEY);
+  // Relay tokens: "no relay" until the Worker's relay variables are set, before any signature check or object call.
+  const relay = route.relay ? await relayConfig(env) : null;
+  if (route.relay && !relay) return json(200, { relay: null });
 
   if (route.auth === "sig") {
     const parts = sigParts(request);
@@ -222,6 +229,12 @@ async function handle(route, name, url, request, env, ctx) {
       throw new HttpError(401, "bad_sig");
     }
     await limit(env.RL_KEY, b64uEncode(await keyId(body.owner_pub)));
+  }
+  if (route.relay === "guest") return json(200, await relayAnswer(relay, false, body.mbox));
+  if (route.relay === "host") {
+    count("do", "Mailbox.relayHost");
+    const r = await mboxStub(env, body.mbox).relayHost({ body });
+    return json(r.status, r.status === 200 ? await relayAnswer(relay, true, body.mbox) : r.body);
   }
   if (route.mbox) {
     count("do", `Mailbox.${route.mbox}`);

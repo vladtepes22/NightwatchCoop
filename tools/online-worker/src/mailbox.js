@@ -373,6 +373,22 @@ export class Mailbox extends DurableObject {
     return this.doTake(owner, now);
   }
 
+  // POST /v1/relay/host (PROTOCOL 11): a host relay token only for the slot's owner (the live hello's key, or an open owner socket's).
+  relayHost({ body }) {
+    this.wake();
+    this.mbox ??= b64uEncode(body.mbox);
+    const now = this.now();
+    const owner = b64uEncode(body.owner_pub);
+    const nk = `${owner}.${b64uEncode(body.nonce)}`;
+    const e = this.seenNonce(nk, now);
+    if (e) return e;
+    if (this.owner(now) !== owner) return err(403, "not_owner");
+    const full = this.nonceFull();
+    if (full) return full;
+    this.recordNonce(nk, now);
+    return ok({});
+  }
+
   // ---------------- sockets ----------------
 
   async fetch(request) {
