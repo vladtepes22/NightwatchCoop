@@ -144,6 +144,8 @@ namespace BloodborneLauncher.Views
                 L.T("BB_NET_RXGAP_LOG: for reports of \"connection unstable\" or outage lines in a party: when a player's game traffic was silent for 2 s or more, whether this PC's receive thread ran on time meanwhile and whether the other players kept arriving, plus a summary once a minute. At most 20 lines a minute"), "net_rxgap_log");
             SettingToggle(SymbolRegular.HourglassHalf24, L.T("Loading profile in the log"),
                 L.T("BB_SAMPLE_THREADS: where the game's main, render and file threads spend their time, every 5 seconds. For slow loading; costs a little speed"), "load_profile");
+            SettingToggle(SymbolRegular.HourglassHalf24, L.T("Loading log (stuck loading screen)"),
+                L.T("BB_LOAD_TRACE: logs each step of every map load and, when a loading screen stays up for 40 seconds, a report of what the load is waiting for (the game's load steps, the file loader threads, the map blocks, the files it keeps opening), for reports of an endless loading screen. Costs a few log lines per load"), "load_trace");
             SettingToggle(SymbolRegular.Timer24, L.T("Render stage timings in the log"), L.T("BB_SECTIONS: where each frame's CPU time goes (with frame statistics). It costs FPS, so it applies to the next game only"), "section_stats");
             SettingToggle(SymbolRegular.Camera24, L.T("Capture shaders"),
                 "BB_SHADER_CAPTURE: every shader the game uses is saved once to logs\\shaders (a few MB), for testing the new native shader compiler offline. Costs a little time the first time each shader is seen", "shader_capture");

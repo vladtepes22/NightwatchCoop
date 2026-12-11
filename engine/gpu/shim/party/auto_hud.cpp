@@ -37,7 +37,7 @@ using u8 = std::uint8_t;
 using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 
-constexpr u64 kViewCtor = 0x1bf41c0;      // (view, movie value)
+constexpr u64 kViewCtor = coop::sites::kAutoHUDTheHUDView.off;      // (view, movie value)
 constexpr u64 kCompVtable = 0x5399f90;    // the value wrapper's vtable
 constexpr u64 kWorldChrMan = 0x553e878;   // +0x60 the local player
 constexpr u64 kGameDataMan = 0x553b130;   // +8 the PlayerGameData
@@ -286,7 +286,7 @@ void RunScript(double since) {
 void Install() {
     ParseScript();
     const bool code = Matches(kViewCtor, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57});
-    g_on = code && HookPrologue(kViewCtor, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57}, &ViewCtorEntry, "auto HUD: the HUD view");
+    g_on = code && HookPrologue(coop::sites::kAutoHUDTheHUDView, &ViewCtorEntry);
     Log("%s", g_on ? "installed (setting Auto-hide HUD; off by default)" : "NOT installed: the code differs from 1.09");
 }
 

@@ -21,7 +21,7 @@ namespace coop {
 
 namespace {
 
-constexpr u64 kDropOffline = 0x1ea5ce0;
+constexpr u64 kDropOffline = coop::sites::kFROMClientDropOfflineLog.off;
 constexpr u64 kDispatcher = 0x1e7f240, kDispatcherEnd = 0x1e896e0;
 using DropFn = void(BB_COOP_SYSV*)(u64, int);
 DropFn g_drop_original = nullptr;
@@ -77,9 +77,7 @@ __attribute__((noinline)) BB_COOP_SYSV void DropOfflineHook(u64 mgr, int msg) {
 
 void OnlineDiagInit() {
     void* original = nullptr;
-    if (ReplacePrologue(kDropOffline, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57},
-                        reinterpret_cast<const void*>(&DropOfflineHook), &original,
-                        "FROM client drop-offline log (0x1ea5ce0)")) {
+    if (ReplacePrologue(coop::sites::kFROMClientDropOfflineLog, reinterpret_cast<const void*>(&DropOfflineHook), &original)) {
         g_drop_original = reinterpret_cast<DropFn>(original);
     }
 }

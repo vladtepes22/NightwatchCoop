@@ -160,8 +160,8 @@ public static partial class SeamlessSettings
 
     public static string HunterName() => "hunter_" + Random.Shared.Next(10000).ToString("D4");
 
-    /// <summary>The name a player gets before picking one. Never the Windows user name: Nightwatch Online lists
-    /// hosts under the party name.</summary>
+    /// <summary>The name a player gets before picking one. Never the Windows user name: the lobby and the friends
+    /// column show hosts under the party name.</summary>
     public static string DefaultName() => "Hunter-" + Random.Shared.Next(0x10000).ToString("x4");
 
     /// <summary>A stored name that 0.3.2 and earlier made from the Windows user name (11 characters + '-' + 4 hex
@@ -220,8 +220,23 @@ public static partial class SeamlessSettings
     /// game gets BB_PARTY_INVADE=1 and no password (an invader never sends one; the host's Allow invaders admits it).</summary>
     public static bool PendingInvade { get; set; }
 
-    /// <summary>The host's options a Join row told, for this start only; saved settings stay the guest's for hosting.</summary>
+    /// <summary>The host's options a Join row, a friend's status or an invite told, for this start only (BB_PARTY_MAX above
+    /// all: the host refuses a guest that starts with another player limit); saved settings stay the guest's for hosting.</summary>
     public static Dictionary<string, string>? PendingHostOptions { get; set; }
+
+    /// <summary>The options of a party heard on the local network that a typed host code or address points at
+    /// (<see cref="PartyDiscovery.HeardOptions"/>), for a join started with Play: a party code itself carries no player
+    /// limit. The Play page sets it; null: nothing is heard.</summary>
+    public static Func<string, Dictionary<string, string>?>? HeardHostOptions { get; set; }
+
+    /// <summary>The host's options a join of <paramref name="code"/> starts with again: the ones the last join start of this
+    /// launcher used for the same host (its row's, its status's, its invite's, or the ones a refusal left). For a start
+    /// that follows a party to another route (the Nightwatch VPN move), where the host and its player limit stay the same.</summary>
+    public static Dictionary<string, string>? HostOptionsOfLastJoin(string code) =>
+        WorldRejoin.LastJoin is { HostOptions: { Count: > 0 } options } last && last.Code == code.Trim() ? new Dictionary<string, string>(options) : null;
+
+    /// <summary>Variables for the one start this is set around, applied last (a party move's restart, friends.md F).</summary>
+    public static Dictionary<string, string>? PendingEnv { get; set; }
 
     /// <summary>The host the game joins.</summary>
     public static string Code(LauncherSettings s) => PendingJoin?.Code ?? s.Str("party_code");
@@ -230,7 +245,10 @@ public static partial class SeamlessSettings
     public static string Password(LauncherSettings s) =>
         s.Str("party_mode") != "join" ? s.PartyPassword : PendingJoin?.Password ?? s.JoinPassword(s.Str("party_code"));
 
-    public static void Apply(LauncherSettings s, Dictionary<string, string> env)
+    /// <param name="forStart">true for a real game start (GameRunner). false for a look at the variables only (the party
+    /// hashes ask for them on every lobby refresh): nothing is consumed or remembered then (the refused join's
+    /// party_adopt.txt stays for the real start, the join to repeat is not replaced, no question id is made).</param>
+    public static void Apply(LauncherSettings s, Dictionary<string, string> env, bool forStart = true)
     {
         env["BB_PARTY"] = Enabled(s) ? s.Str("party_mode") : "off";
         env["BB_PARTY_AUTOCONTINUE"] = "0";
@@ -255,7 +273,7 @@ public static partial class SeamlessSettings
         env["BB_RELAUNCH_LOOP"] = "1";
         env["BB_PARTY_LOG"] = s.Str("party_log");
         foreach (var option in Switches) env[option.Environment] = Flag(s, option.Key) ? "1" : "0";
-        if (s.Str("party_mode") == "join") ApplyHostOptions(s, env);
+        var hostOptions = s.Str("party_mode") == "join" ? ApplyHostOptions(s, env, consume: forStart) : null;
         if (PendingInvade && PendingJoin != null)
         {
             env["BB_PARTY_INVADE"] = "1";  // this start only, never saved
@@ -265,30 +283,46 @@ public static partial class SeamlessSettings
         // (=2), from the size this start really uses (a guest's comes from the host).
         env["BB_PARTY_LARGE"] = LargeParty(env["BB_PARTY_MAX"]);
         // The host this start joins, for a join again after building the host's world (WorldRejoin); not for an invasion.
-        if (s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null)) WorldRejoin.Started(Code(s).Trim(), Password(s), PendingHostOptions);
+        // The host's options go with it: the join again, and a restart that follows the party, start with the same ones.
+        if (!forStart) { }
+        else if (s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null)) WorldRejoin.Started(Code(s).Trim(), Password(s), hostOptions);
         else WorldRejoin.Forget();
+        // Online features (friends.md F): a join with an Internet party code lets the title ask about the Nightwatch VPN.
+        if (forStart && s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null))
+            foreach (var (key, value) in Online.Move.MoveEnv.ForStart(env["BB_PARTY_CODE"])) env[key] = value;
+        if (PendingEnv is { } extra)
+            foreach (var (key, value) in extra) env[key] = value;
     }
 
     /// <summary>BB_PARTY_LARGE for a party size: "1" for 5 players, "2" for 6, else "0".</summary>
     public static string LargeParty(string max) => max == "6" ? "2" : max == "5" ? "1" : "0";
 
-    /// <summary>A join starts with the host's options: the ones its row told, else the ones a refused join left in
-    /// party_adopt.txt (read once, ignored after two days).</summary>
-    private static void ApplyHostOptions(LauncherSettings s, Dictionary<string, string> env)
+    /// <summary>A join starts with the host's options, never the guest's own player limit where the host's is known: the
+    /// ones the join's row, status or invite told (<see cref="PendingHostOptions"/>), else the ones of the heard party the
+    /// typed code points at (<see cref="HeardHostOptions"/>), else the ones a refused join left in party_adopt.txt (ignored
+    /// after two days). A real start (<paramref name="consume"/>) removes that file. Returns what was applied, or null. The
+    /// guest's saved settings are not changed.</summary>
+    private static Dictionary<string, string>? ApplyHostOptions(LauncherSettings s, Dictionary<string, string> env, bool consume)
     {
         var file = Path.Combine(GameEnvironment.UserDir(s), "party_adopt.txt");
         var options = PendingHostOptions;
+        if (options == null && PendingJoin == null && Code(s).Trim() is { Length: > 0 } typed)
+        {
+            try { options = HeardHostOptions?.Invoke(typed); }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException) { }
+        }
         try
         {
             if (File.Exists(file))
             {
                 if (options == null && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) <= TimeSpan.FromDays(2))
                     options = PartyDiscovery.ParseAdopt(File.ReadAllText(file));
-                File.Delete(file);
+                if (consume) File.Delete(file);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        if (options == null) return;
+        if (options == null || options.Count == 0) return null;
         foreach (var (key, value) in options) env[key] = value;
+        return options;
     }
 }

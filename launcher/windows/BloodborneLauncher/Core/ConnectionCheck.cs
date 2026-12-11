@@ -28,6 +28,8 @@ public sealed record CheckFacts
     public string VpnNote { get; init; } = "";
     public TimeSpan? ClockSkew { get; init; }
     public IReadOnlyList<string> MissingFiles { get; init; } = Array.Empty<string>();
+    /// <summary>The STUN check (<see cref="NatCheck"/>); Unclear when it did not run.</summary>
+    public NatReport Nat { get; init; } = NatReport.None;
 }
 
 /// <summary>The co-op tab's silent troubleshooter. <see cref="Detect"/> and the parsers are pure; <see cref="Gather"/>
@@ -53,20 +55,20 @@ public static class ConnectionCheck
                 + (f.NextFreePort > 0 ? " " + L.T("Fix moves the party to port ") + f.NextFreePort + L.T("; friends then need your new code.") : ""),
                 f.NextFreePort > 0 ? CheckFix.NextPort : CheckFix.None);
         if (f.Internet == false) Add("internet", L.T("This PC could not reach the internet. Friends over the internet and the Nightwatch VPN will not work."));
-        if (f.Hosting && !f.PublicParty && IsCarrierNat(f.LocalAddress))
-            Add("nat", L.T("Your provider shares one public address between customers (CGNAT), so friends may not reach you directly. Use Nightwatch Online, or port forwarding if your provider allows it (Advanced)."));
         if (f.Hosting && !f.PublicParty && f.AutomaticRoute && f.VpnsUp.Count > 1)
             Add("vpns", L.T("Several VPNs are up: ") + string.Join(", ", f.VpnsUp) + L.T(". Pick the one your friends are in under Advanced."));
         if (f.VpnNote.Length > 0) Add("vpn", f.VpnNote);
         if (f.ClockSkew is { } skew && skew.Duration() > ClockLimit)
             Add("clock", L.T("This PC's clock is wrong, so VPN certificates can fail. Set the date and time in Windows."));
+        // The Host check's verdict (friends.md E): only a certain UDP block, and only after the firewall, port and clock lines
+        // (the VPN cannot help those). A provider NAT or a symmetric NAT is no line: punching or IPv6 may still connect.
+        if (f.Hosting && !f.PublicParty && f.Nat.Kind == NatKind.Blocked && !LocalProblem(found))
+            Add("udp", L.F($"Friends can't reach you directly from this connection: UDP is blocked. Hosting through {HostCheck.VpnName} gets around it."));
         return found;
     }
 
-    /// <summary>100.64.0.0/10, on the adapter that leads to the internet.</summary>
-    public static bool IsCarrierNat(string address) =>
-        IPAddress.TryParse(address, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork
-        && ip.GetAddressBytes() is [100, >= 64 and <= 127, ..];
+    /// <summary>A firewall, port or clock problem: fixed on this PC first, before any VPN step (F2 rows 2-4).</summary>
+    public static bool LocalProblem(IEnumerable<CheckProblem> problems) => problems.Any(p => p.Id is "firewall" or "port" or "clock");
 
     /// <summary>Blocks and allows of the game's inbound rules. An allow counts when it is for the game or for any program,
     /// and covers the port (a rule for all ports does).</summary>
@@ -166,14 +168,23 @@ public static class ConnectionCheck
                 facts = facts with { PortBusy = true, PortHolder = HolderName(port), NextFreePort = next };
             }
         }
-        if (stun != "off" && stun != "0")
+        if (NatCheck.Servers(stun).Count > 0)
         {
-            string? found = null;
-            var answered = true;
-            try { found = await PartyCodes.PublicAddressAsync("", stun).ConfigureAwait(false); }
-            catch (Exception e) when (e is not OutOfMemoryException) { answered = false; }
-            facts = facts with { Internet = answered ? found != null : null };
+            // One socket on the party port (the game's own when it runs: then another port, said in the report).
+            var nat = await NatCheck.RunAsync(port, stun, tryPartyPort: !gameRunning && !facts.PortBusy).ConfigureAwait(false);
+            if (start.Hosting && nat.Kind != NatKind.Unclear) NetworkMemory.RememberCheck(nat.Kind, null);
+            // A host's banner follows the game's own recent measurement on this network where the two differ (HostCheck.Follow).
+            var kind = start.Hosting ? HostCheck.Follow(nat.Kind, HostCheck.GameReach(NetworkMemory.Current().Record, DateTime.UtcNow)) : nat.Kind;
+            facts = facts with { Nat = nat with { Kind = kind }, Internet = InternetOf(nat.Kind) };
         }
         return facts;
     }
+
+    /// <summary>Whether the internet works, from the STUN check: an answer or a working HTTPS request says yes.</summary>
+    public static bool? InternetOf(NatKind kind) => kind switch
+    {
+        NatKind.Offline => false,
+        NatKind.Unclear => null,
+        _ => true,
+    };
 }

@@ -133,6 +133,14 @@ void SetNetwork(const std::string& text) {
     }
 }
 
+void SetReach(const std::string& word) {
+    std::scoped_lock lock{mutex};
+    if (board.reach != word) {
+        board.reach = word;
+        ++board.version;
+    }
+}
+
 void SetGuestCode(const std::string& code) {
     std::scoped_lock lock{mutex};
     if (board.guest_code != code) {
@@ -154,6 +162,13 @@ void SetMembers(const std::vector<Member>& members) {
     std::scoped_lock lock{mutex};
     board.members = members;
     ++board.version;
+}
+
+namespace {
+std::atomic<std::uint32_t> g_local_chalice{0};
+}  // namespace
+void SetLocalChalice(std::uint32_t goods) {
+    g_local_chalice.store(goods, std::memory_order_relaxed);
 }
 
 void SetLastEvent(const std::string& text) {
@@ -184,6 +199,9 @@ Board Snapshot() {
         copy = board;
     }
     copy.enabled = Enabled();
+    for (Member& m : copy.members) {
+        if (m.local) m.chalice = g_local_chalice.load(std::memory_order_relaxed);
+    }
     for (const Member& m : copy.members) {  // also registers hateful names for the Scrub calls below
         const std::string shown = bbname::Display(m.name);
         if (shown != m.name) copy.shown_names.emplace_back(m.name, shown);

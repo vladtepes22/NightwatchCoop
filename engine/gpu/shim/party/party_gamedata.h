@@ -120,6 +120,14 @@ struct FirstFightRow {
     bool chained, scene;
 };
 
+/// A quest state that means "hostile because the player hit the NPC" (derive_absolve.cpp): the hostile flag of the
+/// NPC's one-hot state range, the character, the trigger flag the script waits on (0: none), and the side range the
+/// script notes the earlier group of steps in (0 0: none). `talk`: the trigger comes from the talk script.
+struct AbsolveRow {
+    std::uint32_t hostile, first, last, entity, trigger, side_first, side_last;
+    bool talk;
+};
+
 struct Tables {
     bool loaded = false;
     std::string status = "party tables not loaded";
@@ -153,6 +161,7 @@ struct Tables {
     std::vector<StartWeaponData> start_weapons;   // file order: right hand (72101000) then left (72101011)
     std::vector<BossArenaRow> boss_arenas;        // sorted by boss entity
     std::vector<FirstFightRow> first_fights;      // sorted by event
+    std::vector<AbsolveRow> absolve;              // sorted by hostile flag, then character
 };
 
 namespace detail {
@@ -325,6 +334,12 @@ inline bool Parse(const std::string& text, Tables* out, std::string* err) {
             ok = f.size() >= 7;
             for (std::size_t k = 0; ok && k < 7; ++k) ok = detail::ToU32(f[k], &w[k]);
             if (ok) t.boss_gates.push_back({w[0], w[1], w[2], w[3], w[4], w[5], w[6]});
+        } else if (section == "absolve") {
+            std::uint32_t w[7];
+            ok = f.size() >= 8 && (f[7] == "hp" || f[7] == "talk");
+            for (std::size_t k = 0; ok && k < 7; ++k) ok = detail::ToU32(f[k], &w[k]);
+            ok = ok && w[1] <= w[0] && w[0] <= w[2] && w[2] - w[1] < 32 && w[5] <= w[6];
+            if (ok) t.absolve.push_back({w[0], w[1], w[2], w[3], w[4], w[5], w[6], f[7] == "talk"});
         } else if (section == "gateRules") {
             ok = f.size() >= 3 && detail::ToU32(f[0], &u[0]) && detail::ToU32(f[1], &u[1]) && detail::ToU32(f[2], &u[2]);
             if (ok) t.gate_rules.push_back({u[0], u[1], u[2]});

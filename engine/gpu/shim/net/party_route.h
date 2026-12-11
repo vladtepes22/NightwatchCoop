@@ -173,6 +173,8 @@ public:
     void route_v6(std::uint32_t key_addr, std::uint16_t key_port, bool route);
     void unbind_v6(std::uint32_t key_addr, std::uint16_t key_port);
     bool v6_of(std::uint32_t key_addr, std::uint16_t key_port, Ep6* e6, bool* route = nullptr) const;
+    // How long ago a datagram last came from the key's IPv6 endpoint (any datagram, a probe too); false: no entry.
+    bool v6_heard_ago(std::uint32_t key_addr, std::uint16_t key_port, RClock::time_point now, double* seconds) const;
     // The key an IPv6 source is presented as (its binding, else its synthetic key, remembered).
     // False: none could be given (the table or the source's /64 is full of live entries).
     bool key_of(const Ep6& e6, std::uint32_t* addr, std::uint16_t* port);

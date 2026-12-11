@@ -71,8 +71,8 @@ using u32 = std::uint32_t;
 using Clock = std::chrono::steady_clock;
 
 constexpr u64 kSlotWorldChrMan = 0x553e878;
-constexpr u64 kMaxHpRate = 0x17e46e0;
-constexpr u64 kMaxStaminaRate = 0x17e4a20;  // float(list): the SpEffects' maxStaminaRate (+0x18)
+constexpr u64 kMaxHpRate = sites::kBalMaxHpRate.off;
+constexpr u64 kMaxStaminaRate = sites::kBalMaxStaminaRate.off;  // float(list): the SpEffects' maxStaminaRate (+0x18)
 constexpr u32 kBossRow0 = 7500;   // 7500 + k: k + 1 cooperators
 constexpr u32 kEnemyRow = 7503;   // unused in 1.09
 constexpr float kVanillaRowHp[4] = {1.5f, 2.0f, 2.5f, 3.0f};
@@ -184,7 +184,7 @@ std::vector<CleanseEvent> g_cleanse_q;  // under g_cleanse_mu
 std::atomic<bool> g_kill_world_followed{false};  // a guest whose kill record follows the host's world
 // The lethal hit's attacker (the game's kill log 0x1FEB2A0(victim, attacker, ...), called by the
 // damage step 0x1A2A600 when a hit leaves the victim at HP 0; attacker 0 there goes to 0x1FEBFF0).
-constexpr u64 kKilledByLog = 0x1feb2a0;
+constexpr u64 kKilledByLog = sites::kBalKilledBy.off;
 using KilledByFn = void(BB_COOP_SYSV*)(u64, u64, u32);
 void* g_killed_by_orig = nullptr;
 std::atomic<u64> g_local_chr{0};     // the local player's chr (the hook compares the victim)
@@ -201,6 +201,10 @@ struct NpcKill {
 };
 std::mutex g_npc_kill_mu;
 std::map<u64, NpcKill> g_npc_kills;  // under g_npc_kill_mu
+// 0.8.3 (killrec083, NW-c18f60b): the victims whose lethal hit a PLAYER dealt (same lock): the only deaths on a game that
+// the kill record spreads. A death with no kill-log call (a fall, a burn, a script, a despawn, a bullet whose owner
+// is gone) is that game's own world's business. BB_PARTY_KILL_RECORD_PLAYER_ONLY=0: back to the 0.8.2 rule.
+std::map<u64, NpcKill> g_player_kills;  // under g_npc_kill_mu
 
 bool NpcKillEnabled() {
     static const bool on = !EnvIsZero("BB_PARTY_KILL_RECORD_NPC");
@@ -208,11 +212,20 @@ bool NpcKillEnabled() {
 }
 
 BB_COOP_SYSV void KilledByHook(u64 victim, u64 attacker, u32 x) {
-    if (victim && attacker && victim != attacker && NpcKillEnabled() && AttackerIsNpc(attacker)) {
+    if (victim && attacker && victim != attacker && NpcKillEnabled()) {
+        const bool npc = AttackerIsNpc(attacker);
         const std::int64_t t = Clock::now().time_since_epoch().count();
         std::lock_guard<std::mutex> lk(g_npc_kill_mu);
         if (g_npc_kills.size() > 1024) g_npc_kills.clear();
-        g_npc_kills[victim] = {Field<u32>(victim, 0x3b8, 0), t};
+        if (g_player_kills.size() > 1024) g_player_kills.clear();
+        const u32 key = Field<u32>(victim, 0x3b8, 0);
+        if (npc) {
+            g_npc_kills[victim] = {key, t};
+            g_player_kills.erase(victim);
+        } else {
+            g_player_kills[victim] = {key, t};
+            g_npc_kills.erase(victim);
+        }
     }
     if (victim && victim == g_local_chr.load(std::memory_order_relaxed)) {
         g_killer_chr.store(attacker);
@@ -1113,15 +1126,13 @@ void Init() {
     }
     LoadRot();
     S().log = std::getenv("BB_PARTY_BALANCE_LOG") && std::getenv("BB_PARTY_BALANCE_LOG")[0] == '1';
-    if (ReplacePrologue(kMaxHpRate, {0x55, 0x48, 0x89, 0xe5, 0x53, 0x50}, reinterpret_cast<const void*>(&RateHook),
-                        &g_rate_orig, "balance: max HP rate (rot)")) {
+    if (ReplacePrologue(sites::kBalMaxHpRate, reinterpret_cast<const void*>(&RateHook), &g_rate_orig)) {
         g_hooked = true;
     }
     g_kind_hooked[kRotHealth] = g_hooked;
     // The other rot kinds (ERSC has five): rate functions of the SpEffect list (1.09 eboot).
-    g_kind_hooked[kRotStamina] = ReplacePrologue(kMaxStaminaRate, {0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x10},
-                                                 reinterpret_cast<const void*>(&StaminaRateHook),
-                                                 &g_kind_orig[kRotStamina], "balance: max stamina rate (rot)");
+    g_kind_hooked[kRotStamina] = ReplacePrologue(sites::kBalMaxStaminaRate, reinterpret_cast<const void*>(&StaminaRateHook),
+                                                 &g_kind_orig[kRotStamina]);
     // Stamina cost (0.6.2): charged by the tick (RotExtraStaminaDrain), not by a game hook: the
     // SpEffect consumeStaminaRate getter 0x17e4c50 is never asked for a roll or a swing (live
     // 2026-10-15: 0 calls). BB_PARTY_ROT_STAMINA_COST=0 leaves the kind out.
@@ -1143,15 +1154,13 @@ void Init() {
     g_kind_hooked[kRotRecovery] = !EnvIsZero("BB_PARTY_ROT_RECOVERY");
     const char* all = std::getenv("BB_PARTY_ROT_ALL_KINDS");
     if (all && all[0] == '1' && g_kind_hooked[kRotDiscovery]) {
-        g_kind_hooked[kRotDiscovery] = ReplacePrologue(0x17e8010, {0x48, 0x8b, 0x47, 0x08, 0xc5, 0xf8, 0x57, 0xc0},
-                                                       reinterpret_cast<const void*>(&DiscoveryHook),
-                                                       &g_kind_orig[kRotDiscovery], "balance: item discovery sum (rot)");
+        g_kind_hooked[kRotDiscovery] = ReplacePrologue(sites::kBalDiscovery, reinterpret_cast<const void*>(&DiscoveryHook),
+                                                       &g_kind_orig[kRotDiscovery]);
     }
     SetLampUseObserver(&OnLampUse);
     // 0.7.2 "cleansed by killing your killer": who dealt the local player's lethal hit.
-    const bool killer_hooked = ReplacePrologue(kKilledByLog, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56},
-                                               reinterpret_cast<const void*>(&KilledByHook), &g_killed_by_orig,
-                                               "balance: kill log (rot: the killer)");
+    const bool killer_hooked =
+        ReplacePrologue(sites::kBalKilledBy, reinterpret_cast<const void*>(&KilledByHook), &g_killed_by_orig);
     if (!killer_hooked) Log("the kill log is not hooked: no killer is known (rot cleansed by the killer's death: never)");
     std::string kinds;
     for (int k = 0; k < kRotKinds; ++k)
@@ -2268,6 +2277,18 @@ void Tick(const GameSnapshot& s, party::PartyLink* link, bool host) {
 void TestNoteNpcKill(u64 chr) {
     std::lock_guard<std::mutex> lk(g_npc_kill_mu);
     g_npc_kills[chr] = {Field<u32>(chr, 0x3b8, 0), Clock::now().time_since_epoch().count()};
+}
+
+void TestNotePlayerKill(u64 chr) {
+    std::lock_guard<std::mutex> lk(g_npc_kill_mu);
+    g_player_kills[chr] = {Field<u32>(chr, 0x3b8, 0), Clock::now().time_since_epoch().count()};
+    g_npc_kills.erase(chr);
+}
+
+bool KilledByPlayer(u64 chr, u32 key) {
+    std::lock_guard<std::mutex> lk(g_npc_kill_mu);
+    const auto it = g_player_kills.find(chr);
+    return it != g_player_kills.end() && it->second.key == key;
 }
 
 bool KilledByNonPlayer(u64 chr, u32 key) {

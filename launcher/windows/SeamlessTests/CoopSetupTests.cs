@@ -132,8 +132,6 @@ internal static class CoopSetupTests
         Check(ConnectionCheck.PortHolderPid("  UDP  0.0.0.0:9307  *:*  88\r\n", 9307) == 88, "netstat: UDP");
         Check(ConnectionCheck.PortHolderPid(netstat, 1234) == null, "netstat: nobody");
 
-        Check(ConnectionCheck.IsCarrierNat("100.64.0.1") && ConnectionCheck.IsCarrierNat("100.127.255.1") && !ConnectionCheck.IsCarrierNat("100.128.0.1") && !ConnectionCheck.IsCarrierNat("192.168.1.2") && !ConnectionCheck.IsCarrierNat(""), "CGNAT range");
-
         string[] Ids(CheckFacts f) => ConnectionCheck.Detect(f).Select(p => p.Id).ToArray();
         var host = new CheckFacts { Hosting = true };
         Check(Ids(host).Length == 0, "Nothing known is no problem");
@@ -145,7 +143,8 @@ internal static class CoopSetupTests
         Check(ConnectionCheck.Detect(host with { PortBusy = true })[0].Fix == CheckFix.None, "Port: no fix without a free port");
         Check(Ids(new CheckFacts { Internet = false }).Contains("internet"), "No internet");
         Check(Ids(new CheckFacts { Internet = null }).Length == 0, "Unknown internet is no problem");
-        Check(Ids(host with { LocalAddress = "100.70.0.1" }).Contains("nat") && !Ids(host with { LocalAddress = "100.70.0.1", PublicParty = true }).Contains("nat"), "CGNAT only for a private host");
+        // A provider NAT address no longer raises a line by itself (friends.md E: punching or IPv6 may still connect).
+        Check(!Ids(host with { LocalAddress = "100.70.0.1" }).Contains("nat"), "CGNAT alone is no problem");
         var two = new[] { "A", "B" };
         Check(Ids(host with { VpnsUp = two }).Contains("vpns") && !Ids(host with { VpnsUp = two, AutomaticRoute = false }).Contains("vpns") && !Ids(host with { VpnsUp = new[] { "A" } }).Contains("vpns"), "Several VPNs");
         Check(Ids(new CheckFacts { VpnNote = "wait" }).Contains("vpn"), "A VPN failure's message");

@@ -3,7 +3,7 @@ enable_testing()
 file(GLOB PARTY_NET_SOURCES CONFIGURE_DEPENDS shim/net/*.cpp)
 set(PARTY_LINK_SOURCES shim/party/party_link.cpp shim/party/party_options.cpp shim/party/party_rudp.cpp
     shim/party/party_code.cpp shim/party/party_addr.cpp shim/party/party_crypto.cpp
-    shim/party/party_lan.cpp shim/party/upnp_win.cpp shim/party/party_nat.cpp)
+    shim/party/party_lan.cpp shim/party/upnp_win.cpp shim/party/upnp_rules.cpp shim/party/party_nat.cpp)
 add_executable(party-net-test EXCLUDE_FROM_ALL ../tests/test_party_net.cpp ${PARTY_NET_SOURCES})
 
 target_compile_options(party-net-test PRIVATE -UNDEBUG -Wall -Wextra)
@@ -423,7 +423,8 @@ target_compile_definitions(party-security-test PRIVATE PARTY_FUZZ_QUICK
     BB_PARTY_TRAVEL_NO_GAME BB_PARTY_STORY_NO_GAME BB_PARTY_ITEMS_NO_GAME
     BB_PARTY_PHANTOM_NO_GAME BB_PARTY_PROGRESS_NO_GAME BB_PARTY_GUESTSVC_NO_GAME
     BB_PARTY_WORLDACT_NO_GAME BB_PARTY_NPCTALK_NO_GAME BB_PARTY_PING_NO_GAME
-    BB_PARTY_CHALICE_NO_GAME BB_PARTY_DROPROLL_NO_GAME BB_PARTY_GESTURES_NO_GAME)
+    BB_PARTY_CHALICE_NO_GAME BB_PARTY_DROPROLL_NO_GAME BB_PARTY_GESTURES_NO_GAME
+    PARTY_FUZZ_REGRESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fuzz/regressions")
 target_include_directories(party-security-test PRIVATE shim shim/net ..)
 target_link_libraries(party-security-test PRIVATE ws2_32 iphlpapi ole32 oleaut32)
 target_compile_options(party-security-test PRIVATE -UNDEBUG -Wall -Wextra)
@@ -623,6 +624,95 @@ add_executable(party-gamedata-test EXCLUDE_FROM_ALL ../tests/test_party_gamedata
 target_compile_options(party-gamedata-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(party-gamedata-test PRIVATE shim)
 set_target_properties(party-gamedata-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3: cheat watch (report only), CLS_AMG #7. His target party-cheat-watch-test.
+add_executable(party-cheat-watch-test EXCLUDE_FROM_ALL ../tests/test_party_cheat_watch.cpp)
+target_compile_options(party-cheat-watch-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(party-cheat-watch-test PRIVATE shim)
+set_target_properties(party-cheat-watch-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3: B2's peer event ops and which role may receive them (shim/party/party_b2_ops.h). His party-b2-ops-test.
+add_executable(party-b2-ops-test EXCLUDE_FROM_ALL ../tests/test_party_b2_ops.cpp)
+target_include_directories(party-b2-ops-test PRIVATE shim)
+target_compile_options(party-b2-ops-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-b2-ops-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The party port's game-datagram gate (shim/net/party_game_admit.h; CLS_AMG's packet admission #1). His target
+# game-admit-test; the name here is the `online` branch's.
+add_executable(party-game-admit-test EXCLUDE_FROM_ALL ../tests/test_game_admit.cpp)
+target_include_directories(party-game-admit-test PRIVATE shim)
+target_compile_options(party-game-admit-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-game-admit-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3 (wetnurse083): boss fight effects the whole party carries (party_fightfx_rules.h). His party-fightfx-test.
+add_executable(party-fightfx-test EXCLUDE_FROM_ALL ../tests/test_party_fightfx.cpp)
+target_compile_options(party-fightfx-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(party-fightfx-test PRIVATE shim)
+set_target_properties(party-fightfx-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# visy 0.8.3: the co-op hook site table (shim/party/coop_sites.h, patches/coop-sites.json) and, with BB_TEST_EBOOT,
+# the game. ninja -C out/gpu coop-sites-test
+add_executable(coop-sites-test EXCLUDE_FROM_ALL ../tests/test_coop_sites.cpp)
+target_include_directories(coop-sites-test PRIVATE shim)
+target_compile_definitions(coop-sites-test PRIVATE COOP_SITES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../patches/coop-sites.json")
+target_compile_options(coop-sites-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(coop-sites-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME coop-sites-test COMMAND coop-sites-test)
+# visy 0.8.3 (absol083): Absolution rules (shim/party/absolution_rules.h, header only). ninja -C out/gpu absolution-test
+add_executable(absolution-test EXCLUDE_FROM_ALL ../tests/test_absolution.cpp)
+target_compile_options(absolution-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(absolution-test PRIVATE shim)
+set_target_properties(absolution-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME absolution-test COMMAND absolution-test)
+
+# The IPv6 address a party code carries (shim/net/party_ipv6_pick.h).
+add_executable(party-ipv6-pick-test EXCLUDE_FROM_ALL ../tests/test_ipv6_pick.cpp)
+target_include_directories(party-ipv6-pick-test PRIVATE shim)
+target_compile_options(party-ipv6-pick-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-ipv6-pick-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
+# The source address of the party port's IPv6 datagrams (shim/net/party_ipv6_send.h), over this PC's own global
+# addresses; passes as skipped on a PC without one.
+add_executable(party-ipv6-send-test EXCLUDE_FROM_ALL ../tests/test_ipv6_send.cpp)
+target_include_directories(party-ipv6-send-test PRIVATE shim)
+target_compile_options(party-ipv6-send-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-ipv6-send-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
+# Online features: the launcher's in-game questions and the request file (shim/party/online_ask_rules.h).
+add_executable(party-online-ask-test EXCLUDE_FROM_ALL ../tests/test_online_ask.cpp shim/party/online_friends.cpp
+    shim/party/online_ask_queue.cpp shim/net/json.cpp)
+target_include_directories(party-online-ask-test PRIVATE shim)
+target_compile_options(party-online-ask-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-ask-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# Online features: the connection signals of F2 rows 9 / 10 / 11 (shim/party/online_signals_rules.h).
+add_executable(party-online-signals-test EXCLUDE_FROM_ALL ../tests/test_online_signals.cpp shim/party/online_signals_rules.cpp)
+target_include_directories(party-online-signals-test PRIVATE shim)
+target_compile_options(party-online-signals-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-signals-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The launcher -> game command file: numbered, claimed, acknowledged (shim/party/online_commands_rules.h, review T2).
+add_executable(party-online-commands-test EXCLUDE_FROM_ALL ../tests/test_online_commands.cpp shim/party/online_commands_rules.cpp
+    shim/net/json.cpp)
+target_include_directories(party-online-commands-test PRIVATE shim)
+target_compile_options(party-online-commands-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-commands-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The verdict of a failed direct join (shim/party/online_verdict_rules.h, header only) and the in-game question gate.
+add_executable(party-online-verdict-test EXCLUDE_FROM_ALL ../tests/test_online_verdict.cpp)
+target_include_directories(party-online-verdict-test PRIVATE shim)
+target_compile_options(party-online-verdict-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-online-verdict-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The title while a sign-in runs: the Cross hold and the game's request timer (shim/party/title_rules.h, header only).
+add_executable(party-title-rules-test EXCLUDE_FROM_ALL ../tests/test_title_rules.cpp)
+target_include_directories(party-title-rules-test PRIVATE shim)
+target_compile_options(party-title-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-title-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
+# UPnP port mapping, the text side (shim/party/upnp_rules.h): SSDP, URLs, HTTP, the description, SOAP.
+add_executable(party-upnp-rules-test EXCLUDE_FROM_ALL ../tests/test_upnp_rules.cpp shim/party/upnp_rules.cpp)
+target_include_directories(party-upnp-rules-test PRIVATE shim)
+target_compile_options(party-upnp-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-upnp-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The same against the network's real router (maps a test port for a few seconds): run by hand, not a ctest.
+add_executable(upnp-live-check EXCLUDE_FROM_ALL ../tests/upnp_live_check.cpp shim/party/upnp_win.cpp
+    shim/party/upnp_rules.cpp shim/party/party_code.cpp shim/party/party_crypto.cpp third_party/monocypher/monocypher.c)
+target_include_directories(upnp-live-check PRIVATE shim)
+target_compile_options(upnp-live-check PRIVATE -UNDEBUG -Wall -Wextra)
+target_link_libraries(upnp-live-check PRIVATE ws2_32 iphlpapi crypt32 synchronization)
+set_target_properties(upnp-live-check PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 get_property(all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(party_tests)
@@ -653,7 +743,7 @@ target_compile_options(savecommit-test PRIVATE -UNDEBUG -Wall -Wextra)
 target_include_directories(savecommit-test PRIVATE ../src)
 target_link_libraries(savecommit-test PRIVATE ws2_32 bcrypt winpthread)
 set_target_properties(savecommit-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
-add_dependencies(seamless-tests savecommit-test nav-walk-test logdrain-test load-policy-test)
+add_dependencies(seamless-tests savecommit-test nav-walk-test logdrain-test load-policy-test coop-sites-test absolution-test)
 add_test(NAME nav-walk-test COMMAND nav-walk-test)
 
 add_executable(save-policy-test EXCLUDE_FROM_ALL ../tests/test_save_policy.c ../src/runtime_savepolicy.c)
@@ -674,7 +764,7 @@ add_dependencies(seamless-tests atomic-save-test)
 set_tests_properties(party-link-test PROPERTIES TIMEOUT 180)
 set_tests_properties(party-security-test PROPERTIES TIMEOUT 90)
 
-add_executable(seamless-launcher-test EXCLUDE_FROM_ALL ../tests/test_seamless_launcher.cpp shim/seamless_launcher.cpp shim/party/party_status.cpp shim/net/json.cpp)
+add_executable(seamless-launcher-test EXCLUDE_FROM_ALL ../tests/test_seamless_launcher.cpp shim/seamless_launcher.cpp shim/party/party_status.cpp shim/party/online_ask_queue.cpp shim/party/online_commands_rules.cpp shim/net/json.cpp)
 target_include_directories(seamless-launcher-test PRIVATE shim)
 target_compile_options(seamless-launcher-test PRIVATE -UNDEBUG)
 add_test(NAME seamless-launcher-test COMMAND seamless-launcher-test)
@@ -682,7 +772,8 @@ add_dependencies(seamless-tests seamless-launcher-test)
 
 add_executable(game-menu-rows-test EXCLUDE_FROM_ALL ../tests/test_game_menu_rows.cpp
     shim/bbport_game_menu_pages.cpp shim/party/party_npctalk.cpp shim/party/party_flow_rows.cpp
-    shim/bbport_settings.cpp shim/bbport_menu_i18n.cpp shim/party/party_status.cpp shim/party/party_balance_rules.cpp shim/net/json.cpp)
+    shim/bbport_settings.cpp shim/bbport_menu_i18n.cpp shim/party/party_status.cpp shim/party/party_balance_rules.cpp shim/net/json.cpp
+    shim/party/online_friends.cpp shim/party/online_ask_queue.cpp)
 target_compile_definitions(game-menu-rows-test PRIVATE BB_PARTY_NPCTALK_NO_GAME)
 target_compile_options(game-menu-rows-test PRIVATE -UNDEBUG)
 target_include_directories(game-menu-rows-test PRIVATE .. shim)
@@ -843,6 +934,17 @@ foreach(effect_test
     target_link_libraries(${effect_test_name} PRIVATE Vulkan::Vulkan)
     add_dependencies(${effect_test_name} host_shaders)
 endforeach()
+# visy 0.8.3 (his test of the barrier fix ours has had since 4fc6937c): SharedMemoryBarrierPass, a branch on a
+# size-1 workgroup dimension is not divergent. No GPU. ninja -C out/gpu lds-barrier-test
+add_executable(lds-barrier-test EXCLUDE_FROM_ALL ../tests/test_lds_barrier.cpp ../tests/test_gpu_runtime_stubs.cpp)
+target_include_directories(lds-barrier-test PRIVATE shim shadps4 third_party/gcn/include)
+target_link_libraries(lds-barrier-test PRIVATE bbgpu)
+if (WIN32)
+    target_link_libraries(lds-barrier-test PRIVATE winmm ws2_32 psapi onecore)
+endif()
+add_test(NAME lds-barrier-test COMMAND lds-barrier-test)
+add_dependencies(seamless-tests lds-barrier-test)
+
 set(bb_gpu_tests scene-resolution-test taa-shader-test camera-motion-test indirect-clamp-test
     hdr-native-shader-test motion-shader-test motion-blur-shader-test effect-pipelines-test
     directional-shadow-test point-volumetric-test volumetric-tint-test rt-shadow-test)

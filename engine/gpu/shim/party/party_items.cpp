@@ -1720,8 +1720,8 @@ using u64 = std::uint64_t;
 using ull = unsigned long long;
 using Clock = std::chrono::steady_clock;
 
-constexpr u64 kAwardLot = 0x17ddc50;   // (MapItemMan*, int lot, char hostOnly)
-constexpr u64 kGiveList = 0x17d89f0;   // (MapItemMan*, ItemList*): inventory add + popup
+constexpr u64 kAwardLot = sites::kItemAward.off;   // (MapItemMan*, int lot, char hostOnly)
+constexpr u64 kGiveList = sites::kItemGiveLog.off;   // (MapItemMan*, ItemList*): inventory add + popup
 constexpr u64 kMapItemMan = 0x553d6e0; // slot: *(u64*)slot is the first argument of every lot call
 constexpr u64 kFlagMan = 0x553b100;    // SprjEventFlagMan slot (+0x80 load mode)
 constexpr u64 kIsFlag = 0x13cfc00;     // u8 (man, u32 id, u8* exists)
@@ -3672,8 +3672,8 @@ SummonedResult ApplySummoned(const ItemGrant& g, bool quiet) {
 // one (items.md 10.6). Here a party guest's summoned load runs the game's call as it is (the
 // summoned section emptied), then the same call with 0: the key view is the saved section again,
 // its index rebuilt by the game (0x1AC5720), and a give lands there, one stack in the save.
-constexpr u64 kKeyViewCall = 0x1937a97;  // call 0x1AC5600 (rdi = PlayerGameData + 0x338, esi = 1)
-constexpr u64 kKeyViewSet = 0x1ac5600;   // (item container*, int summoned)
+constexpr u64 kKeyViewCall = sites::kItemKeyView.off;  // call 0x1AC5600 (rdi = PlayerGameData + 0x338, esi = 1)
+constexpr u64 kKeyViewSet = sites::kItemKeyView.target;   // (item container*, int summoned)
 std::atomic<bool> g_key_view{false};
 
 void BB_COOP_SYSV KeyViewHook(u64 container, u32 summoned) {
@@ -3702,8 +3702,7 @@ void InstallKeyView() {
         Log("summoned key view: code differs; the game's view stays");
         return;
     }
-    if (HookCallSite(kKeyViewCall, kKeyViewSet, reinterpret_cast<const void*>(&KeyViewHook),
-                     "summoned key view (0x1937A97)")) {
+    if (HookCallSite(sites::kItemKeyView, reinterpret_cast<const void*>(&KeyViewHook))) {
         g_key_view = true;
         Log("summoned key view: a summoned load shows the own key section (BB_PARTY_KEY_VIEW=0: off)");
     }
@@ -3740,14 +3739,12 @@ void InstallItemsPatches() {
     // Replaced (not an entry hook): the host's call runs inside ours, so the items its roll gave
     // (0x17D89F0, GiveListEntry) travel with the grant.
     void* original = nullptr;
-    if (ReplacePrologue(kAwardLot, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                        reinterpret_cast<const void*>(&AwardReplace), &original, "item award (0x17DDC50)")) {
+    if (ReplacePrologue(sites::kItemAward, reinterpret_cast<const void*>(&AwardReplace), &original)) {
         g_award_original = reinterpret_cast<AwardFn>(original);
     } else {
         Log("no award hook: host-only lots are not reported (flag reports still work)");
     }
-    HookPrologue(kGiveList, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                 &GiveListEntry, "item give log (0x17D89F0)");
+    HookPrologue(sites::kItemGiveLog, &GiveListEntry);
     SeedHostSeq();
     ParseTestLots();
     ParseHostTest();
@@ -4196,15 +4193,11 @@ void ItemGetProbe() {
     static bool hooked = false;
     if (!hooked) {
         hooked = true;
-        HookPrologue(0x1bfb2a0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &HudTickEntry, "HUD tick (item-get probe)");
-        HookPrologue(0x1c02290, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &ItemRowEntry, "GetItemList row (item-get probe)");
-        HookPrologue(0x1bf7c20, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &HudUpdateEntry, "ingameTop update (item-get probe)");
+        HookPrologue(coop::sites::kHUDTickItemGetProbe, &HudTickEntry);
+        HookPrologue(coop::sites::kGetItemListRowItemGetProbe, &ItemRowEntry);
+        HookPrologue(coop::sites::kIngameTopUpdateItemGetProbe, &HudUpdateEntry);
         void* orig = nullptr;
-        if (ReplacePrologue(0x1f5e200, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                            reinterpret_cast<const void*>(&MovieLoadReplace), &orig, "menu movie load (item-get probe)")) {
+        if (ReplacePrologue(coop::sites::kMenuMovieLoadItemGetProbe, reinterpret_cast<const void*>(&MovieLoadReplace), &orig)) {
             g_movie_load_orig = reinterpret_cast<MovieLoadFn>(orig);
         }
     }

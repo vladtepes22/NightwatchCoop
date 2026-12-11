@@ -9,6 +9,70 @@ if ((args.Length == 2 || args.Length == 3) && args[0] == "--render-ui")
     UiRender.Check(args[1]);
     return;
 }
+// --render-online-ui <folder>: the Host tab's lobby line and the connection check's router tip, off-screen.
+if (args.Length == 2 && args[0] == "--render-online-ui")
+{
+    UiRenderOnline.Run(args[1]);
+    return;
+}
+// --lobby: the public lobby's tests alone (LobbyTests), for quick runs while working on it.
+if (args.Length == 1 && args[0] == "--lobby")
+{
+    LobbyTests.Run();
+    return;
+}
+// --commands: the launcher -> game command channel's tests alone (CommandQueueTests).
+if (args.Length == 1 && args[0] == "--commands")
+{
+    CommandQueueTests.Run();
+    return;
+}
+// --online-vectors <file>: writes the launcher's shared crypto vectors (tools/online-worker/test/vectors/cs.json).
+if (args.Length == 2 && args[0] == "--online-vectors")
+{
+    File.WriteAllText(args[1], OnlineVectors.Generate());
+    Console.WriteLine("wrote " + Path.GetFileName(args[1]));
+    return;
+}
+// --work-bench [bits] [runs] [threads]: how long this PC takes over the registration work (PROTOCOL.md 1.13): hashes a
+// second, then the median and the worst of the runs. Defaults: 18 bits (the server's floor), 50 runs, the launcher's threads.
+if (args.Length is >= 1 and <= 4 && args[0] == "--work-bench")
+{
+    RegisterWorkTests.Bench(args.Length > 1 ? int.Parse(args[1]) : 18, args.Length > 2 ? int.Parse(args[2]) : 50, args.Length > 3 ? int.Parse(args[3]) : 0);
+    return;
+}
+// --online-e2e <http://127.0.0.1:port>: the online client (step 3) end to end against a local Worker (npm run dev), no game.
+if (args.Length == 2 && args[0] == "--online-e2e")
+{
+    Environment.Exit(await OnlineE2E.Run(args[1]));
+    return;
+}
+// --friends-e2e <http://127.0.0.1:port>: friends (step 5) and the public lobby end to end against a local Worker, no game.
+if (args.Length == 2 && args[0] == "--friends-e2e")
+{
+    Environment.Exit(FriendsE2E.Run(args[1]));
+    return;
+}
+// --friends-pair <url> <config A> <name A> <config B> <name B> [<config C> <name C>]: two launcher identities made friends (looks).
+if (args.Length is 6 or 8 && args[0] == "--friends-pair")
+{
+    Environment.Exit(FriendsE2E.Pair(args));
+    return;
+}
+// --move-e2e <http://127.0.0.1:port>: piece F (a failed join moves the party to the Nightwatch VPN) end to end against a
+// local Worker with three launcher identities, fake game folders, and a faked VPN and game start.
+if (args.Length == 2 && args[0] == "--move-e2e")
+{
+    Environment.Exit(await MoveE2E.Run(args[1]));
+    return;
+}
+// --online-watch <http://127.0.0.1:port> host|join <user> <config> <code file> <seconds>: the online service beside a headless
+// game (tools/smoke-coop.py rows with "online": true).
+if (args.Length == 7 && args[0] == "--online-watch")
+{
+    Environment.Exit(await OnlineWatch.Run(args));
+    return;
+}
 // --vpn enroll|renew|ready|connect|disconnect|lobby <host:port> <pin> <folder>: the launcher's VPN client against a service
 // and OpenVPN GUI; prints only the outcome, never the host, an address or a key.
 if (args.Length == 5 && args[0] == "--vpn")
@@ -119,7 +183,29 @@ if (args.Length >= 4 && args[0] == "--world-generate")
 if (args.Length == 2 && args[0] == "--connection-check")
 {
     var checkedFacts = await ConnectionCheck.Gather(new CheckFacts { Hosting = true }, int.Parse(args[1]), "", false);
-    Console.WriteLine($"block={checkedFacts.FirewallBlock} allowMissing={checkedFacts.FirewallAllowMissing} busy={checkedFacts.PortBusy} internet={checkedFacts.Internet}");
+    Console.WriteLine($"block={checkedFacts.FirewallBlock} allowMissing={checkedFacts.FirewallAllowMissing} busy={checkedFacts.PortBusy} internet={checkedFacts.Internet} nat={checkedFacts.Nat.Kind}");
+    return;
+}
+// --host-check <port> [upnp]: the Host connection check on this PC (real STUN requests; with "upnp" a temporary UPnP mapping,
+// removed again). Prints only kinds and counts, never an address, MAC or network key.
+if ((args.Length == 2 || args.Length == 3 && args[2] == "upnp") && args[0] == "--host-check")
+{
+    var checkPort = int.Parse(args[1]);
+    var natTask = NatCheck.RunAsync(checkPort, "", tryPartyPort: true);
+    var upnpReport = args.Length == 3
+        ? await UpnpCheck.RunAsync(checkPort, NetworkRoute.SelectLan(NetworkRoute.Enumerate())?.IpText ?? "", TimeSpan.FromSeconds(8)) : null;
+    var nat = await natTask;
+    var outside = NatCheck.ClassifyOutside(upnpReport?.ExternalIp ?? "", nat.Public?.Address.ToString() ?? "");
+    Console.WriteLine($"nat={nat.Kind} answered={nat.Answered}/{nat.Asked} partyPort={nat.PartyPort} portChanged={nat.PortChanged} upnp={upnpReport?.State} outside={outside}");
+    Console.WriteLine($"gateway identified={NetworkMemory.GatewayMac() != null}");
+    Console.WriteLine("question: " + (HostCheck.Question(nat.Kind, false, false)?.Text ?? "none (host directly)"));
+    await UpnpCheck.WaitIdleAsync(TimeSpan.FromSeconds(10));
+    return;
+}
+// --upnp-live <port>: the UPnP check against this network's real router (maps the port for a few seconds, removes it again).
+if (args.Length == 2 && args[0] == "--upnp-live")
+{
+    Environment.Exit(await UpnpTests.Live(int.Parse(args[1])));
     return;
 }
 // --firewall-script <port> <exe>: prints FirewallFix's script for that exe (tools/firewall-block-check.ps1 runs it).
@@ -128,6 +214,8 @@ if (args.Length == 3 && args[0] == "--firewall-script")
     Console.Write(FirewallFix.Script(int.Parse(args[1]), args[2]));
     return;
 }
+
+var socketGuard = new SocketGuard();
 
 static void Check(bool condition, string message)
 {
@@ -204,6 +292,17 @@ debugEnv = GameEnvironment.Build(debugSettings);
 Check(debugEnv["BB_BOSS_LOG"] == "1" && debugEnv["BB_PARTY_PERF"] == "1", "Enabled diagnostic logs missing");
 Check(!debugEnv.ContainsKey("BB_PARTY_GLYPH_LIST") && !debugEnv.ContainsKey("BB_SAVE_COMMIT_ASYNC"),
     "INI switches must not be overridden by launcher variables");
+// 0.8.3 switches: the loading log is an environment switch (unset when off); cheat watch and Absolution are bbport.ini
+// keys the engine reads (default off), never passed as variables and neither a host rule nor a start-up rule.
+Check(!debugEnv.ContainsKey("BB_LOAD_TRACE"), "The loading log must default off (variable unset)");
+debugSettings.Set("load_trace", true);
+Check(GameEnvironment.Build(debugSettings)["BB_LOAD_TRACE"] == "1", "The loading log switch did not reach the environment");
+debugSettings.Set("load_trace", false);
+Check(!GameEnvironment.Build(debugSettings).ContainsKey("BB_LOAD_TRACE"), "The loading log stayed on in the environment after switching it off");
+Check(!debugEnv.ContainsKey("BB_PARTY_CHEAT_WATCH") && !debugEnv.ContainsKey("BB_ABSOLUTION"), "Cheat watch and Absolution must come from bbport.ini, not variables");
+Check(!SeamlessSettings.GameSwitches.Any(o => o.Key is "party_cheat_watch" or "absolution") &&
+    !SeamlessSettings.OwnSwitches.Any(o => o is "party_cheat_watch" or "absolution") &&
+    !SeamlessSettings.StartupRules.Any(o => o.Key is "party_cheat_watch" or "absolution"), "Cheat watch and Absolution are neither host rules nor start-up rules");
 Check(!SeamlessSettings.OwnSwitches.Contains("party_glyph_list") &&
     !SeamlessSettings.StartupRules.Any(o => o.Key == "party_glyph_list"), "Glyph list must stay outside save and host start-up rules");
 var moveSettings = new LauncherSettings();
@@ -257,8 +356,8 @@ System.IO.Directory.CreateDirectory(commands);
 try
 {
     SeamlessSession.PostCommand(commands, "quit");
-    using var command = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(commands, "party_command.json")));
-    Check(command.RootElement.GetProperty("action").GetString() == "quit", "Graceful stop command missing");
+    var stop = new GameCommandFake(commands).Poll();
+    Check(stop.Count == 1 && (string?)stop[0]["action"] == "quit", "Graceful stop command missing");
     Check(!System.IO.File.Exists(System.IO.Path.Combine(commands, "party_command.json.tmp")), "Stop command was not committed");
 }
 finally { System.IO.Directory.Delete(commands, true); }
@@ -776,8 +875,8 @@ if (System.IO.File.Exists(System.IO.Path.Combine(msysSdl, "SDL3.dll")) && System
 
     // The listener on a spare port: a datagram from this PC (loopback, so any source) reaches the list.
     var heard = new PartyDiscovery.Book();
-    using (var listener = new PartyDiscovery.Listener(heard, () => Array.Empty<NetAdapter>(), 39308, anySource: true))
-    using (var sender = new System.Net.Sockets.UdpClient())
+    using (var listener = new PartyDiscovery.Listener(heard, () => Array.Empty<NetAdapter>(), 39308, anySource: true, bind: System.Net.IPAddress.Loopback))
+    using (var sender = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (DateTime.UtcNow < deadline && heard.Snapshot(PartyDiscovery.NowMs).Count == 0)
@@ -790,8 +889,8 @@ if (System.IO.File.Exists(System.IO.Path.Combine(msysSdl, "SDL3.dll")) && System
     }
     // Without anySource the same datagram is dropped (127.0.0.1 is on no allowed adapter).
     var strict = new PartyDiscovery.Book();
-    using (var listener = new PartyDiscovery.Listener(strict, () => new[] { new NetAdapter("Ethernet / Realtek", NetworkRoute.Parse("192.168.1.20"), NetworkRoute.Parse("255.255.255.0")) }, 39309))
-    using (var sender = new System.Net.Sockets.UdpClient())
+    using (var listener = new PartyDiscovery.Listener(strict, () => new[] { new NetAdapter("Ethernet / Realtek", NetworkRoute.Parse("192.168.1.20"), NetworkRoute.Parse("255.255.255.0")) }, 39309, bind: System.Net.IPAddress.Loopback))
+    using (var sender = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)))
     {
         for (var i = 0; i < 10; i++) { var packet = Packet(); sender.Send(packet, packet.Length, "127.0.0.1", 39309); Thread.Sleep(50); }
         Check(strict.Snapshot(PartyDiscovery.NowMs).Count == 0, "A datagram from outside the allowed subnets was listed");
@@ -885,6 +984,22 @@ Console.WriteLine("PASS: mod nightwatch.json read with the engine's rules (good,
 VpnTests.Run();
 ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
+OnlineTests.Run();
+FriendsTests.Run();
+FriendsLiveTests.Run();
+OnlineClientTests.Run();
+RegisterWorkTests.Run();
+OnlineFuzzTests.Run();
+HostCheckTests.Run();
+UpnpTests.Run();
+HostTypeTests.Run();
+OnlineHostTests.Run();
+JoinOptionsTests.Run();
+ProfileNameTests.Run();
+LobbyTests.Run();
+AreaNamesTests.Run();
+MoveTests.Run();
+CommandQueueTests.Run();
 {
     // Import saves: single player, multiplayer or both; a replaced party save is backed up (temporary user folder only).
     var tmp = Path.Combine(Path.GetTempPath(), "nw-import-" + Guid.NewGuid().ToString("N"));
@@ -911,6 +1026,7 @@ SessionStatsTests.Run();
     Check(refused, "An incomplete save (no slot file) was imported");
     Directory.Delete(tmp, recursive: true);
 }
+socketGuard.Finish();
 Console.WriteLine("PASS: host/join validation, party codes against the engine's, start-up rules, VPN route, party discovery, password, save isolation, rule settings, base renderer options, package updates and the map's input with an update");
 
 [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]

@@ -269,11 +269,11 @@ static class VpnTests
                 fake.Send(reply, reply.Length, from);
             }
         });
-        var games = VpnLobby.Fetch(target, null);
+        var games = VpnLobby.Fetch(target, "127.0.0.1");
         Check(server.Wait(5000), "the fake lobby was not asked twice");
         Check(games is { Count: 2 } && games[1].Name == "Bob" && offsets.SequenceEqual(new[] { 0, 1 }), "paging");
         using var silent = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        Check(VpnLobby.Fetch((IPEndPoint)silent.Client.LocalEndPoint!, null, 100) == null, "a silent lobby is no list");
+        Check(VpnLobby.Fetch((IPEndPoint)silent.Client.LocalEndPoint!, "127.0.0.1", 100) == null, "a silent lobby is no list");
     }
 
     private static void Store()

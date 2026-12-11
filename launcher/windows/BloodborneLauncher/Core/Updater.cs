@@ -146,6 +146,30 @@ namespace BloodborneLauncher.Core
             return newest;
         }
 
+        /// <summary>The online features' server address a release may name (optional): a line of its notes reading
+        /// "&lt;!-- nw-online-server: https://... --&gt;" (an HTML comment, so GitHub does not show it). Only an address inside
+        /// the project's domain is taken (Online.OnlineOptions.ParsePinnedServer: https, no path, no port); null when the
+        /// notes have no such line or name anything else, and <paramref name="refused"/> tells the two apart. The launcher
+        /// keeps it in settings (online_server) and uses it from the next start; BB_ONLINE_SERVER still wins.</summary>
+        public static string? OnlineServerFrom(string? notes) => OnlineServerFrom(notes, out _);
+
+        public static string? OnlineServerFrom(string? notes, out bool refused)
+        {
+            refused = false;
+            if (string.IsNullOrEmpty(notes)) return null;
+            foreach (var raw in notes.Split('\n'))
+            {
+                var line = raw.Trim();
+                const string start = "<!-- nw-online-server:", end = "-->";
+                if (!line.StartsWith(start, StringComparison.Ordinal) || !line.EndsWith(end, StringComparison.Ordinal)) continue;
+                var value = line[start.Length..^end.Length].Trim();
+                var server = Online.OnlineOptions.ParsePinnedServer(value)?.GetLeftPart(UriPartial.Authority);
+                refused = server == null;
+                return server;
+            }
+            return null;
+        }
+
         /// <summary>Every published release, stable and beta, newest first (the version selector).</summary>
         public static async Task<IReadOnlyList<Release>> AllAsync()
         {

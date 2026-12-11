@@ -2,6 +2,7 @@
 // The party runtime (party_runtime.h): wires PartyLink (A4) to the host service / transport (A3)
 // and the network library (A1/A2) inside the game process.
 #include "party_runtime.h"
+#include "online_signals.h"
 #include "party_async_io.h"
 #include "party_chalice.h"
 #include "party_gestures.h"
@@ -27,6 +28,7 @@
 #include "party_gather.h"
 #include "party_vote.h"
 #include "party_stayhome.h"
+#include "party_fightfx.h"
 #include "party_invade.h"
 #include "party_desync.h"
 #include "party_travel.h"
@@ -46,6 +48,9 @@
 #include "party_nwdirect.h"
 #include "party_connwarn.h"
 
+#include "online_ask.h"
+#include "online_ask_rules.h"
+#include "online_verdict.h"
 #include "../net/bbnet_internal.h"
 #include "../net/np_hle.h"
 #include "../net/np_session.h"
@@ -136,6 +141,23 @@ bool env_on(const char* name) {
 }
 
 bool loopback_mode() { return env_on("BB_PARTY_LOOPBACK") || env_on("BB_MP_LOCAL_TEST"); }
+
+// The verdict's NAT (online_verdict_rules.h) from a measured type; `answered`: STUN answered at all (no answer: UDP to
+// the Internet does not get out).
+online::verdict::Nat verdict_nat(nat::Type t, bool answered) {
+    using online::verdict::Nat;
+    if (!answered) return Nat::Blocked;
+    switch (t) {
+    case nat::Type::Open: return Nat::Open;
+    case nat::Type::Symmetric: return Nat::Strict;
+    case nat::Type::FullCone:
+    case nat::Type::Restricted:
+    case nat::Type::PortRestricted:
+    case nat::Type::Cone: return Nat::Cone;
+    default: return Nat::Unknown;
+    }
+}
+
 void nr_fast_expire(const std::string& name);  // below (C6)
 
 std::string lower(std::string s) {
@@ -527,6 +549,7 @@ struct CodeAddress {
     bool rendezvous = false;  // the DHT rendezvous runs
     bool has_ipv6 = false;    // F2 (0.7.1): the Internet code's IPv6 tail (party_netroute HostCodeIpv6)
     std::array<std::uint8_t, 16> ipv6{};
+    bool v4_port_open = false;  // what HostCodeIpv6 was asked with (the tail follows a later IPv6 check)
 };
 
 struct Runtime {
@@ -1091,6 +1114,7 @@ void on_state(LinkState s, const std::string& detail) {
             plog("back in the party after %.1f s%s", std::chrono::duration<double>(Clock::now() - lost_at).count(),
                  resumed ? " (session resumed)" : " (the host restarted: a new session)");
             if (!resumed) {
+                party::online::signals::NoteHostRestart();  // F2 row 11: a host restart is not a network drop
                 if (bbnet::party::RemoteGuest* rg = bbnet::party::remote_guest()) rg->reset_event_cursor();
                 // It no longer knows our NP context or relay registration either.
                 bbnet::session::host_session_reset();
@@ -1531,6 +1555,10 @@ LinkCallbacks make_callbacks(bool host) {
                 coop::stayhome::OnEvent(slot, body);
                 return;
             }
+            if (name == coop::fightfx::kEventName) {  // a guest's player got a boss fight effect (wetnurse083)
+                coop::fightfx::OnEvent(slot, body);
+                return;
+            }
             if (name == coop::worldact::kEventName) {  // a guest's lever / door / NPC talk (D3, D8)
                 std::string err;
                 if (!coop::worldact::OnHostEvent(slot, body, &err)) plog("world_action from slot %d refused: %s", slot, err.c_str());
@@ -1691,6 +1719,10 @@ LinkCallbacks make_callbacks(bool host) {
             }
             if (name == party::chat::kEventName) {  // a member's chat line (party_chat.h)
                 coop::chat::OnEvent(slot, body);
+                return;
+            }
+            if (name == coop::fightfx::kEventName) {  // a member's player got a boss fight effect (wetnurse083)
+                coop::fightfx::OnEvent(slot, body);
                 return;
             }
             if (name == coop::gather::kEventName) {  // the host gathers the party (I5, party_gather.h)
@@ -2019,6 +2051,7 @@ void start_host(LinkConfig cfg) {
     // F2 (0.7.1): wrong passwords from IPv6 peers count per /64 (the route table's throttle key).
     cfg.throttle_key = [](std::uint32_t ip, std::uint16_t port) { return bbnet::p2p_router().throttle_key(ip, port); };
     if (cfg.password.empty()) cfg.open_peer_allowed = open_peer_allowed;
+    cfg.cheat_watch = BbSettings::Get().party_cheat_watch.load();  // report only, off by default
     auto* link = new PartyLink(cfg, make_callbacks(true));
     attach_udp_path(link);
     if (const char* gc = env("BB_PARTY_GUEST_CODES")) add_guest_code_text(gc);
@@ -2068,7 +2101,7 @@ void start_host(LinkConfig cfg) {
             a.talk = ho.talk == 1;
             a.droproll = ho.droproll == 1;
         }
-        {  // Nightwatch: the start-up rules a guest must match, so its launcher sets them before the game starts
+        {  // the start-up rules a guest must match, so its launcher sets them before the game starts
             const coop::balance::StartupRules st = coop::balance::StartupSessionRules();
             a.startup = true;
             a.st_lamps = st.guest_lamps;
@@ -2112,7 +2145,7 @@ void start_host(LinkConfig cfg) {
                 bbnet::lobby::mods_label(env("BB_PARTY_MODS_LABEL"), !rr.cfg.mod_names.empty(), rr.cfg.mods_hash),
                 rr.cfg.patches_hash);
         }
-        // Listed under the party name ("Your name"), like LAN discovery, the party list, tags and chat.
+        // Listed under the party name (the player name of the launcher's name chip), like LAN discovery, the party list, tags and chat.
         const char* test_name = env("BB_PARTY_VPNLOBBY_NAME");  // tests only: a synthetic name, no character needed
         if (!(test_name && *test_name) && coop::CharacterName().empty()) return false;  // no character loaded yet: not listed
         a.name = bbnet::lobby::clean_name(test_name && *test_name ? std::string(test_name) : party_name);
@@ -2147,6 +2180,18 @@ void start_host(LinkConfig cfg) {
     if (!env_on("BB_PARTY_RELAY_OPEN")) {
         bbnet::p2p_set_relay_admit([](std::uint32_t addr) {
             if ((addr & 0xff) == 127) return true;
+            PartyLink* l = runtime_link();
+            if (!l) return false;
+            for (const RosterEntry& e : l->roster())
+                if (e.slot != kHostSlot && l->member_game_ip(e.slot) == addr) return true;  // a kept (lost) member too
+            return false;
+        });
+    }
+    // The game's sockets take datagrams only from the party (net/party_game_admit.h): loopback and every roster
+    // member's address (invader slots too: they are members while their link is up). By IP, not port (NAT).
+    // Not under BB_PARTY_RELAY_OPEN=1 (a guest whose UDP leaves from another address than its link).
+    if (!env_on("BB_PARTY_RELAY_OPEN")) {
+        bbnet::p2p_set_game_admit([](std::uint32_t addr) {
             PartyLink* l = runtime_link();
             if (!l) return false;
             for (const RosterEntry& e : l->roster())
@@ -2205,6 +2250,7 @@ void start_host(LinkConfig cfg) {
 
     std::string upnp_ip, upnp_msg;
     bool upnp_ok = false;
+    online::verdict::Upnp upnp_outcome = online::verdict::Upnp::Off;  // for the verdict of a failed join
     // 0.7.8 (CL-79fe9c): over the Nightwatch VPN the guests reach this PC on its tunnel address only.
     const bool nw_vpn = !lb && bbnet::nightwatch_vpn_mode();
     if (lb) {
@@ -2220,11 +2266,16 @@ void start_host(LinkConfig cfg) {
         upnp_ip = u.external_ip;
         upnp_ok = u.ok;
         upnp_msg = u.done ? u.message : "still trying: " + u.message;
+        upnp_outcome = u.ok ? online::verdict::Upnp::Mapped : u.done ? online::verdict::Upnp::Failed : online::verdict::Upnp::Unknown;
         std::lock_guard<std::mutex> lk(r.mu);
         r.upnp = std::move(m);
     }
     // The mapper's messages start with "UPnP: " themselves.
     plog("UPnP: %s", upnp_msg.rfind("UPnP: ", 0) == 0 ? upnp_msg.c_str() + 6 : upnp_msg.c_str());
+    // Off for this session: a mapping an earlier session left in the router must not keep the port open.
+    // (With UPnP on but unused here, the Nightwatch direct path may still map the port itself.)
+    if (!lb && !UpnpMapper::enabled_by_env())
+        UpnpMapper::remove_leftover(port, [](const std::string& line) { plog("UPnP: %s", line.c_str()); });
 
     // The public address: loopback test / BB_PARTY_PUBLIC_ADDR / STUN from the game's port / UPnP.
     std::array<std::uint8_t, 4> pub{};
@@ -2301,6 +2352,7 @@ void start_host(LinkConfig cfg) {
         r.codes.lb = lb;
         r.codes.has_ipv6 = has_code6;
         r.codes.ipv6 = code6;
+        r.codes.v4_port_open = v4_port_open;
     }
     std::string internet, lan;
     publish_codes(cfg.secret, &internet, &lan);
@@ -2352,12 +2404,34 @@ void start_host(LinkConfig cfg) {
         if (!lb) {
             connwarn::HostCheckFirewall(port);  // connection warnings: the firewall
         }
+        // 0.8.3 (NW-04fab46): two VPNs up: the overlay shows both addresses so the conflict is visible.
+        std::string net_text = adv;
+        if (!lb) {
+            if (const std::string sec = bbnet::vpn_secondary_in_use(); !sec.empty()) {
+                const std::string prim = bbnet::vpn_in_use();
+                auto fmt = [&](const std::string& pair) {
+                    const auto bar = pair.find('|');
+                    return bar == std::string::npos ? pair : pair.substr(0, bar) + " " + pair.substr(bar + 1) + ":" + std::to_string(port);
+                };
+                std::string others;
+                for (std::size_t b = 0; b <= sec.size();) {
+                    const std::size_t e = std::min(sec.find(';', b), sec.size());
+                    if (e > b) others += (others.empty() ? "" : ", ") + fmt(sec.substr(b, e - b));
+                    b = e + 1;
+                }
+                net_text = "two VPNs up: hosting over " + fmt(prim) + "; friends on the other join at " + others + ". " + adv;
+                plog("two VPNs up: hosting over %s; friends on the other VPN join at %s", fmt(prim).c_str(), others.c_str());
+            }
+        }
         {
             std::lock_guard<std::mutex> lk(r.mu);
-            r.st.network = adv;
+            r.st.network = net_text;
         }
-        netroute::HostNetworkLine(adv);
-        bridge::OnNetwork(adv);
+        netroute::HostNetworkLine(net_text);
+        bridge::OnNetwork(net_text);
+        status::SetReach(online::ReachWord(!internet.empty(), port_open, host_nat != nat::Type::Unknown,
+                                           host_nat == nat::Type::Symmetric));
+        online::SetHostFacts(verdict_nat(host_nat, host_nat != nat::Type::Unknown), port_open, upnp_outcome, has_code6, port);
         g_nat_announced.store(1);
         if (rdv_on) {
             {
@@ -2418,6 +2492,58 @@ bool new_code_impl(std::string* message) {
     return true;
 }
 
+
+// This PC's IPv6 address came, went or changed after the start (party_netroute asks again: Env::ipv6_changed). Host:
+// the Internet code's IPv6 tail follows (same secret: the code given out before still works). Guest: the guest code's
+// IPv6 part follows, so the host punches towards the address that works now.
+void on_ipv6_changed() {
+    Runtime& r = R();
+    bool host, hosting;
+    CodeAddress c;
+    std::array<std::uint8_t, 8> secret{};
+    std::string guest_code;
+    {
+        std::lock_guard<std::mutex> lk(r.mu);
+        host = r.st.role == RuntimeRole::Host;
+        hosting = r.codes.on && r.codes.internet && !r.left && !r.stopping;
+        c = r.codes;
+        secret = r.secret;
+        guest_code = r.st.guest_code;
+    }
+    if (host) {
+        if (!hosting) return;
+        std::array<std::uint8_t, 16> code6{};
+        const bool has = netroute::HostCodeIpv6(c.v4_port_open, &code6);
+        if (has == c.has_ipv6 && (!has || code6 == c.ipv6)) return;
+        {
+            std::lock_guard<std::mutex> lk(r.mu);
+            r.codes.has_ipv6 = has;
+            r.codes.ipv6 = code6;
+        }
+        std::string internet, lan;
+        publish_codes(secret, &internet, &lan);
+        write_code_files(internet, lan);
+        plog("IPv6: the Internet code %s: %s", has ? "carries this PC's IPv6 address now" : "carries no IPv6 address any more",
+             internet.c_str());
+        return;
+    }
+    const std::size_t at = guest_code.find("BBG6-");
+    std::string own4 = at == std::string::npos ? guest_code : guest_code.substr(0, at);
+    while (!own4.empty() && (own4.back() == ' ' || own4.back() == ',')) own4.pop_back();
+    if (own4.empty()) return;  // no guest code yet: publish_guest_code makes the whole one
+    const std::string code6 = netroute::GuestCode6();
+    const std::string code = code6.empty() ? own4 : own4 + ", " + code6;
+    if (code == guest_code) return;
+    {
+        std::lock_guard<std::mutex> lk(r.mu);
+        r.st.guest_code = code;
+    }
+    bridge::OnGuestCode(code);
+    write_text_file(fs::path(user_dir()) / "party_guest_code.txt", code + "\n");
+    if (const char* f = env("BB_PARTY_GUEST_CODE_FILE")) write_text_file(f, code + "\n");
+    plog("guest code %s (its IPv6 part %s): give it to the host if it cannot open a port", code.c_str(),
+         code6.empty() ? "is gone" : "is new");
+}
 
 // ---- The party link's UDP path (party_rudp.h): hole punching, guest codes ----
 // The link's datagrams share the game's party UDP port (one NAT mapping for both).
@@ -2507,6 +2633,20 @@ void guest_traversal(const LinkConfig& cfg, const PartyCode& code, bool lan_code
     const std::string adv = nat::advice(t, false, false, rdv, bbnet::settings().party_port);
     plog("NAT: %s; %s", nat::type_name(t), adv.c_str());
     {
+        // The verdict of a failed direct join (online_verdict.h): no guest code over the Nightwatch VPN or with STUN off
+        // says nothing about the NAT; otherwise no code means STUN did not answer.
+        const char* stun = env("BB_PARTY_STUN");
+        const bool unmeasured = bbnet::nightwatch_vpn_mode() || (stun && (std::string(stun) == "off" || std::string(stun) == "0"));
+        bool own6 = false;
+        {
+            std::lock_guard<std::mutex> lk(R().mu);
+            own6 = R().st.guest_code.find("BBG6") != std::string::npos;
+        }
+        const online::verdict::Nat vn = unmeasured && mport == 0 ? online::verdict::Nat::Unknown : verdict_nat(t, mport != 0);
+        online::SetGuestFacts(vn, own6, code.has_ipv6);
+        if (!lan_code && !code.plain) status::SetReach(online::verdict::NatWord(vn));
+    }
+    {
         std::lock_guard<std::mutex> lk(R().mu);
         R().st.network = adv;
     }
@@ -2568,6 +2708,35 @@ void add_guest_code_text(const std::string& text) {
     flush();
 }
 
+// The host's punch towards a guest ends after 60 s (PartyLink::punch_guest): one plain verdict line when no member came
+// in from that guest's address meanwhile (online_verdict_rules.h; the guest's NAT from its code's "@<nat>" suffix).
+std::mutex g_punch_mu;
+online::verdict::PunchWatch g_punches;  // under g_punch_mu
+
+double SecondsNow() { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); }
+
+void punch_verdicts(PartyLink* l) {
+    std::vector<online::verdict::PunchWatch::Entry> failed;
+    {
+        std::lock_guard<std::mutex> lk(g_punch_mu);
+        if (g_punches.Size() == 0) return;
+        if (l)
+            for (const party::RosterEntry& e : l->roster())
+                if (e.slot != 0 && e.connected && e.peer_addr) g_punches.Connected(e.peer_addr);
+        failed = g_punches.Failed(SecondsNow());
+    }
+    for (const auto& e : failed) {
+        online::verdict::Facts f = online::HostFacts();
+        f.guest_nat = e.nat;
+        f.guest_ipv6 = e.ipv6;
+        f.fallback_offer = e.tagged;  // the code came through the launchers: the guest's request comes as a question
+        const auto* ip = reinterpret_cast<const std::uint8_t*>(&e.addr);
+        plog("link: punching towards a guest at %u.%u.%u.%u:%u ended without it joining (its NAT: %s): %s", ip[0], ip[1], ip[2],
+             ip[3], static_cast<unsigned>(static_cast<std::uint16_t>((e.port >> 8) | (e.port << 8))),
+             online::verdict::NatName(e.nat), online::verdict::LogLine(f, "the guest").c_str());
+    }
+}
+
 void punch_guest_codes_tick() {
     static auto last_file = Clock::time_point{};
     if (const char* f = env("BB_PARTY_GUEST_CODE_FILE"); f && Clock::now() - last_file > std::chrono::seconds(1)) {
@@ -2581,7 +2750,10 @@ void punch_guest_codes_tick() {
         codes.swap(g_codes_new);
     }
     PartyLink* l = runtime_link();
-    for (const std::string& c : codes) {
+    punch_verdicts(l);
+    for (const std::string& tagged : codes) {
+        const online::verdict::GuestTag tag = online::verdict::SplitGuestTag(tagged);
+        const std::string& c = tag.code;
         std::uint32_t a = 0;
         std::uint16_t p = 0;
         bbnet::udp::Ep6 e6;
@@ -2597,6 +2769,10 @@ void punch_guest_codes_tick() {
             continue;
         }
         if (l) l->punch_guest(a, p);
+        if (l) {
+            std::lock_guard<std::mutex> lk(g_punch_mu);
+            g_punches.Start(a, p, tag.nat, tag.ipv6, tag.tagged, SecondsNow());
+        }
         netroute::HostPunched(a, p);  // a member may have to relay for it
         // The game's own UDP traffic to that guest too: one probe out of the party port opens the
         // same mapping (the link's punches already share it).
@@ -2904,7 +3080,8 @@ void nr_fast_expire(const std::string& name) {
 }
 
 // The code a guest uses: BB_PARTY_CODE, BB_PARTY=<code>, or BB_PARTY_CODE_FILE (waits <= 60 s).
-bool guest_code(PartyCode* code, std::string* error, std::string* used) {
+// `waited` (may be null): set when the file was waited for and gave no code (timed out, or its line `alone`).
+bool guest_code(PartyCode* code, std::string* error, std::string* used, bool* waited = nullptr) {
     std::string text;
     if (const char* c = env("BB_PARTY_CODE")) {
         text = c;
@@ -2923,10 +3100,16 @@ bool guest_code(PartyCode* code, std::string* error, std::string* used) {
         return false;
     }
     const bool prefer_lan = env_on("BB_PARTY_PREFER_LAN");
-    plog("waiting for the party code in %s", cf);
-    const auto deadline = Clock::now() + std::chrono::seconds(60);
+    // BB_PARTY_CODE_WAIT: seconds to wait for the file (default 60; online features: a guest waits while its host moves
+    // the party to the Nightwatch VPN, up to 10 minutes).
+    long wait_s = 60;
+    if (const char* w = env("BB_PARTY_CODE_WAIT")) wait_s = std::clamp(std::strtol(w, nullptr, 10), 1L, 900L);
+    plog("waiting for the party code in %s (up to %ld s)", cf, wait_s);
+    const auto deadline = Clock::now() + std::chrono::seconds(wait_s);
     std::string last_err = "the file did not appear";
-    while (Clock::now() < deadline && !stopping()) {
+    if (waited) *waited = true;
+    for (bool last = false; !last && !stopping();) {
+        last = Clock::now() >= deadline;  // one more read at the deadline: a code written just before it still counts
         std::string body;
         if (read_file(cf, &body)) {
             std::string internet, lan, bare;
@@ -2934,6 +3117,10 @@ bool guest_code(PartyCode* code, std::string* error, std::string* used) {
             std::string line;
             while (std::getline(in, line)) {
                 while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+                if (line == "alone") {  // online features: the launcher stops the wait (the host stays where it is)
+                    *error = std::string("no party code in ") + cf + ": the launcher ended the wait";
+                    return false;
+                }
                 if (line.rfind("internet=", 0) == 0) internet = line.substr(9);
                 else if (line.rfind("lan=", 0) == 0) lan = line.substr(4);
                 else if (!line.empty() && bare.empty()) bare = line;
@@ -2946,10 +3133,33 @@ bool guest_code(PartyCode* code, std::string* error, std::string* used) {
                 }
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        if (!last) std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
     *error = std::string("no usable party code in ") + cf + ": " + last_err;
     return false;
+}
+
+// Online features (friends.md F, the guest's request re-sent until the host answers): BB_PARTY_CODE_ALONE=<id> makes a
+// code wait that ends without a code (BB_PARTY_CODE_WAIT ran out, or the launcher wrote `alone`) play on alone, as the
+// title's CANCEL does: the game's online calls go to this process's own host service (as after a refusal), so the
+// title's login, which waits for the link meanwhile (BB_PARTY_LOGIN_WAIT), goes on. The launcher hears it in
+// party_requests.json (kind "code_wait", answer "closed") and keeps the request going; a code that comes later restarts
+// the game into the join. Without the variable a failed wait is an error as before.
+bool code_wait_alone(const std::string& why) {
+    const char* id = env("BB_PARTY_CODE_ALONE");
+    if (!id || !online::ValidId(id) || stopping()) return false;
+    bbnet::party::RemoteGuest* rg = bbnet::party::remote_guest();
+    if (!rg) return false;
+    rg->set_solo(true);
+    plog("no party code came (%s): playing online alone in this world", why.c_str());
+    status::SetLastEvent("No party code came: playing alone");
+    online::Item it;
+    it.id = id;
+    it.type = "answer";
+    it.kind = "code_wait";
+    it.answer = "closed";
+    online::Request(it);
+    return true;
 }
 
 // Guest with an Internet code (or host:port with a password): a host on our own network is often
@@ -3019,7 +3229,9 @@ void start_guest(LinkConfig cfg) {
     Runtime& r = R();
     PartyCode code;
     std::string err, code_text;
-    if (!guest_code(&code, &err, &code_text)) {
+    bool waited = false;
+    if (!guest_code(&code, &err, &code_text, &waited)) {
+        if (waited && code_wait_alone(err)) return;
         set_error(err);
         plog("%s", err.c_str());
         return;
@@ -3085,6 +3297,10 @@ void start_guest(LinkConfig cfg) {
          (code.flags & kCodeFlagLan) ? " (LAN code)" : "");
     bbnet::party::remote_guest();  // the RemoteGuest transport exists before the game asks
     netroute::GuestStart(link, cfg, code, nbo, port, loopback_mode());  // F2 (0.7.1): IPv6, member relays
+    // The game's sockets take datagrams only from the host and from the peers the game registers
+    // (p2p_add_peer: the other members; net/party_game_admit.h).
+    if (!env_on("BB_PARTY_RELAY_OPEN"))
+        bbnet::p2p_set_game_admit([nbo](std::uint32_t addr) { return addr == nbo && runtime_link() != nullptr; });
     if (!link->start_guest(format_ipv4(ip), port, &err)) {
         set_error("cannot join: " + err);
         plog("cannot join: %s", err.c_str());
@@ -3105,6 +3321,7 @@ void startup_main() {
         r.st.port = s.party_port;
     }
     bridge::OnRuntimeStart(host, s.online_id);
+    if (host) bridge::SetAddressText(netroute::PeerAddressText);
     {
         const RestartInfo& ri = restart_info();  // before the marker below is rewritten
         {
@@ -3213,7 +3430,7 @@ void startup_main() {
                              }
                              bridge::OnNetwork(line);
                          },
-                         [] { return stopping(); }});
+                         [] { return stopping(); }, [] { on_ipv6_changed(); }});
     nwdirect::Configure({[] { return runtime_link(); }, [](const std::string& m) { plog("%s", m.c_str()); },
                          [] { return stopping(); }, [] {
                              std::lock_guard<std::mutex> lk(R().mu);
@@ -3535,7 +3752,8 @@ int runtime_add_guest_code(const std::string& text) {
         std::uint32_t a = 0;
         std::uint16_t p = 0;
         std::uint8_t a6[16];
-        if (!cur.empty() && (rudp::decode_guest_code(cur, &a, &p) || rudp::decode_guest_code6(cur, a6, &p))) ++valid;
+        const std::string bare = online::verdict::SplitGuestTag(cur).code;
+        if (!bare.empty() && (rudp::decode_guest_code(bare, &a, &p) || rudp::decode_guest_code6(bare, a6, &p))) ++valid;
         cur.clear();
     };
     for (char c : text) {

@@ -6,18 +6,29 @@ namespace BloodborneLauncher.Core;
 
 public static class SeamlessSession
 {
-    public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area);
-    public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members);
+    /// <summary>One member of party_status.json; addr: on the host, the address a connected member's link comes from ("" for
+    /// itself, a lost slot, or on a guest), the online features' member check (Online.MemberRules); chalice: on the local member in a
+    /// Chalice Dungeon, the chalice's goods id when the game knows it (0: none or unknown).</summary>
+    public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area, string addr = "", uint chalice = 0);
+    /// <summary>party_status.json as the game writes it every 500 ms (seamless_launcher.cpp); reach: the host's hosting check
+    /// (open / cone / hard / blocked, "" unknown); ng: the NG cycle of the world this player is in (0 = NG, 1..7 = NG+n, -1
+    /// unknown; a guest in the host's world reads the host's).</summary>
+    public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members,
+        string reach = "", int ng = -1);
 
-    public static Status? Read(LauncherSettings settings)
+    public static Status? Read(LauncherSettings settings) => Read(GameEnvironment.UserDir(settings));
+
+    /// <summary>The game's status in a user folder; null when there is none, it is older than 5 s, over 64 KiB or unreadable.</summary>
+    public static Status? Read(string userDir)
     {
-        var path = Path.Combine(GameEnvironment.UserDir(settings), "party_status.json");
+        var path = Path.Combine(userDir, "party_status.json");
         try
         {
-            if (!File.Exists(path) || DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromSeconds(5)) return null;
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length > 64 * 1024 || DateTime.UtcNow - info.LastWriteTimeUtc > TimeSpan.FromSeconds(5)) return null;
             return JsonSerializer.Deserialize<Status>(File.ReadAllText(path));
         }
-        catch (Exception e) when (e is IOException or JsonException) { return null; }
+        catch (Exception) { return null; }  // any content: no status, never a throw (review T4)
     }
 
     public static void Command(LauncherSettings settings, string action, string name = "")
@@ -26,11 +37,12 @@ public static class SeamlessSession
         PostCommand(GameEnvironment.UserDir(settings), action, name);
     }
 
+    /// <summary>party_command.json through <see cref="Online.PartyCommandWriter"/>: only the game's fixed action names. The
+    /// pasted-code callers pass the clipboard text as before (the game picks the codes out of it).</summary>
     internal static void PostCommand(string user, string action, string name = "")
     {
-        var path = Path.Combine(user, "party_command.json");
-        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { action, name }));
-        File.Move(path + ".tmp", path, true);
+        var known = Online.PartyCommandWriter.Parse(action) ?? throw new ArgumentException("unknown party command: " + action);
+        Online.PartyCommandWriter.Write(user, known, name);
     }
 
     public static async Task<string> SaveTool(LauncherSettings settings, string action, params string[] extra)

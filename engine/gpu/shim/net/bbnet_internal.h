@@ -114,6 +114,10 @@ const udp::RelayClient& p2p_relay_client();
 // port) and its relay port on the host (0 = none). Its game traffic then goes direct while
 // the peer answers probes, through the relay otherwise (party_udp.h PeerPaths).
 void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port);
+// Tests: p2p_add_peer on any side (the test program is a host) and for our own relay port (a round trip to ourselves).
+void p2p_add_peer_for_tests(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port);
+// BB_NET_SIM drop_member=<name> (netsim.h): datagrams dropped so far as that member's.
+std::uint64_t p2p_member_drops();
 // "addr:port direct|relay|probing, ..." for the status line.
 std::string p2p_paths_status();
 // Host side: the relay port the host's relay gave the client seen at addr (network order) :
@@ -126,6 +130,11 @@ bool p2p_heard_port_for(std::uint32_t addr, std::uint16_t prefer_port_host, std:
 // Host side: which source addresses (network order) the party port answers STUN for and gives
 // relay ports to (the party runtime: its PartyLink members). Unset: everyone.
 void p2p_set_relay_admit(std::function<bool(std::uint32_t addr)> admit);
+// Which source addresses (network order) may send the game's sockets datagrams (party_game_admit.h): the party
+// runtime sets it (host: loopback and the roster's addresses; guest: the host's address); the peers the game registers
+// (p2p_add_peer) are added by themselves. An empty function disarms it. Unset: nothing is judged.
+void p2p_set_game_admit(std::function<bool(std::uint32_t addr)> admit);
+std::uint64_t p2p_game_refused();
 void p2p_punch(const char* label, std::uint32_t addr, std::uint16_t port, std::uint32_t local_addr,
                std::uint16_t local_port);
 // F2 (0.7.1, party_route.h): the party port's route table (IPv6, the member relay), which every
@@ -142,9 +151,9 @@ void p2p_peer_v6(std::uint32_t addr, std::uint16_t port_host, const udp::Ep6& e6
 bool p2p_send_wire(const udp::Wire& w);
 // Opens our IPv6 firewall towards a guest (its BBG6 code): probes from the party port for 10 s.
 void p2p_punch6(const char* label, const udp::Ep6& e6);
-// This PC's global IPv6 address (the shortest-lived preferred one: a temporary privacy address
-// where there is one; BB_PARTY_IPV6_ADDR
-// forces one, ::1 included, for loopback tests). False when there is none.
+// This PC's global IPv6 address for its party codes (party_ipv6_pick.h: the one Windows sends from; BB_PARTY_IPV6_ADDR
+// forces one, ::1 included, for loopback tests). False when there is none, or none Windows has a route to the IPv6
+// Internet from. Asked again each time: a route that comes up later is seen by the next call.
 bool local_ipv6(udp::Ip6* out, std::string* how = nullptr);
 // How long ago the party port last heard addr (network order) : port (host order), anything (a
 // probe's answer too), ms; -1: never (or no party port).
@@ -203,6 +212,20 @@ int vpn_adapter_score(const LanAdapter& a, const std::string& pref);
 // 0.7.8 (CL-79fe9c): the Nightwatch VPN taken by party_vpn=auto, and the tunnel rules below.
 // BB_PARTY_NW_AUTO=0 turns both off (the 0.7.7 behaviour; party_vpn=<adapter name> still works).
 bool nightwatch_auto_enabled();
+// 0.8.3 (NW-04fab46): with the Nightwatch tunnel and another overlay VPN (Radmin ...) both up, party_vpn=auto no
+// longer locks out the friends of the other one. The other overlay is the primary address (LAN code, STUN /
+// UPnP Internet code as usual); the tunnel is a secondary: its address is logged, shown in the launcher and the
+// game's network status, and tunnel peers still get the tunnel rules. BB_PARTY_VPN_PICK=0 restores the 0.8.2
+// pick (the tunnel first, alone). An explicit party_vpn=<name> / off is unchanged.
+bool vpn_pick_enabled();
+// Indices into `adapters` of the other usable VPN adapters beside `primary` (auto only; else none).
+std::vector<int> vpn_secondaries(const std::vector<LanAdapter>& adapters, const std::string& pref, int primary);
+// "several VPNs are up: ...; hosting over X ...; friends on Y join at ip:port ..." ("" with no secondary).
+std::string vpn_conflict_line(const std::vector<LanAdapter>& adapters, int primary, const std::vector<int>& secondaries);
+// The Nightwatch tunnel address (network order) when it is a secondary beside another primary VPN, else 0.
+std::uint32_t nightwatch_secondary_ip();
+// "label|ip;label|ip" of the secondary VPNs ("" none), for the launcher and the overlay.
+std::string vpn_secondary_in_use();
 // This PC plays over the Nightwatch tunnel: its chosen address (local_ipv4) is a tunnel player address
 // and BB_PARTY_NW_AUTO is not 0. Then the host announces its tunnel address (no WAN STUN, no UPnP),
 // a guest makes no guest code, and a peer at a tunnel address is never reached at another address.
@@ -337,6 +360,9 @@ bool p2p_outage_active();
 // ms since the party port last heard a peer (address network order, port host order), as np_sig_alive.h
 // SourceAge reads it; -1 = unknown (never heard, or the address maps to several sources).
 std::int64_t p2p_peer_silence_ms(std::uint32_t addr_nbo, std::uint16_t port_host);
+// Online features (F2 row 9): one hole-punch probe from the party port to addr:port (port host order). The other side's
+// net layer answers it whatever its game does, and the answer counts as heard for p2p_peer_silence_ms.
+void p2p_probe_peer(std::uint32_t addr_nbo, std::uint16_t port_host);
 // 0.7.6: called (off the reader thread's locks) when the game hears a peer again after a silence of
 // at least 4 s in which it had sent reliable data: the peer's address (network order), port (network
 // order) and the silence in seconds. The party shows "connection to X unstable".
@@ -346,5 +372,10 @@ std::int64_t p2p_peer_silence_ms(std::uint32_t addr_nbo, std::uint16_t port_host
 // the load's end counts again.
 void p2p_load_update(bool own_loading, bool host_loading, const std::vector<std::pair<std::string, bool>>& peers);
 void p2p_set_gap_hook(std::function<void(std::uint32_t, std::uint16_t, double)> fn);
+// Nightwatch online features (party/online_signals.cpp, friends.md F2 rows 9 / 10): game datagrams the game's P2P sockets
+// sent so far (a counter), and each other guest the socket layer routes to (its online id as the session named it) with
+// the ms since anything came from it on any path (direct, its LAN alias, IPv6 or the host relay; -1 never).
+std::uint64_t p2p_game_tx_count();
+std::vector<std::pair<std::string, std::int64_t>> p2p_peer_heard();
 
 }  // namespace bbnet

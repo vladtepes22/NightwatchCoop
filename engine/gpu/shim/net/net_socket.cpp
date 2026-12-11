@@ -24,6 +24,9 @@
 #include "party_nw_direct_rules.h"
 #include "party_route.h"
 #include "party_udp.h"
+#include "party_game_admit.h"
+#include "party_ipv6_pick.h"
+#include "party_ipv6_send.h"
 #include "party_vpnlobby.h"
 
 #if defined(_WIN32)
@@ -553,6 +556,10 @@ std::atomic<bool> g_nwd_armed{false};
 std::mutex g_nwd_mu;
 std::function<void(std::uint8_t, std::uint32_t)> g_nwd_ack;
 std::set<std::uint64_t> g_nwd_keys;  // peers whose alias is the direct path (a punch must not clear it)
+// Online features (online_signals.cpp): game datagrams sent, and the online id of each peer p2p_add_peer routed.
+std::atomic<std::uint64_t> g_game_tx{0};
+std::mutex g_peer_label_mu;
+std::map<std::uint64_t, std::string> g_peer_labels;
 
 udp::PeerPaths& paths() {
     static udp::PeerPaths* p = [] {
@@ -572,8 +579,92 @@ udp::PeerPaths& paths() {
     return *p;
 }
 udp::RelayServer g_relay_server;
+// Which sources reach the game's sockets (party_game_admit.h). Armed by the party runtime.
+udp::GameAdmit& game_admit() {
+    static udp::GameAdmit* a = [] {
+        auto* g = new udp::GameAdmit;
+        const char* v = std::getenv("BB_PARTY_GAME_ADMIT_JUDGE_LOOPBACK");  // test aid
+        if (v && v[0] == '1') {
+            g->set_judge_loopback(true);
+            log("p2p port: game-datagram gate judges loopback too (BB_PARTY_GAME_ADMIT_JUDGE_LOOPBACK, test aid)");
+        }
+        return g;
+    }();
+    return *a;
+}
+bool game_admit_on() {
+    static const bool on = [] {
+        const char* v = std::getenv("BB_PARTY_GAME_ADMIT");
+        return !(v && v[0] == '0');
+    }();
+    return on;
+}
+// The strangers refused since the last line, one line a minute (the counter is the sum since the process began).
+void game_admit_report(const P2pPort& port) {
+    for (const udp::GameAdmit::Refusal& r : game_admit().take_report(Clock::now())) {
+        char ip[32];
+        write_ipv4(ip, sizeof(ip), r.addr);
+        log("p2p port %u: game datagrams refused from %s (not in the party): %llu since the last line, %llu in all",
+            port.port, ip, static_cast<unsigned long long>(r.count),
+            static_cast<unsigned long long>(game_admit().refused()));
+    }
+}
 inline std::uint64_t source_key(std::uint32_t addr, std::uint16_t port_nbo) {
     return addr | (static_cast<std::uint64_t>(port_nbo) << 32);
+}
+
+// BB_NET_SIM drop_member=<name> (online features, F2 row 10 test aid, netsim.h): the direct key (address, network-order
+// port) and the host relay port (host order) of each peer p2p_add_peer labelled with that name. The party port's reader
+// drops what comes from them (after the relay unwrap, on the IPv4 key an IPv6 or member-relay source maps to, and on
+// the LAN alias's primary) before it is heard. The host is never labelled, so its link and its traffic pass. With
+// after=<ms> the drop starts that long after the member was first recorded here (until then it is heard as usual).
+std::atomic<bool> g_drop_member_on{false};
+std::atomic<std::uint64_t> g_member_drops{0};
+std::mutex g_drop_member_mu;
+std::set<std::uint64_t> g_drop_member_keys;
+std::set<std::uint16_t> g_drop_member_relay_ports;
+std::string g_drop_member_name;
+Clock::time_point g_drop_member_learnt;  // the first record of the member (after= counts from here)
+
+// Records an address (and relay port) of a peer when its label names the drop_member; false otherwise.
+bool drop_member_note(const char* label, std::uint32_t addr, std::uint16_t port_nbo, std::uint16_t relay_port_host) {
+    if (!label || !netsim::enabled() || !netsim::drops_member(netsim::config(), label)) return false;
+    {
+        std::lock_guard<std::mutex> lk(g_drop_member_mu);
+        const std::string name = std::string(label).substr(0, 32);
+        if (g_drop_member_name != name) g_drop_member_learnt = Clock::now();
+        if (addr && port_nbo) g_drop_member_keys.insert(source_key(addr, port_nbo));
+        if (relay_port_host) g_drop_member_relay_ports.insert(relay_port_host);
+        g_drop_member_name = name;
+    }
+    g_drop_member_on.store(true);
+    return true;
+}
+
+bool member_dropped(const sockaddr_in& sa, std::uint16_t relayed_from_nbo) {
+    if (!g_drop_member_on.load(std::memory_order_relaxed)) return false;
+    if (g_relay.is_server(sa.sin_addr.s_addr, sa.sin_port)) return false;  // the host itself: never (naming it does nothing)
+    sockaddr_in primary = sa;
+    alias_in(primary);
+    std::string name;
+    const netsim::Config cfg = netsim::config();
+    {
+        std::lock_guard<std::mutex> lk(g_drop_member_mu);
+        if (!g_drop_member_keys.count(source_key(sa.sin_addr.s_addr, sa.sin_port)) &&
+            !g_drop_member_keys.count(source_key(primary.sin_addr.s_addr, primary.sin_port)) &&
+            !(relayed_from_nbo && g_drop_member_relay_ports.count(bswap16(relayed_from_nbo))))
+            return false;
+        if (!netsim::member_drop_started(cfg, g_drop_member_learnt, Clock::now())) return false;
+        name = g_drop_member_name;
+    }
+    if (g_member_drops.fetch_add(1, std::memory_order_relaxed) == 0) {
+        if (cfg.drop_member_after_ms > 0)
+            log("net sim: drop_member: the first datagram from %s dropped (every path; heard until now, %g s after it "
+                "was first seen)", name.c_str(), cfg.drop_member_after_ms / 1000.0);
+        else
+            log("net sim: drop_member: the first datagram from %s dropped (every path; never heard)", name.c_str());
+    }
+    return true;
 }
 
 // F2 (0.7.1): the party port's route table (party_route.h): IPv6 and the member relay.
@@ -585,6 +676,52 @@ std::atomic<bool> g_ipv6_wanted{false};
 void flush_route_notes() {
     for (const std::string& line : router().take_notes()) log("%s", line.c_str());
 }
+// The source address of our IPv6 datagrams: the one local_ipv6 chose, which our party code, guest code and net6 claim
+// carry. The IPv6 socket is bound to [::], where Windows would choose the source per datagram (what it prefers at that
+// moment for that destination); a stateful firewall on the way passes a flow only between the two addresses it started
+// with. Set per datagram (IPV6_PKTINFO), a flow keeps its source when Windows' preference changes mid-session (a new
+// temporary address) or is another adapter's address.
+std::mutex g_src6_mu;
+udp::Ip6 g_src6;
+bool g_src6_on = false;
+bool source6(udp::Ip6* out) {
+    std::lock_guard<std::mutex> lk(g_src6_mu);
+    if (g_src6_on) *out = g_src6;
+    return g_src6_on;
+}
+// Called by local_ipv6 with its choice (nullptr: none).
+void set_source6(const udp::Ip6* a) {
+    {
+        std::lock_guard<std::mutex> lk(g_src6_mu);
+        if (g_src6_on == (a != nullptr) && (!a || g_src6 == *a)) return;
+        g_src6_on = a != nullptr;
+        if (a) g_src6 = *a;
+    }
+    if (a) log("IPv6: datagrams leave from [%s] (the address in our codes)", udp::ip6_text(*a).c_str());
+    else log("IPv6: no address of our own to send from any more");
+}
+
+// A failed IPv6 send, logged with Windows' error: the first one, then a count every 10 s.
+void note_send6_error(const udp::Ip6& to, int err) {
+    static std::mutex mu;
+    static Clock::time_point last;
+    static std::uint64_t count = 0;
+    std::uint64_t n;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        ++count;
+        if (last != Clock::time_point{} && Clock::now() - last < std::chrono::seconds(10)) return;
+        last = Clock::now();
+        n = count;
+        count = 0;
+    }
+    const char* what = err == 10051 || err == 10065 || err == 101 || err == 113 ? ": Windows has no IPv6 route to it now"
+                       : err == 10049 || err == 10022                           ? ": the source address is not this PC's any more"
+                                                                                : "";
+    log("IPv6: sending to [%s] failed, error %d%s (%llu datagram(s) not sent)", udp::ip6_text(to).c_str(), err, what,
+        static_cast<unsigned long long>(n));
+}
+
 // One datagram as the route table put it on the wire.
 ssize_type wire_send(P2pPort& port, const udp::Wire& w) {
     if (!w.v6) {
@@ -600,8 +737,28 @@ ssize_type wire_send(P2pPort& port, const udp::Wire& w) {
     t6.sin6_family = AF_INET6;
     std::memcpy(&t6.sin6_addr, w.addr6.b.data(), 16);
     t6.sin6_port = w.port;
-    return ::sendto(fd6, reinterpret_cast<const char*>(w.data.data()), static_cast<int>(w.data.size()), 0,
-                    reinterpret_cast<const sockaddr*>(&t6), sizeof t6);
+#if defined(_WIN32)
+    if (udp::Ip6 src; source6(&src) && udp::ip6_global(w.addr6)) {
+        int err = 0;
+        const int sent = ipv6send::send_from(fd6, src.b, t6, w.data.data(), w.data.size(), &err);
+        if (sent >= 0) return static_cast<ssize_type>(sent);
+        if (err == WSAEWOULDBLOCK) return -1;
+        note_send6_error(w.addr6, err);
+        // The address is gone (WSAEINVAL / WSAEADDRNOTAVAIL): Windows chooses again until local_ipv6 has a new one.
+        if (err != WSAEINVAL && err != WSAEADDRNOTAVAIL) return -1;
+        set_source6(nullptr);
+    }
+#endif
+    const ssize_type r = ::sendto(fd6, reinterpret_cast<const char*>(w.data.data()), static_cast<int>(w.data.size()), 0,
+                                  reinterpret_cast<const sockaddr*>(&t6), sizeof t6);
+    if (r < 0) {
+#if defined(_WIN32)
+        if (const int err = ::WSAGetLastError(); err != WSAEWOULDBLOCK) note_send6_error(w.addr6, err);
+#else
+        if (errno != EAGAIN && errno != EWOULDBLOCK) note_send6_error(w.addr6, errno);
+#endif
+    }
+    return r;
 }
 // Every datagram of the party port leaves here: to the IPv4 endpoint `sa` as the layers above
 // know it, through the route table (IPv6, a member relay) onto the wire. A datagram the route
@@ -966,6 +1123,9 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
                 sa.sin_port = dp;
             }
         }
+        // BB_NET_SIM drop_member=<name>: nothing from that member on any path, before it counts as heard (its game
+        // datagrams, probes and acks, STUN requests). The relay requests the host forwards and the link went above.
+        if (member_dropped(sa, relayed_from)) continue;
         std::uint16_t src = 0, dst = 0;
         const std::size_t hdr = p2p_header(buf, static_cast<std::size_t>(n), &src, &dst);
         std::shared_ptr<SockQueue> q;
@@ -1044,6 +1204,17 @@ void p2p_reader(std::shared_ptr<P2pPort> port) {
                     port->stun_cv.notify_all();
                     continue;
                 }
+            }
+        }
+        // A game datagram (everything above was the link's, LAN discovery, a relay or a probe): only from a player let
+        // into the party. Judged by the peer it belongs to (after the relay unwrap and the alias), before it is
+        // "heard" or queued. BB_PARTY_GAME_ADMIT=0 turns it off (diagnosis only).
+        if (game_admit_on()) {
+            sockaddr_in judged = sa;
+            alias_in(judged);
+            if (!game_admit().allow(judged.sin_addr.s_addr, Clock::now())) {
+                game_admit_report(*port);
+                continue;
             }
         }
         {
@@ -1468,6 +1639,7 @@ int dgram_send(int s, const void* buf, std::uint64_t len, int flags, const SceSo
     const sockfd_t fd = sock.port ? sock.port->fd : sock.fd;
     if (!sock_ok(fd)) return static_cast<int>(len);
     if (!to) return net_err(bsd::kEDESTADDRREQ);
+    if (sock.p2p) g_game_tx.fetch_add(1, std::memory_order_relaxed);
     if (sock.p2p && sock.port && len > 1232) {
         sock.port->sent_over_1232.fetch_add(1, std::memory_order_relaxed);
         if (len > 1400) sock.port->sent_over_1400.fetch_add(1, std::memory_order_relaxed);
@@ -2105,6 +2277,8 @@ BBNET_ABI int net_resolver_aton(int id, const void* addr, char* hostname, int le
 namespace {
 std::mutex g_vpn_mu;
 std::string g_vpn_in_use;       // "label|ip"
+std::string g_vpn_secondary;    // "label|ip;label|ip": other VPNs up beside the chosen one (0.8.3)
+std::uint32_t g_nw_secondary_ip = 0;  // the Nightwatch tunnel address when it is a secondary (network order)
 void set_vpn_in_use(const std::string& v) {
     std::lock_guard<std::mutex> lk(g_vpn_mu);
     g_vpn_in_use = v;
@@ -2129,8 +2303,10 @@ LocalNet query_local_net(std::string* how) {
     std::string candidates;
     LanAdapter chosen{};
     char text[32];
+    std::vector<LanAdapter> seen;  // every up adapter with an address (the secondaries are picked from it)
     auto note = [&](const LanAdapter& info, int score) {
         if (want) return;
+        seen.push_back(info);
         write_ipv4(text, sizeof(text), info.ip);
         candidates += std::string(candidates.empty() ? "" : "; ") + text + " " + info.name +
                       (info.vpn_offline ? " (offline VPN, skipped)"
@@ -2279,6 +2455,24 @@ LocalNet query_local_net(std::string* how) {
         if (!tags.empty()) line += " [" + tags + "]";
         line += "; candidates: " + candidates + "; BB_PARTY_LOCAL_IP overrides";
         set_vpn_in_use(vpn_adapter_score(chosen, pref) >= 0 ? vpn_label(chosen) + "|" + text : std::string());
+        // 0.8.3: more than one VPN up: the others are named in the log line and the launcher.
+        int primary = -1;
+        for (std::size_t i = 0; i < seen.size(); ++i)
+            if (seen[i].ip == chosen.ip && seen[i].name == chosen.name) primary = static_cast<int>(i);
+        const std::vector<int> sec = vpn_secondaries(seen, pref, primary);
+        std::string sec_text;
+        std::uint32_t nw_ip = 0;
+        for (int i : sec) {
+            write_ipv4(text, sizeof(text), seen[i].ip);
+            sec_text += (sec_text.empty() ? "" : ";") + vpn_label(seen[i]) + "|" + text;
+            if (vpn_kind(seen[i]) == VpnKind::Nightwatch && !nw_ip) nw_ip = seen[i].ip;
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_vpn_mu);
+            g_vpn_secondary = sec_text;
+            g_nw_secondary_ip = nw_ip;
+        }
+        if (const std::string cl = vpn_conflict_line(seen, primary, sec); !cl.empty()) line += "; " + cl;
     } else {
         line = "none (no usable IPv4 adapter" + (candidates.empty() ? std::string() : ": " + candidates) + ")";
     }
@@ -2479,8 +2673,10 @@ int vpn_adapter_score(const LanAdapter& a, const std::string& pref_in) {
     const VpnKind k = vpn_kind(a);
     if (pref == "auto") {
         switch (k) {
-            // The party's own VPN first: its tunnel is the only path its players share (0.7.8).
-            case VpnKind::Nightwatch: return nightwatch_auto_enabled() ? 1005 : -1;
+            // 0.7.8: the party's own VPN first. 0.8.3: only when it is the only VPN up; with another overlay VPN
+            // up too (Radmin ...) that one is the primary address and the tunnel is announced beside it
+            // (vpn_secondaries), so friends on either VPN can land. BB_PARTY_VPN_PICK=0: the 0.8.2 order.
+            case VpnKind::Nightwatch: return !nightwatch_auto_enabled() ? -1 : vpn_pick_enabled() ? 1000 : 1005;
             case VpnKind::Radmin: return 1004;
             case VpnKind::Hamachi: return 1003;
             case VpnKind::Tailscale: return 1002;
@@ -2496,6 +2692,53 @@ bool nightwatch_auto_enabled() {
     return !(v && v[0] == '0');
 }
 
+bool vpn_pick_enabled() {
+    const char* v = std::getenv("BB_PARTY_VPN_PICK");
+    return !(v && v[0] == '0');
+}
+
+std::vector<int> vpn_secondaries(const std::vector<LanAdapter>& adapters, const std::string& pref, int primary) {
+    std::vector<int> out;
+    if (primary < 0 || primary >= static_cast<int>(adapters.size()) || !vpn_pick_enabled()) return out;
+    if (vpn_pref_normalize(pref) != "auto" || vpn_adapter_score(adapters[primary], pref) < 0) return out;
+    for (std::size_t i = 0; i < adapters.size(); ++i) {
+        if (static_cast<int>(i) == primary || adapters[i].ip == adapters[primary].ip) continue;
+        if (vpn_adapter_score(adapters[i], pref) < 0) continue;
+        out.push_back(static_cast<int>(i));
+    }
+    return out;
+}
+
+std::string vpn_conflict_line(const std::vector<LanAdapter>& adapters, int primary, const std::vector<int>& secondaries) {
+    if (primary < 0 || secondaries.empty()) return {};
+    char t[32];
+    auto one = [&](const LanAdapter& a) {
+        write_ipv4(t, sizeof(t), a.ip);
+        return vpn_label(a) + " " + t;
+    };
+    std::string line = "several VPNs are up: " + one(adapters[primary]);
+    for (int i : secondaries) line += ", " + one(adapters[i]);
+    line += "; hosting over " + vpn_label(adapters[primary]) + " (LAN code, Internet code as usual)";
+    for (int i : secondaries) {
+        write_ipv4(t, sizeof(t), adapters[i].ip);
+        line += "; friends on " + vpn_label(adapters[i]) + " join at " + t + ":" + std::to_string(settings().party_port);
+    }
+    line += " (BB_PARTY_VPN_PICK=0 restores the old pick, party_vpn=<name> forces one)";
+    return line;
+}
+
+std::uint32_t nightwatch_secondary_ip() {
+    local_net();  // chosen once; the cache holds the secondaries
+    std::lock_guard<std::mutex> lk(g_vpn_mu);
+    return g_nw_secondary_ip;
+}
+
+std::string vpn_secondary_in_use() {
+    local_net();
+    std::lock_guard<std::mutex> lk(g_vpn_mu);
+    return g_vpn_secondary;
+}
+
 bool nightwatch_vpn_mode() {
     // local_ipv4() is chosen once per process, so this is too.
     static const bool on = [] {
@@ -2507,7 +2750,10 @@ bool nightwatch_vpn_mode() {
 }
 
 bool nightwatch_tunnel_peer(std::uint32_t addr) {
-    return lobby::is_tunnel_player_address(bswap32(addr)) && nightwatch_vpn_mode();
+    if (!lobby::is_tunnel_player_address(bswap32(addr))) return false;
+    // 0.8.3: also a host whose primary address is another VPN's while the tunnel is up beside it.
+    static const bool secondary = nightwatch_secondary_ip() != 0;  // chosen once, like the address
+    return nightwatch_vpn_mode() || secondary;
 }
 
 // ---- Is the VPN really online? (0.7.6) --------------------------------------------------------
@@ -2952,6 +3198,11 @@ bool p2p_relay_vport_for(std::uint32_t addr, std::uint16_t port_host, std::uint1
 }
 
 void p2p_set_relay_admit(std::function<bool(std::uint32_t addr)> admit) { g_relay_server.set_admit(std::move(admit)); }
+void p2p_set_game_admit(std::function<bool(std::uint32_t addr)> admit) {
+    if (admit) game_admit().arm(std::move(admit));
+    else game_admit().disarm();
+}
+std::uint64_t p2p_game_refused() { return game_admit().refused(); }
 
 void p2p_set_link_handler(std::function<void(std::uint32_t, std::uint16_t, const std::uint8_t*, std::size_t)> fn) {
     std::lock_guard<std::mutex> lk(g_link_handler_mu);
@@ -2980,14 +3231,28 @@ const udp::RelayClient& p2p_relay_client() { return g_relay; }
 std::mutex g_peer6_mu;
 std::map<std::uint64_t, udp::Ep6> g_peer6;
 
-void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
-    if (settings().host || !addr || !port_host) return;
+namespace {
+void add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port, bool self_check) {
+    game_admit().add_known(addr);  // a peer the game registered is a player of its session
     if (g_relay.is_server(addr, bswap16(port_host))) return;  // the host: its port is the relay
     std::uint16_t own = 0;
     g_relay.get(nullptr, &own);
-    if (relay_port && relay_port == own) return;  // ourselves
+    if (self_check && relay_port && relay_port == own) return;  // ourselves
     if (relay_port) g_relay.add_relay_port(relay_port);
     paths().add(addr, bswap16(port_host), relay_port, Clock::now());
+    if (label && *label) {
+        std::lock_guard<std::mutex> lk(g_peer_label_mu);
+        if (g_peer_labels.size() < 64 || g_peer_labels.count(source_key(addr, bswap16(port_host))))
+            g_peer_labels[source_key(addr, bswap16(port_host))] = std::string(label).substr(0, 32);
+    }
+    if (drop_member_note(label, addr, bswap16(port_host), relay_port)) {
+        if (const double after = netsim::config().drop_member_after_ms; after > 0)
+            log("net sim: drop_member: everything from %s is dropped on receipt (direct, LAN, IPv6, relay port %u), "
+                "starting %g s after it was first seen here", label, relay_port, after / 1000.0);
+        else
+            log("net sim: drop_member: everything from %s is dropped on receipt (direct, LAN, IPv6, relay port %u)", label,
+                relay_port);
+    }
     {
         std::lock_guard<std::mutex> lk(g_peer6_mu);
         if (g_peer6.count(source_key(addr, bswap16(port_host))))
@@ -2995,6 +3260,16 @@ void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host
     }
     if (party_trace()) log("paths: %s relay port %u", label ? label : "peer", relay_port);
 }
+}  // namespace
+
+void p2p_add_peer(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
+    if (settings().host || !addr || !port_host) return;
+    add_peer(label, addr, port_host, relay_port, true);
+}
+void p2p_add_peer_for_tests(const char* label, std::uint32_t addr, std::uint16_t port_host, std::uint16_t relay_port) {
+    if (addr && port_host) add_peer(label, addr, port_host, relay_port, false);
+}
+std::uint64_t p2p_member_drops() { return g_member_drops.load(std::memory_order_relaxed); }
 
 udp::Router& p2p_router() { return router(); }
 
@@ -3059,6 +3334,39 @@ void p2p_punch6(const char* label, const udp::Ep6& e6) {
     }).detach();
 }
 
+#if defined(_WIN32)
+namespace {
+// Whether Windows has a route to the IPv6 Internet from `from` (nullptr: from whichever address it picks, returned in
+// *source): a UDP socket, bound to `from` first, connected to a public address. Nothing is sent. Windows looks the
+// route up among the interfaces that own the bound address, so an address on an adapter without a default router fails.
+bool ipv6_internet_route(const std::array<std::uint8_t, 16>* from, std::array<std::uint8_t, 16>* source) {
+    const SOCKET s6 = ::socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    if (s6 == INVALID_SOCKET) return false;
+    bool ok = true;
+    if (from) {
+        sockaddr_in6 me{};
+        me.sin6_family = AF_INET6;
+        std::memcpy(&me.sin6_addr, from->data(), 16);
+        ok = ::bind(s6, reinterpret_cast<sockaddr*>(&me), sizeof(me)) == 0;
+    }
+    sockaddr_in6 to{};
+    to.sin6_family = AF_INET6;
+    to.sin6_port = htons(53);
+    static const std::uint8_t kPublic[16] = {0x20, 0x01, 0x48, 0x60, 0x48, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0x88, 0x88};
+    std::memcpy(&to.sin6_addr, kPublic, 16);
+    ok = ok && ::connect(s6, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0;
+    if (ok && source) {
+        sockaddr_in6 me{};
+        int len = sizeof(me);
+        ok = ::getsockname(s6, reinterpret_cast<sockaddr*>(&me), &len) == 0 && me.sin6_family == AF_INET6;
+        if (ok) std::memcpy(source->data(), &me.sin6_addr, 16);
+    }
+    ::closesocket(s6);
+    return ok;
+}
+}  // namespace
+#endif
+
 bool local_ipv6(udp::Ip6* out, std::string* how) {
     if (const char* forced = std::getenv("BB_PARTY_IPV6_ADDR"); forced && *forced) {
         if (udp::parse_ip6(forced, out) && !udp::ip6_zero(*out)) {
@@ -3077,9 +3385,7 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
         buf.resize(size);
         r = ::GetAdaptersAddresses(AF_INET6, flags, nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &size);
     }
-    bool found = false;
-    ULONG best_valid = 0, best_pref = 0;
-    std::string best_name;
+    std::vector<ipv6pick::Candidate> cands;
     for (auto* a = r == NO_ERROR ? reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()) : nullptr; a; a = a->Next) {
         if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->IfType == IF_TYPE_TUNNEL)
             continue;
@@ -3093,29 +3399,38 @@ bool local_ipv6(udp::Ip6* out, std::string* how) {
         }
         if (adapter_is_virtual(name)) continue;
         for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
-            if (u->Address.lpSockaddr->sa_family != AF_INET6 || u->DadState != IpDadStatePreferred) continue;
-            udp::Ip6 ip;
-            std::memcpy(ip.b.data(), &reinterpret_cast<sockaddr_in6*>(u->Address.lpSockaddr)->sin6_addr, 16);
-            // Global unicast, not Teredo (2001::/32) or 6to4 (2002::/16): tunnels that rarely pass.
-            if (!udp::ip6_global(ip) || (ip.b[0] == 0x20 && ip.b[1] == 0x01 && ip.b[2] == 0 && ip.b[3] == 0) ||
-                (ip.b[0] == 0x20 && ip.b[1] == 0x02))
+            if (u->Address.lpSockaddr->sa_family != AF_INET6 ||
+                (u->DadState != IpDadStatePreferred && u->DadState != IpDadStateDeprecated))
                 continue;
-            // Privacy first (F2 review L5): the shortest-lived preferred address, i.e. a temporary
-            // privacy address where Windows makes them, not the stable one (on some systems built
-            // from the adapter's MAC). The host's code then changes when that address rotates.
-            if (u->PreferredLifetime == 0) continue;
-            if (!found || u->PreferredLifetime < best_pref ||
-                (u->PreferredLifetime == best_pref && u->ValidLifetime < best_valid)) {
-                found = true;
-                *out = ip;
-                best_valid = u->ValidLifetime;
-                best_pref = u->PreferredLifetime;
-                best_name = name;
-            }
+            ipv6pick::Candidate c;
+            std::memcpy(c.ip.data(), &reinterpret_cast<sockaddr_in6*>(u->Address.lpSockaddr)->sin6_addr, 16);
+            c.adapter = name;
+            c.preferred_lifetime = u->DadState == IpDadStatePreferred ? u->PreferredLifetime : 0;
+            c.valid_lifetime = u->ValidLifetime;
+            c.mac_based = u->SuffixOrigin == IpSuffixOriginLinkLayerAddress;
+            cands.push_back(std::move(c));
         }
     }
-    if (found && how) *how = "adapter " + best_name;
-    if (!found && how) *how = "no global IPv6 address on an adapter";
+    // The source address Windows would use towards the IPv6 Internet: the address our [::]-bound party socket really
+    // sends from. Without one (no IPv6 route at all) no address is advertised.
+    std::optional<std::array<std::uint8_t, 16>> os_source;
+    if (std::array<std::uint8_t, 16> b{}; ipv6_internet_route(nullptr, &b)) os_source = b;
+    for (ipv6pick::Candidate& c : cands)
+        c.routed = os_source && (c.ip == *os_source || (ipv6pick::eligible(c.ip) && ipv6_internet_route(&c.ip, nullptr)));
+    // The address advertised before stays while it is assigned and has a route (party_ipv6_pick.h).
+    std::optional<std::array<std::uint8_t, 16>> keep;
+    if (udp::Ip6 k; source6(&k)) keep = k.b;
+    const ipv6pick::Pick p = ipv6pick::pick(cands, os_source, keep);
+    const bool found = p.chosen != nullptr;
+    if (found) std::memcpy(out->b.data(), p.chosen->ip.data(), 16);
+    set_source6(found ? out : nullptr);
+    if (found && how)
+        *how = "adapter " + p.chosen->adapter +
+               (p.from_os ? " (the address Windows sends from)"
+                : p.kept  ? " (this session's address; Windows prefers another one by now)"
+                          : " (Windows sends from another adapter's address; by lifetime)");
+    if (!found && how)
+        *how = p.no_route ? "Windows has no IPv6 route to the Internet for this PC's address" : "no global IPv6 address on an adapter";
     return found;
 #else
     if (how) *how = "not implemented here";
@@ -3145,6 +3460,9 @@ void p2p_punch(const char* label, std::uint32_t addr, std::uint16_t port_host, s
         if (it != g_p2p_ports.end()) port = it->second;
     }
     if (!port || !addr || !port_host) return;
+    // BB_NET_SIM drop_member: its LAN candidate is its address too (heard there before any alias is set).
+    drop_member_note(label, addr, bswap16(port_host), 0);
+    drop_member_note(label, local_addr, bswap16(local_port), 0);
     {
         std::uint8_t hdr[kRelayHeader];
         std::uint32_t sa_addr = 0;
@@ -3498,6 +3816,58 @@ std::int64_t p2p_peer_silence_ms(std::uint32_t addr_nbo, std::uint16_t port_host
     }
     return np::sigalive::SourceAge(ages, addr_nbo, bswap16(port_host));
 }
+void p2p_probe_peer(std::uint32_t addr_nbo, std::uint16_t port_host) {
+    std::shared_ptr<P2pPort> port;
+    {
+        std::lock_guard<std::mutex> lock(g_net_mu);
+        auto it = g_p2p_ports.find(g_bound_port.load());  // the game's open party port only, never a new one
+        if (it != g_p2p_ports.end()) port = it->second;
+    }
+    if (!port || !addr_nbo || !port_host) return;
+    sockaddr_in t{};
+    t.sin_family = AF_INET;
+    t.sin_addr.s_addr = addr_nbo;
+    t.sin_port = bswap16(port_host);
+    alias_out(t);
+    raw_sendto(port->fd, udp::kProbe, sizeof(udp::kProbe), &t);
+}
+std::uint64_t p2p_game_tx_count() { return g_game_tx.load(std::memory_order_relaxed); }
+
+std::vector<std::pair<std::string, std::int64_t>> p2p_peer_heard() {
+    std::vector<std::pair<std::string, std::int64_t>> out;
+    std::shared_ptr<P2pPort> port;
+    {
+        std::lock_guard<std::mutex> lock(g_net_mu);
+        auto it = g_p2p_ports.find(g_bound_port.load());
+        if (it != g_p2p_ports.end()) port = it->second;
+    }
+    if (!port) return out;
+    std::map<std::uint64_t, std::string> labels;
+    {
+        std::lock_guard<std::mutex> lk(g_peer_label_mu);
+        labels = g_peer_labels;
+    }
+    const auto now = Clock::now();
+    for (const udp::PeerPaths::PeerView& v : paths().peers()) {
+        const std::uint64_t key = source_key(v.addr, v.port);
+        const auto l = labels.find(key);
+        if (l == labels.end()) continue;
+        std::uint32_t aa = v.addr;
+        std::uint16_t ap = v.port;
+        const bool aliased = aliases().outgoing(&aa, &ap);  // heard on its LAN address: the alias's key
+        std::int64_t age = -1;
+        std::lock_guard<std::mutex> lk(port->mu);
+        for (const std::uint64_t k : {key, aliased ? source_key(aa, ap) : key}) {
+            const auto h = port->heard.find(k);
+            if (h == port->heard.end()) continue;
+            const std::int64_t a = std::chrono::duration_cast<std::chrono::milliseconds>(now - h->second).count();
+            if (age < 0 || a < age) age = a;
+        }
+        out.emplace_back(l->second, age);
+    }
+    return out;
+}
+
 std::map<std::uint64_t, std::int64_t> p2p_heard(int sock) {
     std::map<std::uint64_t, std::int64_t> out;
     NetSock ns;

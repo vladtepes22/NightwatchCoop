@@ -140,6 +140,9 @@ std::uint64_t LocalChannel();
 /// a summoned member's is the host's (InDungeonSlotHook), at home its own slot's. Only meaningful
 /// while the map is a Chalice Dungeon (elsewhere the game leaves the last load's value). 0 none.
 std::uint64_t CurrentDungeon();
+/// The chalice goods id (6109 ...) of the dungeon the local game is in; 0 while it is not in a Chalice Dungeon map or
+/// the id is not known (the own world's slot, or the board's FormData for it). Any thread (the last Tick's value).
+std::uint32_t CurrentDungeonGoods();
 /// Host: the id a summon into the host's current dungeon carries, for the game's ChannelId `real`
 /// (FrpgNetMan +0xa88). `real` itself when the board can hold it; for an id it cannot (or with
 /// BB_CHALICE_ALIAS_TEST=1) the alias the dungeon was put on the board under (its FormData from the

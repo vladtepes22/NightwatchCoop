@@ -217,7 +217,7 @@ bool MenuFree() {
 }
 
 /// Opens the game's YES / NO dialog with our question; the dialog struct, 0 when it cannot open.
-u64 OpenQuestion(u32 text_override = 0) {
+u64 OpenQuestion(u32 text_override = 0, bool no_first = false) {
     const u64 mm = Slot(kSlotMenuMan);
     u8 busy = 0;
     if (!mm || Field<int>(mm, 0x78, -1) != 0 || !SafeGet(Guest(kMenuBusyByte), &busy) || busy) {
@@ -243,8 +243,10 @@ u64 OpenQuestion(u32 text_override = 0) {
     const u32 zero = 0, minus = 0xffffffffu;
     const u8 b1 = 1;
     SafeWrite(dlg + 0x00, &text, 4);
-    SafeWrite(dlg + 0x04, &one, 4);
-    SafeWrite(dlg + 0x08, &two, 4);
+    // Nightwatch online features (friends-review S2): NO first, so the cursor starts on it; the result then counts
+    // the buttons as shown (1 = NO), mapped back by the caller (online_ask_rules.h ResultOf).
+    SafeWrite(dlg + 0x04, no_first ? &two : &one, 4);
+    SafeWrite(dlg + 0x08, no_first ? &one : &two, 4);
     SafeWrite(dlg + 0x14, &zero, 4);
     SafeWrite(dlg + 0x10, &b1, 1);
     SafeWrite(dlg + 0x18, &minus, 4);
@@ -957,8 +959,8 @@ void Tick(const GameSnapshot& s, party::PartyLink* link) {
     }
 }
 
-std::uint64_t AskYesNo(std::uint32_t text) {
-    return text ? OpenQuestion(text) : 0;
+std::uint64_t AskYesNo(std::uint32_t text, bool no_first) {
+    return text ? OpenQuestion(text, no_first) : 0;
 }
 
 int QuestionResult(std::uint64_t dialog) {

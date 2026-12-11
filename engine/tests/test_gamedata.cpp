@@ -891,6 +891,163 @@ void TestParallel() {
     CHECK(threw);
 }
 
+// ---- absolve: the hit-hostile NPC states (made-up events and a made-up talk script) ----
+
+// A talk script of Bloodborne's layout: state 0 goes to state 1 on `test () == 1`; state 1's entry command carries
+// `flag` as an argument.
+bbdata::Bytes MakeTalkEsd(std::int32_t flag, std::uint8_t test) {
+    bbdata::Bytes b(0x6c, 0);
+    auto put32 = [&](std::size_t at, std::int32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    std::memcpy(b.data(), "fsSL", 4);
+    const std::int32_t head[] = {1, 2, 2, 0x54, 0, 6, 0, 1, 32, 1, 72, 2, 56, 1, 24, 1, 16, 1};
+    for (std::size_t k = 0; k < sizeof head / sizeof head[0]; ++k) put32(4 + 4 * k, head[k]);
+    auto q = [&](std::int64_t v) {
+        const std::size_t at = b.size();
+        b.resize(at + 8);
+        std::memcpy(b.data() + at, &v, 8);
+    };
+    const std::int64_t machine = 0, st0 = 32, st1 = st0 + 72, cond = st1 + 72, cmd = cond + 56, arg = cmd + 24, cond_ptr = arg + 16,
+                       eval = cond_ptr + 8, lit = eval + 6;
+    (void)machine;
+    for (int k = 0; k < 4; ++k) q(0);                                            // the state machine entry
+    q(0); q(cond_ptr); q(1); q(-1); q(0); q(-1); q(0); q(-1); q(0);              // state 0: one condition
+    q(1); q(-1); q(0); q(cmd); q(1); q(-1); q(0); q(-1); q(0);                   // state 1: one entry command
+    q(st1); q(-1); q(0); q(-1); q(0); q(eval); q(6);                             // the condition -> state 1
+    { const std::size_t at = b.size(); b.resize(at + 8); const std::int32_t bank = 1, id = 11; std::memcpy(b.data() + at, &bank, 4); std::memcpy(b.data() + at + 4, &id, 4); }
+    q(arg); q(1);                                                                // the command's arguments
+    q(lit); q(6);                                                                // the argument's bytecode
+    q(cond);                                                                     // the state's condition pointer
+    for (const std::uint8_t c : {static_cast<std::uint8_t>(0x40 + test), std::uint8_t(0x84), std::uint8_t(0xa6), std::uint8_t(0x41), std::uint8_t(0x95), std::uint8_t(0xa1)}) b.push_back(c);
+    b.push_back(0x82);
+    for (int k = 0; k < 4; ++k) b.push_back(static_cast<std::uint8_t>(static_cast<std::uint32_t>(flag) >> (8 * k)));
+    b.push_back(0xa1);
+    return b;
+}
+
+void TestAbsolve() {
+    using namespace bbdata;
+    auto fbits = [](float f) { std::int32_t v; std::memcpy(&v, &f, 4); return static_cast<std::int64_t>(v); };
+    auto set = [](EventRec& r, std::int64_t flag, std::int64_t state) {
+        Op o;
+        o.op = FlagOp::Set;
+        o.first = o.last = flag;
+        o.state = state;
+        r.ops.push_back(o);
+    };
+    auto batch = [](EventRec& r, std::int64_t first, std::int64_t last) {
+        Op o;
+        o.op = FlagOp::Batch;
+        o.first = first;
+        o.last = last;
+        o.state = 0;
+        r.ops.push_back(o);
+    };
+    // hp shape: (flag 71000001 on OR HP of 5001 at most 0.9) and alive -> team switch, range off, hostile on
+    EventRec hp;
+    hp.event = 100;
+    hp.conds.push_back({3, 0, {-1, 1, 0, 71000001}});
+    hp.conds.push_back({4, 2, {-1, 5001, 5, fbits(0.9f)}});
+    hp.conds.push_back({4, 2, {1, 5001, 1, fbits(0.0f)}});
+    hp.conds.push_back({2004, 2, {5001, 27}});
+    set(hp, 71000001, 0);
+    batch(hp, 1100, 1119);
+    set(hp, 1101, 1);
+    // the same NPC at its second place
+    EventRec hp2 = hp;
+    hp2.event = 101;
+    hp2.conds = {{3, 0, {-1, 1, 0, 71000002}}, {4, 2, {-1, 5002, 5, fbits(0.9f)}}, {2004, 2, {5002, 27}}};
+    hp2.ops.clear();
+    batch(hp2, 1100, 1119);
+    set(hp2, 1105, 1);
+    // talk shape: one talk flag, a side range, then the same writes
+    EventRec talk;
+    talk.event = 200;
+    talk.conds = {{3, 0, {0, 1, 0, 72000001}}, {2004, 2, {6001, 27}}};
+    batch(talk, 1300, 1305);
+    set(talk, 1301, 1);
+    set(talk, 1304, 1);
+    batch(talk, 1200, 1219);
+    set(talk, 1209, 1);
+    EventRec talk_story = talk;  // the same shape, but the talk script sets its flag from a dialogue choice
+    talk_story.event = 201;
+    talk_story.conds = {{3, 0, {0, 1, 0, 72000009}}, {2004, 2, {6009, 27}}};
+    talk_story.ops.clear();
+    batch(talk_story, 1400, 1419);
+    set(talk_story, 1409, 1);
+    // story turns: a region entered (no hit condition), a team switch at full death (HP 0), a boss phase without the
+    // one-hot write, an event that also reads the hit itself, a template that was never called (all zero)
+    EventRec region;
+    region.event = 300;
+    region.conds = {{3, 2, {1, 1, 10000, 777}}, {2004, 2, {7001, 23}}};
+    batch(region, 1500, 1519);
+    set(region, 1505, 1);
+    EventRec dead = hp;
+    dead.event = 301;
+    dead.conds = {{4, 2, {0, 7002, 0, fbits(0.0f)}}, {2004, 2, {7002, 27}}};
+    dead.ops.clear();
+    batch(dead, 1600, 1619);
+    set(dead, 1601, 1);
+    EventRec phase;
+    phase.event = 302;
+    phase.conds = {{4, 2, {-1, 7003, 5, fbits(0.5f)}}, {2004, 2, {7003, 27}}};
+    set(phase, 1700, 1);
+    EventRec mixed = hp;
+    mixed.event = 303;
+    mixed.conds.push_back({3, 23, {1, 5001, 10000, 0}});
+    mixed.ops.clear();
+    batch(mixed, 1800, 1819);
+    set(mixed, 1801, 1);
+    EventRec tmpl;
+    tmpl.event = 304;
+    tmpl.conds = {{3, 0, {-1, 1, 0, 0}}, {4, 2, {-1, 0, 5, fbits(0.9f)}}, {2004, 2, {0, 27}}};
+    batch(tmpl, 0, 0);
+    set(tmpl, 0, 1);
+    EventRec extra = hp;  // an hp event that also sets an unrelated flag: not the plain shape, left out
+    extra.event = 305;
+    extra.conds = {{4, 2, {-1, 7005, 5, fbits(0.9f)}}, {2004, 2, {7005, 27}}};
+    extra.ops.clear();
+    batch(extra, 1900, 1919);
+    set(extra, 1901, 1);
+    set(extra, 12345678, 1);
+    std::vector<std::pair<std::string, std::int64_t>> asked;
+    const auto attacked = [&](const std::string& stem, std::int64_t flag) {
+        asked.emplace_back(stem, flag);
+        return flag == 72000001;
+    };
+    const std::vector<coop::gamedata::FileEvents> ev = {{"m01", {hp, hp2, region, dead, phase, mixed, tmpl, extra}}, {"m02", {talk, talk_story}},
+                                                        {"common", {hp}}, {"m29", {hp}}};
+    const auto rows = coop::gamedata::DeriveAbsolve(ev, attacked).at("absolve");
+    CHECK(rows.size() == 3);
+    CHECK(rows[0] == (coop::gamedata::Row{"1101", "1100", "1119", "5001", "71000001", "0", "0", "hp"}));
+    CHECK(rows[1] == (coop::gamedata::Row{"1105", "1100", "1119", "5002", "71000002", "0", "0", "hp"}));
+    CHECK(rows[2] == (coop::gamedata::Row{"1209", "1200", "1219", "6001", "72000001", "1300", "1305", "talk"}));
+    CHECK(asked.size() == 2 && asked[0] == std::make_pair(std::string("m02"), std::int64_t(72000001)));  // only talk shapes ask
+    // without the talk evidence there is no talk row
+    CHECK(coop::gamedata::DeriveAbsolve(ev, nullptr).at("absolve").size() == 2);
+    CHECK(coop::gamedata::DeriveAbsolve({}, attacked).at("absolve").empty());
+    // the talk script: the flag's state is entered on the "attacked by the player" test (9), not on another test
+    const Bytes esd = MakeTalkEsd(72000001, 9);
+    CHECK(coop::gamedata::TalkSetsOnAttack(esd, 72000001));
+    CHECK(!coop::gamedata::TalkSetsOnAttack(esd, 72000002));
+    CHECK(!coop::gamedata::TalkSetsOnAttack(MakeTalkEsd(72000001, 3), 72000001));
+    Bytes cut = esd;
+    cut.resize(cut.size() / 2);
+    CHECK(!coop::gamedata::TalkSetsOnAttack(cut, 72000001));       // a damaged file: no evidence, no crash
+    CHECK(!coop::gamedata::TalkSetsOnAttack(Bytes{}, 72000001));
+    Bytes other = esd;
+    other[4 + 4 * 10] = 36;  // the 32-bit layout's state size: not ours
+    CHECK(!coop::gamedata::TalkSetsOnAttack(other, 72000001));
+    CHECK(!coop::gamedata::TalkFileSetsOnAttack("no/such/folder", "m02", 72000001));
+    // the cache text round trip
+    coop::gamedata::Tables t;
+    std::string err;
+    coop::gamedata::Sections sec;
+    sec["absolve"] = rows;
+    CHECK(coop::gamedata::Parse(coop::gamedata::RenderCache("k", sec), &t, &err));
+    CHECK(t.absolve.size() == 3 && t.absolve[0].hostile == 1101 && t.absolve[1].entity == 5002 && !t.absolve[1].talk &&
+          t.absolve[2].talk && t.absolve[2].side_first == 1300 && t.absolve[2].side_last == 1305 && t.absolve[2].trigger == 72000001);
+}
+
 }  // namespace
 
 int main() {
@@ -905,6 +1062,7 @@ int main() {
     TestStartWeapons();
     TestSpots();
     TestProgressIds();
+    TestAbsolve();
     TestDerive();
     TestKey();
     std::printf(g_fail ? "gamedata-test: %d FAILED\n" : "gamedata-test: all passed\n", g_fail);

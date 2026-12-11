@@ -1,4 +1,5 @@
 """Repository paths for the Python tests (run: python3 -m unittest discover -s tests)."""
+import os
 import sys
 from pathlib import Path
 
@@ -10,9 +11,9 @@ if str(ROOT / 'scripts') not in sys.path:
 def test_exe(name):
     """A native test program (visy 0.8.1 tests): ours build into out/gpu, his into out."""
     exe = name + '.exe' if sys.platform == 'win32' else name
-    for folder in (ROOT / 'out' / 'gpu', ROOT / 'out'):
-        if (folder / exe).exists():
-            return folder / exe
+    for folder in (os.environ.get('BB_NATIVE_TEST_DIR'), ROOT / 'out' / 'gpu', ROOT / 'out'):
+        if folder and (Path(folder) / exe).exists():
+            return Path(folder) / exe
     return ROOT / 'out' / 'gpu' / exe
 
 

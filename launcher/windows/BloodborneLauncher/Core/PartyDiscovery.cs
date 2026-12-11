@@ -142,6 +142,21 @@ public static class PartyDiscovery
         return env;
     }
 
+    /// <summary>The options of the heard party a typed host code or address points at, or null when none or more than one
+    /// does. An address is compared whole; a party code by its port and its address (a LAN code carries only the last part
+    /// of the address). The code's secret is not checked: these are only the options the game starts with, and a host
+    /// that has others still refuses and tells its own.</summary>
+    public static Dictionary<string, string>? HeardOptions(string code, IEnumerable<FoundParty> heard)
+    {
+        var text = code.Trim();
+        Func<FoundParty, bool> same = p => Selected(p, text);
+        if (Online.GuestCodes.DecodeParty(text) is { } party)
+            same = p => p.Info.Port == party.Port && System.Net.IPAddress.TryParse(p.Ip, out var ip) && ip.GetAddressBytes() is { Length: 4 } b &&
+                        (party.Lan ? b[3] == party.Ipv4[3] : b.AsSpan().SequenceEqual(party.Ipv4));
+        var found = heard.Where(same).Take(2).ToList();
+        return found.Count == 1 ? AdoptEnv(found[0].Info, found[0].Rules) : null;
+    }
+
     /// <summary>party_adopt.txt, written by the game after a refused join: only known keys with their allowed values.</summary>
     public static Dictionary<string, string> ParseAdopt(string text)
     {
@@ -163,11 +178,12 @@ public static class PartyDiscovery
 
     public static string? PartySize(int max) => max is >= 2 and <= 6 ? max.ToString() : null;
 
-    /// <summary>How a heard party is reached: "Nightwatch Online" on the tunnel, "VPN" on another VPN's network, else "LAN".</summary>
+    /// <summary>How a heard party is reached: "VPN" on the Nightwatch VPN's tunnel or another VPN's network, else "LAN" (rows
+    /// on the VPN route say "VPN": DECISIONS 10 Dec).</summary>
     public static string Tag(FoundParty party, IEnumerable<NetAdapter> adapters)
     {
         var ip = NetworkRoute.Parse(party.Ip);
-        if (VpnLobby.IsTunnelAddress(ip)) return "Nightwatch Online";
+        if (VpnLobby.IsTunnelAddress(ip)) return "VPN";
         var onNet = adapters.FirstOrDefault(a => a.Ip != 0 && a.Mask != 0 && (a.Ip & a.Mask) == (ip & a.Mask));
         return onNet != null && NetworkRoute.KindOf(onNet) != VpnKind.None ? "VPN" : "LAN";
     }
@@ -265,14 +281,16 @@ public static class PartyDiscovery
         private readonly Func<IReadOnlyList<NetAdapter>> _adapters;
         private readonly int _port;
         private readonly bool _anySource;
+        private readonly IPAddress _bind;  // Any in the launcher; tests pass loopback so no firewall prompt
         private readonly Thread _thread;
         private volatile bool _stop;
         /// <summary>Why listening failed (the port taken without sharing, a firewall), empty while it works.</summary>
         public volatile string Error = "";
 
-        public Listener(Book book, Func<IReadOnlyList<NetAdapter>> adapters, int port = Port, bool anySource = false)
+        public Listener(Book book, Func<IReadOnlyList<NetAdapter>> adapters, int port = Port, bool anySource = false, IPAddress? bind = null)
         {
             _anySource = anySource;
+            _bind = bind ?? IPAddress.Any;
             _book = book;
             _adapters = adapters;
             _port = port;
@@ -287,7 +305,7 @@ public static class PartyDiscovery
             {
                 socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                 socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                socket.Bind(new IPEndPoint(IPAddress.Any, _port));
+                socket.Bind(new IPEndPoint(_bind, _port));
                 socket.ReceiveTimeout = 500;
             }
             catch (SocketException e) { Error = e.Message; return; }

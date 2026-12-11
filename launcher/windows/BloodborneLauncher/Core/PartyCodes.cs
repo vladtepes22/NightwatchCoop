@@ -1,16 +1,15 @@
 using System.IO;
 using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 
 namespace BloodborneLauncher.Core;
 
 /// <summary>The host's party codes before the game starts: the same BBP3 codes the engine writes to party_code.txt
 /// (engine/gpu/shim/party/party_code.cpp: encode_v3, fit_secret_to_code), from the saved secret (party_secret.txt, the
-/// file the engine reads at every launch), the party port, whether a password is set and an address: this PC's public IPv4
-/// (STUN, or the Host public address) for the Internet code, the local network / VPN address for the LAN code. While the game
-/// hosts, the engine's own file wins (it also knows UPnP and adds the IPv6 tail when
-/// party_ipv6 is on).</summary>
+/// file the engine reads at every launch), the party port, whether a password is set and an address: the local network /
+/// VPN address for the LAN code, the Nightwatch VPN tunnel address for a lobby row on the VPN route. The Internet code
+/// comes only from the engine's party_code.txt while it hosts (it also knows UPnP and adds the IPv6 tail when party_ipv6
+/// is on); the launcher shows no Internet code of its own (an Online party has none on the Host tab).</summary>
 public static class PartyCodes
 {
     public const string DefaultStun = "stun.l.google.com:19302";
@@ -112,6 +111,18 @@ public static class PartyCodes
         return secret;
     }
 
+    /// <summary>A new random secret in the profile's party_secret.txt (the game is not hosting; while it hosts, its own
+    /// "new_code" command does this): the next Host start has a new party code and so a new mailbox.</summary>
+    public static byte[] RenewSecret(string userDir, bool password)
+    {
+        var secret = FitSecret(null, password);
+        Directory.CreateDirectory(userDir);
+        var path = Path.Combine(userDir, "party_secret.txt");
+        File.WriteAllText(path + ".tmp", Convert.ToHexString(secret).ToLowerInvariant() + "\n");
+        File.Move(path + ".tmp", path, true);
+        return secret;
+    }
+
     /// <summary>The code lines of the engine's party_code.txt ("internet=...", "lan=...") while hosting; "" for a missing one.</summary>
     public static (string Internet, string Lan) ReadFile(string userDir)
     {
@@ -129,87 +140,47 @@ public static class PartyCodes
         return (internet, lan);
     }
 
-    /// <summary>The public IPv4 for the Internet code: the Host public address when it is an IPv4 address or a name that
-    /// resolves to one, else the address a STUN server sees (the same lookups the engine makes). Null when neither answers
-    /// or STUN is off.</summary>
-    public static async Task<string?> PublicAddressAsync(string overrideAddress, string stunServer, CancellationToken cancel = default)
-    {
-        overrideAddress = overrideAddress.Trim();
-        if (overrideAddress.Length > 0)
-        {
-            var host = overrideAddress.Contains(':') ? overrideAddress[..overrideAddress.LastIndexOf(':')] : overrideAddress;
-            if (await ResolveAsync(host) is { } resolved) return resolved;
-        }
-        stunServer = stunServer.Trim();
-        if (stunServer is "off" or "0") return null;
-        if (stunServer.Length == 0) stunServer = DefaultStun;
-        var port = 19302;
-        var name = stunServer;
-        if (stunServer.LastIndexOf(':') is var colon and > 0 && int.TryParse(stunServer[(colon + 1)..], out var parsed))
-        {
-            name = stunServer[..colon];
-            port = parsed;
-        }
-        if (port is < 1 or > 65535 || await ResolveAsync(name) is not { } server) return null;
-        for (var attempt = 0; attempt < 3 && !cancel.IsCancellationRequested; attempt++)
-        {
-            var found = await StunOnceAsync(IPAddress.Parse(server), port, TimeSpan.FromSeconds(2));
-            if (found != null) return found;
-        }
-        return null;
-    }
-
-    private static async Task<string?> ResolveAsync(string host)
-    {
-        if (IPAddress.TryParse(host, out var literal)) return literal.AddressFamily == AddressFamily.InterNetwork ? literal.ToString() : null;
-        try
-        {
-            var all = await Dns.GetHostAddressesAsync(host);
-            return all.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)?.ToString();
-        }
-        catch (SocketException) { return null; }
-    }
-
-    private static async Task<string?> StunOnceAsync(IPAddress server, int port, TimeSpan timeout)
-    {
-        try
-        {
-            using var udp = new UdpClient(AddressFamily.InterNetwork);
-            var request = new byte[20];
-            request[1] = 1;  // Binding request, no attributes
-            request[4] = 0x21; request[5] = 0x12; request[6] = 0xA4; request[7] = 0x42;  // magic cookie
-            RandomNumberGenerator.Fill(request.AsSpan(8, 12));
-            await udp.SendAsync(request, new IPEndPoint(server, port));
-            using var timer = new CancellationTokenSource(timeout);
-            var reply = await udp.ReceiveAsync(timer.Token);
-            return ParseBindingResponse(reply.Buffer, request.AsSpan(8, 12));
-        }
-        catch (Exception e) when (e is SocketException or OperationCanceledException or ObjectDisposedException) { return null; }
-    }
-
     /// <summary>The IPv4 address in a STUN Binding success response to the request with this transaction id
     /// (XOR-MAPPED-ADDRESS, or the old MAPPED-ADDRESS). Null for anything else.</summary>
-    public static string? ParseBindingResponse(ReadOnlySpan<byte> data, ReadOnlySpan<byte> transaction)
+    public static string? ParseBindingResponse(ReadOnlySpan<byte> data, ReadOnlySpan<byte> transaction) =>
+        ParseBindingEndpoint(data, transaction)?.Address.ToString();
+
+    private static readonly byte[] MagicCookie = { 0x21, 0x12, 0xA4, 0x42 };
+
+    /// <summary>The IPv4 address and port in a STUN Binding success response (RFC 5389) to the request with this 12-byte
+    /// transaction id: XOR-MAPPED-ADDRESS, else the old MAPPED-ADDRESS. The packet comes from the network, so everything is
+    /// checked before it is read: the header, the magic cookie, the transaction id, the message length (a multiple of 4
+    /// inside the packet) and every attribute's length (inside the message; an address attribute of IPv4 is exactly 8
+    /// bytes). A malformed packet gives null, never an exception; IPv6 answers are skipped.</summary>
+    public static IPEndPoint? ParseBindingEndpoint(ReadOnlySpan<byte> data, ReadOnlySpan<byte> transaction)
     {
-        if (data.Length < 20 || data[0] != 0x01 || data[1] != 0x01 || !data.Slice(8, 12).SequenceEqual(transaction)) return null;
-        var end = Math.Min(data.Length, 20 + (data[2] << 8 | data[3]));
-        string? plain = null;
-        for (var at = 20; at + 4 <= end;)
+        if (transaction.Length != 12 || data.Length < 20 || data[0] != 0x01 || data[1] != 0x01
+            || !data.Slice(4, 4).SequenceEqual(MagicCookie) || !data.Slice(8, 12).SequenceEqual(transaction)) return null;
+        var length = data[2] << 8 | data[3];
+        if ((length & 3) != 0 || length > data.Length - 20) return null;
+        var end = 20 + length;
+        IPEndPoint? plain = null;
+        for (var at = 20; at < end;)
         {
+            if (end - at < 4) return null;
             var type = data[at] << 8 | data[at + 1];
-            var length = data[at + 2] << 8 | data[at + 3];
+            var size = data[at + 2] << 8 | data[at + 3];
             var value = at + 4;
-            if (value + length > end) break;
-            if ((type == 0x0020 || type == 0x0001) && length >= 8 && data[value + 1] == 1)
+            if (size > end - value) return null;
+            if ((type == 0x0020 || type == 0x0001) && size >= 4 && data[value + 1] == 1)
             {
-                var cookie = new byte[] { 0x21, 0x12, 0xA4, 0x42 };
+                if (size != 8) return null;
+                var xor = type == 0x0020;
+                var port = (data[value + 2] << 8 | data[value + 3]) ^ (xor ? 0x2112 : 0);
                 var ip = new byte[4];
-                for (var i = 0; i < 4; i++) ip[i] = (byte)(data[value + 4 + i] ^ (type == 0x0020 ? cookie[i] : 0));
-                var text = new IPAddress(ip).ToString();
-                if (type == 0x0020) return text;
-                plain = text;
+                for (var i = 0; i < 4; i++) ip[i] = (byte)(data[value + 4 + i] ^ (xor ? MagicCookie[i] : 0));
+                var found = new IPEndPoint(new IPAddress(ip), port);
+                if (xor) return found;
+                plain ??= found;
             }
-            at = value + (length + 3 & ~3);
+            var padded = size + 3 & ~3;
+            if (padded > end - value) break;  // the last attribute's padding may be missing
+            at = value + padded;
         }
         return plain;
     }

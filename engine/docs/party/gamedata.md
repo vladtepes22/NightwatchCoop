@@ -61,6 +61,7 @@ Python derivation took 18.9 s on the same machine. Cache hit: key + parse, a few
 | flagRows | `derive_flags.cpp` `DeriveFlagRows` (the port of `flag_tool.category_rows`) | `party_progress.cpp` |
 | lamps | `DeriveLamps` | `lamp_travel_rules.h` `Lamps()` |
 | hostOnlyEvents | `DeriveHostOnlyEvents` | `party_bossfog_rules.h` |
+| absolve | `derive_absolve.cpp` `DeriveAbsolve` (event scripts + the maps' talk scripts) | `absolution.cpp` (docs/party/absolution.md) |
 | bossGates gateRules | `derive_worldact.cpp` `DeriveWorldAct` | `party_worldact.cpp` `BossGates()` / `GateRules()` |
 | bossEntities | `DeriveBossEntities` | `party_balance.cpp` (the boss chrs of a pass) |
 | shopGates | `derive_shop.cpp` `DeriveShopGates` | `party_items.cpp` `ShopGateWeapon` / `ShopGatesToRepair` |

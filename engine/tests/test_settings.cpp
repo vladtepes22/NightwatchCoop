@@ -625,6 +625,20 @@ int main() {
     assert(s.chalice_glyphdb);
     assert(bb_test_setenv("BB_CHALICE_GLYPHDB", "") == 0);
     s.chalice_glyphdb = true;
+    // 0.8.3 (absol083): Absolution: OFF by default, ini key + variable
+    assert(bb_test_setenv("BB_ABSOLUTION", "") == 0);
+    BbSettings::Load();
+    assert(!s.absolution);
+    s.absolution = true;
+    BbSettings::Save();
+    assert(Read(path).find("absolution=1\n") != std::string::npos);
+    BbSettings::Load();
+    assert(s.absolution);
+    assert(bb_test_setenv("BB_ABSOLUTION", "0") == 0);
+    BbSettings::Load();
+    assert(!s.absolution);
+    assert(bb_test_setenv("BB_ABSOLUTION", "") == 0);
+    s.absolution = false;
     // visy 0.8.1 loading speed-ups: fast_fades and load_workers ON by default, saved and read back
     assert(s.fast_fades && s.load_workers);
     s.fast_fades = false;
@@ -686,6 +700,7 @@ int main() {
     // settings_rev 7 (0.3.4 beta 4): Rebirth at the Doll off by default and off once for everyone; a rev 7 file's 1 stays.
     {
         assert(!BbSettings::Values{}.rebirth);
+        assert(!BbSettings::Values{}.manual_ng_plus);  // off by default (0.3.4)
         { std::ofstream file(path); file << "settings_rev=6\nrebirth=1\n"; }
         BbSettings::Load();
         assert(!s.rebirth && s.settings_rev == BbSettings::kSettingsRev);

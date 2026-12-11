@@ -18,6 +18,8 @@
 #include "party/party_invade.h"
 #include "party/party_npctalk.h"
 #include "party/party_status.h"
+#include "party/online_ask.h"
+#include "party/online_friends.h"
 
 namespace BbGameMenu::Pages {
 namespace {
@@ -179,6 +181,7 @@ constexpr int kPickerTexts = 8;
 u32 picker_text[kPickerTexts] = {};  // visy 0.7.8: item menu Give pickers: run-time labels (members, amounts)
 u32 guest_gather_text[1] = {0};  // CL-a3a9e6: a guest gathers the party (run-time: who)
 u32 vote_text[1] = {0};  // 0.7.3: the travel vote's question (run-time: who, where)
+u32 online_text[1] = {0};  // online features: the launcher's questions (party/online_ask.cpp; run-time)
 u32 party_settings_text[2] = {0, 0};  // Nightwatch: the System menu's Party Settings item: name, help
 u32 game_settings_text[2] = {0, 0};   // Nightwatch: the System menu's Game Settings item: name, help
 Row auto_hide_hud_row;                // Nightwatch: Auto-Hide HUD, a row on the game's Environment screen
@@ -283,6 +286,14 @@ std::vector<GuestRule> guest_rules;
 std::string member_names[MaxMembers]; // the member row k stands for (kick)
 bool member_kickable[MaxMembers]{};
 int member_rows = 1;                  // rows the Members page shows (one when nobody is there)
+// Online features: "Party: friends" (party/online_friends.h), one row per friend from the launcher's list.
+constexpr int MaxFriendRows = int(RowsPerPage);
+struct FriendTexts {
+    u32 name[MaxFriendRows]{}, value[MaxFriendRows]{}, help[MaxFriendRows]{};
+} friend_texts;
+std::string friend_ids[MaxFriendRows];
+bool friend_invitable[MaxFriendRows]{};
+int friend_rows = 1;
 
 /// The Party page: its action table (built-in rows and AddPartyRow's), each with its run-time
 /// texts and the field its game row edits.
@@ -441,6 +452,44 @@ void RefreshParty() {
             return text;
         });
         SetDynamic(party.member_help[k], en, ru);
+    }
+}
+
+void RefreshFriends() {
+    namespace ps = party::status;
+    const ps::Board b = ps::Snapshot();
+    const bool host = b.role == ps::Role::Host;
+    std::vector<party::online::Friend> list = party::online::Friends();
+    friend_rows = std::clamp(int(list.size()), 1, MaxFriendRows);
+    std::string en, ru;
+    for (int k = 0; k < MaxFriendRows; ++k) {
+        if (k >= int(list.size())) {
+            friend_ids[k].clear();
+            friend_invitable[k] = false;
+            SetDynamic(friend_texts.name[k], k == 0 ? "No friends online" : "-", k == 0 ? "Нет друзей в сети" : "-");
+            SetDynamic(friend_texts.value[k], "-", "-");
+            SetDynamic(friend_texts.help[k], "Friends come from the launcher's friends list (online features on)",
+                       "Друзья берутся из списка друзей в лаунчере (онлайн-функции включены)");
+            continue;
+        }
+        const party::online::Friend& f = list[std::size_t(k)];
+        friend_ids[k] = f.id;
+        friend_invitable[k] = host && f.can_invite && f.state != "offline";
+        SetDynamic(friend_texts.name[k], f.name, f.name);
+        const bool hosting = f.state == "hosting", in_party = f.state == "in_party", offline = f.state == "offline";
+        SetDynamic(friend_texts.value[k],
+                   hosting ? "Hosting" : in_party ? "In a party" : offline ? "Offline" : "Online",
+                   hosting ? "Хост" : in_party ? "В группе" : offline ? "Не в сети" : "В сети");
+        en = f.line;
+        ru = f.line;
+        if (friend_invitable[k]) {
+            en += en.empty() ? "Press twice: invite to your party" : ". Press twice: invite";
+            ru += ru.empty() ? "Нажмите дважды: пригласить в группу" : ". Нажмите дважды: пригласить";
+        } else if (!host && !offline) {
+            en += en.empty() ? "Host a party to invite" : ". Host a party to invite";
+            ru += ru.empty() ? "Станьте хостом, чтобы приглашать" : ". Станьте хостом, чтобы приглашать";
+        }
+        SetDynamic(friend_texts.help[k], en, ru);
     }
 }
 
@@ -806,6 +855,22 @@ void DefineAll() {
                    "Уведомление с решением, когда брандмауэр, роутер или адрес мешают группе"),
            toggle, Kind::Toggle, [] { return member_rows + 1 <= int(RowsPerPage); });
 
+    // ---- Online features: friends to invite (party/online_friends.h; the launcher sends the invite). A guest's request to
+    // move the party comes as an in-game question (party/online_ask.cpp), not from here. ----
+    AddPage("Party: friends", "Группа: друзья",
+            "Your friends from the launcher (the host invites them)", "Друзья из лаунчера (хост приглашает их)");
+    for (int k = 0; k < MaxFriendRows; ++k) {
+        friend_texts.name[k] = AddDynamic(MaxNameLength);
+        friend_texts.value[k] = AddDynamic(MaxValueLength);
+        friend_texts.help[k] = AddDynamic(MaxHelpLength);
+        AddRow(Confirmed([k] {
+                   if (friend_invitable[k] && !friend_ids[k].empty() && party::online::InviteFriend(friend_ids[k]))
+                       party::status::SetLastEvent("Invite sent");
+               }),
+               friend_texts.name[k], friend_texts.help[k], {friend_texts.value[k]}, Kind::Button,
+               [k] { return k < friend_rows; });
+    }
+
     // ---- Party network (F2, 0.7.1, party_netroute.h): the link's path, the member relay, IPv6 ----
     AddPage("Party network", "Сеть группы", "The link's path, the public DHT, relaying for members, IPv6 (bbport)",
             "Путь связи, публичный DHT, ретрансляция для участников, IPv6 (bbport)");
@@ -844,8 +909,8 @@ void DefineAll() {
     // The host's two opt-ins; a guest has no say in them, so its page is one line. ----
     AddPage("Party access", "Доступ к группе", "Host: open party without a password, invaders (bbport)",
             "Хост: открытая группа без пароля, вторжения (bbport)");
-    // bbport: no Nightwatch VPN lobby row (visy 0.7.7 had one): the launcher's "Show my party in the lobby browser" is the
-    // one switch for being listed (it writes party_vpn_lobby; user, 4 Nov).
+    // bbport: no Nightwatch VPN lobby row (visy 0.7.7 had one): the launcher decides the listing and writes party_vpn_lobby
+    // (an Online party is always listed; VPN / LAN by its "Show my party in the lobby browser"; user, 4 Nov / 10 Dec).
     // 0.7.8: the open party (party/party_open_rules.h): no password, plain address joins from this PC's LAN or VPN subnets.
     // Live: the host reads it on every join. Only meaningful without a password (the password decides otherwise).
     AddRow(Flag(&Values::party_open), AddText("Open party (no password)", "Открытая группа"),
@@ -862,6 +927,12 @@ void DefineAll() {
     AddRow(Flag(&Values::party_invaders), AddText("Allow invaders", "Разрешить вторжения"),
            AddText("Listed games only: other players may invade your world as hostile phantoms (one at a time). Off: never",
                    "Только в списке игр: другие игроки могут вторгаться в ваш мир (по одному). Выкл.: никогда"),
+           toggle, Kind::Toggle, [] { return party::status::Snapshot().role != party::status::Role::Guest; });
+    // visy 0.8.3 (CLS_AMG #7, cheat watch; party/party_cheat_watch.h): host only, report only, off by default, read when
+    // hosting starts. His row is on "My party: Chat & markers" (a page ours does not have: ours is full).
+    AddRow(Flag(&Values::party_cheat_watch), AddText("Log odd vitals (host)", "Журнал аномалий (хост)"),
+           AddText("Off by default. Host logs a member with level, HP or stamina no unmodified game has. Report only, no kick",
+                   "Выкл. по умолч. Хост пишет в журнал участника с невозможным уровнем, HP или выносливостью. Только отчёт"),
            toggle, Kind::Toggle, [] { return party::status::Snapshot().role != party::status::Role::Guest; });
     AddRow(Info(), AddText("Host's access", "Доступ хоста"),
            AddText("The host decides who joins without a party code (Open party, the launcher's lobby browser)",
@@ -896,6 +967,7 @@ void DefineAll() {
     vote_text[0] = AddDynamic(DynamicCapacity - 1);
 
     guest_gather_text[0] = AddDynamic(DynamicCapacity - 1);
+    online_text[0] = AddDynamic(DynamicCapacity - 1);
     give_command_text[0] = AddText("Give", "Передать");
     give_command_text[1] = AddText("Give some of this item to a party member.",
                                    "Передать часть предмета члену группы.");
@@ -1332,6 +1404,10 @@ void DefineAll() {
     own(&Values::party_title_room_hold, "Room for rejoin guest", "Комната вернувш. гостю",
         "Host: your empty room stays open for a guest restarting its game and rejoining from its title. On",
         "Хост: пустая комната остаётся открытой для гостя, что перезапустил игру и входит с заставки. Вкл.");
+    // 0.8.3 (absol083): Absolution (party/absolution.h); solo and party, read live, off by default.
+    own(&Values::absolution, "Absolution", "Отпущение",
+        "Waking in the Hunter's Dream calms NPCs you turned hostile by hitting them. Solo too. Off by default",
+        "Пробуждение в Сне охотника успокаивает NPC, которых вы разозлили ударами. И в одиночку. По умолч. выкл.");
 
     AddPage("My party: Your items", "Моя группа: предметы",
             "Yours: what the party brings into your own save: the host's item rewards, bells, key items (bbport)",
@@ -1530,12 +1606,9 @@ void DefineAll() {
 
     // 0.8.1 (CL-4a20f7): the opt-in direct path between Nightwatch VPN members (party/party_nwdirect.h); on this page
     // with the other connection-timing choices.
-    own(&Values::party_nw_direct, "Allow direct connection (lower ping, party members see your IP)",
-        "Разрешить прямое соединение (меньше пинг, участники видят ваш IP)",
-        "Off by default. Over the Nightwatch VPN: a member who allows it too is tried directly for 3 s and used "
-        "only if clearly faster than the tunnel; members then see your public IP. Takes effect at the next party link",
-        "Выкл. по умолчанию. Через Nightwatch VPN: участник с той же настройкой проверяется напрямую 3 с и "
-        "используется, только если заметно быстрее туннеля; участники видят ваш публичный IP");
+    own(&Values::party_nw_direct, "Direct link (shows IP)", "Прямая связь (виден IP)",
+        "Off by default. NW VPN: a member who allows it too is linked directly when faster. They see your public IP",
+        "Выкл. по умолч. NW VPN: с участником с той же настройкой связь напрямую, если быстрее. Он видит ваш IP");
 
     // Nightwatch: the System item that opens the party pages' list (SystemEntries). Defined last so the
     // pages' text ids stay as they were.
@@ -1641,6 +1714,16 @@ void SetGuestGatherQuestion(const std::string& who) {
     const std::u16string w = Utf16(who.c_str());
     SetDynamic16(guest_gather_text[0], w + u" gathers the party.\nYES: go to " + w + u" now.  NO: stay where you are.",
                  w + u" собирает группу.\nДА: перейти к игроку сейчас.  НЕТ: остаться здесь.");
+}
+
+u32 OnlineQuestionText() {
+    Define();
+    return online_text[0];
+}
+
+void SetOnlineQuestion(const std::string& english, const std::string& russian) {
+    Define();
+    SetDynamic(online_text[0], english, russian);
 }
 
 u32 TravelVoteQuestionText() {
@@ -1895,6 +1978,7 @@ void Load() {
 void RefreshDynamic() {
     std::scoped_lock lock{StateMutex()};
     RefreshParty();
+    RefreshFriends();
     RefreshRestart();
     RefreshBalance();
     RefreshConfirmHelps();

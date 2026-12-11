@@ -32,6 +32,7 @@ namespace BloodborneLauncher
             ws.GameStateChanged += UpdatePlayButton;
             ws.GameCrashed += OnGameCrashed;
             ws.Initialise();
+            SyncOnlineFeatures();  // off: nothing contacts the online server
             // A guest the host refused for its start-up rules takes the host's values and restarts the game to join
             // (SeamlessSettings.TakeHostStartupRules), whichever page is open.
             var hostRules = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -56,6 +57,11 @@ namespace BloodborneLauncher
                 finally { _restarting = false; }
             };
             hostRules.Start();
+            // The public lobby's row while hosting, whichever page is open (Core/Online/Lobby/LobbyHostFeed); nothing is sent
+            // while online features are off.
+            var lobbyRow = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Core.Online.Lobby.LobbyHostFeed.TickMs) };
+            lobbyRow.Tick += (_, _) => Core.Online.Lobby.LobbyHostFeed.Tick(ws);
+            lobbyRow.Start();
             // The settings are read by Initialise: the launcher's size (UiScale) and the saved window placement come after it.
             UiScale.Attach(this, resize: true);
             RestoreWindowPlacement(ws.Settings);
@@ -95,6 +101,7 @@ namespace BloodborneLauncher
             vpnIdle.Tick += (_, _) => _ = VpnIdleNow(VpnIdleTrigger.Tick);
             vpnIdle.Start();
             ApplyIcon();
+            InitFriends();  // friends.md D: the friends column and invites (only with the friends features)
 
             var version = typeof(MainWindow).Assembly.GetName().Version;
             VersionText.Text = version == null ? "" : Updater.CurrentLabel;
@@ -717,11 +724,18 @@ namespace BloodborneLauncher
                 else
                     yield return new SettingSearch.Place(name, made, Open);
             }
+            yield return NamePlace();  // the name is edited at the profile chip, on no page
         }
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             // Bubbling, so a key the page took first (the Controls page listening for a binding) stays its own.
+            if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+            {
+                ToggleProfile();  // the chip's click: the friends column, or the card alone without the online features
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 SearchBox.Focus();
@@ -883,10 +897,11 @@ namespace BloodborneLauncher
             SearchBox.Clear();
             SearchResults.Visibility = Visibility.Collapsed;
             hit.Place.Show();
+            if (hit.Place.Page == null) return;  // shows itself (the profile chip's name editor)
             // A page shown for the first time is navigated to, loaded and grouped into its boxes first.
             Dispatcher.BeginInvoke(() =>
             {
-                if (!hit.Place.Page.Reveal(hit.Row))
+                if (!hit.Place.Page!.Reveal(hit.Row))
                     Keyboard.Focus(this);
             }, System.Windows.Threading.DispatcherPriority.ContextIdle);
         }
@@ -1078,7 +1093,8 @@ namespace BloodborneLauncher
             var s = ws.Settings;
             var ini = ws.Ini;
             if (s.Str("party_mode") == "host" &&
-                CoopHostMode.Repair(NightwatchVpn.Shipped != null && s.Str("party_host_public") != "0", (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v)))
+                CoopHostMode.Repair(HostTypes.OnVpnRoute(s), CoopHostMode.Listed(s), (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v),
+                    vpnLobby: !CoopHostMode.HiddenHost(s)))
                 ini.Save();
             if (SeamlessSettings.Validate(s) is { } partyProblem)
             {
@@ -1093,7 +1109,8 @@ namespace BloodborneLauncher
             }
             if (Views.PlayPage.NeedsVpn(s))
             {
-                Views.PlayPage.TellVpnNeeded();
+                Views.PlayPage.HostDirectlyAgain(s);
+                ws.SaveSoon();
                 Show("seamless");
                 return;
             }
@@ -1257,11 +1274,21 @@ namespace BloodborneLauncher
             // bounded, then the game starts anyway (the Co-op tab says if the connection did not come up).
             if (s.Str("party_mode") is "host" or "join")
                 await Task.WhenAny(VpnIdleNow(VpnIdleTrigger.Play), Task.Delay(VpnIdle.PlayWait));
+            // The Host connection check (friends.md E): the Nightwatch VPN is offered only when UDP is certainly blocked
+            // or a join failed on this network before; everything else hosts directly.
+            if (s.Str("party_mode") == "host" && PageOf(typeof(Views.PlayPage)) is Views.PlayPage checking && !await checking.CheckBeforeHosting())
+            {
+                Show("seamless");
+                return;
+            }
             if (Views.PlayPage.HostsOnline(s) && PageOf(typeof(Views.PlayPage)) is Views.PlayPage coop && !await coop.ReadyToHostOnline())
             {
                 Show("seamless");
                 return;
             }
+            // A check's socket or UPnP mapping of the party port is gone before the game binds and maps it.
+            await NatCheck.WaitIdleAsync(TimeSpan.FromSeconds(5));
+            await UpnpCheck.WaitIdleAsync(TimeSpan.FromSeconds(10));
             var error = ws.StartGame();
             if (error != null)
             {

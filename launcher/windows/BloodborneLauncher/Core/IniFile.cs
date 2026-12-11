@@ -144,8 +144,14 @@ namespace BloodborneLauncher.Core
         /// <see cref="Rev4PartyOn"/> on and party_phantom_hp off once (user, 11 Nov 2026); each can be switched back off.
         /// 5 (0.3.2): ll_pacing=0 once, low-latency pacing became off by default (NW-69aae50).
         /// 6 (0.3.2, visy 0.8.2): party_settled_drop=1 once, Hold the screen until smooth became on by default.
-        /// 7 (0.3.4 beta 4): rebirth=0 once for everyone, Rebirth at the Doll became off by default (user, 7 Dec 2026).</summary>
-        public const int SettingsRev = 7;
+        /// 7 (0.3.4 beta 4): rebirth=0 once for everyone, Rebirth at the Doll became off by default (user, 7 Dec 2026).
+        /// 8 (launcher only, user 10 Dec 2026): party_ipv6=1 once (IPv6 on by default, friends.md C; DECISIONS 10 Dec), also
+        /// written into a new file; the Host tab's party types "Online" and "VPN / LAN" replaced "Nightwatch Online" and
+        /// "UPnP/VPN/LAN" in the launcher's settings (Workspace, <see cref="HostTypes.MigrateSettings"/>); VPN / LAN's "Show my
+        /// party in the lobby browser" moved from party_discovery to the settings, as an Online party is always listed
+        /// (<see cref="CoopHostMode.MigrateLanListed"/>).
+        /// The engine reads a higher rev than its own as is: its next rev of its own is 9.</summary>
+        public const int SettingsRev = 8;
 
         /// <summary>The party settings settings_rev 4 turned on once (bbport_settings.cpp does the same).</summary>
         public static readonly string[] Rev4PartyOn =
@@ -155,11 +161,12 @@ namespace BloodborneLauncher.Core
         };
 
         /// <summary>Applies the one-time changes a bbport.ini below <see cref="SettingsRev"/> still
-        /// needs; a new file only gets the revision.</summary>
-        public void MigrateRev()
+        /// needs; a new file only gets the revision. Returns the revision it found (<see cref="SettingsRev"/> when current), so
+        /// the launcher's own one-time changes of a revision can follow.</summary>
+        public int MigrateRev()
         {
             if (!int.TryParse(Get("settings_rev", "0"), out var rev)) rev = 0;
-            if (rev >= SettingsRev) return;
+            if (rev >= SettingsRev) return rev;
             if (File.Exists(Paths.IniPath))
             {
                 if (rev < 1) Set("party_rot", "0");
@@ -173,11 +180,19 @@ namespace BloodborneLauncher.Core
                 if (rev < 5) Set("ll_pacing", "0");
                 if (rev < 6) Set("party_settled_drop", "1");
                 if (rev < 7) Set("rebirth", "0");
+                // rev < 8: IPv6 on once (a player can switch it off again); the party types and VPN / LAN's lobby switch, in the
+                // launcher's settings (Workspace).
+                if (rev < 8) Set("party_ipv6", "1");
                 Set("settings_rev", SettingsRev.ToString());
                 Save();
             }
             else
+            {
+                // a new file: the engine's own default for party_ipv6 is still off (headless tests), so the launcher writes it
+                Set("party_ipv6", "1");
                 Set("settings_rev", SettingsRev.ToString());
+            }
+            return rev;
         }
 
         /// <summary>Every key with a value (shared settings).</summary>

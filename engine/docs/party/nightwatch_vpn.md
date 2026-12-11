@@ -366,6 +366,19 @@ What the game does now (`gpu/shim/net/net_socket.cpp`, `party_udp.cpp`, `shim/pa
     `udp::tunnel_candidate_ok`).
   Peers outside the tunnel (LAN, Internet, Radmin, Hamachi, ZeroTier, Tailscale) are handled as before.
 - **Kill switch:** `BB_PARTY_NW_AUTO=0` gives the 0.7.7 behaviour (no automatic choice, no Nightwatch mode).
+- **Two VPNs up (0.8.3, NW-04fab46).** A host with the Nightwatch tunnel and Radmin (or Hamachi, Tailscale, ZeroTier)
+  online used to take the tunnel (score 1005) and run Nightwatch mode, so friends on the other VPN, and on the
+  Internet code, could not land. The LAN code and the Internet code each carry one address, so one VPN cannot be
+  announced as two codes. Now `party_vpn=auto` ranks the tunnel last (1000): the tunnel is the primary address only
+  when it is the only VPN up (as before), else the other overlay is (LAN code on it, STUN / UPnP Internet code as
+  usual) and the tunnel is a *secondary*: its address is named in the log (`local address ... several VPNs are up:
+  Radmin VPN 26.x.y.z, Nightwatch VPN 10.8.x.y; hosting over Radmin VPN ...; friends on Nightwatch VPN join at
+  10.8.x.y:9307`), in the party log (`two VPNs up: ...`), in the overlay's Network line and in the launcher's VPN
+  row; tunnel friends paste that bare address (or use the lobby list) and tunnel peers still get the tunnel rules
+  (split packets, tunnel-only candidates). Adapters the evidence says are offline are neither primary nor secondary.
+  `party_vpn=<name>` and `off` are unchanged. Kill switch: `BB_PARTY_VPN_PICK=0` restores the 0.8.2 pick (tunnel
+  first, nothing beside it). Not proven on a PC with both VPNs really connected (only unit tests with fake adapter
+  lists: `test_vpn_nightwatch` in `tests/test_party_net.cpp`, `test_two_vpns_up` in `tests/test_launcher_vpn.py`).
   No new setting: this is a fix for VPN players only.
 
 **Packet size.** (0.8.0: every P2P game datagram over 1200 bytes is now split at record boundaries, `BB_PARTY_NET_SPLIT`, not only toward tunnel peers; see below for the older rules.) OpenVPN adds ~70 bytes, so a game datagram over ~1430 bytes is IP-fragmented inside the
@@ -402,7 +415,7 @@ The rule above stays: ONE path per pair at any time, the tunnel by default. This
 players who want a lower ping and accept that the other member sees their public IP.
 
 **Setting** `party_nw_direct` (bbport.ini; env `BB_PARTY_NW_DIRECT=0/1` over it), **off by default**. System menu:
-*My party: Loading*, label "Allow direct connection (lower ping, party members see your IP)"; launcher: My Party tab.
+*My party: Loading*, label "Direct link (shows IP)" (the Insert overlay: "Allow direct connection (lower ping, party members see your IP)"); launcher: My Party tab.
 Read when the party link comes up (a change applies to the next party). A password or not does not matter. The pair
 is tried only when BOTH members have it on: each sends its flag over the party link (the `nwd` event; a guest's
 message for another guest is forwarded by the host, which stamps the sender's tunnel address from the link itself).

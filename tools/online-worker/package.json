@@ -1,0 +1,23 @@
+{
+  "name": "nightwatch-online-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Online features of the Nightwatch launcher: friends, presence, mailboxes, public lobby.",
+  "scripts": {
+    "dev": "wrangler dev --var NW_DEV:1",
+    "test": "vitest run && node scripts/vectors.mjs --check",
+    "vectors": "node scripts/vectors.mjs --write",
+    "load": "node scripts/load.mjs",
+    "stats": "node scripts/stats.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.11.1",
+    "vitest": "5.1.2",
+    "wrangler": "4.172.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261207.1": true
+  }
+}

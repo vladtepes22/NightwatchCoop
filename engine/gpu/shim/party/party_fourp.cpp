@@ -238,13 +238,13 @@ void Log(const char* fmt, ...) {
 }
 
 // Our offsets (1.09).
-constexpr u64 kSlotSummary = 0x186fe40;    // SessionSlotSummary(out, selector, debug)
+constexpr u64 kSlotSummary = coop::sites::k4pH1CooperatorSlotsSessionSlotSummary.off;    // SessionSlotSummary(out, selector, debug)
 constexpr u64 kCountKind = 0x18796c0;      // selector members of a session kind
-constexpr u64 kBossCountCall = 0x17bf187;  // EMEVD 1003[109]: call 0x15bdc20
+constexpr u64 kBossCountCall = coop::sites::k4pH2BossScalingCountEMEVD1003109.off;  // EMEVD 1003[109]: call 0x15bdc20
 constexpr u64 kCooperatorCount = 0x15bdc20;
-constexpr u64 kMultiDopingJne = 0x138bcbf; // cmp eax,2; jne
-constexpr u64 kApplySpEffect = 0x18c6db0;  // chr vfunc +0x3f0
-constexpr u64 kRecruitNum = 0x1e97770;     // mov ecx,2
+constexpr u64 kMultiDopingJne = coop::sites::k4pH3MultiDopingCount2.off; // cmp eax,2; jne
+constexpr u64 kApplySpEffect = coop::sites::k4pH4BossDopingChrApplySpEffect75017502OneDopingR.off;  // chr vfunc +0x3f0
+constexpr u64 kRecruitNum = coop::sites::k4pP5RecruitNum23.off;     // mov ecx,2
 constexpr u64 kNetFlow = 0x5556678;        // +0x16f8 the session slot table
 constexpr u64 kWorldChrMan = 0x553e878;
 constexpr u64 kSessionMan = 0x5540290;
@@ -306,9 +306,9 @@ void LogSummaryShape(u64 out, const i32 per_kind[5], int coop_now) {
 // pop: a 4-player rejoin crashed two guests there (null memcpy source, "heap not found" on the
 // free). Every push and pop now runs under one lock; the first overlaps it saw are logged.
 constexpr u64 kNetMan = 0x553d6d0;
-constexpr u64 kPushCall = 0x178d5cc, kPushFn = 0x1790c20;  // in 0x178D510: (entry, reliable, data, size)
-constexpr u64 kPopJmp = 0x1789364, kPopFn = 0x17910f0;     // tail jump in 0x1789200: (entry, type, buf, size)
-constexpr u64 kChrReadCall = 0x1a6d449, kPacketRead = 0x1789200;
+constexpr u64 kPushCall = coop::sites::kA7PacketQueuePushLock.off, kPushFn = 0x1790c20;  // in 0x178D510: (entry, reliable, data, size)
+constexpr u64 kPopJmp = coop::sites::kA7PacketQueuePopLock.off, kPopFn = 0x17910f0;     // tail jump in 0x1789200: (entry, type, buf, size)
+constexpr u64 kChrReadCall = coop::sites::kA7RemoteChrPacketReadTrace.off, kPacketRead = 0x1789200;
 std::mutex g_q_mu;
 bool g_q_on = false;
 struct QBusy {
@@ -625,28 +625,20 @@ BB_COOP_SYSV void FromStageEntry(u64, u64, u64, u64, u64, u64) {
 
 void InstallQueueGuard() {
     if (const char* v = std::getenv("BB_PARTY_TRACE_FROM_UPDATE"); v && std::atoi(v) > 0) {
-        HookPrologue(0x1C492C0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53}, &FromStageEntry<0>,
-                     "C6 trace: ss.info stage");
-        HookPrologue(0x1C48AA0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &FromStageEntry<1>, "C6 trace: login stage");
-        HookPrologue(0x1C48CA0, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &FromStageEntry<2>, "C6 trace: login answer");
-        HookPrologue(0x1E89850, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &FromStageEntry<3>, "C6 trace: ss.info answer");
+        HookPrologue(coop::sites::kC6TraceSsInfoStage, &FromStageEntry<0>);
+        HookPrologue(coop::sites::kC6TraceLoginStage, &FromStageEntry<1>);
+        HookPrologue(coop::sites::kC6TraceLoginAnswer, &FromStageEntry<2>);
+        HookPrologue(coop::sites::kC6TraceSsInfoAnswer, &FromStageEntry<3>);
         g_from_upd_left = std::atoi(v);
-        HookPrologue(0x1E7DF20, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53},
-                     &FromUpdateEntry, "C6 trace: FROM client update (0x1E7DF20)");
+        HookPrologue(coop::sites::kC6TraceFROMClientUpdate, &FromUpdateEntry);
     }
     if (const char* v = std::getenv("BB_PARTY_QUEUE_GUARD"); v && v[0] == '0' && !v[1]) {
         Log("A7: packet queue lock off (BB_PARTY_QUEUE_GUARD=0)");
         return;
     }
-    const bool push = HookCallSite(kPushCall, kPushFn, reinterpret_cast<const void*>(&QueuePush),
-                                   "A7 packet queue push lock (0x178D510)");
-    const bool pop = push && HookTailJump(kPopJmp, kPopFn, reinterpret_cast<const void*>(&QueuePop),
-                                          "A7 packet queue pop lock (0x1789200)");
-    HookCallSite(kChrReadCall, kPacketRead, reinterpret_cast<const void*>(&ChrPacketRead),
-                 "A7 remote chr packet read trace (0x1A6D390)");
+    const bool push = HookCallSite(coop::sites::kA7PacketQueuePushLock, reinterpret_cast<const void*>(&QueuePush));
+    const bool pop = push && HookTailJump(coop::sites::kA7PacketQueuePopLock, reinterpret_cast<const void*>(&QueuePop));
+    HookCallSite(coop::sites::kA7RemoteChrPacketReadTrace, reinterpret_cast<const void*>(&ChrPacketRead));
     g_q_on = push && pop;
     Log("A7: packet queue lock %s (push %s, pop %s)", g_q_on ? "on" : "NOT installed", push ? "ok" : "no",
         pop ? "ok" : "no");
@@ -1042,31 +1034,24 @@ void FourpInit() {
         return;
     }
     g_init = true;
-    const std::initializer_list<u8> kPrologue13 = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41,
-                                                   0x56, 0x41, 0x55, 0x41, 0x54, 0x53};
     void* original = nullptr;
-    g_h1 = ReplacePrologue(kSlotSummary, kPrologue13, reinterpret_cast<const void*>(&SlotSummary), &original,
-                           "4p H1 cooperator slots (SessionSlotSummary)");
+    g_h1 = ReplacePrologue(coop::sites::k4pH1CooperatorSlotsSessionSlotSummary, reinterpret_cast<const void*>(&SlotSummary), &original);
     if (g_h1) {
         g_summary_original = reinterpret_cast<SummaryFn>(original);
     }
     if (const char* pr = std::getenv("BB_PARTY_FOURP_PROBE"); pr && pr[0] == '1') {
         void* sos_original = nullptr;
-        if (ReplacePrologue(0x1874710, kPrologue13, reinterpret_cast<const void*>(&SosFilterProbe), &sos_original,
-                            "4p SOS filter probe (0x1874710)")) {
+        if (ReplacePrologue(coop::sites::k4pSOSFilterProbe, reinterpret_cast<const void*>(&SosFilterProbe), &sos_original)) {
             g_sos_original = reinterpret_cast<SosFilterFn>(sos_original);
         }
         bbnet::set_packet_trace(&PacketTrace);
     }
     if (g_cfg.scaling) {
-        g_h2 = HookCallSite(kBossCountCall, kCooperatorCount, reinterpret_cast<const void*>(&BossCooperatorCount),
-                            "4p H2 boss scaling count (EMEVD 1003[109])");
+        g_h2 = HookCallSite(coop::sites::k4pH2BossScalingCountEMEVD1003109, reinterpret_cast<const void*>(&BossCooperatorCount));
         // cmp eax,2; jne +0x32 -> cmp eax,2; jl +0x32
-        g_h3 = PatchBytes(kMultiDopingJne, {0x83, 0xf8, 0x02, 0x75, 0x32}, {0x83, 0xf8, 0x02, 0x7c, 0x32},
-                          "4p H3 MultiDoping count >= 2");
+        g_h3 = PatchBytes(coop::sites::k4pH3MultiDopingCount2);
         void* sp_original = nullptr;
-        g_h4 = ReplacePrologue(kApplySpEffect, kPrologue13, reinterpret_cast<const void*>(&bb_fourp_spfx_stub),
-                               &sp_original, "4p H4 boss doping (chr ApplySpEffect: 7501 -> 7502, one doping row per chr)");
+        g_h4 = ReplacePrologue(coop::sites::k4pH4BossDopingChrApplySpEffect75017502OneDopingR, reinterpret_cast<const void*>(&bb_fourp_spfx_stub), &sp_original);
         if (g_h4) {
             bb_fourp_spfx_original = sp_original;
         }
@@ -1083,13 +1068,12 @@ void FourpInit() {
     // `cmp esi, 4` at 0x1874bbe -> 5. Installed for every peer whatever its own max (a guest takes the
     // host's in WELCOME, so its hook set must not depend on its setting; the party's size caps the requests).
     if (sixp::EnabledFromEnv()) {  // 6 seats: the same literal, 6 (every peer of a 6-player party boots with it)
-        g_h6 = PatchBytes(0x1874bbe, {0x83, 0xfe, 0x04}, {0x83, 0xfe, 0x06}, "4p H6 SOS filter guests < 6 (6 players)");
+        g_h6 = PatchBytes(coop::sites::k4pH6SOSFilterGuests66Players);
     } else {
-        g_h6 = PatchBytes(0x1874bbe, {0x83, 0xfe, 0x04}, {0x83, 0xfe, 0x05}, "4p H6 SOS filter guests < 5 (5 players)");
+        g_h6 = PatchBytes(coop::sites::k4pH6SOSFilterGuests55Players);
     }
     if (g_cfg.recruit) {
-        g_p5 = PatchBytes(kRecruitNum, {0xb9, 0x02, 0x00, 0x00, 0x00}, {0xb9, 0x03, 0x00, 0x00, 0x00},
-                          "4p P5 RecruitNum 2 -> 3");
+        g_p5 = PatchBytes(coop::sites::k4pP5RecruitNum23);
     }
     Log("rules %s: H1 %s, H2 %s, H3 %s, H4 %s, E6 %s, P5 %s, H6 %s; max players %d (local BB_PARTY_MAX; a guest "
         "takes the host's)",

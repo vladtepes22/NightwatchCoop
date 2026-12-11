@@ -101,8 +101,9 @@ namespace BloodborneLauncher.Core
             }
 
             info.WorkingDirectory = Paths.IsPortDir(Paths.PortDir) ? Paths.EngineDir : Environment.CurrentDirectory;
-            foreach (var (key, value) in GameEnvironment.Build(s))
+            foreach (var (key, value) in GameEnvironment.Build(s, forStart: true))
                 info.Environment[key] = value;
+            Online.OnlineService.NoteStart(info.Environment);  // the party run the online features watch (no network here)
             if (s.Bool("safe_mode_next"))
                 foreach (var variable in GameEnvironment.ExperimentalVariables)
                     info.Environment.Remove(variable);
@@ -121,6 +122,9 @@ namespace BloodborneLauncher.Core
             try
             {
                 var process = new Process { StartInfo = info };
+                // The game's command queue starts empty: nothing posted for an earlier game reaches this one.
+                var commandDir = GameEnvironment.UserDir(s);
+                Online.GameCommandQueue.GameRunChanged(commandDir);
                 OpenLog();
                 // The first line of every log, the Output page's export included: which build ran.
                 Emit($"Nightwatch Co-op {Updater.CurrentLabel}, engine {Updater.LocalEngine() ?? "unknown"}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
@@ -145,6 +149,7 @@ namespace BloodborneLauncher.Core
                         }
                     }
                     CloseLog();
+                    Online.GameCommandQueue.GameRunChanged(commandDir);  // what the game did not take went with it
                     _partyUserDir = null;
                     _process = null;
                     Exited?.Invoke(code);

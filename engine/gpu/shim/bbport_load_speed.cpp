@@ -641,6 +641,22 @@ void InstallInflate() { std::printf("Load speed: this build has no zlib-ng; the 
 
 } // namespace
 
+void DescribeWorkers(char* out, unsigned long size) {
+    if (!out || !size) return;
+    out[0] = 0;
+    if (!coop::Image()) return;
+    const u64 base = PpArray(), count = PpCount();
+    if (!base || count == 0 || count > kMaxPp) return;
+    int n = std::snprintf(out, size, "post-processors %llu:", static_cast<unsigned long long>(count));
+    for (u64 i = 0; i < count && n > 0 && unsigned(n) + 60 < size; ++i) {
+        const u64 pp = base + i * kPpSize;
+        bool has = false;
+        n += std::snprintf(out + n, size - n, " PP%llu units %u queued %llu/%llu accepting %d;", static_cast<unsigned long long>(i),
+                           OpenUnits(pp, 0, &has), static_cast<unsigned long long>(QueueLen(pp, 0x3f8, 0x70)),
+                           static_cast<unsigned long long>(QueueLen(pp, 0x428, 0x48)), *reinterpret_cast<const int*>(pp + 0x4c0));
+    }
+}
+
 void Install() {
     if (!coop::Image()) return;
     InstallWorkers();

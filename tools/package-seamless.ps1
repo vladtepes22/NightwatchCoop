@@ -94,9 +94,12 @@ if ($LASTEXITCODE -ge 8) { throw "Copying the base package failed (robocopy $LAS
 $shippedSettings = Join-Path $base 'engine\lantern.default.ini'
 if (Test-Path -LiteralPath $shippedSettings) {
     Copy-Item -LiteralPath $shippedSettings -Destination (Join-Path $destinationRoot 'bbport.ini') -Force
-    # The Dream mirror is on by default here (settings_rev 3); Rebirth at the Doll is off (settings_rev 7, 0.3.4 beta 4).
+}
+# A base that ships bbport.ini itself (our own zips) gets the same defaults as one that ships lantern.default.ini.
+if (Test-Path -LiteralPath (Join-Path $destinationRoot 'bbport.ini')) {
+    # The Dream mirror is on by default here (settings_rev 3); Rebirth at the Doll is off (settings_rev 7, 0.3.4 beta 4); Manual NG+ is off (0.3.4).
     $ini = Join-Path $destinationRoot 'bbport.ini'
-    $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=1', 'rebirth=0'
+    $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=1', 'rebirth=0' -replace '(?m)^manual_ng_plus=1', 'manual_ng_plus=0'
     [IO.File]::WriteAllText($ini, $text)
 }
 if (!$keepCatalog) { Remove-Item -LiteralPath (Join-Path $destinationRoot 'engine\shader-catalog') -Recurse -Force -ErrorAction SilentlyContinue }
@@ -262,7 +265,7 @@ if ($Release) {
 $baseInfo = Get-Content -LiteralPath (Join-Path $base 'package.json') -Raw | ConvertFrom-Json
 Write-Json ([ordered]@{
     version = $Version; engine = $engineId; source = (git -C $repo rev-parse HEAD)
-    seamless = 'visy v0.8.2+168c45ef7'
+    seamless = 'visy v0.8.3+bd16fe3f4'
     runtime_sha256 = (Get-FileHash -LiteralPath (Join-Path $out 'bb-probe.exe')).Hash.ToLowerInvariant()
 }) (Join-Path $destinationRoot 'package.json')
 # The world generator ships as source (tools\randomizer's modules, no tests) and runs on seamless\python.

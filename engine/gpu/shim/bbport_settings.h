@@ -246,6 +246,9 @@ struct Values {
     /// I7/E3 map markers: a spot a player puts on the in-game map (right click / R3 / P) is seen on every party
     /// member's map (party_ping.h; ini party_map_marks; env BB_PARTY_MAP_MARKS=0/1 over it; 0.8.0, on by default since settings_rev 4). Live.
     std::atomic<bool> party_map_marks{true};
+    /// Host: the log names a member whose vitals no unmodified game shows (party/party_cheat_watch.h; ini party_cheat_watch;
+    /// env BB_PARTY_CHEAT_WATCH=0/1 over it; off by default). Report only, never kicks. Read when the host starts.
+    std::atomic<bool> party_cheat_watch{false};
     /// I2: every party member on this map drawn through walls as a small marker with its distance
     /// in its colour (ini party_through_walls; off by default: busy next to the name plates). Live.
     std::atomic<bool> party_through_walls{false};
@@ -404,6 +407,10 @@ struct Values {
     /// BB_LOAD_WORKERS=0 off). His unpaced loading screen is not taken (engine/loading.cpp paces ours).
     std::atomic<bool> fast_fades{true};
     std::atomic<bool> load_workers{true};
+    /// 0.8.3 (absol083): Absolution. An NPC this player turned hostile by hitting it goes back to the quest step it was
+    /// at when the player next wakes in the Hunter's Dream (party/absolution.h). Solo and party, this player's own,
+    /// read live; OFF by default (ini absolution; env BB_ABSOLUTION=0/1).
+    std::atomic<bool> absolution{false};
     /// 0.7.9 (gdrf079): a host whose game would close its empty room (~5 s after the last member left) keeps it open
     /// while a title join (a restarted guest) is being served. The host's own, read live; ON by default (a bug fix).
     std::atomic<bool> party_title_room_hold{true};
@@ -529,7 +536,7 @@ struct Values {
     std::atomic<int> pad_icons{PadIconsAuto};
     std::atomic<bool> change_appearance{true};  // on by default since 0.2.5 (settings_rev 3)
     std::atomic<bool> rebirth{false};  // on by default 0.2.5 - 0.3.4 beta 3; off since beta 4 (settings_rev 7)
-    std::atomic<bool> manual_ng_plus{true};  // an ending waits in the Dream; the Doll starts the next cycle
+    std::atomic<bool> manual_ng_plus{false};  // an ending waits in the Dream; the Doll starts the next cycle. Off by default since 0.3.4 (user, 10 Dec 2026); a saved 1 stays
     /// Isz chalice fix: sets flags 5290/5291 in the player's own save once per load (party_isz_chalice_rules.h).
     std::atomic<bool> isz_chalice_fix{false};
     std::atomic<bool> graphics_controls{false}, graphics_vignette{true};
@@ -545,7 +552,7 @@ struct Values {
     std::atomic<float> camera_fov_scale{1.0f}, camera_distance_scale{1.0f}, camera_height_scale{1.0f};
     std::atomic<int> model_lod{0};
     /// texture_quality (BB_TEXTURE_QUALITY; after a restart): TextureQuality::Quality, auto = half
-    /// on cards with 3 GB or less (engine/texture_quality_rules.h; visy c55cd33d).
+    /// on cards with 4.25 GB or less (engine/texture_quality_rules.h; visy c55cd33d, 0.8.3 vram083).
     std::atomic<int> texture_quality{0};
     /// graphics_shadow_resolution / graphics_local_shadow_resolution (after a restart; 0 game, 1 high,
     /// 2 highest): the sun's shadow atlas 2048 -> 4096 / 8192 and the lamps' point and spotlight

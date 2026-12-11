@@ -9,9 +9,12 @@
 //   BB_FMOD_RING_GUARD=0   a sound freed while still in FMOD's sound ring is not taken out first (+0xdab3a0)
 //   BB_MOVIE_DRAW_WAIT=0   the attract movie's frame draw / close (+0x28fe7c0 / +0x28fe2e0) do not wait for GXRenderThread
 //   BB_SF_MESH_GUARD=0     a UI mesh fill into a buffer with no memory (+0x10b3406) is not skipped
+//   BB_FACEGEN_LOCK=0      a face job's removal does not wait for FaceGenMan's worker (+0x184b921 tries the lock again)
+//   BB_FACEGEN_GUARD=0     a face job whose part data is released (+0x18562ba) is run again (null read at +0x18562dc)
 #include "bbport_crash_guards.h"
 #include "bbport_scaleform_logic.h"
 #include "bbport_fmod_logic.h"
+#include "bbport_facegen_logic.h"
 
 #include <algorithm>
 #include <array>
@@ -937,6 +940,108 @@ bool InstallEventDataGuard() {
     return true;
 }
 
+// ======================================================================================
+// visy 0.8.3 (85df63489; his bbport_stability.cpp section 19 d). FaceGenMan: a face job run on part data its owner has already released.
+// BB_FACEGEN_LOCK=0 / BB_FACEGEN_GUARD=0: off. FaceGenMan's worker thread (+0x184ba80) holds
+// the lock at FaceGenMan +0x120 while it runs every job of its list (+0x1856290 each; a job
+// keeps bare pointers into its owner's part resource at job +0x10 / +0x18 / +0x20). The owner's
+// removal of a job (+0x184b740, from a character's part teardown +0x1c95bd0) only TRIES that
+// lock (+0x184b921: call +0x207ef80): while the worker runs, the job is put on a "remove later"
+// list (+0xc8, emptied by +0x184a230 on a later frame) and stays in the worker's list, and the
+// owner goes on to release the part resource. The worker then reaches the job and reads the
+// released data: a host crashed at +0x18562dc (mov rsi, [r12+8], r12 = null from the cleared
+// data at job +0x10) right after a lamp travel with two members arriving. The removal of the
+// other job kind (+0x184b3d0) waits for its lock (+0x184b4e8: call +0x207ee90).
+//   lock:  the try becomes the same wait (one call target), so a removed job is out of the
+//          worker's list before its owner releases anything. The wait is the rest of the
+//          worker's current batch.
+//   guard: a job whose data pointer (job +0x10) or its vertex set (data +8) is null is skipped
+//          (not dirty, idle, to the epilogue at +0x18575a1) and counted. With the lock on this
+//          should never count; a count says the analysis above is incomplete.
+// BB_FACEGEN_RACE_TEST=<ms> (test aid): each job first sleeps that long, which holds the
+// worker's lock open for the race (with BB_FACEGEN_LOCK=0 the guard then counts skips).
+// ======================================================================================
+using namespace BbStability;
+constexpr u64 kFaceJobLoad = 0x18562ba, kFaceJobNext = 0x18562c2, kFaceJobEnd = 0x18575a1;
+constexpr u8 kFaceJobLoadBytes[] = {0x48, 0x8b, 0x43, 0x10, 0x4c, 0x8b, 0x60, 0x08}; // mov rax, [rbx+0x10]; mov r12, [rax+8]
+constexpr u8 kFaceJobNextBytes[] = {0xc5, 0xf8, 0x28, 0x05};                         // vmovaps xmm0, [rip + ...]
+constexpr u8 kFaceJobEndBytes[] = {0x48, 0x83, 0xc4, 0x58, 0x5b, 0x41, 0x5c};        // add rsp, 0x58; pop rbx; pop r12
+constexpr u8 kFaceTrySetup[] = {0x4d, 0x8d, 0xbe, 0x20, 0x01, 0x00, 0x00, 0x4c, 0x89, 0xff}; // lea r15, [r14+0x120]; mov rdi, r15
+constexpr u8 kFaceTryTest[] = {0x85, 0xc0, 0x0f, 0x85};                              // test eax, eax; jne (remove later)
+std::atomic<u64> face_jobs_skipped{0};
+u32 face_test_delay_ms = 0;
+
+BB_SYSV void FaceJobSkipped(u64 job) {
+    const u64 n = ++face_jobs_skipped;
+    if (LogThis(n)) {
+        std::printf("Stability: facegen: job 0x%llx skipped: its part data is released (%llu so far)\n", ull(job), ull(n));
+        std::fflush(stdout);
+    }
+}
+
+BB_SYSV void FaceJobTestDelay() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(face_test_delay_ms));
+}
+
+bool InstallFaceGenLock() {
+    if (!MatchesBytes(kFaceGenTryCall - sizeof(kFaceTrySetup), kFaceTrySetup, sizeof(kFaceTrySetup)) ||
+        !MatchesBytes(kFaceGenTryCall + 5, kFaceTryTest, sizeof(kFaceTryTest)) ||
+        kFaceGenTryCall + 5 > image_size || FaceGenLockBytes(image + kFaceGenTryCall) != FaceGenLockState::Unpatched ||
+        !CallsTo(0x184b4e8, kFaceGenLock)) {
+        std::printf("Stability: facegen: guest +0x%llx is not the expected code; left alone\n", ull(kFaceGenTryCall));
+        return false;
+    }
+    FaceGenLockCall(image + kFaceGenTryCall);
+    std::printf("Stability: facegen: a face job's removal waits for the worker (lock installed)\n");
+    return true;
+}
+
+bool InstallFaceGenGuard() {
+    if (!MatchesBytes(kFaceJobLoad, kFaceJobLoadBytes, sizeof(kFaceJobLoadBytes)) ||
+        !MatchesBytes(kFaceJobNext, kFaceJobNextBytes, sizeof(kFaceJobNextBytes)) ||
+        !MatchesBytes(kFaceJobEnd, kFaceJobEndBytes, sizeof(kFaceJobEndBytes))) {
+        std::printf("Stability: facegen: guest +0x%llx is not the expected code; left alone\n", ull(kFaceJobLoad));
+        return false;
+    }
+    if (const char* t = std::getenv("BB_FACEGEN_RACE_TEST")) {
+        const long ms = std::strtol(t, nullptr, 10);
+        face_test_delay_ms = ms > 0 ? u32(ms > 1000 ? 1000 : ms) : 0;
+    }
+    const u64 base = reinterpret_cast<u64>(image);
+    Emitter e = NewStub();
+    // Here (after the job's first call) only rbx (the job) and the frame are live.
+    if (face_test_delay_ms) {
+        e.SaveVolatile();
+        e.CallAbs(reinterpret_cast<const void*>(&FaceJobTestDelay));
+        e.RestoreVolatile();
+    }
+    e.Bytes({0x48, 0x8b, 0x43, 0x10}); // mov rax, [rbx+0x10]
+    e.Bytes({0x48, 0x85, 0xc0});       // test rax, rax
+    e.Bytes({0x74, 0x0e});             // jz skip (over the next 14 bytes)
+    e.Bytes({0x4c, 0x8b, 0x60, 0x08}); // mov r12, [rax+8]
+    e.Bytes({0x4d, 0x85, 0xe4});       // test r12, r12
+    e.Bytes({0x74, 0x05});             // jz skip (over the jmp)
+    e.JmpTo(base + kFaceJobNext);
+    // skip: r12 is restored by the epilogue.
+    e.Bytes({0xc7, 0x43, 0x54, 0x00, 0x00, 0x00, 0x00}); // mov dword [rbx+0x54], 0 (idle, as constructed)
+    e.Bytes({0xc6, 0x43, 0x58, 0x00});                   // mov byte [rbx+0x58], 0 (not dirty)
+    e.SaveVolatile();
+    e.Bytes({0x48, 0x89, 0xdf}); // mov rdi, rbx
+    e.CallAbs(reinterpret_cast<const void*>(&FaceJobSkipped));
+    e.RestoreVolatile();
+    e.JmpTo(base + kFaceJobEnd);
+    const u64 stub = PlaceStub(e);
+    if (!stub) {
+        std::printf("Stability: facegen: no stub space; left alone\n");
+        return false;
+    }
+    if (!WriteBranch(kFaceJobLoad, 0xe9, stub, sizeof(kFaceJobLoadBytes) - 5)) {
+        std::printf("Stability: facegen: the stub is out of reach; left alone\n");
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 void PatchImage(unsigned char* guest_image, std::uint64_t size) {
@@ -959,6 +1064,11 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     note(std::string("npc-talk-guard ") + (npc_talk ? "on" : "off"));
     const bool event_data = On("BB_EVENT_DATA_GUARD") && stub_page && InstallEventDataGuard();
     note(std::string("event-data-guard ") + (event_data ? "on" : "off"));
+    const bool face_lock = On("BB_FACEGEN_LOCK") && InstallFaceGenLock();
+    const bool face_guard = On("BB_FACEGEN_GUARD") && stub_page && InstallFaceGenGuard();
+    note(std::string("facegen-lock ") + (face_lock ? "on" : "off"));
+    note(std::string("facegen-guard ") + (face_guard ? "on" : "off") +
+         (face_guard && face_test_delay_ms ? " (race test " + std::to_string(face_test_delay_ms) + " ms)" : ""));
     if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard) {
         std::atexit([] {
             SfReport();

@@ -51,6 +51,10 @@ namespace BloodborneLauncher.Core
             ["extra_env"] = "",
             ["dlc_enabled"] = true,
             ["online_password"] = "",
+            // Online features (friends, lobby browser, automatic guest codes): Core/Online/OnlineService. Off = no contact
+            // with the Worker at all. online_server: an address inside the project's domain that the update check delivered ("" = built-in default).
+            [Online.OnlineService.SettingKey] = true,
+            [Online.OnlineService.ServerSettingKey] = "",
             // This launcher.
             ["port_dir"] = "",
             ["launch_method"] = "windows",
@@ -105,6 +109,7 @@ namespace BloodborneLauncher.Core
             ["sound_output"] = "",
             ["mute_unfocused"] = false,
             ["load_profile"] = false,
+            ["load_trace"] = false,
             ["zstd_files"] = false,
             ["occlusion_default_on"] = true,
             ["vram_budget_default_on"] = true,

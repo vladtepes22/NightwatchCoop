@@ -328,6 +328,41 @@ static void test_netsim_block() {
     CHECK(qm.submit(at(1), 1, 0x0100007f, htons(9307), big.data(), big.size()) == 0);
     CHECK(qm.submit(at(1), 1, 0x0100007f, htons(9307), fits.data(), fits.size()) == 1);
     CHECK(qm.stats().mtu_dropped == 1 && qm.stats().dropped == 1);
+    // online features, F2 row 9: udp=0 drops every datagram (the link's TCP is not this queue's)
+    CHECK(parse("udp=0", &c, &err) && c.enabled && c.udp_off && describe(c).find("udp=0") != std::string::npos);
+    CHECK(parse("lat=5,udp=1", &c, &err) && !c.udp_off);
+    CHECK(parse("lat=0,udp=0", &c, &err));
+    Queue qu(c);
+    CHECK(qu.submit(at(1), 1, 0x0100007f, htons(9307), fits.data(), 4) == 0 && qu.stats().dropped == 1);
+    // online features, F2 row 10: drop_member=<name> names one party member (its online id; ASCII case ignored, the
+    // first 32 characters as p2p_add_peer keeps a label). The drop itself is the party port's: test_sockets.
+    CHECK(parse("drop_member=Member_B", &c, &err) && c.enabled && c.drop_member == "Member_B");
+    CHECK(describe(c).find(",drop_member=Member_B") != std::string::npos && !c.udp_off && c.lat_ms == 0);
+    CHECK(drops_member(c, "Member_B") && drops_member(c, "member_b") && drops_member(c, "MEMBER_B"));
+    CHECK(!drops_member(c, "Member_B2") && !drops_member(c, "Member_D") && !drops_member(c, ""));
+    CHECK(!drops_member(Config{}, "Member_B"));
+    CHECK(!parse("drop_member=", &c, &err) && err.find("player name") != std::string::npos);
+    CHECK(parse("dsl,drop_member=A Hunter With Spaces", &c, &err) && c.drop_member == "A Hunter With Spaces");
+    const std::string long_name(40, 'h');
+    CHECK(parse(("drop_member=" + long_name).c_str(), &c, &err) && drops_member(c, long_name.substr(0, 32)));
+    // drop_member=<name>,after=<ms>: the drop starts that long after the member was first learnt (both join first).
+    {
+        const auto learnt = Clock::now();
+        const auto ms = [](int v) { return std::chrono::milliseconds(v); };
+        CHECK(parse("drop_member=Member_B", &c, &err) && c.drop_member_after_ms == 0);
+        CHECK(member_drop_started(c, learnt, learnt) && member_drop_started(c, learnt, learnt + ms(1)));
+        CHECK(parse("drop_member=Member_B,after=60000", &c, &err) && c.drop_member == "Member_B" && c.drop_member_after_ms == 60000);
+        CHECK(describe(c).find(",drop_member=Member_B,after=60000") != std::string::npos);
+        CHECK(!member_drop_started(c, learnt, learnt) && !member_drop_started(c, learnt, learnt + ms(59999)));
+        CHECK(member_drop_started(c, learnt, learnt + ms(60000)) && member_drop_started(c, learnt, learnt + ms(300000)));
+        CHECK(parse("after=5000,drop_member=Member_B", &c, &err) && c.drop_member_after_ms == 5000);  // any order
+        CHECK(!parse("after=5000", &c, &err) && err.find("after needs drop_member") != std::string::npos);
+        CHECK(!parse("drop_member=Member_B,after=soon", &c, &err) && err.find("bad value for after") != std::string::npos);
+        CHECK(!member_drop_started(Config{}, learnt, learnt + ms(1000)));  // no drop_member: never
+        // The one-shot outage's `at` is another key and stays one.
+        CHECK(parse("outage=3000,at=20000,drop_member=Member_B,after=7000", &c, &err) && c.outage_at_ms == 20000 &&
+              c.drop_member_after_ms == 7000);
+    }
     std::printf("netsim block: ok\n");
 }
 
@@ -749,6 +784,99 @@ static void test_sockets(std::uint16_t party_port) {
     CHECK(recvfrom(p30, buf, sizeof(buf), 0, &from, &fromlen) == 3 && std::memcmp(buf, "rly", 3) == 0);
     CHECK(ntohs(from.port) == relay.vport && ntohs(from.vport) == 40);
     std::printf("relay: ok (port %u)\n", relay.vport);
+
+    // --- BB_NET_SIM drop_member (F2 row 10 test aid): nothing from one named member reaches the game or counts as
+    // heard, direct or through the host relay; another member and the host (here: ourselves) pass. ---
+    {
+        bbnet::netsim::Config dc;
+        std::string derr;
+        CHECK(bbnet::netsim::parse("lat=0,drop_member=member_b", &dc, &derr));
+        bbnet::netsim::reconfigure_for_tests(dc);
+        std::uint16_t pb = 0, pd = 0;
+        const int rb = raw_udp(&pb), rd = raw_udp(&pd);
+        // Member_B's relay port is ours, so the relay round trip delivers "its" traffic back through the host relay.
+        bbnet::p2p_add_peer_for_tests("Member_B", htonl(0x7f000001), pb, relay.vport);
+        bbnet::p2p_add_peer_for_tests("Member_D", htonl(0x7f000001), pd, 0);
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &one, 4) == 0);  // non-blocking
+        auto recv_wait = [&](int ms) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+            for (;;) {
+                const int r = recvfrom(p30, buf, sizeof(buf), 0, &from, &fromlen);
+                if (r >= 0 || std::chrono::steady_clock::now() >= until) return r;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        };
+        const std::uint64_t drops0 = bbnet::p2p_member_drops();
+        const std::uint8_t from_b[] = {0xff, 0xc3, 40, 30, 'b', 'b'}, from_d[] = {0xff, 0xc3, 40, 30, 'd', 'd'};
+        raw_send(rb, from_b, sizeof(from_b), party_port);  // direct
+        raw_send(rb, probe, sizeof(probe), party_port);    // its probe: neither answered nor heard
+        raw_send(rd, from_d, sizeof(from_d), party_port);
+        CHECK(recv_wait(2000) == 2 && std::memcmp(buf, "dd", 2) == 0 && ntohs(from.port) == pd);
+        CHECK(bbnet::p2p_member_drops() - drops0 >= 2);
+        CHECK(raw_recv(rb, wire, sizeof(wire), 200) < 0 || !bbnet::udp::is_probe_ack(wire, 8));
+        // Through the host relay: the delivery from Member_B's relay port is dropped too.
+        const std::uint64_t drops1 = bbnet::p2p_member_drops();
+        CHECK(sendto(p40, "rly", 3, 0, &via_relay, 16) == 3);
+        const auto relay_until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (bbnet::p2p_member_drops() == drops1 && std::chrono::steady_clock::now() < relay_until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(bbnet::p2p_member_drops() > drops1);
+        CHECK(recv_wait(100) < 0);  // nothing of Member_B's reached the game
+        // The host (ourselves, from the party port) passes.
+        CHECK(sendto(p40, "hst", 3, 0, &to30, 16) == 3);
+        CHECK(recv_wait(2000) == 3 && std::memcmp(buf, "hst", 3) == 0);
+        // Row 10's input (online_signals.cpp): Member_D heard, Member_B never.
+        std::int64_t age_b = -2, age_d = -2;
+        for (const auto& [name, age] : bbnet::p2p_peer_heard()) {
+            if (name == "Member_B") age_b = age;
+            if (name == "Member_D") age_d = age;
+        }
+        CHECK(age_b == -1 && age_d >= 0);
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &zero, 4) == 0);
+#if defined(_WIN32)
+        closesocket(static_cast<SOCKET>(rb));
+        closesocket(static_cast<SOCKET>(rd));
+#else
+        ::close(rb);
+        ::close(rd);
+#endif
+        std::printf("netsim drop_member: ok (%llu dropped)\n",
+                    static_cast<unsigned long long>(bbnet::p2p_member_drops() - drops0));
+        // after=<ms>: a member learnt now is heard until the delay is over, then dropped like the one above.
+        bbnet::netsim::Config ac;
+        CHECK(bbnet::netsim::parse("lat=0,drop_member=Member_E,after=1500", &ac, &derr));
+        bbnet::netsim::reconfigure_for_tests(ac);
+        std::uint16_t pe = 0;
+        const int re = raw_udp(&pe);
+        bbnet::p2p_add_peer_for_tests("Member_E", htonl(0x7f000001), pe, 0);
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &one, 4) == 0);
+        const std::uint8_t from_e[] = {0xff, 0xc3, 40, 30, 'e', 'e'};
+        const std::uint64_t drops2 = bbnet::p2p_member_drops();
+        raw_send(re, from_e, sizeof(from_e), party_port);
+        CHECK(recv_wait(1000) == 2 && std::memcmp(buf, "ee", 2) == 0 && ntohs(from.port) == pe);
+        CHECK(bbnet::p2p_member_drops() == drops2);
+        std::int64_t age_e = -2;
+        for (const auto& [name, age] : bbnet::p2p_peer_heard())
+            if (name == "Member_E") age_e = age;
+        CHECK(age_e >= 0);  // heard before the drop starts
+        std::this_thread::sleep_for(std::chrono::milliseconds(1700));
+        raw_send(re, from_e, sizeof(from_e), party_port);
+        const auto late_until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (bbnet::p2p_member_drops() == drops2 && std::chrono::steady_clock::now() < late_until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHECK(bbnet::p2p_member_drops() > drops2);
+        CHECK(recv_wait(100) < 0);
+        for (const auto& [name, age] : bbnet::p2p_peer_heard())
+            if (name == "Member_E") age_e = age;
+        CHECK(age_e >= 1500);  // its silence grows from the last datagram heard (row 10's input)
+        CHECK(setsockopt(p30, 0xffff, 0x1200, &zero, 4) == 0);
+#if defined(_WIN32)
+        closesocket(static_cast<SOCKET>(re));
+#else
+        ::close(re);
+#endif
+        std::printf("netsim drop_member after: ok\n");
+    }
     std::printf("status: %s\n", bbnet_status_line());
 
     CHECK(close(p40) == 0 && close(p30) == 0);
@@ -1057,7 +1185,7 @@ static void test_discovery() {
             if (parse_mods(j.data(), j.size(), &q)) CHECK(bbnet::lobby::valid_mods_label(q.label));
         }
     }
-    // Nightwatch start-up rules: a datagram of its own, only when filled; old parsers drop it, its parser is strict
+    // Start-up rules: a datagram of its own, only when filled; old parsers drop it, its parser is strict
     {
         Announce x;
         x.id = 0x01020304u;
@@ -1265,7 +1393,48 @@ static void test_vpn_nightwatch(Make adapter) {
     CHECK(bbnet::select_vpn_adapter({lan, commercial}, "auto") == -1);
     CHECK(bbnet::select_vpn_adapter({lan, tap_other}, "auto") == -1);
     CHECK(bbnet::select_vpn_adapter({home_10_8}, "auto") == -1);
-    CHECK(bbnet::select_vpn_adapter({lan, radmin, tap}, "auto") == 2);  // the party's own VPN first
+    // 0.8.3 (NW-04fab46): Radmin and the tunnel both up: Radmin is the primary address (its friends and the
+    // Internet code work as before), the tunnel is announced beside it; BB_PARTY_VPN_PICK=0 is the 0.8.2 pick.
+    CHECK(bbnet::vpn_pick_enabled());
+    CHECK(bbnet::select_vpn_adapter({lan, radmin, tap}, "auto") == 1);
+    CHECK(bbnet::select_vpn_adapter({lan, tap, radmin}, "auto") == 2);
+    {
+        const std::vector<LanAdapter> both{lan, radmin, tap};
+        const std::vector<int> sec = bbnet::vpn_secondaries(both, "auto", 1);
+        CHECK(sec.size() == 1 && sec[0] == 2);
+        const std::string line = bbnet::vpn_conflict_line(both, 1, sec);
+        CHECK(line.find("several VPNs are up: Radmin VPN 26.41.7.9, Nightwatch VPN 10.8.0.17") == 0);
+        CHECK(line.find("hosting over Radmin VPN") != std::string::npos && line.find("friends on Nightwatch VPN join at 10.8.0.17:") != std::string::npos);
+        CHECK(line.find("BB_PARTY_VPN_PICK=0") != std::string::npos);
+        // only one up: no secondary, no line
+        CHECK(bbnet::vpn_secondaries({lan, radmin}, "auto", 1).empty() && bbnet::vpn_secondaries({lan, tap}, "auto", 1).empty());
+        CHECK(bbnet::vpn_conflict_line({lan, tap}, 1, {}).empty());
+        // the tunnel up but not connected (the evidence says so): never chosen, never a secondary
+        LanAdapter tap_off = tap;
+        tap_off.vpn_offline = true;
+        CHECK(bbnet::select_vpn_adapter({lan, radmin, tap_off}, "auto") == 1);
+        CHECK(bbnet::vpn_secondaries({lan, radmin, tap_off}, "auto", 1).empty());
+        // Radmin the app is off: the tunnel is the primary on its own
+        LanAdapter radmin_off = radmin;
+        radmin_off.vpn_offline = true;
+        CHECK(bbnet::select_vpn_adapter({lan, radmin_off, tap}, "auto") == 2);
+        CHECK(bbnet::vpn_secondaries({lan, radmin_off, tap}, "auto", 2).empty());
+        // two overlays besides the tunnel: the best is the primary, both others are named
+        const LanAdapter hamachi = adapter("Hamachi / Hamachi Network Interface", "25.3.4.5", false, false, true);
+        const std::vector<int> sec3 = bbnet::vpn_secondaries({lan, hamachi, radmin, tap}, "auto", 2);
+        CHECK(bbnet::select_vpn_adapter({lan, hamachi, radmin, tap}, "auto") == 2 && sec3.size() == 2);
+        // an explicit choice is unchanged: a name picks that adapter and announces nothing else; off picks none
+        CHECK(bbnet::select_vpn_adapter(both, "TAP-Windows") == 2);
+        CHECK(bbnet::select_vpn_adapter(both, "Radmin") == 1);
+        CHECK(bbnet::vpn_secondaries(both, "Radmin", 1).empty() && bbnet::vpn_secondaries(both, "TAP-Windows", 2).empty());
+        CHECK(bbnet::select_vpn_adapter(both, "off") == -1 && bbnet::vpn_secondaries(both, "off", 1).empty());
+        // the kill switch: the 0.8.2 pick (the tunnel first, nothing beside it)
+        set_env("BB_PARTY_VPN_PICK", "0");
+        CHECK(!bbnet::vpn_pick_enabled());
+        CHECK(bbnet::select_vpn_adapter(both, "auto") == 2 && bbnet::vpn_secondaries(both, "auto", 2).empty());
+        set_env("BB_PARTY_VPN_PICK", "1");
+        CHECK(bbnet::vpn_pick_enabled());
+    }
     CHECK(bbnet::select_vpn_adapter({lan, tap}, "off") == -1);
     CHECK(bbnet::select_vpn_adapter({lan, dco}, "OpenVPN") == 1);  // the 0.7.7 workaround still works
     // BB_PARTY_NW_AUTO=0: the 0.7.7 behaviour (the LAN wins; a name still picks the adapter)

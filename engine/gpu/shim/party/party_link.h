@@ -69,6 +69,10 @@ inline int LocalMaxCap() {
 // refused (connection dropped) past these, and the host meters each member.
 constexpr std::uint32_t kMaxFrame = 16u << 20;          // any frame after WELCOME
 constexpr std::uint32_t kMaxHandshakeFrame = 64u << 10;  // HELLO / CHALLENGE / AUTH / REJECT
+/// The most an authenticated frame of this type may carry (its decrypted payload, type byte included). Most types are
+/// small (a ping is 9 bytes); only EVENT and PROGRESS (snapshots, flag groups) and unknown future types keep kMaxFrame.
+/// A frame over it is a misbehaving peer: the connection is dropped like any bad frame length.
+std::uint32_t frame_limit_for(std::uint8_t type);
 constexpr std::size_t kMaxPendingConns = 16;   // host: connections still in the handshake
 constexpr std::size_t kMaxPendingPerIp = 4;    // ... from one address
 constexpr std::size_t kMaxOutBuffer = 64u << 20;  // queued for a peer that does not read: dropped
@@ -155,6 +159,11 @@ struct RosterEntry {
     std::uint32_t ping_ms = 0;  // as measured by the host
     std::string lost_why;       // host, on_member_left: why the connection went ("connection reset"...)
     bool invader = false;       // 0.7.8, host side only: this member joined as an invader (party_invade_rules.h)
+    // Host side only, never on the wire: where the member's connection comes from (its link's peer
+    // address, network order: an IPv6 peer's synthetic 240/5 key, a relayed guest's own address);
+    // 0 while lost. For the launcher's online features (who is in the party, party_status.json).
+    std::uint32_t peer_addr = 0;
+    std::uint16_t peer_port = 0;  // network order
 };
 
 // Party HUD (party_hud.h): one member's health and whereabouts, as its own game reads them.
@@ -278,6 +287,9 @@ struct LinkConfig {
     // Guest: the DHT rendezvous (party_rdv.h, opt-in) announces us, so a host without an open port
     // can find us; only changes the failure hint (host_no_answer_hint).
     bool auto_punch = false;
+    // Host: log a member whose vitals no unmodified game shows (party_cheat_watch.h; report only, off by default;
+    // bbport.ini party_cheat_watch, env BB_PARTY_CHEAT_WATCH=1).
+    bool cheat_watch = false;
     // Host: lock out an address after repeated wrong passwords (AuthThrottle). Only the fuzzer
     // turns it off (its random handshakes come from 127.0.0.1 like its real members).
     bool auth_throttle = true;
@@ -360,6 +372,15 @@ bool parse_identity_file(const std::string& text, const std::string& item_key, s
 void apply_link_env(LinkConfig& cfg);
 bool valid_member_name(const std::string& name);
 
+// A kick also bans the member's address, but only a public IPv4 one: not loopback, private, link-local, CGNAT/VPN
+// (the players of a room share those) and not zero.
+bool ban_worthy_ip(const std::array<std::uint8_t, 4>& ip);
+// May a joiner with no (matching) token take the kept slot of the member `name`? Only from the address that member
+// last connected from; a slot restored after a host restart (no address was kept) from anywhere; while the old
+// connection still exists only from its address and once it has been silent for two ping intervals.
+bool name_resume_ok(bool restored, bool has_conn, const std::array<std::uint8_t, 4>& last_ip,
+                    const std::array<std::uint8_t, 4>& joiner_ip, bool silent_long_enough);
+
 // Host: a member's slot as kept across a host restart.
 struct KeptMember {
     int slot = 0;
@@ -420,6 +441,10 @@ public:
     std::string observed_address() const;  // guest: "ip:port" the host saw us at
     // Host: the IPv4 (network byte order) member `slot` is connected from; 0 when not connected.
     std::uint32_t member_ip(int slot) const;
+    // Host: like member_ip, but a member whose connection is lost and whose slot is kept (an outage, a reconnect in
+    // progress) still answers with the address it last connected from: the game's datagrams from a kept member are
+    // not a stranger's (net/party_game_admit.h). 0 for an unknown slot or one that never connected.
+    std::uint32_t member_game_ip(int slot) const;
     // Host: the address and port (network order) member `slot` is connected from (its UDP stream's
     // endpoint for a link over UDP); false when not connected.
     bool member_endpoint(int slot, std::uint32_t* ip, std::uint16_t* port_nbo) const;

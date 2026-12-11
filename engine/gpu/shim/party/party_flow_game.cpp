@@ -200,7 +200,7 @@ Plan Run(Action a) {
     Context c = CurrentContext();
     const auto from_user = [&](const char* var) { return Env(var) && IsUserDerivedName(c.saved.name, Env(var)); };
     if (!Env("BB_PARTY_NAME") && (c.saved.name.empty() || from_user("USERNAME") || from_user("USER") || from_user("BB_USER_NAME"))) {
-        // A name of its own (party.json keeps it), never the Windows user name: Nightwatch Online lists the host under it.
+        // A name of its own (party.json keeps it), never the Windows user name: the online lobby lists the host under it.
         c.saved.name = DefaultName(std::random_device{}());
         Log("party name: %s (automatic; Party name changes it)", c.saved.name.c_str());
     }

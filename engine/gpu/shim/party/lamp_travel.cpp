@@ -7,6 +7,7 @@
 #include "game_state.h"
 #include "lamp_travel_rules.h"
 #include "mirror_frame.h"
+#include "absolution.h"
 #include "auto_hud.h"
 #include "party_async_io.h"
 #include "party_b2.h"
@@ -45,12 +46,12 @@ using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 using i32 = std::int32_t;
 
-constexpr u64 kTalkCommand = 0x203ffd0;   // talk command switch (ctx, call, ...)
+constexpr u64 kTalkCommand = coop::sites::kDirectLampTravelTalkCommandObserver.off;   // talk command switch (ctx, call, ...)
 constexpr u64 kSlotMenuMan = 0x5562878;   // +0xEC0 warp menu result, +0xD08 generic dialog
 constexpr u64 kMenuFlags = 0x176b7e0;     // u32 (): open-menu bits; OpenWarpMenu needs & mask == 0
 constexpr u32 kMenuMask = 0xeffffb33u;
 constexpr u64 kLampWarp = 0x13cdf30;      // void (u32 ReturnPointParam id): lamp / headstone warp
-constexpr u64 kFlipperUpdate = 0x2034770; // main-thread tick (as party_director)
+constexpr u64 kFlipperUpdate = coop::sites::kLampTravelMainThreadTickObserver.off; // main-thread tick (as party_director)
 constexpr u32 kPadCross = 0x4000, kPadDown = 0x40, kPadRight = 0x20, kPadLeft = 0x80, kPadCircle = 0x2000;
 
 
@@ -983,20 +984,13 @@ void Install(unsigned char* image, std::uint64_t size) {
     // push rbp; mov rbp, rsp; push r15..r12, rbx; sub rsp, 0x3c8 (20 bytes; then mov rbx, rsi).
     // "observer" in the name: a local menu choice, not part of the party's hook set (A9): a
     // player with the switch off can still join one with it on.
-    const bool ok = ReplacePrologue(kTalkCommand,
-                                    {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48,
-                                     0x81, 0xec, 0xc8, 0x03, 0x00, 0x00},
-                                    reinterpret_cast<const void*>(&TalkCommandHook), &g_cmd_orig,
-                                    "direct lamp travel (talk command observer)");
+    const bool ok = ReplacePrologue(coop::sites::kDirectLampTravelTalkCommandObserver, reinterpret_cast<const void*>(&TalkCommandHook), &g_cmd_orig);
     const bool code_ok = MatchesOriginal(kMenuFlags, {0x55, 0x48, 0x89, 0xe5}) &&
                          MatchesOriginal(kLampWarp, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53});
     g_on = ok && code_ok;
     if (g_on && !PartyRequested() && !BbEngine::FrameTickInstalled()) {
         // No party: no CoopTick; our own main-thread tick (the director's hook site).
-        g_own_tick = HookPrologue(kFlipperUpdate,
-                     {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec,
-                      0x38},
-                     &OwnTickEntry, "lamp travel main-thread tick (observer)");
+        g_own_tick = HookPrologue(coop::sites::kLampTravelMainThreadTickObserver, &OwnTickEntry);
     }
     Log("%s: a lamp offers the headstones' travel list (the Hunter's Dream and every lit lamp)%s",
         g_on ? "on" : "NOT installed", g_on ? "" : " - the code differs from 1.09");
@@ -1049,6 +1043,7 @@ void Tick() {
     areacheck::Tick();  // the area check (solo GPU benchmark; nothing while BB_AREA_CHECK is unset)
     mirror::Tick();  // the Dream mirror's editor frame (solo and party)
     autohud::Tick();  // the auto-hide HUD (solo and party; nothing while the setting is off)
+    absolution::Tick();  // Absolution (solo and party): the hostile-state recorder, the forgiving at a Dream waking
     // Whole lamps in a solo game too (in a party GuestServicesTick runs it): a lamp lit by the save editor in a map this character
     // never entered loses its object flags on the first load there (travel list yes, the lamp itself dead).
     const bool solo = !bb_party_enabled();

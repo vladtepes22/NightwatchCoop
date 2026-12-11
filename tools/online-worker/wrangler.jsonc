@@ -1,0 +1,40 @@
+{
+  // Nightwatch online Worker. Deploys are done by hand by the owner; nothing here names an account.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nightwatch-online",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // Only the custom domain serves the Worker: no workers.dev URL, no preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "api.nightwatchlauncher.com", "custom_domain": true }],
+
+  // Invocation logs would record URL, headers (with the client IP) and request.cf for every request: off.
+  // The Worker itself logs only route + error code on unexpected failures.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
+
+  "limits": { "cpu_ms": 50 },
+
+  // Secret STATS_TOKEN (`wrangler secret put STATS_TOKEN`, 32+ characters; `.dev.vars` for `npm run dev`) opens the
+  // private GET /v1/stats. Without it the route answers 404 like an unknown one.
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "HUB", "class_name": "Hub" },
+      { "name": "MAILBOX", "class_name": "Mailbox" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub", "Mailbox"] }],
+
+  // Approximate per-location limits (PROTOCOL.md 4). Period must be 10 or 60 s.
+  "ratelimits": [
+    { "name": "RL_IP", "namespace_id": "7301", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_ANON", "namespace_id": "7302", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_KEY", "namespace_id": "7303", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_GLOBAL", "namespace_id": "7304", "simple": { "limit": 60, "period": 60 } }
+  ]
+}

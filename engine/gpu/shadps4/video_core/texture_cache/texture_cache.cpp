@@ -233,7 +233,13 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
         if (std::getenv("BB_VRAM_LIMIT_MB")) {
             decide_mem = std::min(decide_mem, instance.GetTotalMemoryBudget());
         }
-        texture_skip_wanted = TextureQuality::WantedSkip(quality, decide_mem);
+        // visy 0.8.3 (vram083): Auto halves on cards up to 4352 MiB (the 3-4 GB cards of player logs); was 3 GB.
+        // BB_AUTO_HALF_MAX_MB=3072 gives the old limit back, =0 never halves in auto.
+        static const u64 half_max = [] {
+            const char* env = std::getenv("BB_AUTO_HALF_MAX_MB");
+            return env && *env ? std::strtoull(env, nullptr, 10) << 20 : TextureQuality::AutoHalfMax;
+        }();
+        texture_skip_wanted = TextureQuality::WantedSkip(quality, decide_mem, half_max);
         // A plain line (LOG_INFO does not reach players' logs): reports show the setting used.
         std::printf("Textures: quality %s, effective %s (device memory %.2f GB, texture_quality)\n",
                     TextureQuality::Name(quality),

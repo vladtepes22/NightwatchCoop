@@ -102,6 +102,14 @@ bool parse(const char* spec, Config* out, std::string* error) {
             }
             continue;
         }
+        if (key == "drop_member") {  // a player name: not a number
+            if (value.empty()) {
+                if (error) *error = "netsim: drop_member needs a player name";
+                return false;
+            }
+            out->drop_member = value;
+            continue;
+        }
         char* rest = nullptr;
         const double v = std::strtod(value.c_str(), &rest);
         if (value.empty() || (rest && *rest) || v < 0) {
@@ -123,10 +131,16 @@ bool parse(const char* spec, Config* out, std::string* error) {
         else if (key == "block_for") out->block_for_ms = v;
         else if (key == "block_every") out->block_every_ms = v;
         else if (key == "mtu") out->mtu = static_cast<std::size_t>(v);
+        else if (key == "udp") out->udp_off = v == 0;
+        else if (key == "after") out->drop_member_after_ms = v;
         else {
             if (error) *error = "netsim: unknown key '" + key + "'";
             return false;
         }
+    }
+    if (out->drop_member_after_ms > 0 && out->drop_member.empty()) {
+        if (error) *error = "netsim: after needs drop_member=<player name>";
+        return false;
     }
     out->enabled = true;
     return true;
@@ -157,6 +171,12 @@ std::string describe(const Config& c) {
         }
     }
     if (c.mtu > 0) s += ",mtu=" + std::to_string(c.mtu);
+    if (c.udp_off) s += ",udp=0";
+    if (!c.drop_member.empty()) s += ",drop_member=" + c.drop_member;
+    if (c.drop_member_after_ms > 0) {
+        std::snprintf(buf, sizeof(buf), ",after=%g", c.drop_member_after_ms);
+        s += buf;
+    }
     if (c.any_addr) s += ",any=1";
     if (c.nat) s += c.nat_kind == NatKind::PortRestricted ? std::string(",nat=1") : std::string(",nat=") + nat_kind_name(c.nat_kind);
     return s;
@@ -236,6 +256,22 @@ bool applies_to(const Config& c, std::uint32_t addr_net_order) {
     return c.any_addr || b[0] == 127;
 }
 
+bool drops_member(const Config& c, const std::string& label) {
+    if (!c.enabled || c.drop_member.empty() || label.empty()) return false;
+    // p2p_add_peer keeps the first 32 characters of a label: a longer name matches by those.
+    const std::string want = c.drop_member.substr(0, 32), have = label.substr(0, 32);
+    if (want.size() != have.size()) return false;
+    for (std::size_t i = 0; i < want.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(want[i])) != std::tolower(static_cast<unsigned char>(have[i])))
+            return false;
+    return true;
+}
+
+bool member_drop_started(const Config& c, Clock::time_point learnt, Clock::time_point now) {
+    if (!c.enabled || c.drop_member.empty()) return false;
+    return std::chrono::duration<double, std::milli>(now - learnt).count() >= c.drop_member_after_ms;
+}
+
 StreamDelay::StreamDelay(const Config& c, Clock::time_point epoch, std::uint64_t salt)
     : cfg_(c), epoch_(epoch), rng_(c.seed * 0x9e3779b97f4a7c15ull + salt) {}
 
@@ -292,6 +328,10 @@ bool Queue::in_outage(Clock::time_point now) {
 int Queue::submit(Clock::time_point now, std::uintptr_t fd, std::uint32_t addr, std::uint16_t port, const void* data,
                   std::size_t len) {
     ++stats_.submitted;
+    if (cfg_.udp_off) {
+        ++stats_.dropped;
+        return 0;
+    }
     if (cfg_.mtu > 0 && len > cfg_.mtu) {
         ++stats_.dropped;
         ++stats_.mtu_dropped;
