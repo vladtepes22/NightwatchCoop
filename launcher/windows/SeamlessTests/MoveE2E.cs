@@ -6,21 +6,14 @@ using BloodborneLauncher.Core.Online;
 using BloodborneLauncher.Core.Online.Friends;
 using BloodborneLauncher.Core.Online.Move;
 
-/// <summary>--move-e2e &lt;http://127.0.0.1:port&gt;: piece F end to end against a local Worker (`npm run dev` in
-/// tools/online-worker), with no game and no VPN. Three launcher identities (host, member, failed guest) run the real
-/// OnlineService and PartyMoves in their own config folders; fake games write party_status.json / party_code.txt /
-/// party_requests.json into temp user folders and read party_command.json as the game does; the VPN and the game starts are
-/// fakes (IMoveActions). Path: the guest's title "yes" -> its join request -> the host's in-game question -> "yes" -> the
-/// member's question -> "yes" -> both close cleanly, the VPN "connects", the guests restart on their code files, the host
-/// restarts hosting on a tunnel code -> the host-signed VPN code reaches the guest's and the member's code files. The
-/// guest's restarted game waits on its title (the engine's 60 s, scaled to 6 s here), then plays alone and re-sends its
-/// request until the host answers; the host's yes then reaches it in the world: "join now?" in game, its YES a clean close and the restart
-/// into the join. Keep playing: the waiting game plays alone and is not quit. Also: a move signed by another key is dropped
-/// at the member; come along; F2 rows 11 (a member's "drops" yes: it keeps playing until the host's yes, then is asked to
-/// join) and 10 (another member's "peer_lost" signal naming the member nobody hears) bundled into one host question, the
-/// reporter asked as a member, no network mark while members play in the host's world; friends-review T1 (the title is told
-/// the host is live; a stale code gets "isn't hosting", no request) and S2 (a code holder the host's game never got a code
-/// from is not heard; a guest the host said NO to is muted). Prints outcomes only (no codes, keys or addresses).</summary>
+/// <summary>--move-e2e &lt;http://127.0.0.1:port&gt;: come along (friends.md D) and a failed join's title word (friends-review
+/// T1) end to end against a local Worker (`npm run dev` in tools/online-worker), with no game. Launcher identities run the
+/// real OnlineService and PartyMoves in their own config folders; fake games write party_status.json / party_code.txt /
+/// party_requests.json into temp user folders and read party_command.json as the game does; the game's close and join are
+/// fakes (IMoveActions). Path: a host and its member (review S1: a member only by the host's game's word); a stale code
+/// is never told live; a joining guest's title is told the host is live once; another host accepts an invite and its
+/// member is asked in game, closes cleanly and joins the new party expecting the target host's key (review S4), while a
+/// code holder the host's game does not have gets nothing. Prints outcomes only (no codes, keys or addresses).</summary>
 internal static class MoveE2E
 {
     private static int _failures;
@@ -50,17 +43,9 @@ internal static class MoveE2E
         public volatile string Role = "off", State = "off", GuestCode = "", Network = "", Reach = "";
         /// <summary>The members party_status.json lists (name, connected and in the world).</summary>
         public volatile string[] Members = Array.Empty<string>();
-        /// <summary>The player's answer to "join now?" (kind moved).</summary>
-        public volatile string MovedAnswer = "yes";
         /// <summary>A host's party as its game lists it: the address each connected member's link comes from (review S1).</summary>
         public readonly List<string> MemberAddrs = new();
         public readonly List<JsonObject> Commands = new();
-        /// <summary>The engine's code-file wait (party_runtime.cpp guest_code / code_wait_alone), its seconds times this.</summary>
-        public double WaitScale = 1.0;
-        private string _codeFile = "", _aloneId = "";
-        private DateTime? _waitUntil;
-        public volatile bool TookCode;
-        public volatile int AloneReports;
         private int _seq;
         private readonly List<JsonObject> _requests = new();
 
@@ -112,51 +97,12 @@ internal static class MoveE2E
             return list;
         }
 
-        /// <summary>Takes party_command.json as the game does (claimed, numbered, acked). "Join now?" (kind moved) is answered
-        /// at once (<see cref="MovedAnswer"/>).</summary>
+        /// <summary>Takes party_command.json as the game does (claimed, numbered, acked).</summary>
         public void Take()
         {
             List<JsonObject> taken;
             lock (_commands) taken = _commands.Poll();
-            foreach (var o in taken)
-            {
-                lock (Commands) Commands.Add(o);
-                if ((string?)o["action"] == "ask" && (string?)o["kind"] == "moved") Answer((string)o["id"]!, "moved", MovedAnswer);
-            }
-        }
-
-        /// <summary>A restart on a code file: waits as the engine does (BB_PARTY_CODE_WAIT, scaled).</summary>
-        public void WaitForCode(IReadOnlyDictionary<string, string> env)
-        {
-            _codeFile = env["BB_PARTY_CODE_FILE"];
-            _aloneId = env["BB_PARTY_CODE_ALONE"];
-            TookCode = false;
-            _waitUntil = DateTime.UtcNow.AddSeconds(int.Parse(env["BB_PARTY_CODE_WAIT"]) * WaitScale);
-        }
-
-        public void StopWaiting() => _waitUntil = null;
-
-        /// <summary>The engine's loop over the code file: a code -> the join; "alone" or the wait over -> plays alone and says so.</summary>
-        public void Wait()
-        {
-            if (_waitUntil is not { } until) return;
-            var text = "";
-            try { text = File.Exists(_codeFile) ? File.ReadAllText(_codeFile) : ""; }
-            catch (IOException) { }
-            if (text.StartsWith("internet=", StringComparison.Ordinal))
-            {
-                _waitUntil = null;
-                TookCode = true;
-                State = "joined";
-                return;
-            }
-            if (text.StartsWith("alone", StringComparison.Ordinal) || DateTime.UtcNow >= until)
-            {
-                _waitUntil = null;
-                AloneReports++;
-                State = "starting";
-                Answer(_aloneId, "code_wait", "closed");
-            }
+            lock (Commands) Commands.AddRange(taken);
         }
 
         public JsonObject? Ask(string kind)
@@ -179,10 +125,6 @@ internal static class MoveE2E
         public void Answer(string id, string kind, string answer) =>
             Add(new JsonObject { ["id"] = id, ["type"] = "answer", ["kind"] = kind, ["answer"] = answer });
 
-        /// <summary>A connection signal, as the game writes it (F2 row 10: "peer_lost").</summary>
-        public void Signal(string id, string kind, string to = "") =>
-            Add(to.Length > 0 ? new JsonObject { ["id"] = id, ["type"] = "signal", ["kind"] = kind, ["to"] = to } : new JsonObject { ["id"] = id, ["type"] = "signal", ["kind"] = kind });
-
         private void Add(JsonObject item)
         {
             _requests.Add(item);
@@ -193,94 +135,39 @@ internal static class MoveE2E
         }
     }
 
-    /// <summary>The window's side, faked: the game closes and starts by flags, the VPN "connects" at once.</summary>
+    /// <summary>The window's side, faked: the game closes by a flag, the join is noted.</summary>
     private sealed class FakeActions : IMoveActions
     {
         private readonly FakeGame _game;
         private readonly string _name;
-        private readonly string? _tunnelCode;
         public OnlineService Service = null!;
-        public readonly List<string> Steps = new();
-        public string CodeFile = "";
+        private readonly List<string> _steps = new();
 
-        public readonly List<IReadOnlyDictionary<string, string>> Starts = new();
-
-        public FakeActions(FakeGame game, string name, string? tunnelCode = null)
+        public FakeActions(FakeGame game, string name)
         {
             _game = game;
             _name = name;
-            _tunnelCode = tunnelCode;
         }
 
         private void Step(string what)
         {
-            lock (Steps) Steps.Add(what);
+            lock (_steps) _steps.Add(what);
         }
 
         public bool Did(string what)
         {
-            lock (Steps) return Steps.Contains(what);
+            lock (_steps) return _steps.Contains(what);
         }
 
-        public int Count(string what)
-        {
-            lock (Steps) return Steps.Count(s => s == what);
-        }
-
-        public bool VpnInstalled => false;
         public string OwnName => _name;
 
         public Task CloseGameAsync(string userDir)
         {
             Step("close");
             _game.Running = false;
-            _game.StopWaiting();
             _game.Role = "off";
             Service.Update(new GameView(false, _game.UserDir));
             return Task.CompletedTask;
-        }
-
-        public async Task<VpnOutcome> ConnectVpnAsync()
-        {
-            Step("vpn");
-            await Task.Delay(300);
-            return new VpnOutcome(true, "");
-        }
-
-        public Task<bool> StartGuestAsync(string joinCode, string password, IReadOnlyDictionary<string, string> restart)
-        {
-            Step("start-guest");
-            CodeFile = restart["BB_PARTY_CODE_FILE"];
-            lock (Starts) Starts.Add(restart);
-            var env = new Dictionary<string, string>(restart);
-            env["BB_PARTY"] = "join";
-            env["BB_PARTY_PASSWORD"] = password;
-            Service.SetRun(PartyRun.From(env.ToDictionary(e => e.Key, e => (string?)e.Value)));
-            _game.Role = "guest";
-            _game.State = "connecting";
-            _game.WaitForCode(restart);
-            _game.Running = true;
-            _game.Write();
-            Service.Update(new GameView(true, _game.UserDir));
-            return Task.FromResult(true);
-        }
-
-        public IReadOnlyDictionary<string, string>? LastStart()
-        {
-            lock (Starts) return Starts.LastOrDefault();
-        }
-
-        public Task<bool> StartHostAsync()
-        {
-            Step("start-host");
-            File.WriteAllText(Path.Combine(_game.UserDir, "party_code.txt"), "internet=" + _tunnelCode + "\nlan=\n");
-            Service.SetRun(new PartyRun("host", "", "", 4, OnlineEnvelope.NowMs()));
-            _game.Role = "host";
-            _game.State = "hosting";
-            _game.Running = true;
-            _game.Write();
-            Service.Update(new GameView(true, _game.UserDir));
-            return Task.FromResult(true);
         }
 
         /// <summary>The host key the last come-along join expects (review S4).</summary>
@@ -293,18 +180,15 @@ internal static class MoveE2E
             return Task.CompletedTask;
         }
 
-        public void Notice(Notice notice, string text, bool final) => Step("notice:" + notice.Kind);
-        public void NoteFailedHost(byte[] hostKeyId) => Step("note-host");
-        public void MarkNetworkFailed() => Step("mark-network");
-        public void ClearNetworkMark() => Step("clear-mark");
+        public void Notice(Notice notice, string text) => Step("notice:" + notice.Kind);
     }
 
-    private static (OnlineService Service, FakeActions Actions) Launcher(Uri server, string root, string name, FakeGame game, string? tunnelCode = null)
+    private static (OnlineService Service, FakeActions Actions) Launcher(Uri server, string root, string name, FakeGame game)
     {
         var config = Path.Combine(root, name, "config");
         Directory.CreateDirectory(config);
         var (primary, backup) = OnlineIdentity.Locations(config, true, root);
-        var actions = new FakeActions(game, name[..1].ToUpperInvariant() + name[1..], tunnelCode);
+        var actions = new FakeActions(game, name[..1].ToUpperInvariant() + name[1..]);
         var service = new OnlineService(new OnlineOptions(server, true, false, config, primary, backup) { TestClientAddress = OnlineE2E.TestAddress() })
             { MoveActions = actions };
         actions.Service = service;
@@ -332,16 +216,11 @@ internal static class MoveE2E
                         if (!g.Running) continue;
                         if (tick % 3 == 0) g.Write();
                         g.Take();
-                        g.Wait();
                     }
                 tick++;
                 try { await Task.Delay(300, stop.Token); } catch (OperationCanceledException) { }
             }
         });
-        var saved = (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs, HostMoveFlow.QuietMs);
-        PartyMoves.FetchEvery = PartyMoves.FetchEveryAlone = TimeSpan.FromSeconds(2);
-        FollowFlow.AloneRepostMs = 3_000;  // 30 s in the launcher
-        HostMoveFlow.QuietMs = 5_000;      // 10 minutes in the launcher
         try
         {
             using var probe = new OnlineClient(server, OnlineIdentity.New());
@@ -349,12 +228,11 @@ internal static class MoveE2E
 
             // ---- the host: a public party code (never contacted), its game hosting
             var partyCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 8 }, 9307, PartyCodes.FitSecret(null, false));
-            var tunnelCode = PartyCodes.Encode(false, false, new byte[] { 10, 8, 1, 9 }, 9307, PartyCodes.FitSecret(null, false));
             var hostGame = new FakeGame(root, "host") { Role = "host", State = "hosting", Running = true };
             File.WriteAllText(Path.Combine(hostGame.UserDir, "party_code.txt"), "internet=" + partyCode + "\nlan=\n");
             hostGame.Write();
             lock (games) games.Add(hostGame);
-            var (host, hostActs) = Launcher(server, root, "host", hostGame, tunnelCode);
+            var (host, _) = Launcher(server, root, "host", hostGame);
             services.Add(host);
             host.SetRun(new PartyRun("host", "", "", 4, OnlineEnvelope.NowMs()));
             host.Update(new GameView(true, hostGame.UserDir));
@@ -365,7 +243,7 @@ internal static class MoveE2E
             var memberGame = new FakeGame(root, "member") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 40000) };
             memberGame.Write();
             lock (games) games.Add(memberGame);
-            var (member, memberActs) = Launcher(server, root, "member", memberGame);
+            var (member, _) = Launcher(server, root, "member", memberGame);
             services.Add(member);
             member.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()));
             member.Update(new GameView(true, memberGame.UserDir));
@@ -380,42 +258,12 @@ internal static class MoveE2E
             hostGame.Write();
             Report(await Until(() => host.Host?.Members().Count == 1, 30), "host: the member is known with its key J");
 
-            // ---- a forged move (another key) at the member's tag: dropped, never asked
-            var box = host.Host!.Box;
-            var (_, memberJ) = member.Guest!.JoinKeyCopy();
-            var attacker = OnlineIdentity.New();
-            using (var forger = new OnlineClient(server, attacker))
-            {
-                var forged = PartyMessages.PartyBlob(box, attacker, memberJ, new PartyMessage(PartyMessageType.Move, new byte[16], "Mallory"), forger.NowMs);
-                var put = await forger.PostAsync("/v1/mbox/put", new JsonObject
-                {
-                    ["mbox"] = B64u.Encode(box.Id), ["to"] = B64u.Encode(OnlineCrypto.Tag(memberJ)), ["blob"] = B64u.Encode(forged),
-                }, CancellationToken.None);
-                Report(put.Ok && await Until(() => member.Moves?.Refused.GetValueOrDefault(PartyRefusal.Signature) >= 1, 20) && memberGame.Asks("move_member") == 0,
-                    "member: a move signed by another key is dropped and never asked");
-            }
-
-            // ---- S2: a code holder the host's game never got a guest code from asks for a move: not heard
-            using (var holder = new OnlineClient(server, OnlineIdentity.New()))
-            {
-                var (_, strangerJ) = P256.Current.NewKeyPair();
-                var hello = member.Guest!.Hello!;
-                var request = PartyMessages.ToHostBlob(box, hello.SessPub, ToHostType.Join, new byte[16], "Mallory", strangerJ, holder.NowMs);
-                var put = await holder.PostAsync("/v1/mbox/put", new JsonObject
-                {
-                    ["mbox"] = B64u.Encode(box.Id), ["to"] = "host", ["blob"] = B64u.Encode(request), ["slot"] = B64u.Encode(new byte[16]),
-                }, CancellationToken.None);
-                await Task.Delay(4000);
-                Report(put.Ok && hostGame.Asks("move_host") == 0 && host.Moves?.HostFlow?.Waiting == 0,
-                    "S2: a code holder whose guest code never reached the host's game is not asked about");
-            }
-
             // ---- T1: a stale code (nobody hosts it): no live host for the title, its yes asks nobody ("isn't hosting")
             var staleCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 11 }, 9310, PartyCodes.FitSecret(null, false));
             var staleGame = new FakeGame(root, "stale") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.9"), 40009) };
             staleGame.Write();
             lock (games) games.Add(staleGame);
-            var (stale, staleActs) = Launcher(server, root, "stale", staleGame);
+            var (stale, _) = Launcher(server, root, "stale", staleGame);
             services.Add(stale);
             const string staleId = "5555666677778888";
             stale.SetRun(new PartyRun("join", staleCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = staleId, HostName = "Old" });
@@ -423,107 +271,25 @@ internal static class MoveE2E
             stale.Start();
             await Task.Delay(5000);
             Report(stale.Guest?.Hello == null && staleGame.HostWords().Count == 0, "T1: a stale code: the title is never told the host is live (it says \"isn't hosting\")");
-            staleGame.Answer(staleId, "unreachable", "yes");
-            Report(await Until(() => staleActs.Did("notice:HostNotHosting"), 10) && !staleActs.Did("close") && !staleActs.Did("note-host") &&
-                   stale.Moves?.Follow == null, "T1: a yes there asks nobody, closes nothing: \"<host> isn't hosting right now\"");
             // its mailbox polling would eat the shared address's request budget (all launchers here are 127.0.0.1)
             staleGame.Running = false;
             services.Remove(stale);
             await stale.DisposeAsync();
 
-            // ---- Keep playing: a guest's request, the host says no; the guest's waiting game plays alone (not quit)
-            var staying = new FakeGame(root, "staying") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.6"), 40002) };
-            staying.Write();
-            lock (games) games.Add(staying);
-            var (stayer, stayerActs) = Launcher(server, root, "staying", staying);
-            services.Add(stayer);
-            const string stayId = "1111222233334444";
-            stayer.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = stayId, HostName = "Host" });
-            stayer.Update(new GameView(true, staying.UserDir));
-            stayer.Start();
-            Report(await Until(() => stayer.Guest?.Hello != null, 30), "guest 2: the host's hello is live");
-            Report(await Until(() => staying.HostWords() is [true], 10), "T1: the title is told the host is live (online_host, once)");
-            var stayerTag = stayer.Guest!.Tag;  // its request goes under this session's join key
-            await Task.Delay(1500);
-            staying.Answer(stayId, "unreachable", "yes");
-            Report(await Until(() => hostGame.Asks("move_host") == 1 && stayerActs.Did("start-guest"), 30), "guest 2: its request became the host's question; it waits on its code file");
-            var first = stayerActs.LastStart()!;
-            Report(first["BB_PARTY_CODE_WAIT"] == "60" && first["BB_PARTY_LOGIN_WAIT"] == "90" && first["BB_PARTY_AUTOCONTINUE"] == "1" &&
-                   first["BB_PARTY_CODE_ALONE"] == stayer.Moves?.Follow?.WaitId, "guest 2: the restart waits 60 s on the title, then plays alone (its id)");
-            hostGame.Answer((string)hostGame.Ask("move_host")!["id"]!, "move_host", "no");
-            Report(await Until(() => stayerActs.Did("notice:HostStaying") && staying.AloneReports == 1, 20),
-                "guest 2: Keep playing -> \"<host> is staying on this connection\", the title goes on alone (the code file said alone)");
-            Report(stayerActs.Count("close") == 1 && staying.Running && File.ReadAllText(stayerActs.CodeFile) == MoveEnv.AloneFileText &&
-                   stayer.Moves?.Follow?.Phase == FollowPhase.Stayed, "guest 2: its game is not quit; the request stopped");
-            var stayerPosts = stayer.Moves!.Follow!.Posts;
-            Report(!hostActs.Did("notice:HostMoving") && host.Moves?.HostFlow?.Phase == HostPhase.Idle, "host: no -> nothing moves");
-            Report(host.Moves!.HostFlow!.Muted(stayerTag, host.Client!.NowMs), "S2: the guest the host said NO to is muted");
-
-            // ---- the guest: its join fails; the title asks; the player says yes
-            var guestGame = new FakeGame(root, "guest") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.5"), 40001), WaitScale = 0.1 };
-            guestGame.Write();
-            lock (games) games.Add(guestGame);
-            var (guest, guestActs) = Launcher(server, root, "guest", guestGame);
-            services.Add(guest);
-            const string joinId = "0123456789abcdef";
-            guest.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = joinId, HostName = "Host" });
-            guest.Update(new GameView(true, guestGame.UserDir));
-            guest.Start();
-            Report(await Until(() => guest.GuestState == GuestJoinState.Sent && guest.Guest?.Hello != null, 30), "guest: the host's hello is live (a move can be asked for)");
-            await Task.Delay(1500);
-            guestGame.Answer(joinId, "unreachable", "yes");
-            Report(await Until(() => guestActs.Did("close") && guestActs.Did("note-host"), 15), "guest: title yes -> its game closes cleanly, the host is noted for the network mark");
-            Report(await Until(() => guestActs.Did("start-guest"), 15), "guest: the VPN connects and the game restarts on its code file");
-            Report(await Until(() => guest.Moves?.Follow?.Phase == FollowPhase.Alone && guestGame.AloneReports == 1, 20),
-                "guest: no answer during the title's wait (60 s, scaled to 6 s) -> it plays alone, the request still open");
-            var alonePosts = guest.Moves!.Follow!.Posts;
-            Report(await Until(() => guest.Moves!.Follow!.Posts >= alonePosts + 2, 15), "guest: re-sends its request while playing alone (every 30 s, 3 s here)");
-
-            // ---- the host is asked in game, bundled; says yes
-            Report(await Until(() => hostGame.Asks("move_host") == 2, 45), "host: the in-game question was written (move_host; 30 s after the last one)");
-            Report(host.Moves?.HostFlow?.Waiting == 1 && guest.Moves!.Follow!.Posts > alonePosts + 1, "host: the re-sent request is one request (asked once, bundled once)");
-            var hostAsk = hostGame.Ask("move_host")!;
-            Report((string?)hostAsk["who"] == "Guest" && (bool?)hostAsk["install"] == true, "host: the question names the guest and says the VPN is installed first");
-            hostGame.Answer((string)hostAsk["id"]!, "move_host", "yes");
-            Report(await Until(() => hostActs.Did("notice:HostMoving"), 15) && !hostActs.Did("mark-network"),
-                "host: yes -> the members are asked; no network mark (its member plays in its world over the Internet, T5)");
-            Report(await Until(() => guestActs.Did("notice:Moving"), 20), "guest: hears that the host said yes");
-            Report(await Until(() => guestGame.Ask("moved") is { } moved && (string?)moved["who"] == "Host", 15),
-                "guest: playing alone, it is asked in game \"Host is moving the party to the Nightwatch VPN. Join now?\" (YES: it does)");
-            var acceptedPosts = guest.Moves!.Follow!.Posts;
-
-            // ---- the member is asked in its game; says yes
-            Report(await Until(() => memberGame.Ask("move_member") != null, 20), "member: the host-signed move became the in-game question (move_member)");
-            var memberAsk = memberGame.Ask("move_member")!;
-            Report((string?)memberAsk["who"] == "Host" && memberGame.Asks("move_member") == 1, "member: asked once, naming the host");
-            memberGame.Answer((string)memberAsk["id"]!, "move_member", "yes");
-            Report(await Until(() => memberActs.Did("close") && memberActs.Did("start-guest"), 20), "member: yes -> closes cleanly, VPN, restarts on its code file");
-
-            // ---- the host follows its members' answers, moves, hosts on the tunnel
-            Report(await Until(() => hostActs.Did("close") && hostActs.Did("vpn") && hostActs.Did("start-host"), 30), "host: closes cleanly, VPN, hosts again on the VPN route");
-            Report(host.Moves?.HostFlow?.Phase == HostPhase.Hosting || await Until(() => host.Moves?.HostFlow?.Phase == HostPhase.Hosting, 15), "host: hosting on the tunnel address");
-
-            // ---- the VPN code reaches both
-            var expected = MoveEnv.CodeFileText(GuestCodes.DecodeParty(tunnelCode)!.Code);
-            string Read(string? file)
-            {
-                try { return file is { Length: > 0 } && File.Exists(file) ? File.ReadAllText(file) : ""; }
-                catch (IOException) { return ""; }  // the launcher is replacing it right now
-            }
-            Report(await Until(() => guestActs.Count("close") == 2 && guestActs.Count("start-guest") == 2, 30),
-                "guest: its YES closes its game cleanly and starts it again, waiting for the code");
-            Report(await Until(() => Read(guestActs.CodeFile) == expected, 30), "guest: the host-signed VPN code is in its code file");
-            Report(await Until(() => guest.Moves?.Follow?.Phase == FollowPhase.Joined, 30), "guest: joined with the code");
-            Report(await Until(() => guestGame.TookCode, 10) && guestActs.LastStart()!["BB_PARTY_CODE_WAIT"] == "600",
-                "guest: the restarted game took the code from its file with no input");
-            Report(guest.Moves!.Follow!.Posts == acceptedPosts, "guest: no re-sends after the host's yes");
-            Report(stayer.Moves!.Follow!.Posts == stayerPosts, "guest 2: no re-sends after Keep playing");
-            Report(await Until(() => Read(memberActs.CodeFile) == expected, 30), "member: the host-signed VPN code is in its code file");
-            // the launcher is "joined" when the code is in the file; the waiting game takes it at its next look
-            Report(await Until(() => member.Moves?.Follow?.Phase == FollowPhase.Joined && memberGame.TookCode, 10), "member: joined (the code went to its waiting game)");
-            Report(guestActs.Did("notice:CodeArrived") && memberActs.Did("notice:CodeArrived"), "both are told the party is on the VPN");
-            Report(hostGame.Running && host.Moves?.HostFlow?.Moving == true, "host: still serving the code (posted again every 30 s)");
-            Report(!guestActs.Did("notice:VpnFailed") && !hostActs.Did("notice:VpnFailed") && !memberActs.Did("notice:VpnFailed"), "no VPN failure anywhere");
+            // ---- T1: a guest joining a live host: its title is told so, once
+            var joining = new FakeGame(root, "joining") { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.6"), 40002) };
+            joining.Write();
+            lock (games) games.Add(joining);
+            var (joiner, _) = Launcher(server, root, "joining", joining);
+            services.Add(joiner);
+            joiner.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = "1111222233334444", HostName = "Host" });
+            joiner.Update(new GameView(true, joining.UserDir));
+            joiner.Start();
+            Report(await Until(() => joiner.Guest?.Hello != null, 30), "guest: the host's hello is live");
+            Report(await Until(() => joining.HostWords() is [true], 10), "T1: the title is told the host is live (online_host, once)");
+            joining.Running = false;
+            services.Remove(joiner);
+            await joiner.DisposeAsync();
 
             // ---- come along: another host with a member accepts an invite; the member is asked and joins the new party
             var otherCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 9 }, 9308, PartyCodes.FitSecret(null, false));
@@ -566,7 +332,7 @@ internal static class MoveE2E
                 "fake member: it posted as a member, the host still counts only the member its game has");
             var target = new FriendStatus
             {
-                T = OnlineEnvelope.NowMs(), State = FriendState.Hosting, Name = "Target", Players = 1, Max = 4, Route = PartyRoute.Direct,
+                T = OnlineEnvelope.NowMs(), State = FriendState.Hosting, Name = "Target", Players = 1, Max = 4,
                 Code = PartyCodes.Encode(false, false, new byte[] { 1, 1, 1, 1 }, 9307, PartyCodes.FitSecret(null, false)), Password = "",
             };
             var targetKey = OnlineIdentity.New().KeyId;
@@ -574,68 +340,12 @@ internal static class MoveE2E
             Report(asked == 1, "come along: the host asks its one guest (the new party has seats)");
             Report(await Until(() => comeGame.Ask("come_along") != null, 20), "come along: the member is asked in game (come_along)");
             var come = comeGame.Ask("come_along")!;
-            Report((string?)come["who"] == "Bringer" && (string?)come["target"] == "Target" && (bool?)come["install"] == false, "come along: names both hosts; a direct party needs no VPN");
+            Report((string?)come["who"] == "Bringer" && (string?)come["target"] == "Target" && come["install"] == null, "come along: names both hosts");
             comeGame.Answer((string)come["id"]!, "come_along", "yes");
             Report(await Until(() => comerActs.Did("close") && comerActs.Did("join-party"), 20), "come along: yes -> closes cleanly, then joins the new party");
             Report(comerActs.JoinKey is { } pinned && pinned.AsSpan().SequenceEqual(targetKey), "come along: the join expects the target host's key (review S4)");
             await Task.Delay(2000);
             Report(fakeGame.Ask("come_along") == null && !fakerActs.Did("join-party"), "fake member: no come-along with the new party's code and password");
-
-            // ---- F2 rows 11 and 10 inside a party: two members of a third host; one's game says the connection keeps dropping
-            // (its own question, yes), the other's game says a party member is heard on no path (no question there)
-            var thirdCode = PartyCodes.Encode(false, false, new byte[] { 8, 8, 8, 10 }, 9309, PartyCodes.FitSecret(null, false));
-            var thirdGame = new FakeGame(root, "third") { Role = "host", State = "hosting", Running = true, Reach = "cone", Members = new[] { "Dropper", "Reporter", "Cara" } };
-            File.WriteAllText(Path.Combine(thirdGame.UserDir, "party_code.txt"), "internet=" + thirdCode + "\nlan=\n");
-            thirdGame.Write();
-            lock (games) games.Add(thirdGame);
-            var (third, thirdActs) = Launcher(server, root, "third", thirdGame, tunnelCode);
-            services.Add(third);
-            third.SetRun(new PartyRun("host", "", "", 4, OnlineEnvelope.NowMs()));
-            third.Update(new GameView(true, thirdGame.UserDir));
-            third.Start();
-            Report(await Until(() => third.HostState == HostHelloState.Live, 30), "rows 10 / 11: the third host's hello is live");
-            async Task<(OnlineService, FakeActions, FakeGame)> Member(string name, byte last)
-            {
-                var g = new FakeGame(root, name) { Role = "guest", State = "connecting", Running = true, GuestCode = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.5." + last), 40010 + last) };
-                g.Write();
-                lock (games) games.Add(g);
-                var (svc, acts) = Launcher(server, root, name, g);
-                services.Add(svc);
-                svc.SetRun(new PartyRun("join", thirdCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = AskIds.New(), HostName = "Third" });
-                svc.Update(new GameView(true, g.UserDir));
-                svc.Start();
-                await Until(() => svc.GuestState == GuestJoinState.Sent && svc.Guest?.Hello != null, 30);
-                g.State = "joined";
-                g.Write();
-                lock (thirdGame.MemberAddrs) thirdGame.MemberAddrs.Add("8.8.5." + last);
-                thirdGame.Write();
-                return (svc, acts, g);
-            }
-            var (dropper, dropActs, dropGame) = await Member("dropper", 1);
-            var (lostSvc, lostActs, lostGame) = await Member("reporter", 2);
-            Report(await Until(() => third.Host?.Members().Count == 2, 30), "rows 10 / 11: the host knows both members");
-            await Task.Delay(1500);
-            Report(await Until(() => thirdActs.Did("clear-mark"), 10), "T5: a host over the Internet with members in its world: the network mark goes");
-            lostGame.Signal(AskIds.New(), "peer_lost", "Cara");
-            lostGame.Signal(AskIds.New(), "peer_lost", "Cara");  // a second signal in the same run is not sent again
-            Report(await Until(() => thirdGame.Asks("move_host") == 1, 20) && (string?)thirdGame.Ask("move_host")!["who"] == "Cara",
-                "row 10: the report became the host's question, naming the member nobody hears (not the reporter)");
-            await Task.Delay(1500);
-            dropGame.Answer(AskIds.New(), "drops", "yes");
-            Report(await Until(() => dropActs.Did("note-host") && dropper.Moves?.Follow is { FromWorld: true, Phase: FollowPhase.Alone }, 15) && !dropActs.Did("close"),
-                "row 11: yes in game -> its request goes out, it keeps playing (no close before the host's yes)");
-            Report(await Until(() => third.Moves?.HostFlow?.Waiting == 2, 20), "row 11: its request joined the open question");
-            await Task.Delay(2000);
-            Report(lostGame.Asks("move_member") == 0 && !lostActs.Did("close") && !dropActs.Did("close"), "rows 10 / 11: nobody asked yet, both keep playing");
-            thirdGame.Answer((string)thirdGame.Ask("move_host")!["id"]!, "move_host", "yes");
-            Report(await Until(() => thirdActs.Did("notice:HostMoving"), 15), "rows 10 / 11: the host said yes, the party moves");
-            Report(!thirdActs.Did("mark-network"), "T5: members play in the host's world: no network mark");
-            Report(await Until(() => lostGame.Ask("move_member") != null, 20) && lostGame.Asks("move_member") == 1,
-                "row 10: the reporting member gets the host's move on its own join key and is asked once (move_member)");
-            Report(await Until(() => dropActs.Did("notice:Moving") && dropGame.Ask("moved") != null, 20), "row 11: the guest that asked hears the host said yes and is asked to join");
-            Report(await Until(() => dropActs.Did("close") && dropActs.Did("vpn") && dropActs.Did("start-guest"), 20), "row 11: its YES: clean close, VPN, restart into the join");
-            Report(third.Moves?.HostFlow is { Moving: true } && thirdGame.Asks("move_host") == 1, "rows 10 / 11: one question at the host for both");
-            _ = lostSvc;
         }
         catch (Exception e)
         {
@@ -643,7 +353,6 @@ internal static class MoveE2E
         }
         finally
         {
-            (PartyMoves.FetchEvery, PartyMoves.FetchEveryAlone, MailboxGuest.FetchEvery, FollowFlow.AloneRepostMs, HostMoveFlow.QuietMs) = saved;
             stop.Cancel();
             await loop;
             foreach (var s in services) await s.DisposeAsync();

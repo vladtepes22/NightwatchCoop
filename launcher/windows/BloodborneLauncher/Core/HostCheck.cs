@@ -1,42 +1,11 @@
 namespace BloodborneLauncher.Core;
 
-/// <summary>The question before hosting: Yes switches the party to the Nightwatch VPN, No hosts directly.</summary>
-public sealed record HostQuestion(string Title, string Text, string Yes, string No, bool Remembered);
-
-/// <summary>The Host check's decisions (friends.md E, F2 rows 1-5 and 12), pure: whether the check runs, and whether the
-/// player is asked to use the Nightwatch VPN. The VPN is only ever offered when failure is certain (UDP blocked) or a join
-/// really failed on this network before; everything else hosts directly with no question.</summary>
+/// <summary>The connection check's rules (friends.md E), pure: how a remembered result and the hosting game's own
+/// measurement combine, and the lines of "Check my connection".</summary>
 public static class HostCheck
 {
-    /// <summary>The one shared name of the VPN route in every fallback question (user, 10 Dec).</summary>
-    public static string VpnName => L.T("the Nightwatch VPN");
-
-    /// <summary>A check made this recently on the same network is used again at Host instead of asking STUN once more.</summary>
+    /// <summary>A check made this recently on the same network is used again instead of asking STUN once more.</summary>
     public static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
-
-    /// <summary>The check runs for a host of the Online party type hosting directly: not on the VPN / LAN type nor on the
-    /// Nightwatch VPN route (<paramref name="notDirect"/>), not when the route is pinned to a VPN adapter, not with a public
-    /// address typed by hand (own port forward or own VPN), and only where the Nightwatch VPN ships (else there is nothing
-    /// to offer). The PC's other VPN adapters do not count: the party type says how the party is hosted (Windows reports a
-    /// Radmin adapter as up while its app is not connected).</summary>
-    public static bool Applies(bool hosting, bool notDirect, string vpnPref, string publicAddr, bool vpnShipped) =>
-        hosting && !notDirect && vpnShipped && NetworkRoute.HostOverOf(vpnPref) != HostOver.Vpn
-        && publicAddr.Trim().Length == 0;
-
-    /// <summary>The question to ask before the game starts, or null to host directly. <paramref name="localProblem"/>: the
-    /// firewall, port or clock check found something; those come first and the VPN cannot help them (F2 rows 2-4).
-    /// Offline is told by the connection banner, never answered with the VPN (row 1).</summary>
-    public static HostQuestion? Question(NatKind kind, bool failedHere, bool localProblem)
-    {
-        if (localProblem || kind == NatKind.Offline) return null;
-        if (failedHere)
-            return new HostQuestion(L.T("Connection check"),
-                L.F($"Last time, your game did not work without the VPN. Switch to {VpnName}?"), L.T("Yes"), L.T("No"), Remembered: true);
-        if (kind == NatKind.Blocked)
-            return new HostQuestion(L.T("Connection check"),
-                L.F($"Friends can't reach you directly from this connection. Use {VpnName}?"), L.T("Yes"), L.T("No"), Remembered: false);
-        return null;
-    }
 
     /// <summary>How long the game's own measurement stands in for the check's on the same network.</summary>
     public static readonly TimeSpan GameFresh = TimeSpan.FromMinutes(30);
@@ -45,7 +14,7 @@ public static class HostCheck
     /// same two STUN servers from the party socket itself, which the check cannot use while the game runs). Where the two
     /// differ the game's counts: "cone" and "hard" (symmetric) are its NAT type; "open" (a port open to the internet) means
     /// guests get in, so a silent check is no block. The game's "blocked" (no STUN answer) is not certain, so it changes
-    /// nothing: only the check's own certain block asks about the VPN.</summary>
+    /// nothing: only the check's own certain block counts.</summary>
     public static NatKind Follow(NatKind check, string? gameReach) => gameReach switch
     {
         "cone" => NatKind.Cone,
@@ -81,7 +50,7 @@ public static class HostCheck
     /// <paramref name="gameReach"/>: the game's own measurement (<see cref="Follow"/>), or null. The order of advice: what
     /// needs no router change first (the verdict, a friend hosting), the router's settings last and as an option
     /// (<see cref="RouterTip"/>).</summary>
-    public static List<string> Lines(NatReport nat, UpnpReport? upnp, RouterOutside outside, bool remembered, bool failedHere, string? gameReach = null,
+    public static List<string> Lines(NatReport nat, UpnpReport? upnp, RouterOutside outside, bool remembered, string? gameReach = null,
         int partyPort = NetworkRoute.DefaultPort)
     {
         var kind = Follow(nat.Kind, gameReach);
@@ -117,10 +86,8 @@ public static class HostCheck
             });
         if (outside == RouterOutside.ProviderNat) lines.Add(L.T("The router itself is behind your provider's shared address (CGNAT): an open port on it does not reach the internet."));
         else if (outside is RouterOutside.PrivateNat or RouterOutside.Mismatch) lines.Add(L.T("The router is behind another router or NAT: an open port on it does not reach the internet."));
-        if (failedHere) lines.Add(L.T("On this network a friend could not reach your party before."));
         if (!remembered) lines.Add(L.T("This network could not be told apart, so the result is not remembered."));
-        var question = Question(kind, failedHere, localProblem: false);
-        lines.Add(question == null ? L.T("Verdict: host directly.") : L.F($"Verdict: {VpnName} is suggested when you host."));
+        lines.Add(kind == NatKind.Blocked ? L.T("Verdict: friends can't reach you directly from this connection.") : L.T("Verdict: host directly."));
         var portOpen = gameReach == "open" || upnp?.Works == true || kind == NatKind.Open;
         if (kind == NatKind.Symmetric && !portOpen)
             lines.Add(L.T("If a friend can't join you, let that friend host: it needs no change on your router."));

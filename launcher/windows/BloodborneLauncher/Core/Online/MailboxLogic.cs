@@ -236,8 +236,8 @@ public sealed class GuestCodeIntake
 /// its /64, so a privacy address that rotated still matches). Each connected member counts once: when more senders claim
 /// one address than the game has members there, the senders heard first win (a member posts its code while it joins, before
 /// it is in; another code holder can learn a member's code only later, from a relay answer, so it cannot take the place).
-/// A sender the game does not have gets nothing member-only: no come-along or move message, no VPN code, and it is never
-/// given to other guests as a relay candidate.</summary>
+/// A sender the game does not have gets nothing member-only: no come-along message, and it is never given to other guests
+/// as a relay candidate.</summary>
 public static class MemberRules
 {
     /// <summary>The key a member's address is matched by: "4:a.b.c.d", or "6:" and the /64 prefix (an IPv4-mapped IPv6 address
@@ -393,7 +393,7 @@ public static class GuestPostRules
 }
 
 /// <summary>How a join attempt ended, for the anonymous join statistics (PROTOCOL.md 2.3 stats/join).</summary>
-public enum JoinOutcome { Direct, Ipv6, MemberRelay, Vpn, Failed, Refused }
+public enum JoinOutcome { Direct, Ipv6, MemberRelay, Failed, Refused }
 
 /// <summary>Watches one join attempt through party_status.json and names its outcome once, conservatively: a link that came
 /// up is classified only from the game's own "Connected over ..." network line (party_runtime.cpp / party_netroute.cpp
@@ -404,12 +404,8 @@ public sealed class JoinWatch
 {
     public const long FailedAfterMs = 30_000, NetworkWaitMs = 10_000;
 
-    private readonly bool _vpn;
     private long _trying = -1, _inAt = -1;
     private bool _done;
-
-    /// <param name="vpn">The join's address is a Nightwatch VPN tunnel address.</param>
-    public JoinWatch(bool vpn) => _vpn = vpn;
 
     public bool Done => _done;
 
@@ -418,13 +414,12 @@ public sealed class JoinWatch
         JoinOutcome.Direct => "direct",
         JoinOutcome.Ipv6 => "ipv6",
         JoinOutcome.MemberRelay => "member_relay",
-        JoinOutcome.Vpn => "vpn",
         JoinOutcome.Failed => "failed",
         _ => "refused",
     };
 
     /// <summary>The path of a "Connected over ..." line; null for any other text.</summary>
-    public static JoinOutcome? FromNetwork(string? network, bool vpn)
+    public static JoinOutcome? FromNetwork(string? network)
     {
         if (network == null || !network.StartsWith("Connected over ", StringComparison.Ordinal)) return null;
         var path = network["Connected over ".Length..];
@@ -432,7 +427,7 @@ public sealed class JoinWatch
             return JoinOutcome.MemberRelay;
         if (path.StartsWith("UDP via IPv6 ", StringComparison.Ordinal)) return JoinOutcome.Ipv6;
         if (path.StartsWith("UDP (", StringComparison.Ordinal) || path.StartsWith("TCP (", StringComparison.Ordinal))
-            return vpn ? JoinOutcome.Vpn : JoinOutcome.Direct;
+            return JoinOutcome.Direct;
         return null;
     }
 
@@ -444,7 +439,7 @@ public sealed class JoinWatch
         if (PartyStates.InParty(role, state))
         {
             if (_inAt < 0) _inAt = nowMs;
-            if (FromNetwork(network, _vpn) is { } path) return Finish(path);
+            if (FromNetwork(network) is { } path) return Finish(path);
             if (nowMs - _inAt >= NetworkWaitMs) _done = true;  // in, but the path is not one we can name: skip
             return null;
         }
@@ -541,13 +536,13 @@ public sealed class HostPins
 public static class CodePolicy
 {
     public static Func<GuestEndpoint, bool> Internet(bool allowLoopback) => code =>
-        EndpointRules.Allowed(EndpointScope.Internet, code.Address, code.Port) ||
+        EndpointRules.Allowed(code.Address, code.Port) ||
         (allowLoopback && IPAddress.IsLoopback(code.Address) && EndpointRules.PortAllowed(code.Port));
 
-    /// <summary>A party code the mailbox serves: a BBP3 code with a full address that is not a LAN code or a VPN tunnel
-    /// address (the mailbox is for Internet joins only, friends.md A).</summary>
+    /// <summary>A party code the mailbox serves: a BBP3 code with a full address that is not a LAN code (the mailbox is for
+    /// Internet joins only, friends.md A).</summary>
     public static bool InternetParty(PartyCodeInfo? code, bool allowLoopback) =>
-        code != null && !code.Lan && !EndpointRules.IsTunnel(code.Address4) &&
+        code != null && !code.Lan &&
         (EndpointRules.IsPublicUnicast(code.Address4) || (code.Address6 is { } v6 && EndpointRules.IsPublicUnicast(v6)) ||
          (allowLoopback && IPAddress.IsLoopback(code.Address4)));
 }

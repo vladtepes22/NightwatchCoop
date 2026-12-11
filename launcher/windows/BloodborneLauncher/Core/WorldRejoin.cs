@@ -63,7 +63,7 @@ public static class WorldRejoin
     }
 
     private static bool Valid(string label) =>
-        label.All(c => c < 0x80) && VpnLobby.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(label));
+        label.All(c => c < 0x80) && PartyDiscovery.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(label));
 
     /// <summary>The host's label after this guest was refused: the file first, then the status texts. Null for a host, a
     /// guest not refused for mods, or a host that sends no label.</summary>

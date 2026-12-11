@@ -1,9 +1,8 @@
-using System.Net;
 
 namespace BloodborneLauncher.Core.Online.Lobby;
 
 /// <summary>Drives this launcher's <see cref="LobbyHost"/> from the main window's timer, whatever page is open: while the
-/// player hosts with the game running and online features on, the row follows the party (players, rules, mods, route);
+/// player hosts with the game running and online features on, the row follows the party (players, rules, mods);
 /// otherwise it is removed. What the row may say and when it is posted: <see cref="LobbyHostRules"/>.</summary>
 public static class LobbyHostFeed
 {
@@ -69,10 +68,6 @@ public static class LobbyHostFeed
     {
         var s = ws.Settings;
         var ini = ws.Ini;
-        var nightwatchType = HostTypes.OnVpnRoute(s);  // PlayPage.IsPublic: an Online party on the Nightwatch VPN route
-        // the tunnel is the only adapter that counts, and only for the VPN route: an Online party is listed whatever other
-        // VPN adapters the PC has (LobbyHostRules)
-        var tunnel = nightwatchType ? VpnLobby.TunnelIp(NetworkRoute.Enumerate()) : null;
         var status = SeamlessSession.Read(s);
         // the game hosts: its own word, or the mode it was started in before its first status (a guest's game with the Host
         // tab open posts nothing)
@@ -83,17 +78,13 @@ public static class LobbyHostFeed
         // review S4: while someone else holds this party code's mailbox (slot_taken) the row is not posted: a guest from the
         // lobby would reach the squatter's hello (it fails the row's key check, but the row would only waste their time)
         var slotTaken = OnlineService.Current?.HostState == HostHelloState.SlotTaken;
-        var route = LobbyHostRules.RouteFor(hosting, ws.Game.Running, onlineOn: true, CoopHostMode.Listed(s),
-            nightwatchType, tunnel != null, HostTypes.IsLan(s), kind, record?.FailedNow(DateTime.UtcNow) == true, slotTaken, CoopHostMode.AppearOffline(s));
-        if (route is not { } r) return null;
+        if (!LobbyHostRules.Listed(hosting, ws.Game.Running, onlineOn: true, CoopHostMode.Listed(s), HostTypes.IsLan(s), kind, slotTaken,
+                CoopHostMode.AppearOffline(s)))
+            return null;
         var password = s.PartyPassword;
         if (!LobbyPayloads.ValidPassword(password)) return null;
-        var port = int.TryParse(s.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
-        var user = GameEnvironment.UserDir(s);
-        var code = r == LobbyRoute.Vpn && tunnel != null && IPAddress.TryParse(tunnel, out var address)
-            ? PartyCodes.Encode(false, password.Length > 0, address.GetAddressBytes(), port, PartyCodes.HostSecret(user, password.Length > 0, save: false))
-            : PartyCodes.ReadFile(user).Internet;
-        if (LobbyHostRules.CodeFor(r, code) is not { } released) return null;
+        var code = PartyCodes.ReadFile(GameEnvironment.UserDir(s)).Internet;
+        if (LobbyHostRules.CodeFor(code) is not { } released) return null;
         var max = int.Parse(PartyDiscovery.PartySize(int.TryParse(s.Str("party_max"), out var m) ? m : 0) ?? "3");
         var players = Math.Clamp(status?.members?.Count(x => x.connected || x.local) ?? 1, 1, max);
         var modsDir = GameEnvironment.ModsDir(s);
@@ -106,6 +97,6 @@ public static class LobbyHostFeed
         // same source as the friends line); no time of day yet: 0 ("-"). The row is re-posted by the Tick only when its text changes.
         var ng = Math.Clamp(status?.ng ?? 0, 0, LobbyRows.MaxNg);
         var area = AreaOf(status);
-        return new LobbyOffer(r, released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, area, 0, ng);
+        return new LobbyOffer(released, password, world, players, max, Updater.EngineId, mods, LobbyRows.ValidName(name) ? name : null, rules, area, 0, ng);
     }
 }

@@ -69,31 +69,6 @@ internal static class HostCheckTests
 
     private static void Questions()
     {
-        foreach (var kind in Enum.GetValues<NatKind>())
-        {
-            var q = HostCheck.Question(kind, failedHere: false, localProblem: false);
-            Check((q != null) == (kind == NatKind.Blocked), "only a certain block asks: " + kind);
-        }
-        var blocked = HostCheck.Question(NatKind.Blocked, false, false)!;
-        Check(blocked.Text == "Friends can't reach you directly from this connection. Use the Nightwatch VPN?" && !blocked.Remembered
-            && blocked.Yes == "Yes" && blocked.No == "No", "the blocked question's text");
-        var remembered = HostCheck.Question(NatKind.Cone, failedHere: true, localProblem: false)!;
-        Check(remembered.Remembered && remembered.Text == "Last time, your game did not work without the VPN. Switch to the Nightwatch VPN?",
-            "the remembered question's text");
-        Check(HostCheck.Question(NatKind.Unclear, true, false)!.Remembered && HostCheck.Question(NatKind.Blocked, true, false)!.Remembered,
-            "a failed network asks whatever the check says");
-        Check(HostCheck.Question(NatKind.Offline, true, false) == null, "offline: no VPN offer");
-        Check(HostCheck.Question(NatKind.Blocked, true, localProblem: true) == null, "firewall / port / clock first");
-
-        // Only the party type and the player's own settings count: no adapter of the PC is asked.
-        Check(HostCheck.Applies(true, false, "auto", "", true), "an Internet host is checked");
-        Check(HostCheck.Applies(true, false, "off", " ", true), "Internet route pinned is checked");
-        Check(!HostCheck.Applies(false, false, "auto", "", true), "a guest is not");
-        Check(!HostCheck.Applies(true, true, "auto", "", true), "the Nightwatch VPN route and the VPN / LAN type are not");
-        Check(!HostCheck.Applies(true, false, "Radmin VPN", "", true), "a route pinned to a VPN is not");
-        Check(!HostCheck.Applies(true, false, "auto", "203.0.113.5", true), "a public address by hand is not");
-        Check(!HostCheck.Applies(true, false, "auto", "", false), "no Nightwatch VPN to offer: not");
-
         var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
         var fresh = new NetworkRecord { Kind = "Blocked", Checked = now.AddMinutes(-2) };
         Check(HostCheck.Cached(fresh, now) == NatKind.Blocked, "a fresh result is reused");
@@ -102,7 +77,7 @@ internal static class HostCheckTests
         Check(HostCheck.Cached(fresh with { Kind = "nonsense" }, now) == null && HostCheck.Cached(null, now) == null, "nor a bad one");
 
         var lines = HostCheck.Lines(new NatReport(NatKind.Symmetric, 50000, false, E("203.0.113.5", 40001), 2, 2),
-            new UpnpReport(UpnpState.Mapped, "203.0.113.5"), RouterOutside.ProviderNat, remembered: true, failedHere: false);
+            new UpnpReport(UpnpState.Mapped, "203.0.113.5"), RouterOutside.ProviderNat, remembered: true);
         Check(lines.Count >= 4 && lines.All(l => !l.Contains("203.0.113")), "the check's lines name no address");
         Check(lines.Contains("Verdict: host directly."), "symmetric hosts directly");
     }
@@ -153,7 +128,7 @@ internal static class HostCheckTests
         foreach (var reach in new[] { "open", "cone", "hard", "blocked", null })
         foreach (var kind in Enum.GetValues<NatKind>())
             Check(HostCheck.Follow(kind, reach) != NatKind.Blocked || (kind == NatKind.Blocked && reach is null or "blocked"),
-                "only the check's own certain block stays a block (the VPN question): " + kind + " / " + reach);
+                "only the check's own certain block stays a block: " + kind + " / " + reach);
 
         var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
         var record = new NetworkRecord { Kind = "Cone", Checked = now.AddMinutes(-2), Game = "hard", GameAt = now.AddMinutes(-5) };
@@ -170,9 +145,8 @@ internal static class HostCheckTests
         Check(HostCheck.Effective(new NetworkRecord { Kind = "Blocked", Checked = now.AddDays(-1), Game = "blocked", GameAt = now }, now) == NatKind.Blocked &&
               HostCheck.Effective(new NetworkRecord { Game = "blocked", GameAt = now }, now) == null && HostCheck.Effective(null, now) == null &&
               HostCheck.Effective(new NetworkRecord { Game = "hard", GameAt = now }, now) == NatKind.Symmetric, "the lobby's view of the record");
-        Check(HostCheck.Question(HostCheck.Follow(NatKind.Blocked, "cone"), false, false) == null &&
-              HostCheck.Question(HostCheck.Follow(NatKind.Blocked, "blocked"), false, false) != null &&
-              HostCheck.Question(HostCheck.Follow(NatKind.Cone, "hard"), false, false) == null, "symmetric still hosts directly; only a certain block asks");
+        Check(HostCheck.Follow(NatKind.Blocked, "cone") == NatKind.Cone && HostCheck.Follow(NatKind.Blocked, "blocked") == NatKind.Blocked &&
+              HostCheck.Follow(NatKind.Cone, "hard") == NatKind.Symmetric, "the game's word counts where it is certain");
 
         SeamlessSession.Status Status(string role, string reach) => new(role, "hosting", "", "", "", "", "", Array.Empty<SeamlessSession.Member>(), reach);
         Check(NetworkMemory.ReachOf(Status("host", "cone")) == "cone" && NetworkMemory.ReachOf(Status("host", "hard")) == "hard" &&
@@ -181,15 +155,15 @@ internal static class HostCheckTests
 
         // The lines: the game's type is shown, and said to be the game's.
         var cone = new NatReport(NatKind.Cone, 50000, false, E("203.0.113.5", 50000), 2, 2);
-        var followed = HostCheck.Lines(cone, new UpnpReport(UpnpState.Skipped, ""), RouterOutside.Unknown, true, false, "hard");
+        var followed = HostCheck.Lines(cone, new UpnpReport(UpnpState.Skipped, ""), RouterOutside.Unknown, true, "hard");
         Check(followed[0].Contains("symmetric") && followed[1].Contains("the game's own measurement") && followed.Contains("Verdict: host directly."),
             "the check shows the game's symmetric over its own cone, and still hosts directly");
-        var agreed = HostCheck.Lines(cone, new UpnpReport(UpnpState.Skipped, ""), RouterOutside.Unknown, true, false, "cone");
+        var agreed = HostCheck.Lines(cone, new UpnpReport(UpnpState.Skipped, ""), RouterOutside.Unknown, true, "cone");
         Check(agreed[0].Contains("cone") && agreed.All(l => !l.Contains("the game's own measurement")), "no note when the two agree");
-        var open = HostCheck.Lines(new NatReport(NatKind.Blocked, 50000, false, null, 0, 2), null, RouterOutside.Unknown, true, false, "open");
+        var open = HostCheck.Lines(new NatReport(NatKind.Blocked, 50000, false, null, 0, 2), null, RouterOutside.Unknown, true, "open");
         Check(open[0] == "UDP: works." && open[1].Contains("open port") && open.Contains("Verdict: host directly."), "the game's open port over a silent check");
-        var blocked = HostCheck.Lines(new NatReport(NatKind.Blocked, 9307, true, null, 0, 2), null, RouterOutside.Unknown, true, false, "blocked");
-        Check(blocked[0].StartsWith("UDP: blocked") && blocked[^1].Contains("the Nightwatch VPN is suggested"), "a certain block still suggests the VPN");
+        var blocked = HostCheck.Lines(new NatReport(NatKind.Blocked, 9307, true, null, 0, 2), null, RouterOutside.Unknown, true, "blocked");
+        Check(blocked[0].StartsWith("UDP: blocked") && blocked[^1] == "Verdict: friends can't reach you directly from this connection.", "a certain block says so");
     }
 
     /// <summary>The order of advice: what needs no router change first, the router last and as an option.</summary>
@@ -199,7 +173,7 @@ internal static class HostCheckTests
         var cone = new NatReport(NatKind.Cone, 9307, true, E("203.0.113.5", 9307), 2, 2);
         foreach (var state in new[] { UpnpState.NoRouter, UpnpState.Refused })
         {
-            var lines = HostCheck.Lines(sym, new UpnpReport(state, ""), RouterOutside.Unknown, true, false, null, 9400);
+            var lines = HostCheck.Lines(sym, new UpnpReport(state, ""), RouterOutside.Unknown, true, null, 9400);
             var verdict = lines.IndexOf("Verdict: host directly.");
             var friend = lines.FindIndex(l => l.Contains("let that friend host"));
             var tip = lines.FindIndex(l => l.StartsWith("Optional tip"));
@@ -207,7 +181,7 @@ internal static class HostCheckTests
             var other = lines.FindIndex(l => l.StartsWith("Other routers") && l.Contains("9400"));
             Check(verdict > 0 && friend == verdict + 1 && tip > friend && fritz == tip + 1 && other == fritz + 1 && other == lines.Count - 1,
                 $"{state}: the verdict, a friend hosting, then the router tip last: " + string.Join(" | ", lines));
-            var coneLines = HostCheck.Lines(cone, new UpnpReport(state, ""), RouterOutside.Unknown, true, false);
+            var coneLines = HostCheck.Lines(cone, new UpnpReport(state, ""), RouterOutside.Unknown, true);
             Check(coneLines[^1].StartsWith("Other routers") && coneLines[^1].Contains("9307") && coneLines.All(l => !l.Contains("let that friend host")),
                 $"{state} behind a cone NAT: the tip alone, last");
             Check(HostCheck.RouterTip(NatKind.Cone, state, RouterOutside.Unknown, portOpen: false, 9307).Count == 4, "the tip: a gap and three lines");
@@ -220,13 +194,13 @@ internal static class HostCheckTests
         foreach (var state in Enum.GetValues<UpnpState>().Where(u => u is not (UpnpState.NoRouter or UpnpState.Refused)))
             Check(HostCheck.RouterTip(NatKind.Symmetric, state, RouterOutside.Unknown, false, 9307).Count == 0, "the tip only for no router / refused: " + state);
         Check(HostCheck.RouterTip(NatKind.Symmetric, null, RouterOutside.Unknown, false, 9307).Count == 0, "no UPnP result, no tip");
-        var works = HostCheck.Lines(sym, new UpnpReport(UpnpState.Mapped, "203.0.113.5"), RouterOutside.Public, true, false);
+        var works = HostCheck.Lines(sym, new UpnpReport(UpnpState.Mapped, "203.0.113.5"), RouterOutside.Public, true);
         Check(works[^1] == "Verdict: host directly.", "UPnP works: nothing after the verdict");
-        var gameOpen = HostCheck.Lines(sym, new UpnpReport(UpnpState.NoRouter, ""), RouterOutside.Unknown, true, false, "open");
+        var gameOpen = HostCheck.Lines(sym, new UpnpReport(UpnpState.NoRouter, ""), RouterOutside.Unknown, true, "open");
         Check(gameOpen[^1] == "Verdict: host directly.", "the game's port is open: no advice needed");
-        var blocked = HostCheck.Lines(new NatReport(NatKind.Blocked, 9307, true, null, 0, 2), new UpnpReport(UpnpState.NoRouter, ""), RouterOutside.Unknown, true, false);
-        Check(blocked[^1].StartsWith("Verdict: the Nightwatch VPN"), "UDP blocked: the VPN, and no router tip");
-        Check(HostCheck.Lines(sym, new UpnpReport(UpnpState.Refused, "203.0.113.5"), RouterOutside.Unknown, true, false).All(l => !l.Contains("203.0.113")),
+        var blocked = HostCheck.Lines(new NatReport(NatKind.Blocked, 9307, true, null, 0, 2), new UpnpReport(UpnpState.NoRouter, ""), RouterOutside.Unknown, true);
+        Check(blocked[^1].StartsWith("Verdict: friends can't reach you directly"), "UDP blocked: the verdict, and no router tip");
+        Check(HostCheck.Lines(sym, new UpnpReport(UpnpState.Refused, "203.0.113.5"), RouterOutside.Unknown, true).All(l => !l.Contains("203.0.113")),
             "the tip names no address");
     }
 
@@ -337,15 +311,14 @@ internal static class HostCheckTests
             first.Put(key, new NetworkRecord { Kind = nameof(NatKind.Blocked), Checked = DateTime.UtcNow });
             Check(first.Save(), "saved");
             var again = NetworkBook.Load(one);
-            Check(again.Get(key) is { Kind: "Blocked", FailedJoin: false }, "the record is read back");
-            again.Put(key, again.Get(key)! with { FailedJoin = true, FailedAt = DateTime.UtcNow });
+            Check(again.Get(key) is { Kind: "Blocked" }, "the record is read back");
+            again.Put(key, again.Get(key)! with { Game = "hard", GameAt = DateTime.UtcNow });
             again.Save();
-            var marked = NetworkBook.Load(one).Get(key);
-            Check(marked is { FailedJoin: true }, "the failed mark is kept");
-            again.Put(key, marked! with { Game = "hard", GameAt = DateTime.UtcNow });
-            again.Save();
-            Check(NetworkBook.Load(one).Get(key) is { Game: "hard", GameAt: not null, FailedJoin: true, Kind: "Blocked" }, "the game's measurement is kept beside the check's");
-            Check(HostCheck.Question(NatKind.Cone, marked!.FailedJoin, false)?.Remembered == true, "a marked network asks the remembered question");
+            Check(NetworkBook.Load(one).Get(key) is { Game: "hard", GameAt: not null, Kind: "Blocked" }, "the game's measurement is kept beside the check's");
+            // an older launcher's file with the failed-join mark still loads (the keys are ignored)
+            var oldFile = File.ReadAllText(Path.Combine(one, NetworkBook.FileName)).Replace("\"kind\": \"Blocked\"", "\"kind\": \"Blocked\", \"failedJoin\": true, \"failedAt\": null");
+            File.WriteAllText(Path.Combine(one, NetworkBook.FileName), oldFile);
+            Check(oldFile.Contains("failedJoin") && NetworkBook.Load(one).Get(key) is { Kind: "Blocked", Game: "hard" }, "an older file with dead keys loads");
 
             var text = File.ReadAllText(Path.Combine(one, NetworkBook.FileName));
             Check(!text.Contains("02005e100001", StringComparison.OrdinalIgnoreCase) && !text.Contains("02-00-5E", StringComparison.OrdinalIgnoreCase), "no MAC in the file");
@@ -367,11 +340,9 @@ internal static class HostCheckTests
         var blocked = new NatReport(NatKind.Blocked, 9307, true, null, 0, 2);
         var host = new CheckFacts { Hosting = true, Nat = blocked };
         Check(Ids(host).Contains("udp"), "a certain block is a banner line for an Internet host");
-        Check(ConnectionCheck.Detect(host).Single(p => p.Id == "udp").Text.Contains("the Nightwatch VPN"), "the line names the Nightwatch VPN");
-        Check(!Ids(host with { PublicParty = true }).Contains("udp"), "not on the Nightwatch VPN type");
+        Check(!ConnectionCheck.Detect(host).Single(p => p.Id == "udp").Text.Contains("VPN"), "the line offers no VPN");
         Check(!Ids(host with { Hosting = false }).Contains("udp"), "not for a guest");
-        Check(!Ids(host with { FirewallBlock = true }).Contains("udp") && !Ids(host with { ClockSkew = TimeSpan.FromHours(3) }).Contains("udp")
-            && !Ids(host with { PortBusy = true }).Contains("udp"), "firewall, port and clock come first");
+        Check(!Ids(host with { FirewallBlock = true }).Contains("udp") && !Ids(host with { PortBusy = true }).Contains("udp"), "firewall and port come first");
         foreach (var kind in new[] { NatKind.Symmetric, NatKind.Cone, NatKind.Unclear, NatKind.Offline, NatKind.UdpWorks })
             Check(!Ids(host with { Nat = blocked with { Kind = kind } }).Contains("udp"), "no line for " + kind);
     }

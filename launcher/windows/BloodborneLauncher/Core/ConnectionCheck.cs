@@ -15,7 +15,6 @@ public sealed record FirewallRuleInfo(bool Inbound, bool Allow, bool Enabled, st
 public sealed record CheckFacts
 {
     public bool Hosting { get; init; }
-    public bool PublicParty { get; init; }
     public bool? FirewallBlock { get; init; }
     public bool? FirewallAllowMissing { get; init; }
     public bool PortBusy { get; init; }
@@ -25,8 +24,6 @@ public sealed record CheckFacts
     public string LocalAddress { get; init; } = "";
     public IReadOnlyList<string> VpnsUp { get; init; } = Array.Empty<string>();
     public bool AutomaticRoute { get; init; } = true;
-    public string VpnNote { get; init; } = "";
-    public TimeSpan? ClockSkew { get; init; }
     public IReadOnlyList<string> MissingFiles { get; init; } = Array.Empty<string>();
     /// <summary>The STUN check (<see cref="NatCheck"/>); Unclear when it did not run.</summary>
     public NatReport Nat { get; init; } = NatReport.None;
@@ -38,7 +35,6 @@ public sealed record CheckFacts
 public static class ConnectionCheck
 {
     private const int TcpProtocol = 6, UdpProtocol = 17, AnyProtocol = 256;
-    private static readonly TimeSpan ClockLimit = TimeSpan.FromMinutes(10);
 
     public static List<CheckProblem> Detect(CheckFacts f)
     {
@@ -54,21 +50,18 @@ public static class ConnectionCheck
             Add("port", (f.PortHolder.Length > 0 ? f.PortHolder + L.T(" is using the party port.") : L.T("Another program is using the party port."))
                 + (f.NextFreePort > 0 ? " " + L.T("Fix moves the party to port ") + f.NextFreePort + L.T("; friends then need your new code.") : ""),
                 f.NextFreePort > 0 ? CheckFix.NextPort : CheckFix.None);
-        if (f.Internet == false) Add("internet", L.T("This PC could not reach the internet. Friends over the internet and the Nightwatch VPN will not work."));
-        if (f.Hosting && !f.PublicParty && f.AutomaticRoute && f.VpnsUp.Count > 1)
-            Add("vpns", L.T("Several VPNs are up: ") + string.Join(", ", f.VpnsUp) + L.T(". Pick the one your friends are in under Advanced."));
-        if (f.VpnNote.Length > 0) Add("vpn", f.VpnNote);
-        if (f.ClockSkew is { } skew && skew.Duration() > ClockLimit)
-            Add("clock", L.T("This PC's clock is wrong, so VPN certificates can fail. Set the date and time in Windows."));
-        // The Host check's verdict (friends.md E): only a certain UDP block, and only after the firewall, port and clock lines
-        // (the VPN cannot help those). A provider NAT or a symmetric NAT is no line: punching or IPv6 may still connect.
-        if (f.Hosting && !f.PublicParty && f.Nat.Kind == NatKind.Blocked && !LocalProblem(found))
-            Add("udp", L.F($"Friends can't reach you directly from this connection: UDP is blocked. Hosting through {HostCheck.VpnName} gets around it."));
+        if (f.Internet == false) Add("internet", L.T("This PC could not reach the internet. Friends over the internet will not reach your party."));
+        if (f.Hosting && f.AutomaticRoute && f.VpnsUp.Count > 1)
+            Add("vpns", L.T("Several networks are up: ") + string.Join(", ", f.VpnsUp) + L.T(". Pick the one your friends are in under Advanced."));
+        // The check's verdict (friends.md E): only a certain UDP block, and only after the firewall and port lines. A provider
+        // NAT or a symmetric NAT is no line: punching or IPv6 may still connect.
+        if (f.Hosting && f.Nat.Kind == NatKind.Blocked && !LocalProblem(found))
+            Add("udp", L.T("Friends can't reach you directly from this connection: UDP is blocked."));
         return found;
     }
 
-    /// <summary>A firewall, port or clock problem: fixed on this PC first, before any VPN step (F2 rows 2-4).</summary>
-    public static bool LocalProblem(IEnumerable<CheckProblem> problems) => problems.Any(p => p.Id is "firewall" or "port" or "clock");
+    /// <summary>A firewall or port problem: fixed on this PC first (F2 rows 2-3).</summary>
+    public static bool LocalProblem(IEnumerable<CheckProblem> problems) => problems.Any(p => p.Id is "firewall" or "port");
 
     /// <summary>Blocks and allows of the game's inbound rules. An allow counts when it is for the game or for any program,
     /// and covers the port (a rule for all ports does).</summary>

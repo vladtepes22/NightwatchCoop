@@ -30,7 +30,7 @@ internal static class Program
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/Nightwatch Co-op;component/Themes/{file}.xaml") });
             if (args.Length == 2 && args[1] == "--friends") { FriendsShots.Run(args[0]); app.Shutdown(); return 0; }  // friends.md D
             if (args.Length == 2 && args[1] == "--host-tab") { HostTabShots.Run(args[0]); app.Shutdown(); return 0; }  // the Host tab's party types (real page)
-            if (args.Length == 2 && args[1] == "--who-joins") { WhoJoinsShots.Run(args[0]); app.Shutdown(); return 0; }  // the real Host tab: Online (with / without password), VPN / LAN
+            if (args.Length == 2 && args[1] == "--who-joins") { WhoJoinsShots.Run(args[0]); app.Shutdown(); return 0; }  // the real Host tab: Online (with / without password), Local
             if (args.Length == 2 && args[1] == "--lobby") { LobbyShots.Run(args[0]); app.Shutdown(); return 0; }  // the public lobby (friends.md G)
             if (args.Length == 2 && args[1] == "--package2") { Package2Shots.Run(args[0]); app.Shutdown(); return 0; }  // the friends column's fixes of online test package 2
             if (args.Length == 2 && args[1] == "--visy083") { VisyRowShots.Run(args[0]); app.Shutdown(); return 0; }  // the rows of visy 0.8.3 (cheat watch, Absolution, loading log)
@@ -163,12 +163,12 @@ internal static class Program
             settings.Set("ui_theme_colour", look.Colour);
             LauncherTheme.Apply(settings, true);
             var shade = LauncherTheme.ShadeColour(settings);
-            foreach (var state in new[] { "host-public", "host-private", "join" })
+            foreach (var state in new[] { "host-online", "host-local", "join" })
             {
                 settings.Set("party_mode", state == "join" ? "join" : "host");
-                settings.Set("party_host_public", state == "host-public" ? "1" : "0");
-                var page = new PlayPage(state == "host-public");
-                // Sectionize without Loaded: no timers, listeners, VPN calls or windows.
+                settings.Set(HostTypes.TypeKey, state == "host-local" ? HostTypes.Lan : HostTypes.Online);
+                var page = new PlayPage(true);
+                // Sectionize without Loaded: no timers, listeners, network calls or windows.
                 typeof(LauncherPage).GetMethod("Sectionize", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, null);
                 var content = (UIElement)page.Content; page.Content = null;
                 var root = CoopRoot(content, 820, 700, shade);
@@ -181,7 +181,7 @@ internal static class Program
                 Render(root, 820, 700, 1, Path.Combine(output, "coop-" + look.Name + "-" + state + ".png"));
                 Require(!Directory.Exists(Path.Combine(output, "fixture-config")), "Preview wrote configuration");
             }
-            if (look.Name == looks[0].Name) { settings.Set("party_mode", "host"); settings.Set("party_host_public", "1"); PageShot(output, new PlayPage(true), "coop-tall-host", shade); }
+            if (look.Name == looks[0].Name) { settings.Set("party_mode", "host"); settings.Set(HostTypes.TypeKey, HostTypes.Online); PageShot(output, new PlayPage(true), "coop-tall-host", shade); }
             if (look.Name == looks[0].Name)
                 // Each of the host's Co-op tabs, whole.
                 foreach (var (tab, name) in new[] { (1, "rules"), (2, "progress"), (3, "preferences"), (4, "saves") })
@@ -196,7 +196,6 @@ internal static class Program
                     PageShot(output, page, "coop-tab-" + name, shade, 2600);
                 }
             if (look.Name == looks[0].Name) PageShot(output, new ModsPage(), "mods", shade);
-            LobbyShot(output, look.Name, settings, shade);
             CheckActionButton("coop " + look.Name);
             var primaryFill = ((SolidColorBrush)Application.Current.TryFindResource("AccentButtonBackground")).Color;
             var primaryText = ((SolidColorBrush)Application.Current.TryFindResource("AccentButtonForeground")).Color;
@@ -214,7 +213,7 @@ internal static class Program
                 Console.WriteLine($"{look.Name}: selected pill {pill:0.0}:1 ({(text == Colors.White ? "white" : "dark")} text)");
             }
         }
-        Console.WriteLine($"PASS: {looks.Count * 4} off-screen Co-op PNGs in {looks.Count} looks; no clipped controls or configuration writes; lobby marks and text readable.");
+        Console.WriteLine($"PASS: {looks.Count * 3} off-screen Co-op PNGs in {looks.Count} looks; no clipped controls or configuration writes.");
     }
 
     /// <summary>A row's action button (SmallButton, Secondary) has a filled background, not the library's 6% white.</summary>
@@ -512,53 +511,6 @@ internal static class Program
         var root = CoopRoot(content, 820, height, shade);
         Layout(root, 820, height);
         Render(root, 820, height, 1, Path.Combine(output, name + ".png"));
-    }
-
-    private static void LobbyShot(string output, string look, LauncherSettings settings, Color shade)
-    {
-        Environment.SetEnvironmentVariable("BB_PARTY_VPNLOBBY_ADDR", "127.0.0.1:1");
-        settings.Set("party_mode", "join");
-        var page = new PlayPage(false);
-        var build = PartyDiscovery.BuildPrefix(Updater.ReleaseVersion()) + "fixture";
-        LobbyGame Game(string name, int players, int max, bool password, string b, string mods = "") =>
-            new() { Name = name, Players = players, Max = max, Password = password, Build = b, Own = false, Ip = 0x0a080001, Port = 1, Mods = mods };
-        // No poller thread: the fixture list is all the page sees.
-        var poller = (VpnLobby.Poller)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(VpnLobby.Poller));
-        var open = new LobbyGame { Name = "Public", Players = 1, Max = 3, Password = false, Build = build, Own = false, Ip = 0x0a080001, Port = 1, Invaders = true };
-        poller.Games = new List<LobbyGame> { open, Game("Private", 2, 3, true, build), Game("Full", 2, 2, true, build), Game("Other", 1, 3, false, "other-build"),
-            Game("Nocturne host", 1, 3, false, build, "nocturne@9.9"), Game("Modded host", 1, 3, false, build, "mods:3f9a12c0") };
-        poller.Answered = true;
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        typeof(PlayPage).GetField("_lobby", flags)!.SetValue(page, poller);
-        typeof(PlayPage).GetField("_lobbyOn", flags)!.SetValue(page, true);
-        typeof(PlayPage).GetMethod("RefreshLobby", flags)!.Invoke(page, null);
-        var list = (StackPanel)typeof(PlayPage).GetField("_lobbyList", flags)!.GetValue(page)!;
-        Require(list.Children.Count == 6, "Lobby rows missing");
-        switch (System.Windows.LogicalTreeHelper.GetParent(list))
-        {
-            case Panel panel: panel.Children.Remove(list); break;
-            case Decorator decorator: decorator.Child = null; break; // the Join list's scroller (about 6 rows)
-            case ContentControl control: control.Content = null; break;
-        }
-        var root = CoopRoot(list, 820, 520, shade);
-        Layout(root, 820, 520);
-        var marks = Descendants(root).OfType<Border>().Where(b => b.ToolTip is string && b.Visibility == Visibility.Visible && b.ActualWidth > 0).ToList();
-        Require(marks.Count == 6, "Every lobby row needs one visible hover mark, found " + marks.Count);
-        Require(!Descendants(root).OfType<Wpf.Ui.Controls.SymbolIcon>().Any(i => i.Symbol == Wpf.Ui.Controls.SymbolRegular.Info16), "Lobby rows must not show the info mark");
-        var locks = Descendants(root).OfType<System.Windows.Shapes.Path>().Where(p => p.ActualWidth > 0 && p.Fill is SolidColorBrush && p.LayoutTransform == Transform.Identity).ToList();
-        Require(locks.Count == 2, "Two padlocks expected, found " + locks.Count);
-        var swords = Descendants(root).OfType<Button>().Count(b => b.Content is StackPanel s && s.Children.OfType<System.Windows.Shapes.Path>().Any() && b.Background is SolidColorBrush { Color.R: > 0x80 });
-        Require(swords == 1, "One red Invade button with a sword expected, found " + swords);
-        Require(Descendants(root).OfType<Wpf.Ui.Controls.SymbolIcon>().Count(i => i.Symbol == Wpf.Ui.Controls.SymbolRegular.Globe24) == 4, "Four globes expected");
-        var mark = Contrast(((SolidColorBrush)locks[0].Fill).Color, shade);
-        Require(mark >= 4.5, $"{look}: padlock contrast {mark:0.0}");
-        var least = Descendants(root).OfType<TextBlock>().Where(t => t.Foreground is SolidColorBrush && t.Text.Length > 0).Min(t => Contrast(((SolidColorBrush)t.Foreground).Color, shade));
-        Require(least >= 3, $"{look}: lobby text contrast {least:0.0}");
-        Console.WriteLine($"{look}: padlock {mark:0.0}:1, faintest text {least:0.0}:1");
-        // Checked by eye, on its own fill: a selected party's Join, as the local list draws it.
-        list.Children.Add(LauncherPage.SmallButton("Selected", Wpf.Ui.Controls.SymbolRegular.Checkmark24, (_, _) => { }, Wpf.Ui.Controls.ControlAppearance.Primary));
-        Layout(root, 820, 340);
-        Render(root, 820, 520, 2, Path.Combine(output, "lobby-" + look + ".png"));
     }
 
     private static Border Mount(SaveEditorWindow window, int width, int height)

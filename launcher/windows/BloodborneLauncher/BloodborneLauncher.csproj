@@ -13,14 +13,6 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <!-- The Nightwatch VPN's host and SPKI pin ship in the exe but stay out of the repo: they come from this file (or from
-       -p:NwVpnHost / -p:NwVpnPin). Without them the launcher builds with the VPN hidden; a release package refuses that. -->
-  <Import Project="$(USERPROFILE)\.nightwatch-vpn.props" Condition="Exists('$(USERPROFILE)\.nightwatch-vpn.props')" />
-  <ItemGroup>
-    <AssemblyMetadata Include="NwVpnHost" Value="$(NwVpnHost)" />
-    <AssemblyMetadata Include="NwVpnPin" Value="$(NwVpnPin)" />
-  </ItemGroup>
-
   <ItemGroup>
     <!-- The source fingerprint the builder writes beside the exe; shared so both agree on it. -->
     <Compile Include="..\Shared\SourceStamp.cs" Link="Core\SourceStamp.cs" />
@@ -31,14 +23,12 @@
     <Resource Include="Assets\red_moon_splash.gif" />
     <Resource Include="Themes\Eldritch\*.png;Themes\Eldritch\*.jpg" />
     <EmbeddedResource Include="Localization\*.json" LogicalName="BloodborneLauncher.Localization.%(Filename)%(Extension)" />
-    <!-- The Linux side of the Nightwatch VPN (Wine / Proton): written beside the key files, see Core/LinuxVpn.cs. -->
-    <EmbeddedResource Include="Assets/nightwatch-vpn-linux.sh" LogicalName="BloodborneLauncher.Assets.nightwatch-vpn-linux.sh" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SeamlessTests" />
     <InternalsVisibleTo Include="SaveEditorShots" />
     <PackageReference Include="WPF-UI" Version="4.3.0" />
-    <!-- Wine / Proton cannot make or load an EC P-256 key with Windows CNG: see Core/VpnKey.cs. -->
+    <!-- Wine / Proton cannot make or load an EC P-256 key with Windows CNG: see Core/Online/P256.cs. -->
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
   </ItemGroup>
 

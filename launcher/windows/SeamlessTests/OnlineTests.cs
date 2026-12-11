@@ -604,52 +604,45 @@ internal static class OnlineTests
         // endpoint rules
         var refused4 = new[]
         {
-            "0.0.0.0", "0.1.2.3", "10.0.0.1", "10.8.0.5", "100.64.0.1", "100.127.255.254", "127.0.0.1", "169.254.1.1", "172.16.0.1", "172.31.255.1",
+            "0.0.0.0", "0.1.2.3", "10.0.0.1", "10.20.0.5", "100.64.0.1", "100.127.255.254", "127.0.0.1", "169.254.1.1", "172.16.0.1", "172.31.255.1",
             "192.0.0.1", "192.0.2.1", "192.88.99.1", "192.168.1.10", "198.18.0.1", "198.19.255.1", "198.51.100.20", "203.0.113.7", "224.0.0.1",
             "239.255.255.250", "240.0.0.1", "255.255.255.255",
         };
         foreach (var ip in refused4)
-            Check(!EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse(ip), 9307), "Internet endpoint accepted: " + ip);
+            Check(!EndpointRules.Allowed(IPAddress.Parse(ip), 9307), "Internet endpoint accepted: " + ip);
         foreach (var ip in new[] { "8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "172.15.0.1", "172.32.0.1", "26.1.2.3", "25.1.2.3", "192.169.0.1", "223.255.255.254" })
-            Check(EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse(ip), 9307), "public endpoint refused: " + ip);
+            Check(EndpointRules.Allowed(IPAddress.Parse(ip), 9307), "public endpoint refused: " + ip);
         foreach (var ip in new[]
                  {
                      "::", "::1", "::ffff:8.8.8.8", "fc00::1", "fd12:3456::1", "fe80::1", "ff02::1", "2001::1", "2001:0:4136:e378::1", "2001:db8::1",
                      "2002:808:808::1", "3fff::1", "100::1", "64:ff9b::808:808", "2001:2::1", "2001:10::1",
                  })
-            Check(!EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse(ip), 9307), "Internet IPv6 endpoint accepted: " + ip);
+            Check(!EndpointRules.Allowed(IPAddress.Parse(ip), 9307), "Internet IPv6 endpoint accepted: " + ip);
         foreach (var ip in new[] { "2606:4700:4700::1111", "2a00:1450:4001:82a::200e", "2001:200::1", "3ffe::1", "3fff:1000::1" })
-            Check(EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse(ip), 9307), "public IPv6 refused: " + ip);
-        Check(!EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse("fe80::1%3"), 9307), "scoped IPv6 accepted");
+            Check(EndpointRules.Allowed(IPAddress.Parse(ip), 9307), "public IPv6 refused: " + ip);
+        Check(!EndpointRules.Allowed(IPAddress.Parse("fe80::1%3"), 9307), "scoped IPv6 accepted");
         foreach (var port in new[] { 0, 1, 80, 1023, 65536, -1 })
-            Check(!EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse("8.8.8.8"), port), "port accepted: " + port);
-        Check(EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse("8.8.8.8"), 1024) && EndpointRules.Allowed(EndpointScope.Internet, IPAddress.Parse("8.8.8.8"), 65535),
+            Check(!EndpointRules.Allowed(IPAddress.Parse("8.8.8.8"), port), "port accepted: " + port);
+        Check(EndpointRules.Allowed(IPAddress.Parse("8.8.8.8"), 1024) && EndpointRules.Allowed(IPAddress.Parse("8.8.8.8"), 65535),
             "port bounds");
-        foreach (var ip in new[] { "10.8.0.2", "10.8.1.77", "10.8.3.254" })
-            Check(EndpointRules.Allowed(EndpointScope.Vpn, IPAddress.Parse(ip), 9307), "tunnel address refused: " + ip);
-        foreach (var ip in new[] { "10.8.0.0", "10.8.0.1", "10.8.3.255", "10.8.4.1", "10.9.0.2", "192.168.1.10", "8.8.8.8", "::1" })
-            Check(!EndpointRules.Allowed(EndpointScope.Vpn, IPAddress.Parse(ip), 9307), "VPN endpoint outside the tunnel accepted: " + ip);
 
         // decode + rules
         var publicGuest = GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 40000);
-        Check(EndpointRules.AcceptGuestCode(publicGuest, EndpointScope.Internet)?.Code == publicGuest, "public guest code refused");
-        Check(EndpointRules.AcceptGuestCode(good4, EndpointScope.Internet) == null, "loopback guest code accepted");
-        Check(EndpointRules.AcceptGuestCode(GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 80), EndpointScope.Internet) == null, "guest code with port 80 accepted");
-        Check(EndpointRules.AcceptGuestCode(good6, EndpointScope.Internet) != null && EndpointRules.AcceptGuestCode(good6, EndpointScope.Vpn) == null, "BBG6 scopes");
-        Check(EndpointRules.AcceptGuestCode(GuestCodes.EncodeGuest4(IPAddress.Parse("10.8.2.9"), 9307), EndpointScope.Vpn) != null &&
-              EndpointRules.AcceptGuestCode(GuestCodes.EncodeGuest4(IPAddress.Parse("10.8.2.9"), 9307), EndpointScope.Internet) == null, "tunnel guest code scopes");
-        Check(EndpointRules.AcceptRelayCode(publicGuest, EndpointScope.Internet) != null && EndpointRules.AcceptRelayCode(good6, EndpointScope.Internet) == null,
+        Check(EndpointRules.AcceptGuestCode(publicGuest)?.Code == publicGuest, "public guest code refused");
+        Check(EndpointRules.AcceptGuestCode(good4) == null, "loopback guest code accepted");
+        Check(EndpointRules.AcceptGuestCode(GuestCodes.EncodeGuest4(IPAddress.Parse("8.8.4.4"), 80)) == null, "guest code with port 80 accepted");
+        Check(EndpointRules.AcceptGuestCode(good6) != null, "a public BBG6");
+        Check(EndpointRules.AcceptGuestCode(GuestCodes.EncodeGuest4(IPAddress.Parse("10.0.2.9"), 9307)) == null, "a private guest code");
+        Check(EndpointRules.AcceptRelayCode(publicGuest) != null && EndpointRules.AcceptRelayCode(good6) == null,
             "relay codes are BBG1 only");
         var internetParty = PartyCodes.Encode(false, true, new byte[] { 8, 8, 4, 4 }, 9307, H("DEADBEEF00000000"));
-        Check(EndpointRules.AcceptPartyCode(internetParty, EndpointScope.Internet) != null && EndpointRules.AcceptPartyCode(internetParty, EndpointScope.Vpn) == null,
-            "Internet party code scopes");
-        Check(EndpointRules.AcceptPartyCode(goodP, EndpointScope.Internet) == null, "party code with a documentation address accepted");
-        Check(EndpointRules.AcceptPartyCode("BBP3-P5PY-NPZE-ZP4", EndpointScope.Internet) == null && EndpointRules.AcceptPartyCode("BBP3-P5PY-NPZE-ZP4", EndpointScope.Vpn) == null,
-            "LAN party code accepted");
-        var vpnParty = PartyCodes.Encode(false, false, new byte[] { 10, 8, 1, 20 }, 9307, H("0123456789AB0000"));
-        Check(EndpointRules.AcceptPartyCode(vpnParty, EndpointScope.Vpn) != null && EndpointRules.AcceptPartyCode(vpnParty, EndpointScope.Internet) == null, "VPN party code scopes");
+        Check(EndpointRules.AcceptPartyCode(internetParty) != null, "an Internet party code");
+        Check(EndpointRules.AcceptPartyCode(goodP) == null, "party code with a documentation address accepted");
+        Check(EndpointRules.AcceptPartyCode("BBP3-P5PY-NPZE-ZP4") == null, "LAN party code accepted");
+        var privateParty = PartyCodes.Encode(false, false, new byte[] { 10, 0, 1, 20 }, 9307, H("0123456789AB0000"));
+        Check(EndpointRules.AcceptPartyCode(privateParty) == null, "a party code with a private address");
         var tailPrivate = new PartyCodeInfo(false, false, false, new byte[] { 8, 8, 4, 4 }, 9307, H("0123456789AB"), IPAddress.Parse("fd00::1").GetAddressBytes()).Code;
-        Check(EndpointRules.AcceptPartyCode(tailPrivate, EndpointScope.Internet) == null, "party code with a private IPv6 tail accepted");
+        Check(EndpointRules.AcceptPartyCode(tailPrivate) == null, "party code with a private IPv6 tail accepted");
     }
 
     private static string PortZero4()
@@ -727,7 +720,7 @@ internal static class OnlineTests
                 list[0].Remove("seq");
                 return list[0].ToJsonString();
             }
-            var guest = EndpointRules.AcceptGuestCode("bbg1-0208-0g29-rg4a", EndpointScope.Internet)!;
+            var guest = EndpointRules.AcceptGuestCode("bbg1-0208-0g29-rg4a")!;
             PartyCommandWriter.AddGuestCode(dir, guest);
             Check(!File.Exists(Path.Combine(dir, PartyCommandWriter.FileName + ".tmp")) && Taken() == "{\"action\":\"add_guest_code\",\"name\":\"BBG1-0208-0G29-RG4A\"}",
                 "guest code command (canonical code, no temp left)");

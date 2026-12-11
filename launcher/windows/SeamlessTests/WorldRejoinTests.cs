@@ -189,12 +189,12 @@ internal static class WorldRejoinTests
         s.Set("party_code", "192.168.1.20:9307");
         SeamlessSettings.Apply(s, new Dictionary<string, string>());
         Check(WorldRejoin.LastJoin is { Code: "192.168.1.20:9307" }, "a join start records its host: " + WorldRejoin.LastJoin);
-        SeamlessSettings.PendingJoin = ("10.8.0.7:9307", "pw");
+        SeamlessSettings.PendingJoin = ("192.168.0.7:9307", "pw");
         SeamlessSettings.PendingHostOptions = new() { ["BB_PARTY_MAX"] = "4" };
         try
         {
             SeamlessSettings.Apply(s, new Dictionary<string, string>());
-            Check(WorldRejoin.LastJoin is { Code: "10.8.0.7:9307", Password: "pw", HostOptions: { } o } && o["BB_PARTY_MAX"] == "4", "a lobby join records its host and options");
+            Check(WorldRejoin.LastJoin is { Code: "192.168.0.7:9307", Password: "pw", HostOptions: { } o } && o["BB_PARTY_MAX"] == "4", "a lobby join records its host and options");
             SeamlessSettings.PendingInvade = true;
             SeamlessSettings.Apply(s, new Dictionary<string, string>());
             Check(WorldRejoin.LastJoin == null, "an invasion is never joined again by itself");

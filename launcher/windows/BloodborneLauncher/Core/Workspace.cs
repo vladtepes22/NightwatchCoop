@@ -146,10 +146,12 @@ namespace BloodborneLauncher.Core
             }
 
             Ini.Load();
-            // settings_rev 8 (user, 10 Dec 2026): the Host tab's party types became "Online" and "VPN / LAN", once per player.
+            // settings_rev 8 (user, 10 Dec 2026): the Host tab's party types became "Online" and "Local", once per player.
             var moved = Ini.MigrateRev() < HostTypes.Rev &&
-                HostTypes.MigrateSettings(Settings, Ini.Get("party_vpn", "auto"), NightwatchVpn.Shipped != null, GameRunner.SessionLog);
-            // settings_rev 8 too (user, 10 Dec 2026): an Online party is always listed, so VPN / LAN's "Show my party" moves from
+                HostTypes.MigrateSettings(Settings, Ini.Get("party_vpn", "auto"), GameRunner.SessionLog);
+            // The old route's keys go once, whatever the rev (0.3.4 betas wrote them after rev 8).
+            if (HostTypes.DropOldRoute(Settings)) moved = true;
+            // settings_rev 8 too (user, 10 Dec 2026): an Online party is always listed, so Local's "Show my party" moves from
             // party_discovery to the settings once. Keyed on the missing key, not the rev: installs that ran rev 8 before this
             // step get it as well.
             if (File.Exists(Paths.IniPath) && CoopHostMode.MigrateLanListed(Settings, Ini.Get("party_discovery", "1"))) moved = true;

@@ -90,26 +90,25 @@ public static class PartyCommandWriter
     // ---------------------------------------------------------------- in-game questions (online features)
 
     /// <summary>The ask kinds the game knows (engine/gpu/shim/party/online_ask_rules.h ParseAskKind).</summary>
-    public static readonly string[] AskKinds = { "move_host", "move_member", "invite", "invite_host", "come_along", "unreachable", "moved", "no_traffic", "drops" };
+    public static readonly string[] AskKinds = { "invite", "invite_host", "come_along" };
 
-    /// <summary>The kinds an answer in party_requests.json may carry: the asks', plus the game's own "code_wait" (a restarted
-    /// guest's wait for its code file ended without a code: it plays alone, party_runtime.cpp code_wait_alone).</summary>
-    public static readonly string[] AnswerKinds = AskKinds.Append("code_wait").ToArray();
+    /// <summary>The kinds an answer in party_requests.json may carry: the asks'.</summary>
+    public static readonly string[] AnswerKinds = AskKinds;
 
     /// <summary>A request id the game accepts and echoes: 8 to 32 characters of [0-9a-f] (online_ask_rules.h ValidId).</summary>
     public static bool ValidAskId(string? id) => id is { Length: >= 8 and <= 32 } && id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    /// <summary>{"action":"ask","id","kind","who","target","count","install"[,"via"]}: a YES / NO question in game, answered in
+    /// <summary>{"action":"ask","id","kind","who","target","count"[,"via"]}: a YES / NO question in game, answered in
     /// party_requests.json. Names are the cleaned display names (the game cleans them again, at most 24 bytes).
     /// <paramref name="via"/>: an invite ("invite", "invite_host") sent by a guest of <paramref name="who"/>'s party (the
     /// question names both: "&lt;via&gt; invites you to &lt;who&gt;'s party"); "" (and no key) for a host's own invite.</summary>
-    public static byte[] SerializeAsk(string id, string kind, string who, string target = "", int count = 0, bool install = false, string via = "")
+    public static byte[] SerializeAsk(string id, string kind, string who, string target = "", int count = 0, string via = "")
     {
         if (!ValidAskId(id)) throw new ArgumentException("not an ask id");
         if (!AskKinds.Contains(kind)) throw new ArgumentException("not an ask kind");
         if (count is < 0 or > 8) throw new ArgumentOutOfRangeException(nameof(count));
         if (via.Length > 0 && kind is not ("invite" or "invite_host")) throw new ArgumentException("only an invite names its sender");
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new AskCommand("ask", id, kind, NameRules.Clean(who), target.Length == 0 ? "" : NameRules.Clean(target), count, install,
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new AskCommand("ask", id, kind, NameRules.Clean(who), target.Length == 0 ? "" : NameRules.Clean(target), count,
             via.Length == 0 ? null : NameRules.Clean(via)));
         if (bytes.Length > MaxBytes) throw new ArgumentException("the command is too long for the game to read");
         return bytes;
@@ -123,8 +122,7 @@ public static class PartyCommandWriter
     }
 
     /// <summary>{"action":"online_host","id","live"}: what the launcher sees of this join's host (friends-review T1): live =
-    /// its hello is live, so the title's login dialog may offer the Nightwatch VPN; not live = "isn't hosting", and a login
-    /// held for a move is released. <paramref name="joinId"/> is the run's BB_ONLINE_JOIN_ID.</summary>
+    /// its hello is live; not live = the title says the host "isn't hosting". <paramref name="joinId"/> is the run's BB_ONLINE_JOIN_ID.</summary>
     public static byte[] SerializeOnlineHost(string joinId, bool live)
     {
         if (!ValidAskId(joinId)) throw new ArgumentException("not an ask id");
@@ -153,7 +151,7 @@ public static class PartyCommandWriter
 
     // property order and names are the file format: action first, then name
     private sealed record Command(string action, string name);
-    private sealed record AskCommand(string action, string id, string kind, string who, string target, int count, bool install,
+    private sealed record AskCommand(string action, string id, string kind, string who, string target, int count,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? via);
     private sealed record CancelCommand(string action, string id);
     private sealed record OnlineHostCommand(string action, string id, bool live);

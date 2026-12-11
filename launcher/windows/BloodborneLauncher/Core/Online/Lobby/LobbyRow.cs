@@ -3,14 +3,11 @@ using System.Text.Json.Nodes;
 
 namespace BloodborneLauncher.Core.Online.Lobby;
 
-/// <summary>How a listed party is reached: directly over the Internet, or on the Nightwatch VPN route (shown "VPN").</summary>
-public enum LobbyRoute { Internet, Vpn }
-
 /// <summary>A public lobby row as the Worker serves it (PROTOCOL.md 3.4), every field checked by <see cref="LobbyRows"/>.
 /// It carries no address and no code: those come only with a release from the host (<see cref="LobbyGuest"/>).
 /// <see cref="Name"/> is the host's party name (ASCII letters, digits, '_' and '-'), null when the host sent none.</summary>
 public sealed record LobbyRow(
-    byte[] RowId, LobbyRoute Route, bool Password, byte[]? Salt, int Players, int Max, string Build, string Mods, string? Name,
+    byte[] RowId, bool Password, byte[]? Salt, int Players, int Max, string Build, string Mods, string? Name,
     bool Randomized, IReadOnlyList<int> Rules, uint Area, int Phase, int Ng, byte[] SessPub, byte[] SessSig,
     byte[] Host, byte[] SignPub, string Tail, long Since)
 {
@@ -21,10 +18,9 @@ public sealed record LobbyRow(
 }
 
 /// <summary>What a hosting launcher offers in its row and releases to a guest who asks (<see cref="LobbyHost"/>). Code is
-/// the full party code a guest joins with (BBP3, a public address for <see cref="LobbyRoute.Internet"/>, a tunnel address for
-/// <see cref="LobbyRoute.Vpn"/>); Password the party's password ("" none); World the host's world label of a randomized party
+/// the full party code a guest joins with (BBP3, a public address); Password the party's password ("" none); World the host's world label of a randomized party
 /// (null otherwise), which travels only in the release, never in the row.</summary>
-public sealed record LobbyOffer(LobbyRoute Route, string Code, string Password, string? World, int Players, int Max, string Build,
+public sealed record LobbyOffer(string Code, string Password, string? World, int Players, int Max, string Build,
     string Mods, string? Name, IReadOnlyList<int> Rules, uint Area, int Phase, int Ng)
 {
     public bool Randomized => World != null;
@@ -117,7 +113,7 @@ public static class LobbyRows
         var row = new JsonObject
         {
             ["row_id"] = B64u.Encode(rowId),
-            ["route"] = offer.Route == LobbyRoute.Vpn ? "vpn" : "internet",
+            ["route"] = "internet",  // the Worker's row format keeps the key (PROTOCOL.md 3.4)
             ["pw"] = offer.Password.Length > 0,
             ["players"] = offer.Players,
             ["max"] = offer.Max,
@@ -166,13 +162,8 @@ public static class LobbyRows
     private static LobbyRow? ParseFields(StrictJson json, byte[] host, byte[] signPub, string tail, long since)
     {
         if (json.Bytes("row_id", RowIdLength) is not { } rowId) return null;
-        LobbyRoute route;
-        switch (json.Str("route"))
-        {
-            case "internet": route = LobbyRoute.Internet; break;
-            case "vpn": route = LobbyRoute.Vpn; break;
-            default: return null;
-        }
+        // only Internet rows can be joined (an older launcher's row on another route is dropped)
+        if (json.Str("route") != "internet") return null;
         if (json.Bool("pw") is not { } pw || json.Bool("rand") is not { } rand) return null;
         byte[]? salt = null;
         if (pw)
@@ -204,13 +195,12 @@ public static class LobbyRows
         if (json.Int("ng") is not { } ng || ng is < 0 or > MaxNg) return null;
         if (json.Bytes("sess_pub", P256.PublicLength) is not { } sessPub || !P256.IsValidPublic(sessPub)) return null;
         if (json.Bytes("sess_sig", P256.SignatureLength) is not { } sessSig) return null;
-        return new LobbyRow(rowId, route, pw, salt, (int)players, (int)max, build, NameRules.CleanLabel(rawMods), name, rand, rules,
+        return new LobbyRow(rowId, pw, salt, (int)players, (int)max, build, NameRules.CleanLabel(rawMods), name, rand, rules,
             (uint)area, (int)phase, (int)ng, sessPub, sessSig, host, signPub, tail, since);
     }
 
     /// <summary>The start-up rule ids of a row (PROTOCOL 3.4 "rules"): 1 Guests use lamps, 2 Guests can use the Mark, 3 Full
-    /// rewards for guests, 4 Party starts right away, 5 Key items for every player (the bits 0-4 of discovery's 'R' and the VPN
-    /// lobby's type 15), 6 Insight full, 7 Insight none (the insight byte 1 / 2). Unknown ids are ignored by readers.</summary>
+    /// rewards for guests, 4 Party starts right away, 5 Key items for every player (the bits 0-4 of discovery's 'R'), 6 Insight full, 7 Insight none (the insight byte 1 / 2). Unknown ids are ignored by readers.</summary>
     public static List<int> RuleIds(int flags, int insight)
     {
         var ids = new List<int>();

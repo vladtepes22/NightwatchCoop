@@ -6,7 +6,7 @@ namespace BloodborneLauncher.Core.Online.Lobby;
 
 /// <summary>The joining side of the public lobby: Join on a row asks the host's launcher (through the Worker and the host's
 /// socket) for its code; a passworded party first answers the gate; the answer comes sealed to a fresh key of this ask. The
-/// result is checked like any code from the network (strict decoder, the route's address rules) and then goes the way of a
+/// result is checked like any code from the network (strict decoder, the address rules) and then goes the way of a
 /// pasted code (<see cref="SeamlessSettings.PendingJoin"/>).</summary>
 public sealed class LobbyGuest : IDisposable
 {
@@ -104,7 +104,7 @@ public sealed class LobbyGuest : IDisposable
                         return LobbyJoinResult.Refused(LobbyRefusal.Failed);
                     continue;
                 }
-                if (body != null && end && LobbyPayloads.ReadRelease(body, row.Route) is { } release) return new LobbyJoinResult(release, null);
+                if (body != null && end && LobbyPayloads.ReadRelease(body) is { } release) return new LobbyJoinResult(release, null);
                 if (body != null && end && LobbyPayloads.ReadRefusal(body) is { } refusal)
                     return LobbyJoinResult.Refused(refusal.Why, refusal.Left, refusal.Wait);
                 if (!end) await _transport.SendAsync(LobbyPayloads.AskEnd(ask), CancellationToken.None);

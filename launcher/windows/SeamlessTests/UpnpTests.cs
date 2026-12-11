@@ -196,9 +196,9 @@ internal static class UpnpTests
               !UpnpRules.SameDescription("", UpnpCheck.Description) && !UpnpRules.SameDescription("Nightwatch party check 2", UpnpCheck.Description),
               "descriptions as routers store them");
 
-        Check(UpnpRules.SearchOrder("192.168.1.20", "192.168.1.20", ["192.168.1.20", "10.8.0.6"]).SequenceEqual(["192.168.1.20", "10.8.0.6"]),
+        Check(UpnpRules.SearchOrder("192.168.1.20", "192.168.1.20", ["192.168.1.20", "10.20.0.6"]).SequenceEqual(["192.168.1.20", "10.20.0.6"]),
               "the default route's adapter first, once");
-        Check(UpnpRules.SearchOrder("10.8.0.6", "26.1.2.3", ["192.168.1.20", "10.8.0.6"]).SequenceEqual(["10.8.0.6", "26.1.2.3", "192.168.1.20"]),
+        Check(UpnpRules.SearchOrder("10.20.0.6", "26.1.2.3", ["192.168.1.20", "10.20.0.6"]).SequenceEqual(["10.20.0.6", "26.1.2.3", "192.168.1.20"]),
               "a VPN holds the default route: the LAN adapters are searched as well");
         Check(UpnpRules.SearchOrder("", "127.0.0.1", ["192.168.1.5"]).SequenceEqual(["192.168.1.5"]) &&
               UpnpRules.SearchOrder("", "", []).Count == 0 && UpnpRules.SearchOrder("0.0.0.0", "x", ["bad"]).Count == 0, "no loopback, nothing unusable");

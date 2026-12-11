@@ -26,7 +26,7 @@ public enum NoInvite
     /// <summary>A guest whose join trusted the first launcher that answered for a pasted code: it can't vouch for the host's
     /// key, so an invite could send the friend's connection code to a launcher nobody vouched for.</summary>
     PastedCode,
-    /// <summary>A guest of a party on a VPN or LAN code: no mailbox, so no host key at all.</summary>
+    /// <summary>A guest of a party on a local (LAN) code: no mailbox, so no host key at all.</summary>
     OwnRoute,
     /// <summary>A guest whose join this launcher did not start or watch (no host key known).</summary>
     HostOnly,
@@ -85,7 +85,7 @@ public sealed record InviteOffer(InviteWay Way, NoInvite Why = NoInvite.None, Ho
 /// and names the host's key id ("hk", <see cref="FriendStatus.HostKey"/>). The invited player's join pins that key, as
 /// it pins the inviter's for a host's invite (OnlineService.ExpectHost, review S4): its connection code goes to no other
 /// launcher. Only a guest whose own join pinned the host's key (a friend's Join or invite, a lobby row, come along, another
-/// guest's invite) can vouch for it; after a pasted code (the first hello trusted) or on a VPN / LAN code (no mailbox, no
+/// guest's invite) can vouch for it; after a pasted code (the first hello trusted) or on a local code (no mailbox, no
 /// key) Invite stays off with the reason. The invited friend learns the code and password the guest already holds: no
 /// more than the guest could paste. Blocks, mutes, expiry, replay and one prompt per invite are the receiver's as for any
 /// invite (InviteBook): the inviter is the guest, a friend.</item>
@@ -126,7 +126,7 @@ public static class GuestInvites
     public static FriendStatus? Build(GuestParty g, SeamlessSession.Status? game, string build, string modsLabel)
     {
         if (FriendCrypto.KeyIdOf(g.HostKey) == null || !g.Mailbox) return null;
-        if (FriendStatus.AcceptJoinCode(g.Code, PartyRoute.Direct) is not { } code) return null;
+        if (FriendStatus.AcceptJoinCode(g.Code) is not { } code) return null;
         if (g.Password.Length > FriendStatus.MaxPassword || g.Password.Any(char.IsControl)) return null;
         var hostName = NameRules.Clean(g.HostName);
         var members = game?.members ?? Array.Empty<SeamlessSession.Member>();
@@ -138,7 +138,7 @@ public static class GuestInvites
             State = FriendState.Hosting, Name = hostName, Area = NameRules.CleanArea(AreaNames.Name(host?.area, host?.chalice ?? 0)),
             Players = Math.Clamp(members.Count(m => m is { connected: true } or { local: true }), 1, FriendStatus.MaxPlayers),
             Max = Math.Clamp(g.Max, 0, FriendStatus.MaxPlayers), Ng = game?.ng is >= 0 and <= FriendStatus.MaxNg ? game.ng : -1,
-            Build = build, Mods = mods, World = world, Route = PartyRoute.Direct, Code = code, Password = g.Password, HostKey = g.HostKey,
+            Build = build, Mods = mods, World = world, Code = code, Password = g.Password, HostKey = g.HostKey,
         };
     }
 
@@ -147,7 +147,7 @@ public static class GuestInvites
     {
         NoInvite.NoCode => L.T("Host a party first: invites carry your party code."),
         NoInvite.PastedCode => L.T("Only the host can invite: you joined with a pasted party code, so your launcher can't vouch for the host."),
-        NoInvite.OwnRoute => L.T("Only the host can invite to a party on a VPN or a local network."),
+        NoInvite.OwnRoute => L.T("Only the host can invite to a party on a local network."),
         NoInvite.HostOnly => L.T("Only the host can invite to this party."),
         NoInvite.Reconnecting => L.T("Reconnecting to the host: invite again in a moment."),
         NoInvite.NoCoop => L.T("Your game runs without co-op. Close it to host a party and invite."),

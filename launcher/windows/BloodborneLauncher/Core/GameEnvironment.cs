@@ -257,7 +257,7 @@ namespace BloodborneLauncher.Core
                 env["BB_PIPELINE_TAKE"] = "0";
                 env["BB_MODS_ENABLED"] = "0";
             }
-            // The lobby label for a verified Nocturne (party_vpnlobby.h mods_label); without it the game announces its mod hash.
+            // The lobby label for a verified Nocturne (the game's mods_label); without it the game announces its mod hash.
             if (env["BB_MODS_ENABLED"] == "1")
             {
                 try

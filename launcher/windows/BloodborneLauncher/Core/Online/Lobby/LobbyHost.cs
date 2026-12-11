@@ -6,7 +6,7 @@ namespace BloodborneLauncher.Core.Online.Lobby;
 /// <summary>The hosting side of the public lobby (friends.md G, friends-security.md 4 G): posts, updates and removes this
 /// launcher's row over the presence socket, answers guests' asks with the party code sealed to each guest, and runs the
 /// password gate for a passworded party. One hosting session = one random row id, one session ECDH key (its public half
-/// signed in the row) and, with a password, one random salt and the slow gate key; a new route or password starts a new
+/// signed in the row) and, with a password, one random salt and the slow gate key; a new password starts a new
 /// session (asks of the old one die with it).
 ///
 /// The gate: the host sends a 32-byte nonce, the guest answers HMAC(K_pw, "nw-gate-v1" || nonce || guest key id || row id)
@@ -45,7 +45,6 @@ public sealed class LobbyHost : IDisposable
     /// <summary>The Worker refused the row (<c>row_taken</c>, <c>lobby_ip_limit</c>, <c>lobby_full</c>, <c>bad_field</c>...).</summary>
     public string? RowError { get; private set; }
     public bool Listed => _session?.Posted != null;
-    public LobbyRoute? Route => _session?.Offer.Route;
     public bool GateClosed
     {
         get { lock (_lock) return _session?.Gate.IsClosed(_clock.NowMs) == true; }
@@ -92,7 +91,7 @@ public sealed class LobbyHost : IDisposable
             Changed?.Invoke();
             return;
         }
-        if (current == null || current.Offer.Route != offer.Route || current.Offer.Password != offer.Password)
+        if (current == null || current.Offer.Password != offer.Password)
         {
             var rowId = RandomNumberGenerator.GetBytes(LobbyRows.RowIdLength);
             var (sessPriv, sessPub) = P256.Current.NewKeyPair();

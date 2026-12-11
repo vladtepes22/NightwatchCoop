@@ -3,9 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace BloodborneLauncher.Core;
 
-/// <summary>Running under Wine / Proton (Linux, Steam Deck): detection and the few host facts the launcher needs. Wine has no
-/// kernel drivers, so the Windows OpenVPN installer (TAP / DCO) cannot work there: the Nightwatch VPN runs on the Linux side
-/// instead (<see cref="LinuxVpn"/>).</summary>
+/// <summary>Running under Wine / Proton (Linux, Steam Deck): detection and the few host facts the launcher needs.</summary>
 public static class WineHost
 {
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr GetModuleHandleW(string name);

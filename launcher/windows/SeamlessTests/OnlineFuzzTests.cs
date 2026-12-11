@@ -288,16 +288,9 @@ internal static class OnlineFuzzTests
             var blob = MailboxCrypto.Outer(box, OnlineCrypto.Seal(joinPub, AeadKind.RelayCandidates, box.Id, OnlineCrypto.Tag(joinPub), Bytes(text)));
             Try("MailboxCrypto.OpenRelay", () => MailboxCrypto.OpenRelay(box, joinPriv, blob, new ReplayGuard(), now, accept));
         }
-        var toHost = Encoding.UTF8.GetString(OnlineEnvelope.Wrap(new JsonObject
-            { ["type"] = "join", ["ref"] = B64u.Encode(new byte[16]), ["name"] = "Ash", ["j"] = B64u.Encode(joinPub) }, now));
-        foreach (var text in Inputs(toHost, 500))
-        {
-            var blob = MailboxCrypto.Outer(box, OnlineCrypto.Seal(sessPub, AeadKind.JoinRequest, box.Id, zeros, Bytes(text)));
-            Try("PartyMessages.OpenToHost", () => PartyMessages.OpenToHost(box, sessPriv, blob, new ReplayGuard(), now));
-        }
         var host = OnlineIdentity.New();
         var outer = Encoding.UTF8.GetString(OnlineEnvelope.Wrap(new JsonObject
-            { ["msg"] = B64u.Encode("{\"type\":\"stay\",\"ref\":\"AAAAAAAAAAAAAAAAAAAAAA\"}"u8.ToArray()), ["sig"] = B64u.Encode(new byte[64]) }, now));
+            { ["msg"] = B64u.Encode("{\"type\":\"no_room\",\"ref\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"host\":\"H\",\"target\":\"T\"}"u8.ToArray()), ["sig"] = B64u.Encode(new byte[64]) }, now));
         var tag = OnlineCrypto.Tag(joinPub);
         foreach (var text in Inputs(outer, 400))
         {
@@ -352,7 +345,7 @@ internal static class OnlineFuzzTests
             Try("LobbyPayloads.Read*", () =>
             {
                 if (LobbyPayloads.ReadFrame(text) is not { } body) return;
-                _ = LobbyPayloads.ReadRelease(body, LobbyRoute.Internet);
+                _ = LobbyPayloads.ReadRelease(body);
                 _ = LobbyPayloads.ReadRefusal(body);
                 _ = LobbyPayloads.ReadAsk(body);
                 _ = LobbyPayloads.ReadGate(body);

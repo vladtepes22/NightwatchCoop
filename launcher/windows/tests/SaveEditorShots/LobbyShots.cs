@@ -14,8 +14,8 @@ using TextBlock = System.Windows.Controls.TextBlock;
 /// <summary>"--lobby": the one lobby list on the Join page (friends.md G, review 10 Dec) from the demo's twelve invented parties
 /// (BB_LOBBY_DEMO), drawn off-screen in Classic and Eldritch: the Join card with the list as it shows, every row, the join
 /// states (asking, wrong password with tries left, gate closed, host left, full, connecting), the password prompt (first and
-/// after a wrong password) and the host's line on the Host tab. A VPN lobby game that the public list also has (Grove_Watch)
-/// shows once, in the VPN lobby's rows; those say "VPN". Nothing here starts a game, a window or a network call.</summary>
+/// after a wrong password), the host's line on the Host tab, and the empty list (user, 11 Dec: one line, "No parties right
+/// now."). Nothing here starts a game, a window or a network call.</summary>
 internal static class LobbyShots
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -27,7 +27,6 @@ internal static class LobbyShots
         var config = Path.Combine(Path.GetTempPath(), "nw-lobby-shots-" + Guid.NewGuid().ToString("N"));
         Environment.SetEnvironmentVariable("BB_LAUNCHER_CONFIG_DIR", config);
         Environment.SetEnvironmentVariable("BB_LOBBY_DEMO", "1");
-        Environment.SetEnvironmentVariable("BB_PARTY_VPNLOBBY_ADDR", "127.0.0.1:1");  // the VPN lobby's fixture rows count as on the tunnel
         var settings = Workspace.Current.Settings;
         settings.Set("party_stun", "off");
         settings.Set("party_name", "Example");
@@ -58,7 +57,6 @@ internal static class LobbyShots
             page.SetPublicState(Named("NG_Plus_Two").Key, LobbyText.Refusal(LobbyJoinResult.Refused(LobbyRefusal.HostLeft)), bad: true);
             page.SetPublicState(Named("Nocturne_Night").Key, LobbyText.Refusal(LobbyJoinResult.Refused(LobbyRefusal.Full)), bad: true);
             page.SetPublicState(Named("Rando_Run").Key, LobbyText.Refusal(LobbyJoinResult.Refused(LobbyRefusal.TooManyTries, 0, 600)), bad: true);
-            page.SetPublicState(Named("RandoLocked").Key, L("Connecting…"));
             Crop(output, $"{look}-3-join-states.png", shade, page, "Lobby", 2400);
             shots++;
 
@@ -68,6 +66,10 @@ internal static class LobbyShots
 
             HostLine(output, $"{look}-6-host-line.png", shade, settings);
             shots++;
+
+            settings.Set("party_mode", "join");
+            EmptyShot(output, $"{look}-7-empty.png", shade);
+            shots++;
         }
         LobbyService.Reset();
         if (Directory.Exists(config)) Directory.Delete(config, true);
@@ -76,30 +78,53 @@ internal static class LobbyShots
 
     private static string L(string text) => BloodborneLauncher.Core.Localization.T(text);
 
-    /// <summary>The Join page with the demo's list fetched, and two VPN lobby fixture games (one also in the public list).</summary>
+    /// <summary>The Join page with the demo's list fetched.</summary>
     internal static PlayPage JoinPage(bool allRows = false)
     {
-        var page = new PlayPage(false);
-        var build = PartyDiscovery.BuildPrefix(Updater.ReleaseVersion()) + "fixture";
-        var poller = (VpnLobby.Poller)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(VpnLobby.Poller));
-        poller.Games = new List<LobbyGame>
-        {
-            new() { Name = "Grove_Watch", Players = 1, Max = 3, Password = false, Build = build, Own = false, Ip = 0x0a080105, Port = 9307 },
-            new() { Name = "TunnelOnly", Players = 2, Max = 4, Password = true, Build = build, Own = false, Ip = 0x0a080106, Port = 9307 },
-        };
-        poller.Answered = true;
-        typeof(PlayPage).GetField("_lobby", Private)!.SetValue(page, poller);
-        typeof(PlayPage).GetField("_lobbyOn", Private)!.SetValue(page, true);
-        typeof(PlayPage).GetMethod("RefreshLobby", Private)!.Invoke(page, null);
+        var page = new PlayPage(true);
         typeof(PlayPage).GetMethod("RefreshPublicLobby", Private)!.Invoke(page, null);  // shows the box (not visible: no fetch)
         page.PublicBrowser.Tick(true);
         page.PublicBrowser.Pending!.GetAwaiter().GetResult();
         page.RedrawPublicLobby(force: true);
         var shown = ((StackPanel)typeof(PlayPage).GetField("_publicList", Private)!.GetValue(page)!).Children.Count;
-        if (shown != 11) throw new InvalidOperationException("public rows shown: " + shown + " (12 demo rows, one shown in the VPN lobby's list)");
+        if (shown != 12) throw new InvalidOperationException("public rows shown: " + shown + " (12 demo rows)");
         if (allRows)
             ((ScrollViewer)typeof(PlayPage).GetField("_lobbyScroll", Private)!.GetValue(page)!).MaxHeight = double.PositiveInfinity;
         return page;
+    }
+
+    /// <summary>The Join page with a lobby that answered with no row and no party heard on the network: the one line
+    /// "No parties right now." under the search, nothing about where the launcher listens, no second "no parties" line.</summary>
+    private static void EmptyShot(string output, string name, Color shade)
+    {
+        var (transport, identity) = (LobbyService.Transport, LobbyService.Identity);
+        var hub = new LobbyHub();
+        var guest = OnlineIdentity.New();
+        var empty = (DemoLobbyTransport)typeof(DemoLobbyTransport).GetConstructors(Private).Single()
+            .Invoke(new object?[] { hub, hub.Connect(guest, "empty-guest"), guest, Array.Empty<LobbyHost>() });
+        LobbyService.Transport = empty;
+        LobbyService.Identity = guest;
+        try
+        {
+            var page = new PlayPage(true);
+            typeof(PlayPage).GetMethod("RefreshPublicLobby", Private)!.Invoke(page, null);
+            page.PublicBrowser.Tick(true);
+            page.PublicBrowser.Pending!.GetAwaiter().GetResult();
+            page.RedrawPublicLobby(force: true);
+            typeof(PlayPage).GetField("_listenSinceMs", Private)!.SetValue(page, long.MinValue / 2);  // the grace before "no parties" is over
+            typeof(PlayPage).GetMethod("RefreshParties", Private)!.Invoke(page, null);
+            var parties = (TextBlock)typeof(PlayPage).GetField("_partiesHint", Private)!.GetValue(page)!;
+            var lobby = (TextBlock)typeof(PlayPage).GetField("_lobbyHint", Private)!.GetValue(page)!;
+            if (parties.Text != L("No parties right now.") || parties.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("empty list line: " + parties.Text);
+            if (lobby.Visibility == Visibility.Visible && lobby.Text.Length > 0) throw new InvalidOperationException("a second empty line: " + lobby.Text);
+            Crop(output, name, shade, page, "Lobby", 600);
+        }
+        finally
+        {
+            LobbyService.Transport = transport;
+            LobbyService.Identity = identity;
+        }
     }
 
     /// <summary>The page laid out whole, cut from the row titled <paramref name="from"/> down to the end of the lobby list.</summary>
@@ -164,7 +189,7 @@ internal static class LobbyShots
         var demo = (DemoLobbyTransport)LobbyService.Transport!;
         var hostId = OnlineIdentity.New();
         var host = new LobbyHost(demo.Hub.Connect(hostId, "shot-host"), hostId);
-        var offer = new LobbyOffer(LobbyRoute.Internet,
+        var offer = new LobbyOffer(
             PartyCodes.Encode(false, true, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort, System.Security.Cryptography.RandomNumberGenerator.GetBytes(6)),
             DemoLobbyTransport.Password, null, 2, 4, PartyDiscovery.BuildPrefix(Updater.ReleaseVersion()) + "shot", "", "Example", new[] { 1, 2, 3, 5 }, 0, 0, 0);
         Task.Run(async () =>
@@ -180,8 +205,7 @@ internal static class LobbyShots
         }).GetAwaiter().GetResult();
         typeof(LobbyHostFeed).GetField("_host", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, host);
         settings.Set("party_mode", "host");
-        settings.Set("party_host_public", "0");
-        var page = new PlayPage(false);
+        var page = new PlayPage(true);
         typeof(PlayPage).GetMethod("UpdateLobbyHostLine", Private)!.Invoke(page, null);
         var line = (TextBlock)typeof(PlayPage).GetField("_lobbyHostLine", Private)!.GetValue(page)!;
         if (line.Visibility != Visibility.Visible || !line.Text.Contains('3')) throw new InvalidOperationException("host line: " + line.Text);

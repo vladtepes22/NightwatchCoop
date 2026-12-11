@@ -48,7 +48,6 @@ internal static class ProfileShots
         settings.Set("party_stun", "off");
         settings.Set("party_name", Name);
         settings.Set("party_mode", "host");
-        settings.Set("party_host_public", "0");
         EditorChecks(settings);
         var shots = 0;
         foreach (var (theme, look) in new[] { ("default", "classic"), ("eldritch", "eldritch") })
@@ -184,7 +183,7 @@ internal static class ProfileShots
     /// <summary>The real Play page, sectionized without Loaded (no timers or network). It has no "Your name" row any more.</summary>
     private static UIElement PlayContent()
     {
-        var page = new PlayPage(false);
+        var page = new PlayPage(true);
         typeof(LauncherPage).GetMethod("Sectionize", Private)!.Invoke(page, null);
         var content = (UIElement)page.Content; page.Content = null;
         Require(!Logical(content).OfType<SettingRow>().Any(r => r.Title == "Your name"), "the Play page still has the Your name row");

@@ -6,8 +6,8 @@ namespace BloodborneLauncher.Core;
 
 /// <summary>The host's party codes before the game starts: the same BBP3 codes the engine writes to party_code.txt
 /// (engine/gpu/shim/party/party_code.cpp: encode_v3, fit_secret_to_code), from the saved secret (party_secret.txt, the
-/// file the engine reads at every launch), the party port, whether a password is set and an address: the local network /
-/// VPN address for the LAN code, the Nightwatch VPN tunnel address for a lobby row on the VPN route. The Internet code
+/// file the engine reads at every launch), the party port, whether a password is set and an address: the local network
+/// address (or the player's own VPN adapter's) for the LAN code. The Internet code
 /// comes only from the engine's party_code.txt while it hosts (it also knows UPnP and adds the IPv6 tail when party_ipv6
 /// is on); the launcher shows no Internet code of its own (an Online party has none on the Host tab).</summary>
 public static class PartyCodes

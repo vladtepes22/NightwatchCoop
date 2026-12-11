@@ -6,7 +6,7 @@ namespace BloodborneLauncher.Core;
 /// happen behind it. It must never hide something the player has to answer, so every doubt ends it.</summary>
 public static class RestartCoverRule
 {
-    /// <summary>The new game never started (a cancelled prompt, a failed VPN connect, a refused start).</summary>
+    /// <summary>The new game never started (a cancelled prompt, a refused start).</summary>
     public const double StartWaitS = 60;
     /// <summary>From the new game's start: boot, the link, Continue and the load are well inside this on a slow PC; a join
     /// that waits at the title for an answer (host not reachable) is shown after it at the latest.</summary>

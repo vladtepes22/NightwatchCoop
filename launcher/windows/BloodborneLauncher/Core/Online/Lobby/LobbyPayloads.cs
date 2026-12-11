@@ -25,7 +25,7 @@ public enum LobbyRefusal
     Failed,
 }
 
-/// <summary>A code a host released: the party code (decoded and checked for the row's route), the password to give the game,
+/// <summary>A code a host released: the party code (decoded and checked), the password to give the game,
 /// and the world label of a randomized party, passed through as the host sent it (only its size and characters are checked
 /// here; the randomizer's own parser reads it before use, <see cref="CuratedMods.JoinAdvice"/>).</summary>
 public sealed record LobbyRelease(string Code, PartyCodeInfo Info, string Password, string? World);
@@ -47,7 +47,7 @@ public sealed record LobbyJoinResult(LobbyRelease? Release, LobbyRefusal? Refusa
 /// </list></summary>
 public static class LobbyPayloads
 {
-    public const int MaxBody = 1024, MaxPassword = 64, MaxWorld = VpnLobby.MaxModsLabel, MaxBlob = 2048;
+    public const int MaxBody = 1024, MaxPassword = 64, MaxWorld = PartyDiscovery.MaxModsLabel, MaxBlob = 2048;
 
     public static JsonObject Ask(byte[] replyPub) => new() { ["want"] = "code", ["reply_pub"] = B64u.Encode(replyPub) };
     public static JsonObject Gate(byte[] nonce) => new() { ["gate"] = B64u.Encode(nonce) };
@@ -94,7 +94,7 @@ public static class LobbyPayloads
     /// <summary>A world label as it may travel in a release: 1-255 of the lobby label's characters, otherwise untouched.</summary>
     public static bool ValidWorld(string? world) =>
         world is { Length: >= 1 and <= MaxWorld } && world.All(c => c < 0x80) &&
-        VpnLobby.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(world));
+        PartyDiscovery.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(world));
 
     /// <summary>A password as it may travel: at most 64 characters, no control characters.</summary>
     public static bool ValidPassword(string? password) =>
@@ -109,10 +109,9 @@ public static class LobbyPayloads
 
     public static byte[]? ReadAnswer(StrictJson body) => body.HasExactly("t", "id", "answer") ? body.Bytes("answer", 32) : null;
 
-    /// <summary>A release for a row of <paramref name="route"/>: a strict BBP3 code whose address is allowed for the route
-    /// (public for Internet rows, the tunnel for VPN rows; <see cref="EndpointRules.AcceptPartyCode"/>), a valid password and
-    /// world label. Null for anything else.</summary>
-    public static LobbyRelease? ReadRelease(StrictJson body, LobbyRoute route)
+    /// <summary>A release: a strict BBP3 code with a public address (<see cref="EndpointRules.AcceptPartyCode"/>), a valid
+    /// password and world label. Null for anything else.</summary>
+    public static LobbyRelease? ReadRelease(StrictJson body)
     {
         var keys = body.Has("world") ? new[] { "t", "id", "code", "pw", "world" } : new[] { "t", "id", "code", "pw" };
         if (!body.HasExactly(keys) || body.Str("code") is not { } code || body.Str("pw") is not { } password || !ValidPassword(password)) return null;
@@ -122,8 +121,7 @@ public static class LobbyPayloads
             world = body.Str("world");
             if (!ValidWorld(world)) return null;
         }
-        var scope = route == LobbyRoute.Vpn ? EndpointScope.Vpn : EndpointScope.Internet;
-        if (EndpointRules.AcceptPartyCode(code, scope) is not { } info) return null;
+        if (EndpointRules.AcceptPartyCode(code) is not { } info) return null;
         return new LobbyRelease(info.Code, info, password, world);
     }
 

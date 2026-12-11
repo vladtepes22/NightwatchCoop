@@ -163,7 +163,7 @@ internal static class WorldJoinTests
 
         Check(CuratedMods.JoinAdvice(label + "+mods:0a1b2c3d", plain, null).Kind == JoinKind.Modded, "a malformed world label only shows modded");
 
-        // 0.2.8 hosts add "+patches:" + 8 hex after the world label (party_vpnlobby.h party_label): the world part is read
+        // 0.2.8 hosts add "+patches:" + 8 hex after the world label (the game's party_label): the world part is read
         // without it, the patches compared on their own.
         Check(CuratedMods.JoinAdvice(nlabel + "+patches:d8e32e8a", plain, new[] { "1.0" }) == new JoinChoice(JoinKind.BuildWorld, "1.0", sample, "1b8e536a", Base: "nocturne@1.0"),
             "a world label with a patches part is built");

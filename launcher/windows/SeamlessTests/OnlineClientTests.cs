@@ -327,33 +327,32 @@ internal static class OnlineClientTests
         Check(GuestPostRules.Due("A", "A", false, 1000, true, 1001), "entering the party is not posted");
         Check(!GuestPostRules.Due("A", "A", true, 1000, true, 200_000) && GuestPostRules.Due("A", "A", true, 1000, true, 301_000), "member repost every 5 minutes");
 
-        Check(JoinWatch.FromNetwork("Connected over UDP through Hunter's relay (203.0.113.9:9307): the host cannot be reached directly. x", false) == JoinOutcome.MemberRelay, "relay line");
-        Check(JoinWatch.FromNetwork("Connected over UDP via IPv6 [2001:db8::1]:9307 (no NAT in the way). x", false) == JoinOutcome.Ipv6, "IPv6 line");
-        Check(JoinWatch.FromNetwork("Connected over UDP (the host's NAT let us in or punched towards us). x", false) == JoinOutcome.Direct, "UDP line");
-        Check(JoinWatch.FromNetwork("Connected over TCP (the host's port is open). x", false) == JoinOutcome.Direct, "TCP line");
-        Check(JoinWatch.FromNetwork("Connected over TCP (the host's port is open). x", true) == JoinOutcome.Vpn, "VPN join");
+        Check(JoinWatch.FromNetwork("Connected over UDP through Hunter's relay (203.0.113.9:9307): the host cannot be reached directly. x") == JoinOutcome.MemberRelay, "relay line");
+        Check(JoinWatch.FromNetwork("Connected over UDP via IPv6 [2001:db8::1]:9307 (no NAT in the way). x") == JoinOutcome.Ipv6, "IPv6 line");
+        Check(JoinWatch.FromNetwork("Connected over UDP (the host's NAT let us in or punched towards us). x") == JoinOutcome.Direct, "UDP line");
+        Check(JoinWatch.FromNetwork("Connected over TCP (the host's port is open). x") == JoinOutcome.Direct, "TCP line");
         foreach (var other in new[] { null, "", "Your NAT is strict", "Connected over carrier pigeon", "connected over TCP (" })
-            Check(JoinWatch.FromNetwork(other, false) == null, "unknown network text classified: " + other);
-        var watch = new JoinWatch(false);
+            Check(JoinWatch.FromNetwork(other) == null, "unknown network text classified: " + other);
+        var watch = new JoinWatch();
         Check(watch.Observe("guest", "connecting", "", 0) == null && watch.Observe("guest", "joined", "Connected over TCP (x)", 5000) == JoinOutcome.Direct &&
               watch.Observe("guest", "joined", "Connected over TCP (x)", 6000) == null && watch.End(99_000) == null, "one direct outcome");
-        watch = new JoinWatch(false);
+        watch = new JoinWatch();
         Check(watch.Observe("guest", "connecting", "", 0) == null && watch.Observe("guest", "error", "", 3000) == JoinOutcome.Refused, "refused");
-        watch = new JoinWatch(false);
+        watch = new JoinWatch();
         watch.Observe("guest", "connecting", "", 0);
         Check(watch.End(29_000) == null && watch.Done, "a short attempt counted as failed");
-        watch = new JoinWatch(false);
+        watch = new JoinWatch();
         watch.Observe("guest", "connecting", "", 0);
         watch.Observe("guest", "reconnecting", "", 20_000);
         Check(watch.End(31_000) == JoinOutcome.Failed, "failed attempt");
-        watch = new JoinWatch(false);
+        watch = new JoinWatch();
         watch.Observe("guest", "joined", "something else", 0);
         Check(watch.Observe("guest", "joined", "something else", 10_000) == null && watch.Done && watch.End(60_000) == null, "an unnamed path reported");
-        watch = new JoinWatch(false);
+        watch = new JoinWatch();
         watch.Observe("guest", "joined", "Connected over TCP (x)", 0);
         Check(watch.Observe("guest", "error", "", 1000) == null, "a lost link after joining reported as refused");
-        Check(new[] { JoinOutcome.Direct, JoinOutcome.Ipv6, JoinOutcome.MemberRelay, JoinOutcome.Vpn, JoinOutcome.Failed, JoinOutcome.Refused }
-            .Select(JoinWatch.Name).SequenceEqual(new[] { "direct", "ipv6", "member_relay", "vpn", "failed", "refused" }), "outcome names");
+        Check(new[] { JoinOutcome.Direct, JoinOutcome.Ipv6, JoinOutcome.MemberRelay, JoinOutcome.Failed, JoinOutcome.Refused }
+            .Select(JoinWatch.Name).SequenceEqual(new[] { "direct", "ipv6", "member_relay", "failed", "refused" }), "outcome names");
 
         for (var attempt = 0; attempt < 12; attempt++)
         {
