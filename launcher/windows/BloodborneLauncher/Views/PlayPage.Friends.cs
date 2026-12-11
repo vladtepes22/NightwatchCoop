@@ -60,9 +60,11 @@ public sealed partial class PlayPage
         else return;
         // Guests who come along (below) get the party as this join has it: with the released code and password.
         party = party with { Code = code, Password = password, Locked = false };
+        Dictionary<string, string>? keepPlaying = null;  // the character in the world goes on in the new party by itself
         if (Ws.Game.Running)
         {
             var status = SeamlessSession.Read(S);
+            keepPlaying = Core.Online.Move.ComeAlongPlan.ContinueAfterJoin(status?.role, status?.members?.Any(m => m.local && m.in_world) == true);
             // Hosting with guests: they are asked to come along (friends.md D), as for an invite taken in game.
             var moves = Core.Online.OnlineService.Current?.Moves;
             var guests = moves?.ReachableGuests ?? 0;
@@ -94,8 +96,9 @@ public sealed partial class PlayPage
             SeamlessSettings.PendingJoin = (code, password);
             Core.Online.Move.MoveEnv.PendingHostName = name;  // the title's VPN question names the host (friends.md F)
             SeamlessSettings.PendingHostOptions = JoinOptions.OfParty(party);
+            SeamlessSettings.PendingEnv = keepPlaying;
             try { await MainWindow.Instance!.PlayOrStopAsync(); }
-            finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingHostOptions = null; }
+            finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingHostOptions = null; SeamlessSettings.PendingEnv = null; }
         }
         // The host's mods: its Nocturne fetched / switched, or its randomized world built, before the join (the label
         // carries the world code; JoinAdvice reads it as the lobby rows do).

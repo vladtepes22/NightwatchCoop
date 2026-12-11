@@ -753,6 +753,13 @@ public static class ComeAlongPlan
     public static bool BringOnJoin(string? role, int reachableGuests, bool confirmedInGame, bool movesOn) =>
         role == "host" && reachableGuests > 0 && !confirmedInGame && movesOn;
 
+    /// <summary>A join that closes this player's own party game while the character is in the world (YES in game to an
+    /// invite, the column's Join, come along): the restarted game continues that character by itself once the link is up,
+    /// as the move to the VPN does (the user, 11 Dec: the invited host joined but stayed on the title). Null (the title, as a
+    /// join from a closed game: the player picks the character) when no party game runs, or it is on its own title.</summary>
+    public static Dictionary<string, string>? ContinueAfterJoin(string? role, bool characterInWorld) =>
+        role is "host" or "guest" && characterInWorld ? new() { ["BB_PARTY_AUTOCONTINUE"] = "1" } : null;
+
     /// <param name="targetKey">The target host's key id (this host's friend), sent along so each member's join pins it (review S4).</param>
     public static List<MoveEffect> Effects(IReadOnlyList<(byte[] Tag, byte[] JoinPub)> members, string ownName, string targetName, FriendStatus party,
         Func<byte[]> newRef, byte[]? targetKey = null)

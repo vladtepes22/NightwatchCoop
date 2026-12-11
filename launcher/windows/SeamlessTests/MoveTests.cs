@@ -80,6 +80,10 @@ internal static class MoveTests
         Check(!ComeAlongPlan.BringOnJoin("host", 0, false, true), "hosting alone: join directly");
         Check(!ComeAlongPlan.BringOnJoin("host", 2, true, true), "YES in game: brought already");
         Check(!ComeAlongPlan.BringOnJoin("host", 2, false, false), "no online service: nobody to ask");
+        Check(ComeAlongPlan.ContinueAfterJoin("host", true) is { } go && go["BB_PARTY_AUTOCONTINUE"] == "1" &&
+              ComeAlongPlan.ContinueAfterJoin("guest", true) != null, "a join from the world continues the character");
+        Check(ComeAlongPlan.ContinueAfterJoin("host", false) == null && ComeAlongPlan.ContinueAfterJoin(null, true) == null &&
+              ComeAlongPlan.ContinueAfterJoin("", true) == null, "a join from the title or without a party game stops at the title");
         Check(!ComeAlongPlan.BringOnJoin("guest", 2, false, true) && !ComeAlongPlan.BringOnJoin(null, 2, false, true), "only a host brings guests");
     }
 
