@@ -92,6 +92,20 @@ udp::ServerRelay::Crypto MakeCrypto() {
     return c;
 }
 
+// The relay's end-to-end key material (online_relay_rules.h KeyUsable): the party's relay key bound to the party code's
+// secret, BLAKE2b-256("nightwatch server relay secret v1" || relay key || secret). net/party_srelay derives the PAKE's
+// own key from it.
+crypto::Key EndToEndKey(const std::string& password, const std::array<std::uint8_t, 8>& secret) {
+    static const char kLabel[] = "nightwatch server relay secret v1";
+    const crypto::Key base = crypto::relay_key_for(password, secret.data());
+    std::vector<std::uint8_t> m(kLabel, kLabel + sizeof kLabel - 1);
+    m.insert(m.end(), base.begin(), base.end());
+    m.insert(m.end(), secret.begin(), secret.end());
+    const crypto::Key out = crypto::blake2b256(m.data(), m.size());
+    crypto::wipe(m.data(), m.size());
+    return out;
+}
+
 // mu held: sets the table up once the switch, the key and a token are all there.
 void configure_locked(State& s) {
     if (s.configured || !s.on || !s.key_ok || s.token.empty() || !s.started) return;
@@ -120,7 +134,7 @@ void tick() {
         const double down = std::chrono::duration<double>(now - s.down_since).count();
         if (!host && !connected && !configured && s.on && !s.said_unavailable && ShouldEngage(down, false)) {
             s.said_unavailable = true;
-            unavailable = !s.key_ok ? "a plain address without a password gives no key the relay could not know"
+            unavailable = !s.key_ok ? "a plain address has no party code secret for the relay's end-to-end key"
                                     : "no relay token from the launcher (its online features are off, or the Worker has no relay)";
         }
     }
@@ -150,8 +164,10 @@ void tick() {
         }
         if (ShouldEngage(down, busy)) r.engage(udp::RClock::now());
     }
-    // Connected another way while the relay never got going: it is not needed.
-    if (connected && st.engaged && st.state != udp::ServerRelay::State::Ready) r.disengage();
+    // Connected another way while the relay never got going (or it failed): it is not needed.
+    if (ShouldDisengage(connected, st.engaged, st.state == udp::ServerRelay::State::Ready,
+                        st.state == udp::ServerRelay::State::Failed, st.was_ready))
+        r.disengage();
     const bool carrying = r.carrying();
     std::function<void(const std::string&)> net;
     bool changed = false;
@@ -198,10 +214,15 @@ void HostStart(bool /*loopback*/, const std::string& password, const std::array<
     {
         std::lock_guard<std::mutex> lk(s.mu);
         if (s.started) return;
+    }
+    const crypto::Key base = EndToEndKey(password, secret);  // Argon2i: not under the lock
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        if (s.started) return;
         s.started = true;
         s.host = true;
         s.on = on;
-        s.base = crypto::relay_key_for(password, secret.data());
+        s.base = base;
         s.key_ok = true;  // a host always has its code's secret
     }
     Log(on ? "server relay: on (with a token from the launcher this party registers with the relay of last resort)"
@@ -221,12 +242,17 @@ void GuestStart(const std::string& password, const std::array<std::uint8_t, 8>& 
     {
         std::lock_guard<std::mutex> lk(s.mu);
         if (s.started) return;
+    }
+    const bool key_ok = KeyUsable(plain_code);
+    const crypto::Key base = key_ok ? EndToEndKey(password, secret) : crypto::Key{};  // Argon2i: not under the lock
+    {
+        std::lock_guard<std::mutex> lk(s.mu);
+        if (s.started) return;
         s.started = true;
         s.host = false;
         s.on = on;
-        s.key_ok = KeyUsable(plain_code, !password.empty());
-        static const std::array<std::uint8_t, 8> zero{};
-        s.base = crypto::relay_key_for(password, plain_code ? zero.data() : secret.data());
+        s.key_ok = key_ok;
+        s.base = base;
         s.h_addr = host_addr_nbo;
         s.h_port = static_cast<std::uint16_t>((host_port >> 8) | (host_port << 8));
         s.down_since = Clock::now();

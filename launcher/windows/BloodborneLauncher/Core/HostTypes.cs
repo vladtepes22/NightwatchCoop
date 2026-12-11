@@ -54,6 +54,17 @@ public static class HostTypes
         return changed;
     }
 
+    /// <summary>The old route's two game switches in this install's bbport.ini (the lobby on that route's server, the direct
+    /// link between its members): no launcher or menu row sets them any more, so one an earlier version turned on is
+    /// turned off. True when something changed.</summary>
+    public static bool DropOldRouteIni(Func<string, string, string> get, Action<string, string> setIni)
+    {
+        var changed = false;
+        foreach (var key in new[] { "party_vpn_lobby", "party_nw_direct" })
+            if (get(key, "0") != "0") { setIni(key, "0"); changed = true; }
+        return changed;
+    }
+
     /// <summary>The newest host session among last_session.log and previous_session.log: true when it ran over the LAN or
     /// the player's own VPN (<see cref="OwnRouteSession"/>); false when it did not, or no host session is there.</summary>
     public static bool LastSessionOwnRoute(string sessionLog)

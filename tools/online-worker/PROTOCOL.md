@@ -50,13 +50,13 @@ Associated data for every AEAD use:
 | 1 | mailbox outer layer (every mailbox blob) | mailbox id | zeros |
 | 2 | guest code sealed to the host's session key | mailbox id | zeros |
 | 3 | relay candidates sealed to a guest | mailbox id | guest tag |
-| 4 | host-signed party message (VPN move, come along) sealed per member | mailbox id | member tag |
+| 4 | host-signed party message (come along) sealed per member | mailbox id | member tag |
 | 5 | friend status body (content key) | sender key_id | zeros |
 | 6 | friend status content-key wrap | sender key_id | friend key_id |
 | 7 | friend request / accept note (name) | sender key_id | recipient key_id |
 | 8 | invite | sender key_id | recipient key_id |
 | 9 | lobby channel (code release, password gate) | row id | guest key_id |
-| 10 | join request (failed join, piece F) | mailbox id | zeros |
+| 10 | join request (the Nightwatch VPN move of launchers before the relay; none send it now) | mailbox id | zeros |
 
 Plaintexts are UTF-8 JSON objects that always carry `"t"` (creation time, Unix ms) and `"id"` (b64u of 16 random
 bytes). Receivers drop a plaintext older than 300 s or newer than now + 120 s, and an `id` seen in the last 600 s.
@@ -504,7 +504,7 @@ against its own 60 writes and 32 blobs.
 | Key | Type | Notes |
 |---|---|---|
 | `row_id` | 16 B | random per hosting session; used in the gate (1.12) and AAD kind 9 |
-| `route` | `"internet"` \| `"vpn"` | `vpn`: a party on the Nightwatch VPN route (shown "VPN") |
+| `route` | `"internet"` \| `"vpn"` | launchers send `internet`; `vpn` was a party on the Nightwatch VPN route (launchers before the relay; none send or show it now) |
 | `pw` | bool | a password is set; then `salt` is required, else it must be absent |
 | `salt` | 16 B, optional | `row_salt` of 1.12 |
 | `players`, `max` | int 1-8, int 2-8 | `players <= max` |
@@ -777,7 +777,7 @@ of 10 Dec found the first model left out the rows marked *new*:
 | 2 joins (19 each, measured) + the host's mailbox socket and frames | 42 | 42 |
 | Join page: 20 lobby reads (cache misses at most) | 20 | <= 20 |
 | 2 join statistics, ~1 friend call | 3 | 3 |
-| *new*: followers waiting on a host's answer (piece F: `mbox/fetch` every 3-10 s, re-posts every 20-30 s per game run): one 10-minute wait per 5 player-days, ~140 requests each | 28 | 28 |
+| *new*: followers waiting on a host's answer (the Nightwatch VPN move of launchers before the relay; none now: `mbox/fetch` every 3-10 s, re-posts every 20-30 s per game run): one 10-minute wait per 5 player-days, ~140 requests each | 28 | 28 |
 | *new*: the host's HTTP fallback while its mailbox socket is down (hello every 60 s + `take` every 5 s = ~780 / h): 5 % of host-hours | 26 | 26 |
 | *new*: reconnect storms (a deploy or a network blip: every launcher reopens 2-3 sockets once; ~10 a month) | ~1 | ~1 |
 | Player statistics (inside the auth frame above) | 0 | 0 |
@@ -815,8 +815,7 @@ the keys named (plus `t` and `id`, 1.4); a receiver refuses any other key, a mis
 | host hello | host -> mailbox (`hello` frame on its socket, or `mbox/hello`) | outer only | 1.9; posted again every 60 s and after `ready` / `resync` |
 | guest code | guest / member -> `"host"` (`mbox/put` with one `slot` per join) | kind 2 to the hello's `sess_pub` | `guest_code` (the game's BBG1 code, or its BBG6 one when it has none), `j` (65 B: the per-join key J), optional `guest_code6` (a BBG6 code beside a BBG1 one), optional `member: true` (sent once on entering the party, then on a change or every 5 min), optional `nat` (`open` / `cone` / `hard` / `blocked`: the guest's NAT as its game measured it; the host's launcher hands the code to its game as `<code>@<nat>`, so the game can say why a punch towards that guest failed) |
 | relay candidates | host -> the guest's tag (`mbox/put` with a slot per guest) | kind 3 to J, recipient = tag | `relay`: 1-4 BBG1 codes of members (newest first; at most 3 answers per guest per 10 min, only when the set changed) |
-| to the host (piece F) | guest / member -> `"host"` (`mbox/put`, one slot per purpose) | kind 10 to the hello's `sess_pub` | `type` (`join`: a failed guest asks for the move; `lost`: a member asks for it because it hears another member on no path (F2 row 10; `name` is then that member); `follow` / `stay`: a member's answer to a move), `ref` (16 B: a join request's random id, or the move id answered), `name` (the sender's display name, cleaned), `j` (65 B: the sender's per-join key J; a join request makes a fresh one) |
-| party message (piece F, come along) | host -> one tag (`mbox/put` with a slot per tag and type) | kind 4 to J, recipient = tag | `msg` (b64u of the JSON message below, at most 1100 B), `sig` (64 B: ECDSA by the host's `sign_priv` over `"nw-pmsg-v1"`, mbox, tag, `u64be(t)`, `id`, `msg`, concatenated) |
+| party message (come along) | host -> one tag (`mbox/put` with a slot per tag and type) | kind 4 to J, recipient = tag | `msg` (b64u of the JSON message below, at most 1100 B), `sig` (64 B: ECDSA by the host's `sign_priv` over `"nw-pmsg-v1"`, mbox, tag, `u64be(t)`, `id`, `msg`, concatenated) |
 
 Only the host learns J (it travels inside the kind-2 seal), so a kind-3 blob that opens under J came from the host. The
 host hands each distinct guest code to its game once per hosting session (`add_guest_code`, comma-joined batch, one command
@@ -829,32 +828,20 @@ holds a mailbox socket with its tag once in the party. A member that relays does
 launcher: the host's game forwards every code it was given to the members over the party link (`kRelayPunchEvent`,
 `party_netroute.cpp` HostPunched), and they punch towards it.
 
-Piece F (friends.md F; `Core/Online/Move/`). The signed message `msg` has exactly its type's keys: `{"type":"move","ref",
-"host"}` (the party moves to the Nightwatch VPN; to a waiting guest it means the host said yes), `{"type":"code","ref",
-"code"}` (the host's VPN party code: a BBP3 code or `ip:port` that must point into the tunnel /22), `{"type":"stay","ref"}`
-(Keep playing, or the host's move failed), `{"type":"come_along","ref","host","target","party"[,"target_key"]}` (`party`:
-the new host's status object, schema of 1.7, hosting with a code; `target_key`: that host's key id, 16 B, which the member's
-join then expects to answer the new party's mailbox, as a join from the friends list does) and
-`{"type":"no_room","ref","host","target"}`. A receiver opens it
-with its J, then checks `sig` against the host key it pinned at the join (the hello it trusted) and drops anything that
-does not verify, unseen; the 1.4 age and id rules apply to the outer `t` / `id`. The host takes at most 5 join requests a
-minute per party, only from a guest whose guest code its game was handed in the last 10 minutes (a `lost` report only
-about a member the game has in), and asks its player at most once per 30 s (requests in between join that question).
-The question opens in game at once, as the game's own YES / NO dialog (only not during a load, a cutscene, a boss fight
-or a fight: it waits for that moment), NO first;
-the host's NO mutes the guests it answered for 15 minutes and holds new questions for 10 (review S2). It posts the code
-again every 30 s for 10 minutes (a tag blob lives 120 s). Only the host learns a join request's J (it is sealed to the
-hosting session's key), so its answers reach that guest alone.
+Party messages (`Core/Online/Move/`). The signed message `msg` has exactly its type's keys:
+`{"type":"come_along","ref","host","target","party"[,"target_key"]}` (the host joins another party and brings its
+guests; `party`: the new host's status object, schema of 1.7, hosting with a code; `target_key`: that host's key id,
+16 B, which the member's join then expects to answer the new party's mailbox, as a join from the friends list does) and
+`{"type":"no_room","ref","host","target"}`. A receiver opens it with its J, then checks `sig` against the host key it
+pinned at the join (the hello it trusted) and drops anything that does not verify, unseen; the 1.4 age and id rules
+apply to the outer `t` / `id`. A member is asked in game first (the game's own YES / NO dialog, NO first, only not
+during a load, a cutscene, a boss fight or a fight): YES closes its game and restarts it into the join, NO keeps it
+playing.
 
-The guest keeps its join request going until the host answers: the same `ref` (and J) is posted again into the same slot
-every 20 s while its restarted game waits on the title (60 s; then the game plays alone) and every 30 s while it plays
-alone, for as long as that game runs. A guest that asked from the world (F2 rows 9 / 11) is never closed for the
-request: it keeps playing and re-posts every 30 s (review T6). A repost is a delivery retry, not a new request: the host drops a `ref` it has seen
-(before the rate count), so its player is asked once per request; a host that restarted its hosting session may ask again.
-`move` or `code` ends the reposts, and so does `stay`, the guest closing its game, or its launcher closing. A guest playing
-alone that gets `move` or `code` is asked in game first ("<host> is moving the party ... Join now?"): YES closes its
-game and restarts it into the join, NO keeps it playing and ends the request; `stay` never quits the guest's game. Message kinds and keys are unchanged; the Worker sees only more `mbox/put` calls (at most 3 a minute per waiting
-guest, under its source's 20 writes a minute).
+Launchers before the relay (11) also had a whole-party move to the Nightwatch VPN on this channel: a kind-10 blob to
+`"host"` (`type` `join` / `lost` / `follow` / `stay`) and the party messages `move`, `code` and `stay`. No launcher
+sends them now and a receiver drops them as unknown types; kind 10 and the lobby route `vpn` stay reserved for them.
+A join that cannot connect directly goes through the relay (11) by itself, with no message between launchers.
 
 ## 11. Relay tokens (the relay of last resort)
 
@@ -890,7 +877,12 @@ token = body || Ed25519-Sign(RELAY_KEY, "nw-relay-token-v1" || body)
 
 The relay refuses a token that is expired, valid more than an hour ahead, of another key, or malformed. A token only
 opens a session: keepalives (every ~20 s) keep it, so a game needs a fresh token only to open again (a relay restart,
-a new address). Launcher rule: fetch a token when the game hosts an Internet party (after its first hello) or joins
+a new address). An open is answered with a cookie first and counts only when it comes again with it
+(`tools/relay-server/relay.js`): a session exists only for a source address that really receives there. The token
+travels in the clear to the relay; it carries no secret of the party and opens nothing but a relay session, and what
+the two games then send each other is sealed under a key from the party code that neither the relay nor the Worker
+has (the party's relay key and the code's secret together; a plain `host:port` join has no code secret and never uses
+the relay). Launcher rule: fetch a token when the game hosts an Internet party (after its first hello) or joins
 with an Internet party code, and again every 8 minutes while that run lasts; hand each to the game through the command
 queue (`relay_token`, 10); fetch nothing when online features are off or the player turned the relay off
 (`party_relay` = `0`). Errors follow 5; a launcher retries a failed fetch at the next 8-minute turn.

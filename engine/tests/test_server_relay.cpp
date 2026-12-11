@@ -68,7 +68,8 @@ ServerRelay::Crypto crypto_impl() {
     return c;
 }
 
-// tools/relay-server/relay.js, reduced: sessions by source, one party, no token check.
+// tools/relay-server/relay.js, reduced: sessions by source, one party, no token check; the address check's cookie is
+// a fixed function of the source, and a guest's data must carry its own id.
 struct FakeRelay {
     struct Sess {
         int role = 0;
@@ -80,7 +81,13 @@ struct FakeRelay {
     std::map<std::uint64_t, Sess> by_src;
     std::uint32_t next_peer = 0x100;
     bool down = false;
+    int opens_without_cookie = 0, guest_frames_without_id = 0;
     std::vector<std::uint8_t> seen;  // every payload it forwarded (the privacy check)
+    static std::vector<std::uint8_t> cookie(std::uint32_t a, std::uint16_t p) {
+        std::vector<std::uint8_t> c(8);
+        for (int i = 0; i < 8; ++i) c[i] = static_cast<std::uint8_t>(0x5a ^ (a >> (8 * (i % 4))) ^ (p >> (8 * (i % 2))) ^ i);
+        return c;
+    }
     static std::uint64_t k(std::uint32_t a, std::uint16_t p) { return a | (static_cast<std::uint64_t>(p) << 32); }
     const Sess* host() const {
         for (const auto& [kk, s] : by_src)
@@ -97,7 +104,15 @@ struct FakeRelay {
     void in(std::uint32_t sa, std::uint16_t sp, const std::vector<std::uint8_t>& d, std::vector<std::pair<udp::Wire, std::uint64_t>>* q) {
         if (down || d.size() < 2 || d[0] != 0xf9) return;
         auto it = by_src.find(k(sa, sp));
-        if (d[1] == 'O' && d.size() == 92) {
+        if (d[1] == 'O' && (d.size() == 92 || d.size() == 100)) {
+            const std::vector<std::uint8_t> c = cookie(sa, sp);
+            if (d.size() == 92 || !std::equal(c.begin(), c.end(), d.begin() + 92)) {
+                ++opens_without_cookie;
+                std::vector<std::uint8_t> f{0xf9, 'c'};
+                f.insert(f.end(), c.begin(), c.end());
+                out(q, sa, sp, std::move(f));
+                return;
+            }
             if (it == by_src.end()) {
                 Sess s;
                 s.role = d[3];
@@ -123,6 +138,11 @@ struct FakeRelay {
         if (d[1] != 'D' || d.size() < 7) return;
         seen.insert(seen.end(), d.begin() + 6, d.end());
         if (it->second.role == 2) {
+            const std::uint32_t own = std::uint32_t(d[2]) << 24 | std::uint32_t(d[3]) << 16 | std::uint32_t(d[4]) << 8 | d[5];
+            if (own != it->second.peer) {
+                ++guest_frames_without_id;
+                return;
+            }
             const Sess* h = host();
             if (!h) {
                 out(q, sa, sp, {0xf9, 'x', 4});
@@ -174,6 +194,7 @@ struct World {
     FakeRelay relay;
     Node host, g1, g2;
     bool direct = false;  // host <-> guests directly
+    bool direct_to_guests_lost = false;  // ... but what the host sends directly never arrives (a path that works one way)
     udp::RClock::time_point t = udp::RClock::now();
     std::vector<std::vector<std::uint8_t>> to_host;  // relay frames that reached the host (replay tests)
     World() {
@@ -203,6 +224,7 @@ struct World {
             if (!n) continue;
             const bool from_relay = sa == relay.addr && sp == relay.prt;
             if (!from_relay && !direct) continue;
+            if (!from_relay && direct_to_guests_lost && n != &host) continue;
             if (n == &host && from_relay) to_host.push_back(w.data);
             std::vector<udp::Wire> out;
             std::vector<std::uint8_t> data;
@@ -280,9 +302,15 @@ void test_rules() {
     for (const char* x : {"relay.example:9410", "192.0.2.9", "192.0.2.9:0", "192.0.2.9:65536", "1.2.3:4", "1.2.3.4.5:6",
                           "256.1.1.1:1", "0.1.2.3:4", ":9410", "1.2.3.4:", "1.2.3.4:9x"})
         CHECK(!rr::ParseAddr(x, &a, &p));
-    CHECK(rr::KeyUsable(false, false));
-    CHECK(rr::KeyUsable(true, true));
-    CHECK(!rr::KeyUsable(true, false));
+    // Connected and the relay not ready: dropped when it never carried the link (or failed), kept while it opens again.
+    CHECK(rr::ShouldDisengage(true, true, false, false, false));
+    CHECK(rr::ShouldDisengage(true, true, false, true, true));
+    CHECK(!rr::ShouldDisengage(true, true, false, false, true));
+    CHECK(!rr::ShouldDisengage(true, true, true, false, true));
+    CHECK(!rr::ShouldDisengage(false, true, false, true, false));
+    CHECK(!rr::ShouldDisengage(true, false, false, false, false));
+    CHECK(rr::KeyUsable(false));
+    CHECK(!rr::KeyUsable(true));  // a plain address: no code secret, with or without a password
     CHECK(rr::SwitchOn(nullptr, true) && !rr::SwitchOn(nullptr, false));
     CHECK(!rr::SwitchOn("0", true) && rr::SwitchOn("1", false) && rr::SwitchOn("", true) && rr::SwitchOn("yes", true));
     CHECK(std::string(rr::OutcomeWord(rr::Outcome::Worked)) == "worked");
@@ -295,6 +323,7 @@ void test_join_through_relay() {
     setup(w);
     w.run(1);
     CHECK(w.host.sr.status().state == ServerRelay::State::Ready);  // registered
+    CHECK(w.relay.opens_without_cookie == 1);  // the relay's address check: one open without the cookie, then with it
     // Not engaged: a guest's datagrams for its host are not the table's (plain codes, the direct path first).
     std::vector<udp::Wire> out;
     const std::uint8_t x[3] = {1, 2, 3};
@@ -305,6 +334,7 @@ void test_join_through_relay() {
     w.run(2);
     CHECK(w.g1.sr.status().state == ServerRelay::State::Ready);
     CHECK(w.g1.sr.carrying(w.t));
+    CHECK(w.relay.opens_without_cookie == 2 && w.relay.guest_frames_without_id == 0);
     // The party link's HELLO carries the player's name in plain text: through the relay it is sealed.
     w.send(w.g1, w.host.addr, w.host.prt, "HELLO GuestSecretName");
     const std::string hello = "HELLO GuestSecretName";
@@ -353,7 +383,7 @@ void test_wrong_key() {
     w.run(1);
     w.g1.sr.engage(w.t);
     w.send(w.g1, w.host.addr, w.host.prt, "HELLO x");
-    w.run(15);
+    w.run(5);  // three wrong answers end the handshake (each is one guess at the key for whoever answers)
     const auto st = w.g1.sr.status();
     CHECK(st.state == ServerRelay::State::Failed && st.failure == ServerRelay::Failure::WrongKey);
     CHECK(w.host.got.empty());
@@ -387,7 +417,7 @@ void test_direct_switch() {
     CHECK(w.g1.sr.carrying(w.t));
     w.send(w.g1, w.host.addr, w.host.prt, "link");  // the host's session is confirmed by the first sealed datagram
     w.direct = true;  // the NAT opened (or a port forward appeared): the probes come through
-    w.run(3);
+    w.run(5);          // P and its answer (the guest goes direct), then Q (the host does)
     CHECK(!w.g1.sr.carrying(w.t) && w.g1.sr.status(w.t).direct);
     std::vector<udp::Wire> out;
     const std::uint8_t x[1] = {1};
@@ -408,8 +438,106 @@ void test_direct_switch() {
     v.send(v.g1, v.host.addr, v.host.prt, "link");
     v.direct = true;
     v.g1.direct_prt = port(40999);  // a symmetric NAT: the direct path leaves from another port
-    v.run(4);
+    v.run(6);
     CHECK(!v.host.sr.guests(v.t).empty() && !v.host.sr.guests(v.t)[0].direct);
+    // A path that works one way only (the guest's probes arrive, the host's answers do not): neither side goes direct.
+    World u;
+    setup(u);
+    u.run(1);
+    u.g1.sr.engage(u.t);
+    u.run(2);
+    u.send(u.g1, u.host.addr, u.host.prt, "link");
+    u.direct = true;
+    u.direct_to_guests_lost = true;
+    u.run(8);
+    CHECK(u.g1.sr.carrying(u.t) && !u.host.sr.guests(u.t).empty() && !u.host.sr.guests(u.t)[0].direct);
+    u.send(u.host, u.g1.addr, u.g1.prt, "still through the relay");
+    CHECK(u.g1.got.size() == 1);
+    // After a new handshake (the relay restarted) the probes still work: their counters start again with the keys.
+    World y;
+    setup(y);
+    y.run(1);
+    y.g1.sr.engage(y.t);
+    y.run(2);
+    y.send(y.g1, y.host.addr, y.host.prt, "link");
+    y.direct = true;
+    y.run(60);  // many probes: the windows are far along
+    CHECK(y.g1.sr.status(y.t).direct);
+    y.direct = false;
+    y.relay.by_src.clear();
+    y.run(30);
+    CHECK(y.g1.sr.carrying(y.t));
+    y.send(y.g1, y.host.addr, y.host.prt, "link again");
+    y.direct = true;
+    y.run(5);
+    CHECK(y.g1.sr.status(y.t).direct && !y.host.sr.guests(y.t).empty() && y.host.sr.guests(y.t)[0].direct);
+}
+
+void test_host_restart() {
+    // The host's game restarts while a guest is on the relay: the relay still has both sessions, the new host knows no
+    // key for the guest. The guest hears nothing sealed for a while, proves the key again and is back.
+    World w;
+    setup(w);
+    w.run(1);
+    w.g1.sr.engage(w.t);
+    w.run(2);
+    w.send(w.g1, w.host.addr, w.host.prt, "before");
+    w.send(w.host, w.g1.addr, w.g1.prt, "answer");
+    CHECK(w.host.got.size() == 1 && w.g1.got.size() == 1);
+    w.host.sr.host(w.relay.addr, w.relay.prt, token(1), key(7), crypto_impl(), w.t);
+    w.run(1);
+    w.send(w.g1, w.host.addr, w.host.prt, "lost");  // sealed under the old keys: the new host cannot open it
+    CHECK(w.host.got.size() == 1);
+    w.run(9);
+    CHECK(w.g1.sr.status().state == ServerRelay::State::Ready);  // not yet: 10 s of silence first
+    w.run(3);
+    w.send(w.g1, w.host.addr, w.host.prt, "after");
+    CHECK(w.host.got.size() == 2 && w.host.sr.status().sessions == 1);
+    w.send(w.host, w.g1.addr, w.g1.prt, "answer 2");
+    CHECK(w.g1.got.size() == 2);
+    // A quiet session (nothing sent) is left alone: no handshake without a datagram that went unanswered.
+    auto handshakes = [&] {
+        int n = 0;
+        for (const auto& f : w.to_host) n += f.size() == 12 + 49 && f[1] == 'd' && f[12] == 'A' ? 1 : 0;
+        return n;
+    };
+    const int before = handshakes();
+    w.run(30);
+    w.send(w.g1, w.host.addr, w.host.prt, "after a pause");
+    CHECK(w.host.got.size() == 3 && handshakes() == before);
+}
+
+void test_forged_refusals() {
+    World w;
+    setup(w);
+    w.run(1);
+    w.g1.sr.engage(w.t);
+    w.run(2);
+    auto forged = [&](Node& n, std::vector<std::uint8_t> f) {
+        std::vector<udp::Wire> o;
+        std::vector<std::uint8_t> d;
+        std::uint32_t ka;
+        std::uint16_t kp;
+        n.sr.incoming(w.relay.addr, w.relay.prt, f.data(), f.size(), w.t, &d, &ka, &kp, &o);
+    };
+    // "No session" with the relay's address forged while the host's sealed datagrams keep coming: the guest stays.
+    for (int i = 0; i < 20; ++i) {
+        w.send(w.g1, w.host.addr, w.host.prt, "up");
+        w.send(w.host, w.g1.addr, w.g1.prt, "down");
+        forged(w.g1, {0xf9, 'x', 3});
+        CHECK(w.g1.sr.status().state == ServerRelay::State::Ready);
+        w.step();
+    }
+    CHECK(w.g1.got.size() == 20);
+    // A host knocked back to opening by a forged "no session" and refused by a forged "bad token" registers again by
+    // itself (30 s), without a new token; its guests' sessions never stopped.
+    forged(w.host, {0xf9, 'x', 3});
+    forged(w.host, {0xf9, 'x', 1});
+    CHECK(w.host.sr.status().state == ServerRelay::State::Failed);
+    w.send(w.g1, w.host.addr, w.host.prt, "meanwhile");
+    CHECK(w.host.got.size() == 21);
+    w.run(32);
+    CHECK(w.host.sr.status().state == ServerRelay::State::Ready);
 }
 
 void test_relay_restart_and_kill() {
@@ -418,10 +546,21 @@ void test_relay_restart_and_kill() {
     w.run(1);
     w.g1.sr.engage(w.t);
     w.run(2);
+    w.send(w.g1, w.host.addr, w.host.prt, "joined");
+    // The guest is a party member at its endpoint now (the host's roster): its own return under a new relay id is
+    // still let in, a stranger at a member's endpoint would not be (test_member_endpoint_refused).
+    w.host.sr.set_member_check([&](std::uint32_t a, std::uint16_t p) { return a == w.g1.addr && p == w.g1.prt; });
+    w.host.got.clear();
     w.relay.by_src.clear();  // the relay restarted: every session is gone
+    w.send(w.host, w.g1.addr, w.g1.prt, "into the restart");  // refused: the host registers again
+    w.step();
+    w.step();
+    w.send(w.host, w.g1.addr, w.g1.prt, "to an id the relay no longer knows");  // "unknown peer"
+    CHECK(w.host.sr.status().sessions == 0);
     w.run(25);               // the keepalives are refused: both open again, the guest proves the key again
     CHECK(w.host.sr.status().state == ServerRelay::State::Ready);
     CHECK(w.g1.sr.status().state == ServerRelay::State::Ready);
+    CHECK(w.g1.sr.status().was_ready);  // online_relay.cpp keeps the relay engaged through that (ShouldDisengage)
     w.send(w.g1, w.host.addr, w.host.prt, "after restart");
     CHECK(w.host.got.size() == 1);
     CHECK(w.host.sr.status().sessions == 1);  // the old session under the same key was replaced, not doubled
@@ -482,6 +621,8 @@ int main() {
     test_wrong_key();
     test_no_host_then_host();
     test_direct_switch();
+    test_host_restart();
+    test_forged_refusals();
     test_relay_restart_and_kill();
     test_member_endpoint_refused();
     test_two_guests();

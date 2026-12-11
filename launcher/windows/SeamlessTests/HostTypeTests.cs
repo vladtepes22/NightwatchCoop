@@ -120,6 +120,13 @@ internal static class HostTypeTests
             lan.Set(HostTypes.TypeKey, HostTypes.Lan);
             lan.Set(HostTypes.OldTypeKey, "1");
             Check(HostTypes.DropOldRoute(lan) && lan.Str(HostTypes.TypeKey) == HostTypes.Lan, "a Local party stays Local");
+            // The old route's two game switches in bbport.ini: one an earlier version turned on goes off, nothing else is touched.
+            var oldIni = new Dictionary<string, string> { ["party_vpn_lobby"] = "1", ["party_nw_direct"] = "1", ["party_vpn"] = "Radmin VPN" };
+            string IniGet(string k, string d) => oldIni.TryGetValue(k, out var v) ? v : d;
+            Check(HostTypes.DropOldRouteIni(IniGet, (k, v) => oldIni[k] = v) && oldIni["party_vpn_lobby"] == "0" &&
+                  oldIni["party_nw_direct"] == "0" && oldIni["party_vpn"] == "Radmin VPN", "the old route's game switches are turned off");
+            Check(!HostTypes.DropOldRouteIni(IniGet, (k, v) => oldIni[k] = v), "once: nothing to turn off the second time");
+            Check(!HostTypes.DropOldRouteIni((_, d) => d, (_, _) => Check(false, "an ini without the keys is not written")), "no keys, no write");
             // The relay option (Host and Join): on by default; off and kept while online features are off; the game's variable.
             var relay = new LauncherSettings();
             relay.Set(BloodborneLauncher.Core.Online.OnlineService.SettingKey, true);

@@ -7,10 +7,12 @@
 //
 // Wire to the relay (tools/relay-server/relay.js), magic 0xf9 (0xfa link / discovery, 0xfb host relay, 0xfc member
 // relay, 0xfe probes, 0xff game):
-//   [f9 'O'][token 90]  open    [f9 'K' 0 0]  keepalive    [f9 'D'][peer u32][payload]  data
+//   [f9 'O'][token 90]([cookie 8])  open    [f9 'K' 0 0]  keepalive    [f9 'D'][peer u32][payload]  data
+//   [f9 'c'][cookie 8]  the relay's address check: the open is sent again with the cookie
 //   [f9 'o'][peer u32][flags]   [f9 'k'][flags]            [f9 'd'][peer u32]([addr 4][port 2] to the host)[payload]
 //   [f9 'x'][code]([peer u32])  refusal
-// The token (Worker-signed, short-lived, one party id and a role) only opens a session at the relay.
+// The token (Worker-signed, short-lived, one party id and a role) only opens a session at the relay. A guest's data
+// carries its own id at the relay (from 'o'); the host's names the guest.
 //
 // End to end, inside the relay's payload (the relay sees only these opaque bytes):
 //   A  guest -> host  ['A'][cn 16][Ya 32]                     the PAKE's first message (resent every second)
@@ -18,18 +20,24 @@
 //   S  both ways      ['S'][counter u64][mac 16][ciphertext]  one sealed datagram (XChaCha20-Poly1305, AD = 'S'+counter)
 // and directly between the two PCs (the guest probing whether the direct path works now):
 //   [f9 'P'][peer u32][counter u64][mac 16]   guest -> host's party port (MAC over the 14-byte header, probe keys)
-//   [f9 'p'][peer u32][counter u64][mac 16]   host -> guest, only when P came from the very endpoint the relay
+//   [f9 'Q'][peer u32][counter u64][mac 16]   the same once the guest hears the answers: both directions work
+//   [f9 'p'][peer u32][counter u64][mac 16]   host -> guest, only when P / Q came from the very endpoint the relay
 //                                             names for that peer (then the host's key for the guest stays the same)
 // The PAKE is the member relay's CPace on X25519 (party_crypto.h), under a key of its own from the party's relay key
 // (keyed BLAKE2b, "nightwatch server relay v1"): generator g = cpace_generator(key, cn), K = X25519, ISK = BLAKE2b-256(
 // "nw srelay isk v1" || cn || Ya || Yb || K); confirm = MAC(ISK, "nw srelay confirm v1" || cn || Ya || Yb); the two
-// direction keys BLAKE2b-256(label || ISK). The relay cannot learn the key: it would need the party code (or the
-// password) and gets no offline test. Counters: one per direction from 1, a 64-wide replay window.
+// direction keys BLAKE2b-256(label || ISK). The relay cannot learn the key: it would need the party code and gets no
+// offline test; each guess costs it a handshake with a player's game (the host answers kHandshakeRate a second in
+// all, a guest gives up a handshake after kMaxBadAnswers wrong answers). Counters: one per direction from 1, a 64-wide
+// replay window; every handshake has fresh keys.
 //
 // Paths: a guest that uses the relay keeps probing the host's party port every kProbeEvery; while answers come
-// (kDirectHold), datagrams to the host go direct again and the host answers direct too (both keep the relay session
-// alive with keepalives). The host keys a relayed guest by the address the relay saw it at (the same key a direct
-// datagram from it would have), so the party link and the game keep one peer across the switch.
+// (kDirectHold), its datagrams to the host go direct again and its probes say so (Q); the host goes direct for that
+// guest only on Q, so neither side sends into a path that works one way only (both keep the relay session alive with
+// keepalives). The host keys a relayed guest by the address the relay saw it at (the same key a direct datagram from
+// it would have), so the party link and the game keep one peer across the switch.
+// A guest that sends through the relay and hears nothing sealed from its host for kHostQuiet (the host restarted and
+// lost the session) proves the key again by itself.
 // Pure state machine plus a mutex: no sockets, no threads (party-srelay-test drives a host, guests and a relay).
 #pragma once
 
@@ -91,6 +99,9 @@ public:
     static constexpr auto kSessionIdle = std::chrono::seconds(60);
     static constexpr auto kTakeOverQuiet = std::chrono::seconds(3);  // a session's key moves to a new one after this silence
     static constexpr double kHandshakeRate = 10;                       // host: handshakes per second in all (burst twice)
+    static constexpr int kMaxBadAnswers = 3;                           // guest: wrong B answers before a handshake fails
+    static constexpr auto kHostQuiet = std::chrono::seconds(10);     // guest: sent through the relay, nothing back
+    static constexpr auto kRefusalTrust = std::chrono::seconds(3);   // guest: "no session" counts after this silence
 
     ServerRelay();
 
@@ -132,6 +143,7 @@ public:
         bool engaged = false;   // guest: in use (or trying)
         bool direct = false;    // guest: the direct path answers, datagrams go direct now
         bool ever_ready = false;  // guest: the relay carried us at least once in this run
+        bool was_ready = false;   // guest: ... at least once since it was engaged (it is opening or proving the key again)
         std::size_t sessions = 0;  // host: relayed guests with a confirmed session
         std::uint64_t up = 0, down = 0;  // datagrams sealed out / opened in
     };
@@ -170,12 +182,14 @@ private:
         std::uint64_t probe_ctr = 0;
         Replay probe_win;
         bool confirmed = false;
+        bool left = false;  // the relay no longer knows this guest: nothing is sent for it, its key stays its own
         RClock::time_point created{}, last{}, direct_until{};
         std::uint64_t up = 0, down = 0;
     };
     void note(std::string s);
     void derive_pake_key(const Key& base);
     void send_open(RClock::time_point now, std::vector<Wire>* out);
+    bool start_handshake(RClock::time_point now);
     void send_hello(RClock::time_point now, std::vector<Wire>* out);
     void relay_wire(std::vector<std::uint8_t> f, std::vector<Wire>* out) const;
     void data_frame(std::uint32_t peer, const std::vector<std::uint8_t>& inner, std::vector<Wire>* out) const;
@@ -205,16 +219,21 @@ private:
     std::function<bool(std::uint32_t, std::uint16_t)> member_;
     RClock::time_point opened_at_{}, open_sent_{}, keepalive_sent_{}, relay_heard_{}, failed_at_{};
     bool open_ok_ = false;
+    std::array<std::uint8_t, 8> cookie_{};  // the relay's address check for our source ('c'), sent with every open
+    bool have_cookie_ = false;
     std::uint64_t up_ = 0, down_ = 0;
     // guest
     std::uint32_t h_addr_ = 0;
     std::uint16_t h_port_ = 0;
-    bool engaged_ = false, host_present_ = false, ever_ready_ = false, saw_no_host_ = false;
+    bool engaged_ = false, host_present_ = false, ever_ready_ = false, was_ready_ = false, saw_no_host_ = false;
     std::uint32_t peer_ = 0;  // our id at the relay
     std::array<std::uint8_t, 16> cn_{};
     std::array<std::uint8_t, 32> ya_s_{}, ya_{};
     Keys gk_;
     RClock::time_point hs_started_{}, hello_sent_{}, probe_sent_{}, direct_until_{};
+    RClock::time_point host_heard_{};  // the last sealed datagram or probe answer from the host
+    RClock::time_point unanswered_since_{};  // the first datagram sent through the relay since then ({}: none)
+    int bad_answers_ = 0;
     std::uint64_t probe_ctr_ = 0;
     Replay probe_win_;
     bool was_direct_ = false;

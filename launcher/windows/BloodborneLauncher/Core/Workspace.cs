@@ -151,6 +151,7 @@ namespace BloodborneLauncher.Core
                 HostTypes.MigrateSettings(Settings, Ini.Get("party_vpn", "auto"), GameRunner.SessionLog);
             // The old route's keys go once, whatever the rev (0.3.4 betas wrote them after rev 8).
             if (HostTypes.DropOldRoute(Settings)) moved = true;
+            if (File.Exists(Paths.IniPath) && HostTypes.DropOldRouteIni(Ini.Get, (k, v) => Ini.Set(k, v))) moved = true;
             // settings_rev 8 too (user, 10 Dec 2026): an Online party is always listed, so Local's "Show my party" moves from
             // party_discovery to the settings once. Keyed on the missing key, not the rev: installs that ran rev 8 before this
             // step get it as well.
