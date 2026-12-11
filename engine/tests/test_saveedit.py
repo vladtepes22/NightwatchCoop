@@ -865,3 +865,89 @@ def test_a_game_written_count_above_the_entries_still_opens(user):
     model.set_echoes(1)
     S.apply_edit(user, "party", 0, model, not_running)
     assert S.open_slot(user, "party", 0).echoes == 1
+
+
+def full_save(learned=(800, 801), **kw):
+    """make_save plus an empty storage box and the gesture table, where a real save keeps them."""
+    d = bytearray(make_save(**kw))
+    n = NAME_AT + M.NORMAL_BEHIND_NAME
+    box = n + M.STORAGE_BEHIND_NORMAL
+    for k in range(M.NORMAL_ENTRIES):
+        struct.pack_into("<IIII", d, box + 4 + k * 16, 0, 0xFFFFFFFF, 0, 0)
+    for sec in range(2):
+        at = box + 4 + M.NORMAL_ENTRIES * 16 + sec * (4 + 64 * 16)
+        for k in range(64):
+            struct.pack_into("<IIII", d, at + 4 + k * 16, 0, 0xFFFFFFFF, 0, 0)
+    for k in range(M.GESTURE_ENTRIES):
+        struct.pack_into("<I", d, n + M.GESTURES_BEHIND_NORMAL + 4 * k, k << 16 | (k + 1) << 1 | (800 + k in learned))
+    return bytes(d)
+
+
+def test_a_save_without_a_storage_box_or_gesture_table_still_opens():
+    m = M.SaveModel(make_save())
+    assert not m.has_storage and m.items((M.STORAGE,)) == [] and m.gestures is None
+    with pytest.raises(ValueError):
+        m.add_goods(1100, 1, section=M.STORAGE)
+    with pytest.raises(ValueError):
+        m.set_gesture(820)
+
+
+def test_gender_voice_origin_change_one_byte_each():
+    raw = full_save()
+    m = M.SaveModel(raw)
+    assert (m.gender, m.voice, m.origin) == (0, 0, 0)
+    m.set_character("gender", 1)
+    m.set_character("voice", 2)
+    m.set_character("origin", 8)
+    assert (m.gender, m.voice, m.origin) == (1, 2, 8)
+    assert m.diff() == [(NAME_AT + 34, NAME_AT + 36), (NAME_AT + 38, NAME_AT + 39)]
+    for field, value in (("gender", 2), ("voice", 3), ("origin", 9), ("origin", True), ("face", 0)):
+        with pytest.raises(ValueError):
+            m.set_character(field, value)
+
+
+def test_appearance_export_and_import():
+    m = M.SaveModel(full_save())
+    assert m.face == bytes(M.FACE_BYTES)
+    face = bytes(range(M.FACE_BYTES))
+    m.set_face(face)
+    at = NAME_AT + M.FACE_BEHIND_NAME + 4
+    assert M.SaveModel(m.to_bytes()).face == face and m.diff() == [(at + 1, at + M.FACE_BYTES)]
+    with pytest.raises(ValueError):
+        m.set_face(face[:-1])
+
+
+def test_gestures_are_a_bit_and_the_taught_flag_never_an_item():
+    m = M.SaveModel(full_save())
+    assert [g for g, on in m.gestures.items() if on] == [800, 801] and len(m.gestures) == 23
+    m.set_gesture(820)  # Make Contact: taught flag 6760
+    m.set_gesture(800, False)
+    again = M.SaveModel(m.to_bytes())
+    assert [g for g, on in again.gestures.items() if on] == [801, 820] and again.flag(6760)
+    assert len(again.items()) == len(M.SaveModel(full_save()).items())  # nothing joined the inventory
+    again.set_gesture(820, False)
+    assert not again.flag(6760) and not again.gestures[820]
+    with pytest.raises(ValueError):
+        m.add_goods(820, 1)
+    with pytest.raises(ValueError):
+        m.set_gesture(823)
+
+
+def test_storage_box_lists_adds_and_counts_like_the_inventory():
+    m = M.SaveModel(full_save())
+    assert m.has_storage and m.items((M.STORAGE,)) == []
+    box = m._section_at(M.STORAGE)[0]
+    m.add_goods(1100, 30, sort_id=500, section=M.STORAGE)
+    m.add_goods(100, 2, section=M.STORAGE)  # the inventory holds goods 100 too: each list has its own stack
+    m.add_gear(0, 4000000, section=M.STORAGE)
+    again = M.SaveModel(m.to_bytes())
+    held = again.items((M.STORAGE,))
+    assert [(i.category, i.number, i.count, i.slot) for i in held] == [(4, 1100, 30, 0), (4, 100, 2, 1), (0, 4000000, 1, 2)]
+    assert held[0].serial == 500 << 12 | 64 and again.u32(again._section_at(M.STORAGE)[0]) == 3
+    assert len(again.items((0,))) == 3 and again.u32(again.normal_at) == 3  # the inventory is as it was
+    assert again._section_at(M.STORAGE)[0] == box + 52  # the weapon's record moved everything behind the table
+    with pytest.raises(ValueError):
+        again.add_goods(1100, 1, section=M.STORAGE)
+    again.set_count(held[0], 7)
+    again.remove(held[1])
+    assert [(i.number, i.count) for i in M.SaveModel(again.to_bytes()).items((M.STORAGE,))] == [(1100, 7), (4000000, 1)]

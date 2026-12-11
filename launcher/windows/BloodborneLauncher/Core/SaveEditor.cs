@@ -12,7 +12,13 @@ internal static class SaveEditor
     {
         public override string ToString() => $"{SlotNumber + 1}: {Name} ({Level}, {Echoes})";
     }
-    internal sealed record Character(string Name, Dictionary<string, int> Stats, int Level, int Echoes, int Insight, int NgCycle);
+    // Gender 0 female, 1 male; Voice 0 young, 1 mature, 2 aged; Origin 0 Milquetoast .. 8 Waste of Skin. Face: the save's
+    // appearance block (235 bytes, base64), null when the save keeps none where the editor looks.
+    internal sealed record Character(string Name, Dictionary<string, int> Stats, int Level, int Echoes, int Insight, int NgCycle,
+        int Gender = 0, int Voice = 0, int Origin = 0, string? Face = null);
+    internal const int FaceBytes = 235;
+    // The item section of the storage box's list (0 inventory, 1 and 2 key items, 3 a gem in a weapon slot).
+    internal const int StorageSection = 4;
     internal sealed class Item
     {
         public int Section { get; set; }
@@ -38,8 +44,12 @@ internal static class SaveEditor
     internal sealed record Holder(int? Number, string? Name);
     internal sealed record Socket(int Shape, string? Gem);
     internal sealed record Flag(int Id, string Kind, string Group, string Label, bool On);
-    internal sealed record Findings(bool Phantom, string[] DuplicateKeys, bool WorldEmpty);
-    internal sealed record Snapshot(string Revision, Character Character, Item[] Items, Flag[]? Flags = null, Findings? Findings = null, int? Moon = null);
+    // GestureItems: gestures held as items (an older editor added them; using one in game plays a broken effect).
+    internal sealed record Findings(bool Phantom, string[] DuplicateKeys, bool WorldEmpty, string[]? GestureItems = null);
+    // A gesture is learned or not; it is never an item. Id is its goods row (the name and icon).
+    internal sealed record Gesture(int Id, string Name, string? Icon, bool On);
+    internal sealed record Snapshot(string Revision, Character Character, Item[] Items, Flag[]? Flags = null, Findings? Findings = null, int? Moon = null,
+        Gesture[]? Gestures = null, bool Storage = false);
     internal sealed record Backup(string Name, string Path, string Reason)
     {
         public override string ToString() => Name;

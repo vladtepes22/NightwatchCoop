@@ -8,6 +8,7 @@ Reference: Noxde's Bloodborne-save-editor (GPL-3.0) and the Nightwatch save tool
 rules these follow.
 """
 from . import instances
+from .model import GESTURE_GOODS
 
 ADD_CATEGORIES = (0, 1, 4)  # weapons, armour, goods
 ADD_MAX_COUNT = 99
@@ -28,7 +29,7 @@ def max_level(catalogue, item):
 
 def addable(catalogue, category, number):
     """[(id, name)] helper: True when the game has this row and a name for it (cut content has none)."""
-    return ((category, number) not in PLACEHOLDERS and bool(catalogue.known(category, number))
+    return ((category, number) not in PLACEHOLDERS and not (category == 4 and number in GESTURE_GOODS) and bool(catalogue.known(category, number))
             and catalogue.name(category, number) is not None)
 
 

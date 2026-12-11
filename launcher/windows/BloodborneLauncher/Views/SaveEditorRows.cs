@@ -67,8 +67,13 @@ internal sealed class ItemRow : RowBase
     public string Title => (_previewName ?? Item.Name ?? L.T("Unnamed item")) +
         (IsPending && Item.Count > 1 ? " × " + Item.Count : "");
     public string Meta => Item.Gem is { } gem ? GemMeta(gem with { Cursed = _previewCursed ?? gem.Cursed })
-        : (Item.Section == 0 ? "" : L.T("Key item") + " · ") + L.T("Item ID") + " " + Item.Number;
+        : IsGesture ? L.T("Gesture")
+        : (IsKey ? L.T("Key item") + " · " : "") + L.T("Item ID") + " " + Item.Number;
+    // A learned gesture: listed with the items, but it is a switch in the save, never a held item. Remove forgets it.
+    public const string GestureKind = "gesture";
+    public bool IsGesture => Item.Kind == GestureKind;
     public bool IsKey => Item.Section is 1 or 2;
+    public bool InStorage => Item.Section == SaveEditor.StorageSection;
     public bool Locked => Item.Locked;
     // Decoded off the UI thread when a row first shows; the row fills in a moment later.
     public ImageSource? Icon
@@ -92,7 +97,7 @@ internal sealed class ItemRow : RowBase
     public Visibility DetailsVisibility => Details.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility CountVisibility => Locked ? Visibility.Collapsed : Visibility.Visible;
     // A gem is one instance with its own effects: it is removed, never stacked.
-    public Visibility CountBoxVisibility => Locked || IsPending || Item.Gem != null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility CountBoxVisibility => Locked || IsPending || Item.Gem != null || IsGesture ? Visibility.Collapsed : Visibility.Visible;
     // Runes carry hidden effects that make the rune, so only blood gems are edited.
     public bool CanEditGem => !IsPending && Item.Gem is { Type: 1 };
     public Visibility GemEditVisibility => CanEditGem ? Visibility.Visible : Visibility.Collapsed;
@@ -155,7 +160,7 @@ internal sealed class ItemRow : RowBase
     public Visibility LevelVisibility => HasLevel ? Visibility.Visible : Visibility.Collapsed;
     public string LevelText => "+" + _level;
     public bool CountEnabled => !_removed;
-    public string RemoveText => _removed ? L.T("Undo") : L.T("Remove");
+    public string RemoveText => _removed ? L.T("Undo") : IsGesture && !IsPending ? L.T("Forget") : L.T("Remove");
 
     private const int MaxCount = 99;
     public string Count
@@ -196,7 +201,7 @@ internal sealed class ItemRow : RowBase
 
     public IEnumerable<string> Describe()
     {
-        if (_removed) { yield return L.T("Remove") + ": " + Title; yield break; }
+        if (_removed) { yield return (IsGesture ? L.T("Forget gesture") : L.T("Remove")) + ": " + Title; yield break; }
         if (CountChanged) yield return Title + ": " + Item.Count.ToString("N0") + " → " + CountNumber.ToString("N0");
         if (LevelChanged) yield return Title + ": +" + Item.Level + " → +" + _level;
         if (GemChanged) yield return Title + ": " + string.Join(", ", _effects.Select(e => e.Text ?? e.Id.ToString(CultureInfo.InvariantCulture)));
@@ -205,7 +210,7 @@ internal sealed class ItemRow : RowBase
     public static string KindLabel(string kind) => kind switch
     {
         "goods" => L.T("Goods"), "weapon" => L.T("Weapons"), "armor" => L.T("Armor"),
-        "accessory" => L.T("Accessories"), "gem" => L.T("Gems"), _ => L.T("Items")
+        "accessory" => L.T("Accessories"), "gem" => L.T("Gems"), GestureKind => L.T("Gestures"), _ => L.T("Items")
     };
 }
 
