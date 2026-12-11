@@ -135,6 +135,18 @@ test("token checks are rate-limited per address before any signature work", asyn
   assert.deepEqual(codes, [0x6f, 0x6f, 0x78, 0x78, 0x78]);
 });
 
+test("caps: one address takes only some of a party's guest seats", async () => {
+  const r = mk({ openRatePerAddr: 100, errRatePerAddr: 100 });
+  const t = await tok(ROLE_GUEST);
+  const same = [];
+  for (let i = 0; i < 4; i++) same.push((await open(r, t, "192.0.2.50", 100 + i))[0].buf);
+  assert.deepEqual(same.map((b) => b[1]), [0x6f, 0x6f, 0x6f, 0x78]); // the fourth from one address: full
+  assert.equal(same[3][2], ERR.full);
+  assert.equal((await open(r, t, "192.0.2.51", 100))[0].buf[1], 0x6f); // another address still gets a seat
+  // the same address in another party is not held to this party's count
+  assert.equal((await open(r, await tok(ROLE_GUEST, party2), "192.0.2.50", 200))[0].buf[1], 0x6f);
+});
+
 test("caps: guests per party, sessions per address, sessions in all", async () => {
   const r = mk({ maxGuests: 2, maxPerAddr: 3, maxSessions: 5, openRatePerAddr: 100, errRatePerAddr: 100 });
   const t = await tok(ROLE_GUEST);

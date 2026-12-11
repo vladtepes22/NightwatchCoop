@@ -36,6 +36,7 @@ export const DEFAULTS = {
   maxSessions: 4096, // in all
   maxPerAddr: 8, // sessions from one IPv4 address (CGNAT neighbours share one)
   maxGuests: 8, // guests per party (the game's party is 4 at most)
+  maxGuestsPerAddr: 3, // ... of them from one IPv4 address (one holder of a guest token cannot take every seat)
   idleMs: 60_000, // a session not heard for this long is gone (clients send a keepalive every ~20 s)
   frameRate: 500, // datagrams per second per session (bursts twice that)
   byteRate: 256 * 1024, // bytes per second per session
@@ -233,10 +234,12 @@ export class Relay {
     } else {
       let p = this.parties.get(party);
       const guests = p ? p.guests.size : 0;
+      let fromHere = 0;
+      if (p && t.role === ROLE_GUEST) for (const g of p.guests.values()) if (g.addr === addr) fromHere++;
       if (
         this.bySrc.size >= this.L.maxSessions ||
         (this.perAddr.get(addr) ?? 0) >= this.L.maxPerAddr ||
-        (t.role === ROLE_GUEST && guests >= this.L.maxGuests)
+        (t.role === ROLE_GUEST && (guests >= this.L.maxGuests || fromHere >= this.L.maxGuestsPerAddr))
       ) {
         this.refuse(out, addr, port, ERR.full, now);
         return;

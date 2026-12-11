@@ -136,7 +136,7 @@ token and carry on. Players see at most a few seconds' stall.
 
 ## Limits (relay.js DEFAULTS)
 
-4096 sessions in all, 8 per IPv4 address, 8 guests per party; 500 datagrams and 256 KB per second per session; idle
+4096 sessions in all, 8 per IPv4 address, 8 guests per party (3 of them from one address); 500 datagrams and 256 KB per second per session; idle
 expiry 60 s; 4 token checks per address per second (1000 in all); refusals and cookies 2 per address per second
 (refusals 500 in all); no answer is ever larger than the datagram it answers.
 
