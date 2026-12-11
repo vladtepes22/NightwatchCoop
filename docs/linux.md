@@ -15,5 +15,3 @@ Mods should work as on Windows (the game reads their files in place, as on an ex
 
 Linux support was built without a Deck to test on: please report anything that differs from Windows.
 The map generator may not work under Proton yet.
-
-For the Nightwatch VPN on Linux see [Nightwatch VPN](nightwatch-vpn.md#on-linux-and-steam-deck-proton).

@@ -20,10 +20,6 @@ inventory.rs from Noxde's Bloodborne Save Editor (https://github.com/Noxde/Blood
 GNU GPL version 3, which is the license of this project too. The places of the gender, voice, origin, appearance and
 storage box in a save (the same file) are those his editor uses (offsets.json, offsets.rs, appearance.rs).
 
-The package ships the official, unmodified OpenVPN 2.7.7 installer (openvpn/OpenVPN-2.7.7-I001-amd64.msi),
-(c) OpenVPN Inc. and contributors, under the GNU GPL version 2. Source for this version:
-https://swupdate.openvpn.org/community/releases/openvpn-2.7.7.tar.gz
-
 Additional terms (GNU GPL version 3, section 7)
 
 1. Attribution (section 7(b)). If you convey Lantern Engine's own code, or a work based on it,

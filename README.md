@@ -15,7 +15,7 @@ Free and open source. You need your own game dump (update 1.09); no game files a
 - **Seamless co-op for up to 6 hunters**, through the whole game, NG+ and beyond. Everyone's save keeps
   the progress.
 - **Easy to connect.** Host online and friends join from the lobby or the friends list. No account, and
-  usually no router set-up. Your own VPN or a local network works too.
+  usually no router set-up. A local network works too.
 - **Your party, your rules.** Enemy health scaling by party size, voting on lamp travel, shared or
   personal lamps and more.
 - **Made for PC.** 120 FPS and beyond, ultrawide, DLSS and FSR upscaling, frame generation, full key and
@@ -79,9 +79,10 @@ Good to know:
   it; players you invite skip it. As in any peer-to-peer game, players in your party can see your IP
   address.
 - **Solo and co-op saves are separate.** See [Saves](#saves) before copying characters.
-- **Your own VPN or LAN.** Set **Party type** to **VPN / LAN** and send your friends the party code.
+- **Local parties.** Set **Party type** to **Local** and send your friends the party code. Your own VPN
+  (Radmin, ZeroTier and similar) counts as local.
 
-More: [Hosting and joining](docs/hosting.md) (friends, passwords, VPN / LAN, party rules).
+More: [Hosting and joining](docs/hosting.md) (friends, passwords, Local parties, party rules).
 
 ### If friends can't connect
 
@@ -91,21 +92,10 @@ Only the **host** needs a reachable port; guests never do.
    open, and why not.
 2. Press **Fix firewall issues** on the host's Play page.
 3. Let someone else host. A player whose port is open can host for everyone.
-4. Say yes when the game offers the [Nightwatch VPN](#nightwatch-vpn).
+
+A join that cannot connect directly goes through the Nightwatch relay by itself.
 
 The full list, with router steps: [If friends can't connect](docs/hosting.md#if-friends-cant-connect).
-
-<a name="nightwatch-online"></a>
-
-### Nightwatch VPN
-
-An optional, private [OpenVPN](https://openvpn.net) network run for this project, for when a direct
-connection fails. Nothing connects until you say yes to the game's question or press **Connect**. It
-needs no account. While you are connected we can see that a certificate is in use, your public IP
-address and how much traffic passes; other players can reach your PC only on the party port and with
-ping.
-
-Details, removal and Linux set-up: [Nightwatch VPN](docs/nightwatch-vpn.md).
 
 ## The map
 
@@ -143,8 +133,7 @@ the most.
 
 ## Guides
 
-- [Hosting and joining](docs/hosting.md): friends, the lobby, passwords, VPN / LAN, connection problems
-- [Nightwatch VPN](docs/nightwatch-vpn.md)
+- [Hosting and joining](docs/hosting.md): friends, the lobby, passwords, Local parties, connection problems
 - [Online features and your data](docs/online-privacy.md): what the server sees and stores
 - [The map](docs/map.md)
 - [Linux and Steam Deck](docs/linux.md)
@@ -168,7 +157,6 @@ the most.
 | Renderer crash fixes | [AwesomeObserver](https://github.com/AwesomeObserver/bloodborne_pc), [deadinside28](https://github.com/deadinside28/bloodborne_pc) |
 | Game patches | Kyo, yogesh1239, Lance McDonald, illusion, emoose, auser1337 |
 | Server for the game's original online mode (not used here) | [droogie/bbhost](https://github.com/droogie/bbhost) |
-| VPN tunnel | [OpenVPN](https://github.com/OpenVPN/openvpn) |
 | Upscalers | [FireBurn/FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan), AMD FidelityFX SDK, [fsr4vk](https://github.com/dvj5411/fsr4vk), NVIDIA DLSS SDK |
 | In-game Settings screen | [zarok-lazarus](https://github.com/zarok-lazarus) |
 | Libraries | [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9), [Dear ImGui](https://github.com/ocornut/imgui), [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB), [WPF-UI](https://github.com/lepoco/wpfui) |
@@ -185,5 +173,4 @@ The combined package is GPL-3.0-or-later (see [LICENSE](LICENSE)). Lantern Engin
 modified version of it, not an official Lantern Engine release. visy's co-op is GPL-3.0-or-later;
 code from shadPS4, bbport and bloodborne_pc keeps its GPL-2.0-or-later notices (a copy of that
 license is in [engine/licenses/GPL-2.0.txt](engine/licenses/GPL-2.0.txt)). Third-party components
-retain their own licenses in the package's `licenses/` folder. The package also ships the official, unmodified
-OpenVPN 2.7.7 installer under GPL-2.0 (see [NOTICE](NOTICE) for its source).
+retain their own licenses in the package's `licenses/` folder.
