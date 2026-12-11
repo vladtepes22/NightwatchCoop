@@ -12,6 +12,10 @@ namespace party::online {
 /// Any thread (the launcher command file): queue a question. False when refused (bad id / kind, full, repeated). Every
 /// kind opens in game as soon as the player is out of danger (online_ask_rules.h NotNowReason).
 bool Enqueue(const Ask& a);
+/// Any thread (party_command.json "online_host"): whether the launcher sees this join's host (its hello in the party's
+/// mailbox); the title says "isn't hosting" while it says not.
+void SetHostWord(bool live);
+HostWord GetHostWord();
 /// Any thread: the next waiting question (false: none). Used by Tick.
 bool PopAsk(Ask* out);
 /// Any thread: the launcher withdrew a question that has not opened yet (an expired invite, a host's move question

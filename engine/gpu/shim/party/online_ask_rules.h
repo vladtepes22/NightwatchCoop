@@ -182,9 +182,28 @@ inline bool TestPressIsCross(bool yes, bool no_first, int step) {
     return !second || step % 2 == 1;
 }
 
-/// What the title's login dialog says: the game's own text, or ours (the verdict of the failed join and what the relay
-/// of last resort did: online_verdict_rules.h TitleEnglish). OK tries again, CANCEL plays offline, as in the game's own.
-enum class TitleText : std::uint8_t { Game, CantReach };
+/// What the launcher last said about the host of this join (party_command.json "online_host"): Unknown before it said
+/// anything (or online features are off), Live while it sees the host's hello in the party's mailbox, Gone when it does
+/// not (the friend is not hosting, or the code is old).
+enum class HostWord : std::uint8_t { Unknown, Live, Gone };
+
+/// The title's login dialog when the launcher sees no party for this code (F2 row 7, friends-review T1): the host is
+/// not hosting, so no cause or relay talk; OK tries again.
+inline std::string TitleNotHostingEnglish(const std::string& host) {
+    const std::string h = host.empty() ? std::string("the host") : CleanName(host);
+    return "Can't reach " + h + ".\nThey aren't hosting right now, or the party code is old\n(or their launcher's online features are "
+           "off). Check the code with them.\nOK: try again.  CANCEL: play offline.";
+}
+inline std::string TitleNotHostingRussian(const std::string& host) {
+    const std::string h = host.empty() ? std::string("хосту") : CleanName(host);
+    return "Не удаётся подключиться к " + h + ".\nСейчас группа не открыта, или код группы устарел\n(или в лаунчере хоста "
+           "выключены онлайн-функции). Проверьте код.\nOK: ещё раз.  ОТМЕНА: играть офлайн.";
+}
+
+/// What the title's login dialog says: the game's own text, ours (the verdict of the failed join and what the relay of
+/// last resort did: online_verdict_rules.h TitleEnglish), or "isn't hosting" while the launcher says the host is Gone.
+/// OK tries again, CANCEL plays offline, as in the game's own.
+enum class TitleText : std::uint8_t { Game, CantReach, NotHosting };
 
 struct TitleStep {
     TitleText text = TitleText::Game;
@@ -197,14 +216,14 @@ struct TitleStep {
 /// offline) gives them back for good.
 class TitleQuestion {
 public:
-    TitleStep Feed(bool armed, bool world_up) {
+    TitleStep Feed(bool armed, bool world_up, HostWord word = HostWord::Unknown) {
         TitleStep step;
         if (done_ || !armed) return step;
         if (world_up) {
             done_ = true;
             return step;
         }
-        step.text = TitleText::CantReach;
+        step.text = word == HostWord::Gone ? TitleText::NotHosting : TitleText::CantReach;
         return step;
     }
 

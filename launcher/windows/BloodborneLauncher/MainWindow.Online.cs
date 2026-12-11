@@ -65,6 +65,15 @@ namespace BloodborneLauncher
             service.GuestCodesHanded += n => Ui(() => ws.Log(n == 1
                 ? L.T("Online: a guest's connection code arrived and was passed to the game.")
                 : L.F($"Online: {n} guests' connection codes arrived and were passed to the game."), LogLevel.Info));
+            service.RelayChanged += line => Ui(() => ws.Log(line.Kind switch
+            {
+                RelayLine.GuestRelayed => L.T("Connection: Relay. You are connected to the host through the relay server (encrypted between you and the host)."),
+                RelayLine.GuestFailed => L.T("Connection: the relay server could not connect you to the host either."),
+                RelayLine.HostGuests => line.Guests == 1
+                    ? L.T("Connection: Relay. A guest is connected to your party through the relay server.")
+                    : L.F($"Connection: Relay. {line.Guests} guests are connected to your party through the relay server."),
+                _ => L.T("Connection: the relay server did not answer; guests who cannot reach you directly cannot join."),
+            }, line.Kind is RelayLine.GuestFailed or RelayLine.HostFailed ? LogLevel.Warn : LogLevel.Info));
             return service;
         }
 

@@ -153,6 +153,14 @@ public static class JoinFailure
     /// host isn't hosting.</summary>
     public static bool HostLive(long? helloT, bool hostMismatch, long nowMs) => !hostMismatch && HelloLive(helloT, nowMs);
 
+    /// <summary>T1: how long a join may see no hello before the title is told the host is not hosting.</summary>
+    public const long NoHelloWordMs = 10_000;
+
+    /// <summary>T1: the word for the title: true while the host is live; false once a hello was seen but is not live any more,
+    /// or none came for <see cref="NoHelloWordMs"/> of joining; null: nothing to say yet.</summary>
+    public static bool? TitleWord(bool live, bool helloSeen, long? joiningSinceMs, long nowMs) =>
+        live ? true : helloSeen || (joiningSinceMs is { } since && nowMs - since >= NoHelloWordMs) ? false : null;
+
     /// <summary>Row 7, before any question: the game has been connecting for 35 s and no hello was ever seen.</summary>
     public static bool NotHosting(long? joiningSinceMs, bool helloSeen, long nowMs) =>
         !helloSeen && joiningSinceMs is { } since && nowMs - since >= NoHelloAfterMs;
@@ -162,15 +170,16 @@ public static class JoinFailure
     public static string? Refusal(string? role, string? state, string? detail, bool wasInParty)
     {
         if (role != "guest" || state != "error" || wasInParty) return null;
+        if ((detail ?? "").StartsWith(KickWatch.Detail, StringComparison.Ordinal)) return null;  // the kick: KickWatch tells every join
         var text = new string((detail ?? "").Where(c => !char.IsControl(c)).Take(200).ToArray()).Trim();
         return text;
     }
 }
 
-/// <summary>The extra variables of a game start for the online help (friends.md F, engine online_ask.cpp): a join with an
-/// Internet party code while online features run lets the title answer the login wait: "&lt;host&gt; isn't hosting right
-/// now" unless the launcher has told the game the host is live (party_command.json "online_host", PartyMoves;
-/// friends-review T1).</summary>
+/// <summary>The extra variable of a game start for the title's login messages (friends.md F, engine online_ask.cpp): the
+/// host's name for a join with an Internet party code while online features run. Whether the title says "&lt;host&gt; isn't
+/// hosting right now" comes from party_command.json "online_host" (PartyMoves; friends-review T1); the title runs for any
+/// join the launcher starts (BB_PARTY_SERVER_RELAY is always set).</summary>
 public static class MoveEnv
 {
     /// <summary>The host's name for the next join's question (a friend's name; empty: the game says "the host").</summary>
@@ -183,15 +192,13 @@ public static class MoveEnv
         var service = OnlineService.Current;
         var name = PendingHostName;
         PendingHostName = "";
-        return Join(service?.Moves != null, code, name, service?.Options.AllowLoopback ?? false, AskIds.New());
+        return Join(service?.Moves != null, code, name, service?.Options.AllowLoopback ?? false);
     }
 
-    public static Dictionary<string, string> Join(bool movesOn, string? code, string hostName, bool allowLoopback, string joinId)
+    public static Dictionary<string, string> Join(bool movesOn, string? code, string hostName, bool allowLoopback)
     {
         var env = new Dictionary<string, string>();
-        if (!movesOn || !PartyCommandWriter.ValidAskId(joinId) || !CodePolicy.InternetParty(GuestCodes.DecodeParty(code), allowLoopback)) return env;
-        env["BB_ONLINE_HELP"] = "1";
-        env["BB_ONLINE_JOIN_ID"] = joinId;
+        if (!movesOn || !CodePolicy.InternetParty(GuestCodes.DecodeParty(code), allowLoopback)) return env;
         var name = hostName.Length > 0 ? NameRules.Clean(hostName) : "";
         if (name.Length > 0) env["BB_ONLINE_HOST_NAME"] = name;
         return env;

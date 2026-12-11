@@ -70,8 +70,6 @@ public sealed record OnlineOptions(Uri Server, bool TestMode, bool AllowLoopback
 /// password and the party size. Never saved; the password stays in memory.</summary>
 public sealed record PartyRun(string Mode, string Code, string Password, int MaxPlayers, long StartedMs)
 {
-    /// <summary>BB_ONLINE_JOIN_ID: the id the title's login wait answers to for this join (piece F); "" without one.</summary>
-    public string JoinId { get; init; } = "";
     /// <summary>BB_ONLINE_HOST_NAME: the host's name the title's messages use ("" unknown).</summary>
     public string HostName { get; init; } = "";
     /// <summary>The relay of last resort's switch as this run got it (<see cref="RelayOption"/>): off, no token is fetched.</summary>
@@ -85,7 +83,7 @@ public sealed record PartyRun(string Mode, string Code, string Password, int Max
         return new PartyRun(mode, Get("BB_PARTY_CODE").Trim(), Get("BB_PARTY_PASSWORD"),
             int.TryParse(Get("BB_PARTY_MAX"), out var max) ? Math.Clamp(max, 2, 8) : 4, OnlineEnvelope.NowMs())
         {
-            JoinId = Get("BB_ONLINE_HELP") == "1" ? Get("BB_ONLINE_JOIN_ID") : "", HostName = Get("BB_ONLINE_HOST_NAME"),
+            HostName = Get("BB_ONLINE_HOST_NAME"),
             Relay = Get(RelayOption.Env) != "0",
         };
     }
@@ -176,6 +174,8 @@ public sealed class OnlineService : IAsyncDisposable
     public event Action<GuestJoinState>? GuestStateChanged;
     /// <summary>Guest codes went to the game (count).</summary>
     public event Action<int>? GuestCodesHanded;
+    /// <summary>What the relay of last resort does for this run changed (<see cref="RelayLine"/>): for the launcher's log.</summary>
+    public event Action<RelayLine>? RelayChanged;
 
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _sessionLock = new(1, 1);
@@ -191,7 +191,8 @@ public sealed class OnlineService : IAsyncDisposable
     private JoinWatch? _watch;
     private OnlineSocket? _presence;
     private HostPins? _pins;
-    private RelayTokens? _relay;  // the relay of last resort's tokens for this run (RelayTokens.cs)
+    private RelayTokens? _relay;
+    private RelayLine? _relayLine;  // the relay of last resort's tokens for this run (RelayTokens.cs)
 
     public OnlineService(OnlineOptions options) => Options = options;
 
@@ -341,6 +342,11 @@ public sealed class OnlineService : IAsyncDisposable
         }
         if (run == null) return;
         var status = SeamlessSession.Read(view.UserDir);
+        if (status != null && RelayLine.From(status) is var line && line != _relayLine)
+        {
+            _relayLine = line;
+            if (line != null) RelayChanged?.Invoke(line);
+        }
         if (run.Mode == "host") await HostTickAsync(run, view, status).ConfigureAwait(false);
         else await GuestTickAsync(run, view, status).ConfigureAwait(false);
     }

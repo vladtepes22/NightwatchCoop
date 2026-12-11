@@ -12,9 +12,11 @@ public static class SeamlessSession
     public sealed record Member(string name, bool connected, bool in_world, bool local, int ping_ms, string area, string addr = "", uint chalice = 0);
     /// <summary>party_status.json as the game writes it every 500 ms (seamless_launcher.cpp); reach: the host's hosting check
     /// (open / cone / hard / blocked, "" unknown); ng: the NG cycle of the world this player is in (0 = NG, 1..7 = NG+n, -1
-    /// unknown; a guest in the host's world reads the host's).</summary>
+    /// unknown; a guest in the host's world reads the host's). The relay of last resort (engine party/online_relay.h): path
+    /// "relay" while it carries a guest's link; relay: a guest's outcome (off / unavailable / trying / worked / failed) or a
+    /// host's state (off / unavailable / registering / registered / failed); relay_guests: a host's relayed guests now.</summary>
     public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members,
-        string reach = "", int ng = -1);
+        string reach = "", int ng = -1, string path = "", string relay = "", int relay_guests = 0);
 
     public static Status? Read(LauncherSettings settings) => Read(GameEnvironment.UserDir(settings));
 

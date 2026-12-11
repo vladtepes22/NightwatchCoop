@@ -393,7 +393,7 @@ public static class GuestPostRules
 }
 
 /// <summary>How a join attempt ended, for the anonymous join statistics (PROTOCOL.md 2.3 stats/join).</summary>
-public enum JoinOutcome { Direct, Ipv6, MemberRelay, Failed, Refused }
+public enum JoinOutcome { Direct, Ipv6, MemberRelay, Relay, Failed, Refused }
 
 /// <summary>Watches one join attempt through party_status.json and names its outcome once, conservatively: a link that came
 /// up is classified only from the game's own "Connected over ..." network line (party_runtime.cpp / party_netroute.cpp
@@ -414,6 +414,7 @@ public sealed class JoinWatch
         JoinOutcome.Direct => "direct",
         JoinOutcome.Ipv6 => "ipv6",
         JoinOutcome.MemberRelay => "member_relay",
+        JoinOutcome.Relay => "relay",
         JoinOutcome.Failed => "failed",
         _ => "refused",
     };
@@ -423,6 +424,8 @@ public sealed class JoinWatch
     {
         if (network == null || !network.StartsWith("Connected over ", StringComparison.Ordinal)) return null;
         var path = network["Connected over ".Length..];
+        // the relay of last resort (engine party/online_relay.cpp GuestPathText)
+        if (path.StartsWith("UDP through the relay server", StringComparison.Ordinal)) return JoinOutcome.Relay;
         if (path.StartsWith("UDP through ", StringComparison.Ordinal) && path.Contains("'s relay (", StringComparison.Ordinal))
             return JoinOutcome.MemberRelay;
         if (path.StartsWith("UDP via IPv6 ", StringComparison.Ordinal)) return JoinOutcome.Ipv6;

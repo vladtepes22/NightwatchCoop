@@ -6,8 +6,7 @@ namespace BloodborneLauncher.Core.Online.Friends;
 
 /// <summary>An entry of the game's request file (user\party_requests.json, engine online_ask_rules.h Requests): an Invite
 /// pressed on the in-game Friends page (Type "invite", To = the friend's key id), the answer to a question (Type "answer",
-/// Kind = the ask's kind, Answer "yes" / "no" / "closed"; the game asks no_traffic / drops itself, F2 rows 9 / 11), or a
-/// connection signal (Type "signal", Kind "peer_lost": F2 row 10).</summary>
+/// Kind = the ask's kind: invite / invite_host / come_along; Answer "yes" / "no" / "closed").</summary>
 public sealed record GameRequest(string Id, string Type, string Kind, string Answer, string To);
 
 /// <summary>A row of the in-game Friends page. <paramref name="Restart"/>: its Invite restarts the game as a host first

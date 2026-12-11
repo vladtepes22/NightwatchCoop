@@ -37,7 +37,12 @@ static void Apply(const json::Value& value) {
             if (token && token->type == json::Value::Type::String && addr && addr->type == json::Value::Type::String)
                 party::online::relay::SetToken(token->string, addr->string, "the launcher");
         }
-        else if (action->string == "ask" || action->string == "cancel_ask") {
+        else if (action->string == "online_host") {
+            // Online features (friends-review T1): the launcher sees this join's host in the party's mailbox or not; the
+            // title's login dialog says "isn't hosting" while it does not. ("id" from older launchers is ignored.)
+            const auto* live = value.find("live");
+            if (live && live->type == json::Value::Type::Bool) party::online::SetHostWord(live->boolean);
+        } else if (action->string == "ask" || action->string == "cancel_ask") {
             // Online features (party/online_ask.h): a YES / NO question in game; answered in party_requests.json.
             auto text = [&](const char* key) {
                 const auto* v = value.find(key);

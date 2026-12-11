@@ -20,6 +20,7 @@ internal static class RelayTests
         Option();
         Grants();
         TokensAsync().GetAwaiter().GetResult();
+        Lines();
         Console.WriteLine("PASS: relay of last resort (the option and BB_PARTY_SERVER_RELAY, grants, tokens to the game's queue, no relay, not owner)");
     }
 
@@ -47,6 +48,22 @@ internal static class RelayTests
         var run = PartyRun.From(new Dictionary<string, string?> { ["BB_PARTY"] = "join", [RelayOption.Env] = "0" });
         Check(run != null && !run.Relay, "a run started with the relay off");
         Check(PartyRun.From(new Dictionary<string, string?> { ["BB_PARTY"] = "host" })!.Relay, "older starts: on");
+    }
+
+    private static void Lines()
+    {
+        static SeamlessSession.Status S(string role, string path = "", string relay = "", int guests = 0) =>
+            new(role, "joined", "", "", "", "", "", Array.Empty<SeamlessSession.Member>(), path: path, relay: relay, relay_guests: guests);
+        Check(RelayLine.From(S("guest", "relay", "worked")) == new RelayLine(RelayLine.GuestRelayed), "a relayed guest");
+        Check(RelayLine.From(S("guest", "", "worked")) == null, "a guest that went direct again: nothing to say");
+        Check(RelayLine.From(S("guest", "", "failed")) == new RelayLine(RelayLine.GuestFailed), "a guest the relay failed");
+        Check(RelayLine.From(S("guest", "", "unavailable")) == null && RelayLine.From(S("guest", "", "off")) == null, "not tried: nothing");
+        Check(RelayLine.From(S("host", "", "registered", 2)) == new RelayLine(RelayLine.HostGuests, 2), "a host with relayed guests");
+        Check(RelayLine.From(S("host", "", "registered")) == null, "a host on the relay, nobody through it");
+        Check(RelayLine.From(S("host", "", "failed")) == new RelayLine(RelayLine.HostFailed), "a host the relay did not answer");
+        var parsed = System.Text.Json.JsonSerializer.Deserialize<SeamlessSession.Status>(
+            "{\"role\":\"guest\",\"state\":\"joined\",\"detail\":\"\",\"network\":\"\",\"event\":\"\",\"alert\":\"\",\"guest_code\":\"\",\"members\":[],\"path\":\"relay\",\"relay\":\"worked\",\"relay_guests\":0}");
+        Check(parsed is { path: "relay", relay: "worked" }, "the game's status fields are read");
     }
 
     private static readonly string Token =

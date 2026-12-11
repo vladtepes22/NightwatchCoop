@@ -53,7 +53,8 @@ public sealed class PartyMoves : IAsyncDisposable
     // F2 rows 7 / 8 for the run being watched
     private PartyRun? _watchRun;
     private long? _joiningSince;
-    private bool _helloSeen, _wasIn, _notHostingTold, _refusalTold, _hostLiveSent;
+    private bool _helloSeen, _wasIn, _notHostingTold, _refusalTold;
+    private bool? _hostLiveSent;
 
     public PartyMoves(OnlineService service, IMoveActions actions)
     {
@@ -149,12 +150,12 @@ public sealed class PartyMoves : IAsyncDisposable
         if (_come != null && r.Id == _come.AskId) Apply(_come.Answer(r.Answer, now));
     }
 
-    /// <summary>T1: what the title's login wait shows: "isn't hosting" unless this says live (the game's default: not live).</summary>
-    private void SendHostLive(PartyRun run, bool live)
+    /// <summary>T1: what the title's login wait shows: "isn't hosting" while this says not live (no word: the cause).</summary>
+    private void SendHostLive(bool? live)
     {
-        if (run.JoinId.Length == 0 || live == _hostLiveSent || !PartyCommandWriter.ValidAskId(run.JoinId)) return;
-        _hostLiveSent = live;
-        _commands.Enqueue(PartyCommandWriter.SerializeOnlineHost(run.JoinId, live));
+        if (live is not { } word || word == _hostLiveSent) return;
+        _hostLiveSent = word;
+        _commands.Enqueue(PartyCommandWriter.SerializeOnlineHost(word));
     }
 
     /// <summary>F2 rows 7 and 8 while a join with a mailbox runs.</summary>
@@ -164,17 +165,18 @@ public sealed class PartyMoves : IAsyncDisposable
         {
             _watchRun = run;
             _joiningSince = null;
-            _helloSeen = _wasIn = _notHostingTold = _refusalTold = _hostLiveSent = false;
+            _helloSeen = _wasIn = _notHostingTold = _refusalTold = false;
+            _hostLiveSent = null;
         }
         if (run is not { Mode: "join" } || status == null) return;
         var guest = _guestBox;
-        // T1: the title waits for the host only while this join's host is live
-        var live = guest?.Hello is { } h && JoinFailure.HostLive(h.T, guest.State is GuestJoinState.HostChanged or GuestJoinState.WrongHost, now);
-        SendHostLive(run, live);
-        if (guest == null) return;
+        if (guest == null) return;  // no mailbox (online features off, a LAN or plain address): the title tells the cause
         if (guest.Hello != null) _helloSeen = true;
         if (PartyStates.InParty(status.role, status.state)) _wasIn = true;
         if (PartyStates.Joining(status.role, status.state)) _joiningSince ??= now;
+        // T1: the title says "isn't hosting" while this join's host is not live
+        var live = guest.Hello is { } h && JoinFailure.HostLive(h.T, guest.State is GuestJoinState.HostChanged or GuestJoinState.WrongHost, now);
+        SendHostLive(JoinFailure.TitleWord(live, _helloSeen, _joiningSince, now));
         if (!_notHostingTold && guest.State is not (GuestJoinState.HostChanged or GuestJoinState.WrongHost) && !_wasIn &&
             JoinFailure.NotHosting(_joiningSince, _helloSeen, now))
         {

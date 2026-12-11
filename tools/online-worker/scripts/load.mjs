@@ -267,7 +267,7 @@ await scenario("3000 mailbox writes to one mailbox from 3000 addresses", async (
 });
 
 await scenario("1000 join statistics from 1000 addresses (counted in memory)", async () => {
-  const outcomes = ["direct", "ipv6", "member_relay", "vpn", "failed", "refused"];
+  const outcomes = ["direct", "ipv6", "member_relay", "relay", "vpn", "failed", "refused"];
   const st = await pool(Array.from({ length: 1000 }), 50, (_, i) => post("/v1/stats/join", { outcome: outcomes[i % 6] }, `${RUN}-jstat-${i}`));
   return { answers: tally(st) };
 });

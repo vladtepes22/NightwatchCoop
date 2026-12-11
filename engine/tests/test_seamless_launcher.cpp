@@ -81,6 +81,17 @@ int main() {
         assert(!party::online::PopAsk(&a));
     }
     status.close();  // the game's rename over party_status.json fails while a reader holds it open
+    // online_host (T1): the launcher's word whether it sees this join's host; an old launcher's id is ignored
+    assert(party::online::GetHostWord()==party::online::HostWord::Unknown);
+    auto host_word=[&](const char* live){
+        std::ofstream(root/"party_command.json") << "{\"action\":\"online_host\",\"id\":\"0123456789abcdef\",\"live\":" << live << "}";
+        std::this_thread::sleep_for(std::chrono::milliseconds(550));
+        SeamlessLauncher::Poll();
+        return party::online::GetHostWord();
+    };
+    assert(host_word("false")==party::online::HostWord::Gone);
+    assert(host_word("true")==party::online::HostWord::Live);
+    assert(host_word("\"no\"")==party::online::HostWord::Live);  // not a bool: ignored
     // the launcher's queue (online_commands_rules.h): claimed by a rename, the commands above the ack in seq order, acked
     auto poll=[&]{ std::this_thread::sleep_for(std::chrono::milliseconds(550)); SeamlessLauncher::Poll(); };
     auto ack=[&]{
@@ -115,5 +126,5 @@ int main() {
     poll();
     assert(relay_token=="AQI" && relay_addr=="192.0.2.9:9410" && ack()=="00000000bbbbbbbb/3");  // a malformed one is skipped
     fs::remove_all(root);
-    puts("PASS: live roster serialization, member removal, graceful quit command, a question, the move's kinds refused, the relay token, the command queue (claim, order, ack, re-send)");
+    puts("PASS: live roster serialization, member removal, graceful quit command, a question, the move's kinds refused, online_host, the relay token, the command queue (claim, order, ack, re-send)");
 }

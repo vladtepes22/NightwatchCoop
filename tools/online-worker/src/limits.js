@@ -90,7 +90,7 @@ export const GATE_MSGS_PER_GUEST_PARTY_HOUR = 10;
 export const GATE_MSGS_PER_SRC_PARTY_HOUR = 4; // one source's share of a party's gate: 8 sources to reach the host's 30
 
 // statistics
-export const STATS_OUTCOMES = ["direct", "ipv6", "member_relay", "vpn", "failed", "refused"];
+export const STATS_OUTCOMES = ["direct", "ipv6", "member_relay", "relay", "vpn", "failed", "refused"];
 export const STATS_PER_IP_DAY = 30;
 export const STATS_JOIN_GLOBAL_KEY = "join"; // RL_GLOBAL key: join statistics, all clients together, per location
 export const JOIN_FLUSH_MS = 60_000; // join counts are written at most once a minute per day and outcome

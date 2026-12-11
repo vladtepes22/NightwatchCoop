@@ -197,36 +197,30 @@ internal static class MoveTests
         // T1: the title says "isn't hosting" unless the host is live; the command the game reads
         Check(JoinFailure.HostLive(now - 60_000, false, now) && !JoinFailure.HostLive(null, false, now) && !JoinFailure.HostLive(now - 301_000, false, now) &&
               !JoinFailure.HostLive(now - 1_000, true, now), "T1: live = a live hello from the host this join expects");
-        var cmd = System.Text.Encoding.UTF8.GetString(PartyCommandWriter.SerializeOnlineHost("0123456789abcdef", true));
-        Check(cmd == "{\"action\":\"online_host\",\"id\":\"0123456789abcdef\",\"live\":true}", "T1: the online_host command");
-        var threw = false;
-        try { PartyCommandWriter.SerializeOnlineHost("XYZ", false); } catch (ArgumentException) { threw = true; }
-        Check(threw, "T1: a bad join id is refused");
+        var cmd = System.Text.Encoding.UTF8.GetString(PartyCommandWriter.SerializeOnlineHost(true));
+        Check(cmd == "{\"action\":\"online_host\",\"live\":true}", "T1: the online_host command");
+        Check(JoinFailure.TitleWord(true, true, now, now) == true, "T1: live");
+        Check(JoinFailure.TitleWord(false, false, now - 9_000, now) == null, "T1: no word in the first seconds");
+        Check(JoinFailure.TitleWord(false, false, now - JoinFailure.NoHelloWordMs, now) == false, "T1: no hello for 10 s: not hosting");
+        Check(JoinFailure.TitleWord(false, true, now, now) == false && JoinFailure.TitleWord(false, false, null, now) == null,
+            "T1: a hello that lapsed: not hosting; not joining yet: no word");
     }
 
     private static void Env()
     {
         var internet = InternetCode();
-        var env = MoveEnv.Join(true, internet, "Host\u200b", allowLoopback: false, "0123456789abcdef");
-        Check(env.Count == 3 && env["BB_ONLINE_HELP"] == "1" && env["BB_ONLINE_JOIN_ID"] == "0123456789abcdef" && env["BB_ONLINE_HOST_NAME"] == "Host",
-            "an Internet join: the online help");
-        var quiet = MoveEnv.Join(true, internet, "", false, "0123456789abcdef");
-        Check(quiet.Count == 2 && !quiet.ContainsKey("BB_ONLINE_HOST_NAME"), "no name");
-        Check(MoveEnv.Join(false, internet, "H", false, "0123456789abcdef").Count == 0, "online features off: nothing");
-        Check(MoveEnv.Join(true, PartyCodes.Encode(false, false, new byte[] { 10, 8, 1, 5 }, 9307, PartyCodes.FitSecret(null, false)), "H", false, "0123456789abcdef").Count == 0,
+        var env = MoveEnv.Join(true, internet, "Host\u200b", allowLoopback: false);
+        Check(env.Count == 1 && env["BB_ONLINE_HOST_NAME"] == "Host", "an Internet join: the host's name for the title");
+        Check(MoveEnv.Join(true, internet, "", false).Count == 0, "no name");
+        Check(MoveEnv.Join(false, internet, "H", false).Count == 0, "online features off: nothing");
+        Check(MoveEnv.Join(true, PartyCodes.Encode(false, false, new byte[] { 10, 8, 1, 5 }, 9307, PartyCodes.FitSecret(null, false)), "H", false).Count == 0,
             "a private address: nothing");
-        Check(MoveEnv.Join(true, PartyCodes.Encode(true, false, new byte[] { 192, 168, 1, 5 }, 9307, PartyCodes.FitSecret(null, false)), "H", false, "0123456789abcdef").Count == 0,
+        Check(MoveEnv.Join(true, PartyCodes.Encode(true, false, new byte[] { 192, 168, 1, 5 }, 9307, PartyCodes.FitSecret(null, false)), "H", false).Count == 0,
             "a LAN join: nothing");
-        Check(MoveEnv.Join(true, "203.0.113.5:9307", "H", false, "0123456789abcdef").Count == 0, "an address without a mailbox: nothing");
-        Check(MoveEnv.Join(true, internet, "H", false, "XYZ").Count == 0, "a bad id: nothing");
+        Check(MoveEnv.Join(true, "203.0.113.5:9307", "H", false).Count == 0, "an address without a mailbox: nothing");
         Check(MoveEnv.HostRestart()["BB_PARTY_AUTOCONTINUE"] == "1", "a restart as host loads the same save");
-        var run = PartyRun.From(new Dictionary<string, string?>
-        {
-            ["BB_PARTY"] = "join", ["BB_PARTY_CODE"] = internet, ["BB_ONLINE_HELP"] = "1", ["BB_ONLINE_JOIN_ID"] = "0123456789abcdef", ["BB_ONLINE_HOST_NAME"] = "Host",
-        })!;
-        Check(run.JoinId == "0123456789abcdef" && run.HostName == "Host", "the run knows the title's answer id");
-        var quietRun = PartyRun.From(new Dictionary<string, string?> { ["BB_PARTY"] = "join", ["BB_PARTY_CODE"] = internet, ["BB_ONLINE_HELP"] = "0", ["BB_ONLINE_JOIN_ID"] = "0123456789abcdef" })!;
-        Check(quietRun.JoinId == "", "without the online help the run has no answer id");
+        var run = PartyRun.From(new Dictionary<string, string?> { ["BB_PARTY"] = "join", ["BB_PARTY_CODE"] = internet, ["BB_ONLINE_HOST_NAME"] = "Host" })!;
+        Check(run.HostName == "Host", "the run knows the host's name");
         Check(PartyCommandWriter.AskKinds.SequenceEqual(new[] { "invite", "invite_host", "come_along" }), "the ask kinds the launcher sends");
         Check(AskIds.New() is { Length: 16 } id && PartyCommandWriter.ValidAskId(id), "ask ids are what the game takes");
     }

@@ -21,8 +21,8 @@ if (!res.ok) {
 const s = await res.json();
 
 const pad = (v, n) => String(v).padStart(n);
-const OUTCOMES = ["direct", "ipv6", "member_relay", "vpn", "failed", "refused"];
-const SHORT = { direct: "direct", ipv6: "ipv6", member_relay: "relay", vpn: "vpn", failed: "failed", refused: "refused" };
+const OUTCOMES = ["direct", "ipv6", "member_relay", "relay", "vpn", "failed", "refused"];
+const SHORT = { direct: "direct", ipv6: "ipv6", member_relay: "member", relay: "relay", vpn: "vpn", failed: "failed", refused: "refused" };
 
 console.log(`server ${server}  at ${new Date(s.server_ms).toISOString().slice(0, 16).replace("T", " ")} UTC`);
 console.log(`online now ${s.online_now}`);

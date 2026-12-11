@@ -328,6 +328,7 @@ internal static class OnlineClientTests
         Check(!GuestPostRules.Due("A", "A", true, 1000, true, 200_000) && GuestPostRules.Due("A", "A", true, 1000, true, 301_000), "member repost every 5 minutes");
 
         Check(JoinWatch.FromNetwork("Connected over UDP through Hunter's relay (203.0.113.9:9307): the host cannot be reached directly. x") == JoinOutcome.MemberRelay, "relay line");
+        Check(JoinWatch.FromNetwork("Connected over UDP through the relay server (192.0.2.9:9410, sealed end to end): the host cannot be reached directly or through a member.") == JoinOutcome.Relay, "relay server line");
         Check(JoinWatch.FromNetwork("Connected over UDP via IPv6 [2001:db8::1]:9307 (no NAT in the way). x") == JoinOutcome.Ipv6, "IPv6 line");
         Check(JoinWatch.FromNetwork("Connected over UDP (the host's NAT let us in or punched towards us). x") == JoinOutcome.Direct, "UDP line");
         Check(JoinWatch.FromNetwork("Connected over TCP (the host's port is open). x") == JoinOutcome.Direct, "TCP line");
@@ -351,8 +352,8 @@ internal static class OnlineClientTests
         watch = new JoinWatch();
         watch.Observe("guest", "joined", "Connected over TCP (x)", 0);
         Check(watch.Observe("guest", "error", "", 1000) == null, "a lost link after joining reported as refused");
-        Check(new[] { JoinOutcome.Direct, JoinOutcome.Ipv6, JoinOutcome.MemberRelay, JoinOutcome.Failed, JoinOutcome.Refused }
-            .Select(JoinWatch.Name).SequenceEqual(new[] { "direct", "ipv6", "member_relay", "failed", "refused" }), "outcome names");
+        Check(new[] { JoinOutcome.Direct, JoinOutcome.Ipv6, JoinOutcome.MemberRelay, JoinOutcome.Relay, JoinOutcome.Failed, JoinOutcome.Refused }
+            .Select(JoinWatch.Name).SequenceEqual(new[] { "direct", "ipv6", "member_relay", "relay", "failed", "refused" }), "outcome names");
 
         for (var attempt = 0; attempt < 12; attempt++)
         {

@@ -202,7 +202,7 @@ describe("join statistics", () => {
     const today = (await hub().stats()).days.at(-1).joins;
     expect(today.direct).toBeGreaterThanOrEqual(2);
     expect(today.vpn).toBeGreaterThanOrEqual(1);
-    expect(Object.keys(today).sort()).toEqual(["direct", "failed", "ipv6", "member_relay", "refused", "vpn"]);
+    expect(Object.keys(today).sort()).toEqual(["direct", "failed", "ipv6", "member_relay", "refused", "relay", "vpn"]);
   });
 
   it("caps one IP at 30 a day", async () => {

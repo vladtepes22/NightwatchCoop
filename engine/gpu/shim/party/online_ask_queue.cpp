@@ -13,10 +13,16 @@ AskQueue g_queue;     // under g_mu
 std::string g_cancelled;  // under g_mu: the launcher withdrew the question that is already out of the queue
 Requests g_requests;  // under g_mu
 std::atomic<int> g_ng{-1};
+std::atomic<int> g_host_word{0};  // HostWord
 }  // namespace
 
 void SetNgCycle(int ng) { g_ng.store(ng >= 0 && ng <= 7 ? ng : -1, std::memory_order_relaxed); }
 int NgCycle() { return g_ng.load(std::memory_order_relaxed); }
+
+void SetHostWord(bool live) {
+    g_host_word.store(static_cast<int>(live ? HostWord::Live : HostWord::Gone), std::memory_order_relaxed);
+}
+HostWord GetHostWord() { return static_cast<HostWord>(g_host_word.load(std::memory_order_relaxed)); }
 
 bool Enqueue(const Ask& a) {
     std::lock_guard<std::mutex> lk(g_mu);

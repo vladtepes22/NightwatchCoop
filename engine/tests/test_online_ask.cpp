@@ -208,6 +208,13 @@ int main() {
         CHECK(t.Feed(true, false).text == TitleText::CantReach);  // OK = try again: still ours while it waits
         CHECK(t.Feed(false, false).text == TitleText::Game);      // the link is up
         CHECK(t.Feed(true, false).text == TitleText::CantReach);  // down and waiting again
+        // the launcher sees no party for this code (T1): "isn't hosting" instead, back to the cause once it sees the hello
+        CHECK(t.Feed(true, false, HostWord::Gone).text == TitleText::NotHosting);
+        CHECK(t.Feed(true, false, HostWord::Live).text == TitleText::CantReach);
+        CHECK(t.Feed(true, false, HostWord::Unknown).text == TitleText::CantReach);  // no word (online features off): the cause
+        CHECK(TitleNotHostingEnglish("Ann").find("Can't reach Ann.\nThey aren't hosting right now, or the party code is old") == 0);
+        CHECK(TitleNotHostingEnglish("Ann").find("VPN") == std::string::npos && !TitleNotHostingRussian("").empty());
+        CHECK(TitleNotHostingEnglish("A_long_player_name_12345").size() < 255);
         TitleQuestion n;
         CHECK(n.Feed(true, false).text == TitleText::CantReach);
         CHECK(n.Feed(true, true).text == TitleText::Game);  // CANCEL: offline

@@ -265,12 +265,11 @@ internal static class MoveE2E
             lock (games) games.Add(staleGame);
             var (stale, _) = Launcher(server, root, "stale", staleGame);
             services.Add(stale);
-            const string staleId = "5555666677778888";
-            stale.SetRun(new PartyRun("join", staleCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = staleId, HostName = "Old" });
+            stale.SetRun(new PartyRun("join", staleCode, "", 4, OnlineEnvelope.NowMs()) { HostName = "Old" });
             stale.Update(new GameView(true, staleGame.UserDir));
             stale.Start();
-            await Task.Delay(5000);
-            Report(stale.Guest?.Hello == null && staleGame.HostWords().Count == 0, "T1: a stale code: the title is never told the host is live (it says \"isn't hosting\")");
+            Report(await Until(() => staleGame.HostWords() is [false], 20) && stale.Guest?.Hello == null,
+                "T1: a stale code: the title is told the host is not hosting (online_host false, once; never live)");
             // its mailbox polling would eat the shared address's request budget (all launchers here are 127.0.0.1)
             staleGame.Running = false;
             services.Remove(stale);
@@ -282,7 +281,7 @@ internal static class MoveE2E
             lock (games) games.Add(joining);
             var (joiner, _) = Launcher(server, root, "joining", joining);
             services.Add(joiner);
-            joiner.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()) { JoinId = "1111222233334444", HostName = "Host" });
+            joiner.SetRun(new PartyRun("join", partyCode, "", 4, OnlineEnvelope.NowMs()) { HostName = "Host" });
             joiner.Update(new GameView(true, joining.UserDir));
             joiner.Start();
             Report(await Until(() => joiner.Guest?.Hello != null, 30), "guest: the host's hello is live");

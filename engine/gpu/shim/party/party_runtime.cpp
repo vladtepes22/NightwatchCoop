@@ -3084,8 +3084,7 @@ void nr_fast_expire(const std::string& name) {
 }
 
 // The code a guest uses: BB_PARTY_CODE, BB_PARTY=<code>, or BB_PARTY_CODE_FILE (waits <= 60 s).
-// `waited` (may be null): set when the file was waited for and gave no code (timed out, or its line `alone`).
-bool guest_code(PartyCode* code, std::string* error, std::string* used, bool* waited = nullptr) {
+bool guest_code(PartyCode* code, std::string* error, std::string* used) {
     std::string text;
     if (const char* c = env("BB_PARTY_CODE")) {
         text = c;
@@ -3104,14 +3103,12 @@ bool guest_code(PartyCode* code, std::string* error, std::string* used, bool* wa
         return false;
     }
     const bool prefer_lan = env_on("BB_PARTY_PREFER_LAN");
-    // BB_PARTY_CODE_WAIT: seconds to wait for the file (default 60; online features: a guest waits while its host moves
-    // the party to the Nightwatch VPN, up to 10 minutes).
+    // BB_PARTY_CODE_WAIT: seconds to wait for the file (default 60, at most 900; tests).
     long wait_s = 60;
     if (const char* w = env("BB_PARTY_CODE_WAIT")) wait_s = std::clamp(std::strtol(w, nullptr, 10), 1L, 900L);
     plog("waiting for the party code in %s (up to %ld s)", cf, wait_s);
     const auto deadline = Clock::now() + std::chrono::seconds(wait_s);
     std::string last_err = "the file did not appear";
-    if (waited) *waited = true;
     for (bool last = false; !last && !stopping();) {
         last = Clock::now() >= deadline;  // one more read at the deadline: a code written just before it still counts
         std::string body;
@@ -3121,10 +3118,6 @@ bool guest_code(PartyCode* code, std::string* error, std::string* used, bool* wa
             std::string line;
             while (std::getline(in, line)) {
                 while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-                if (line == "alone") {  // online features: the launcher stops the wait (the host stays where it is)
-                    *error = std::string("no party code in ") + cf + ": the launcher ended the wait";
-                    return false;
-                }
                 if (line.rfind("internet=", 0) == 0) internet = line.substr(9);
                 else if (line.rfind("lan=", 0) == 0) lan = line.substr(4);
                 else if (!line.empty() && bare.empty()) bare = line;
@@ -3141,29 +3134,6 @@ bool guest_code(PartyCode* code, std::string* error, std::string* used, bool* wa
     }
     *error = std::string("no usable party code in ") + cf + ": " + last_err;
     return false;
-}
-
-// Online features (friends.md F, the guest's request re-sent until the host answers): BB_PARTY_CODE_ALONE=<id> makes a
-// code wait that ends without a code (BB_PARTY_CODE_WAIT ran out, or the launcher wrote `alone`) play on alone, as the
-// title's CANCEL does: the game's online calls go to this process's own host service (as after a refusal), so the
-// title's login, which waits for the link meanwhile (BB_PARTY_LOGIN_WAIT), goes on. The launcher hears it in
-// party_requests.json (kind "code_wait", answer "closed") and keeps the request going; a code that comes later restarts
-// the game into the join. Without the variable a failed wait is an error as before.
-bool code_wait_alone(const std::string& why) {
-    const char* id = env("BB_PARTY_CODE_ALONE");
-    if (!id || !online::ValidId(id) || stopping()) return false;
-    bbnet::party::RemoteGuest* rg = bbnet::party::remote_guest();
-    if (!rg) return false;
-    rg->set_solo(true);
-    plog("no party code came (%s): playing online alone in this world", why.c_str());
-    status::SetLastEvent("No party code came: playing alone");
-    online::Item it;
-    it.id = id;
-    it.type = "answer";
-    it.kind = "code_wait";
-    it.answer = "closed";
-    online::Request(it);
-    return true;
 }
 
 // Guest with an Internet code (or host:port with a password): a host on our own network is often
@@ -3233,9 +3203,7 @@ void start_guest(LinkConfig cfg) {
     Runtime& r = R();
     PartyCode code;
     std::string err, code_text;
-    bool waited = false;
-    if (!guest_code(&code, &err, &code_text, &waited)) {
-        if (waited && code_wait_alone(err)) return;
+    if (!guest_code(&code, &err, &code_text)) {
         set_error(err);
         plog("%s", err.c_str());
         return;

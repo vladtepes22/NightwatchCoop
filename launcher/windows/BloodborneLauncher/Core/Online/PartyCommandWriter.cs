@@ -121,13 +121,10 @@ public static class PartyCommandWriter
         return JsonSerializer.SerializeToUtf8Bytes(new CancelCommand("cancel_ask", id));
     }
 
-    /// <summary>{"action":"online_host","id","live"}: what the launcher sees of this join's host (friends-review T1): live =
-    /// its hello is live; not live = the title says the host "isn't hosting". <paramref name="joinId"/> is the run's BB_ONLINE_JOIN_ID.</summary>
-    public static byte[] SerializeOnlineHost(string joinId, bool live)
-    {
-        if (!ValidAskId(joinId)) throw new ArgumentException("not an ask id");
-        return JsonSerializer.SerializeToUtf8Bytes(new OnlineHostCommand("online_host", joinId, live));
-    }
+    /// <summary>{"action":"online_host","live"}: what the launcher sees of this join's host (friends-review T1): live = its
+    /// hello is live; not live = the title says the host "isn't hosting" (engine online_ask.cpp).</summary>
+    public static byte[] SerializeOnlineHost(bool live) =>
+        JsonSerializer.SerializeToUtf8Bytes(new OnlineHostCommand("online_host", live));
 
     /// <summary>Posts prepared command bytes (an ask or a cancel) the same way; <paramref name="owner"/> can take them back
     /// (<see cref="GameCommandQueue.Clear"/>) while the game has not acknowledged them.</summary>
@@ -154,5 +151,5 @@ public static class PartyCommandWriter
     private sealed record AskCommand(string action, string id, string kind, string who, string target, int count,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? via);
     private sealed record CancelCommand(string action, string id);
-    private sealed record OnlineHostCommand(string action, string id, bool live);
+    private sealed record OnlineHostCommand(string action, bool live);
 }

@@ -75,7 +75,8 @@ void Answer(const Ask& a, const char* answer) {
 // as with the game's own text. When the wait runs out the verdict goes into the log as one line. The dialog only comes
 // once the request fails: the game's own request timer is raised on the title meanwhile (party_director.cpp
 // TitleRequestTimeout). Only for a join the launcher started (BB_PARTY_SERVER_RELAY set, 0 or 1: the launcher always
-// sets it); BB_ONLINE_HOST_NAME names the host (optional).
+// sets it); BB_ONLINE_HOST_NAME names the host (optional). While the launcher says it sees no party for this code
+// (party_command.json "online_host" live false: the friend is not hosting, or an old code) the dialog says that instead.
 struct Title {
     TitleQuestion rules;
     TitleText shown = TitleText::Game;
@@ -101,8 +102,9 @@ verdict::Relay VerdictRelay(relay::Outcome o) {
 }
 
 /// The verdict's facts for the title as this game knows them now.
-verdict::Facts TitleFacts(relay::Outcome* outcome) {
+verdict::Facts TitleFacts(relay::Outcome* outcome, HostWord word) {
     verdict::Facts f = GuestFacts();
+    f.host_live = word == HostWord::Live ? verdict::Tri::Yes : word == HostWord::Gone ? verdict::Tri::No : verdict::Tri::Unknown;
     std::string why;
     *outcome = relay::GuestOutcome(&why);
     f.relay = VerdictRelay(*outcome);
@@ -131,7 +133,8 @@ void TitleTick(double now, bool world_up) {
     if (!waiting) t.waiting_since = -1;
     else if (t.waiting_since < 0) t.waiting_since = now;
     const bool armed = waiting && (expired || now - t.waiting_since >= kTitleArmS);
-    const TitleStep step = t.rules.Feed(armed, world_up);
+    const HostWord word = GetHostWord();
+    const TitleStep step = t.rules.Feed(armed, world_up, word);
     const char* host = std::getenv("BB_ONLINE_HOST_NAME");
     const std::string h = host ? CleanName(host) : "";
     // When the game's dialog opens during or after a wait for the link: only once the wait is over (B11; the request timer
@@ -142,11 +145,14 @@ void TitleTick(double now, bool world_up) {
             expired ? "after the wait ran out" : "BEFORE the wait ran out");
     t.dialog = dialog;
     relay::Outcome outcome;
-    const verdict::Facts f = TitleFacts(&outcome);
+    const verdict::Facts f = TitleFacts(&outcome, word);
     // The verdict, once per wait that runs out (both logs say what stopped the join; online_verdict_rules.h).
     if (expired && !t.expired)  // longer than Log's buffer
         coop::asyncio::Print("Online: " + verdict::LogLine(f, h.empty() ? "the host" : h) + "\n");
     t.expired = expired;
+    if (step.text == TitleText::NotHosting && t.shown != step.text) {
+        BbGameMenu::Pages::SetOnlineQuestion(TitleNotHostingEnglish(h), TitleNotHostingRussian(h));
+    }
     if (step.text == TitleText::CantReach && (t.shown != step.text || outcome != t.text_relay || expired != t.text_expired)) {
         BbGameMenu::Pages::SetOnlineQuestion(verdict::TitleEnglish(f, h), verdict::TitleRussian(f, h));
         if (t.shown == step.text && outcome != t.text_relay)
@@ -159,7 +165,9 @@ void TitleTick(double now, bool world_up) {
         const bool ours = step.text != TitleText::Game;
         if (ours != t.swapped && SwapLoginTexts(ours)) t.swapped = ours;
         Log("the login %s for the host: its dialog %s (relay of last resort: %s)", expired ? "waited in vain" : "waits",
-            ours ? "names the cause and what the relay did" : "has the game's own texts again",
+            step.text == TitleText::NotHosting ? "says the host isn't hosting (the launcher sees no party for this code)"
+            : ours                             ? "names the cause and what the relay did"
+                                               : "has the game's own texts again",
             relay::OutcomeWord(outcome)[0] ? relay::OutcomeWord(outcome) : "not tried");
         t.shown = step.text;
     }

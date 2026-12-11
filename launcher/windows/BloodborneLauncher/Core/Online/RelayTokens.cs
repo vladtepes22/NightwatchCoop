@@ -159,3 +159,20 @@ public sealed class RelayTokens : IAsyncDisposable
         _stop.Dispose();
     }
 }
+
+/// <summary>What the relay of last resort does for the running game, from its party_status.json (path, relay, relay_guests),
+/// in one plain line for the launcher's log: a guest connected through it or failed with it; a host with guests through it
+/// or not on it. Null: nothing worth a line (not tried, not needed, off).</summary>
+public sealed record RelayLine(string Kind, int Guests = 0)
+{
+    public const string GuestRelayed = "guest_relayed", GuestFailed = "guest_failed", HostGuests = "host_guests", HostFailed = "host_failed";
+
+    public static RelayLine? From(SeamlessSession.Status s) => s.role switch
+    {
+        "guest" when s.path == "relay" => new(GuestRelayed),
+        "guest" when s.relay == "failed" => new(GuestFailed),
+        "host" when s.relay_guests > 0 => new(HostGuests, s.relay_guests),
+        "host" when s.relay == "failed" => new(HostFailed),
+        _ => null,
+    };
+}

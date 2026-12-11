@@ -331,7 +331,7 @@ the host's launcher posts its hello again at once when its socket drops).
 **lobby.** `rows` are the public rows of 3.4. The answer may be up to 10 s old. Fetch it about every 15 s, only
 while the Join page is open.
 
-**stats/join.** `outcome`: `direct`, `ipv6`, `member_relay`, `vpn`, `failed` or `refused`. One call per finished
+**stats/join.** `outcome`: `direct`, `ipv6`, `member_relay`, `relay` (the relay of last resort, 11), `vpn` (launchers before the relay; none send it now), `failed` or `refused`. One call per finished
 join attempt (how it ended), nothing else: no identity, no party. 429 `stats_limit` past 30 a day from one address
 (an IPv4 address or IPv6 /64). The Worker also holds one budget for all clients (`RL_GLOBAL` key `join`, 60 a minute
 per Cloudflare location; legitimate use is ~2 a player-day), answering 429 `rate_limited` past it without calling the
@@ -353,7 +353,7 @@ answer, no object call). Without `STATS_SALT_KEY` the Hub counts no players at a
 {"server_ms", "online_now": n,
  "max_online": {"day", "online"}, "max_daily_players": {"day", "players"}, "max_weekly_players": {"week", "players"},
  "days":  [{"day": "YYYY-MM-DD", "players", "peak_online",
-            "joins": {"direct", "ipv6", "member_relay", "vpn", "failed", "refused"}}],   # last 30 UTC days, oldest first
+            "joins": {"direct", "ipv6", "member_relay", "relay", "vpn", "failed", "refused"}}],   # last 30 UTC days, oldest first
  "weeks": [{"week": "YYYY-Www", "players"}]}                                            # last 12 ISO weeks, oldest first
 ```
 
@@ -512,7 +512,7 @@ against its own 60 writes and 32 blobs.
 | `mods` | text <= 256 | cleaned by the Worker: NFC, no control / format / private-use / unassigned code points, at most 2 combining marks in a row, whitespace collapsed, cut to 32 text elements |
 | `name` | optional, `[A-Za-z0-9_-]{1,16}` | the party name (public, as on the LAN list) |
 | `rand` | bool | randomized world (the world code travels only with the released code) |
-| `rules` | list of <= 32 ints 0-255 | start-up rule ids |
+| `rules` | list of <= 32 ints 0-255 | start-up rule ids (launcher `LobbyRows.RuleIds`: 1-7); 8 = the host allows invasions (a row with it and no password gets an Invade button; the code is released as for Join) |
 | `area`, `phase`, `ng` | int 0-2^32-1, 0-255, 0-99 | ids the launcher maps to text |
 | `sess_pub` | 65 B | the host's session ECDH key for this row |
 | `sess_sig` | 64 B | `ECDSA-Sign(sign_priv, "nw-lobby-v1" \|\| row_id \|\| sess_pub)`, checked by the Worker |
