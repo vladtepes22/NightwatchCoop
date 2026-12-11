@@ -8,7 +8,7 @@
 //   BB_SF_TEXT_GUARD=0     a text shown before its layout exists is not guarded (+0x12d5e0 / +0x12df80)
 //   BB_FMOD_RING_GUARD=0   a sound freed while still in FMOD's sound ring is not taken out first (+0xdab3a0)
 //   BB_MOVIE_DRAW_WAIT=0   the attract movie's frame draw / close (+0x28fe7c0 / +0x28fe2e0) do not wait for GXRenderThread
-//   BB_SF_MESH_GUARD=0     a UI mesh fill into a buffer with no memory (+0x10b3406) is not skipped
+//   BB_SF_MESH_GUARD=0     a UI mesh fill into a buffer with no memory (+0x10b3406, +0x11df6b) is not skipped
 //   BB_FACEGEN_LOCK=0      a face job's removal does not wait for FaceGenMan's worker (+0x184b921 tries the lock again)
 //   BB_FACEGEN_GUARD=0     a face job whose part data is released (+0x18562ba) is run again (null read at +0x18562dc)
 #include "bbport_crash_guards.h"
@@ -815,12 +815,28 @@ bool InstallMovieWait() {
 // co-op crashed three times with that pointer null (memcpy to 0x20), mostly at the host's lamp travel.
 // The cause of the null buffer is not traced (no dump); a fill whose destination lies in the null page
 // is skipped (to the function's epilogue at +0x10b349f), so that mesh misses its draw data once.
+//
+// The batch loop that calls it (+0x11dee0) has a second branch for meshes whose vertices are
+// converted (+0x11df30, NW-a08f4da: a host crashed there as the glyph screen opened): it maps the
+// buffer itself (vtable +0x78 at +0x11df65; vertex pointer to [rbp-0x1c8], index pointer to
+// [rbp-0x1d0]) and hands the vertex pointer plus the mesh's offset to the converting copy
+// (+0xe5c00; null write at +0xe5abc), then copies the indices (+0xe6430). With the vertex pointer
+// in the null page both copies are skipped: the loop goes on at +0x11df1d, where the first branch
+// does the same bookkeeping (next mesh, offsets), with r12d and [rbp-0x1e0] set as that code has them.
 // ======================================================================================
 constexpr u64 kMeshFillAdd = 0x10b3406;  // add r13, [rbp-0x50]; mov [rbp-0x50], r13
 constexpr u8 kMeshFillAddBytes[] = {0x4c, 0x03, 0x6d, 0xb0, 0x4c, 0x89, 0x6d, 0xb0};
 constexpr u64 kMeshFillNext = 0x10b340e; // and rbx, -2
 constexpr u64 kMeshFillEnd = 0x10b349f;  // the stack check and epilogue
 constexpr u8 kMeshFillEndBytes[] = {0x48, 0x8b, 0x05}; // mov rax, [rip + ...]
+constexpr u64 kBatchMapLoad = 0x11df6b; // mov rcx, [rbp-0x1c8] (after the map call)
+constexpr u8 kBatchMapLoadBytes[] = {0x48, 0x8b, 0x8d, 0x38, 0xfe, 0xff, 0xff};
+constexpr u64 kBatchMapCall = 0x11df65; // call [rax+0x78]; mov r8, r12
+constexpr u8 kBatchMapCallBytes[] = {0xff, 0x50, 0x78, 0x4d, 0x89, 0xe0};
+constexpr u64 kBatchConvert = 0x11df72; // mov [rbp-0x1e0], r8: the converting copy's set-up
+constexpr u8 kBatchConvertBytes[] = {0x4c, 0x89, 0x85, 0x20, 0xfe, 0xff, 0xff};
+constexpr u64 kBatchNext = 0x11df1d;    // lea rax, [r15+0x44]; add r15, 0x48; jmp +0x11dffc
+constexpr u8 kBatchNextBytes[] = {0x49, 0x8d, 0x47, 0x44, 0x49, 0x83, 0xc7, 0x48, 0xe9, 0xd2, 0x00, 0x00, 0x00};
 std::atomic<u64> mesh_skipped{0};
 
 BB_SYSV void MeshSkipped(u64 destination) {
@@ -864,6 +880,37 @@ bool InstallMeshGuard() {
         return false;
     }
     return WriteBranch(kMeshFillAdd, 0xe9, stub, sizeof(kMeshFillAddBytes) - 5);
+}
+
+/// The converting branch of the batch loop: both copies skipped when the map gave no memory.
+bool InstallBatchFillGuard() {
+    if (!MatchesBytes(kBatchMapLoad, kBatchMapLoadBytes, sizeof(kBatchMapLoadBytes)) ||
+        !MatchesBytes(kBatchMapCall, kBatchMapCallBytes, sizeof(kBatchMapCallBytes)) ||
+        !MatchesBytes(kBatchConvert, kBatchConvertBytes, sizeof(kBatchConvertBytes)) ||
+        !MatchesBytes(kBatchNext, kBatchNextBytes, sizeof(kBatchNextBytes))) {
+        std::printf("Stability: sf mesh: guest +0x%llx is not the expected code; left alone\n", ull(kBatchMapLoad));
+        return false;
+    }
+    const u64 base = reinterpret_cast<u64>(image);
+    Emitter e = NewStub();
+    e.Bytes({0x48, 0x8b, 0x8d, 0x38, 0xfe, 0xff, 0xff}); // mov rcx, [rbp-0x1c8]
+    e.Bytes({0x48, 0x81, 0xf9, 0x00, 0x00, 0x01, 0x00}); // cmp rcx, 0x10000
+    e.Bytes({0x72, 0x05});                               // jb skip (over the next 5 bytes)
+    e.JmpTo(base + kBatchConvert);
+    // skip: r8 holds the mesh's vertex offset again (+0x11df68); the rest is callee-saved or the frame.
+    e.Bytes({0x4c, 0x89, 0x85, 0x20, 0xfe, 0xff, 0xff}); // mov [rbp-0x1e0], r8 (read at +0x11e007)
+    e.SaveVolatile();
+    e.Bytes({0x48, 0x89, 0xcf}); // mov rdi, rcx
+    e.CallAbs(reinterpret_cast<const void*>(&MeshSkipped));
+    e.RestoreVolatile();
+    e.Bytes({0x44, 0x8b, 0xa5, 0x14, 0xfe, 0xff, 0xff}); // mov r12d, [rbp-0x1ec] (as at +0x11dfe5)
+    e.JmpTo(base + kBatchNext);
+    const u64 stub = PlaceStub(e);
+    if (!stub) {
+        std::printf("Stability: sf mesh: no stub space; left alone\n");
+        return false;
+    }
+    return WriteBranch(kBatchMapLoad, 0xe9, stub, sizeof(kBatchMapLoadBytes) - 5);
 }
 
 // ======================================================================================
@@ -1059,7 +1106,8 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     movie_wait_on = On("BB_MOVIE_DRAW_WAIT") && stub_page && InstallMovieWait();
     note(std::string("movie-wait ") + (movie_wait_on ? "on" : "off"));
     const bool mesh_guard = On("BB_SF_MESH_GUARD") && stub_page && InstallMeshGuard();
-    note(std::string("sf-mesh-guard ") + (mesh_guard ? "on" : "off"));
+    const bool batch_guard = On("BB_SF_MESH_GUARD") && stub_page && InstallBatchFillGuard();
+    note(std::string("sf-mesh-guard ") + (mesh_guard && batch_guard ? "on" : mesh_guard || batch_guard ? "partly on" : "off"));
     const bool npc_talk = On("BB_NPC_TALK_GUARD") && InstallNpcTalkGuard();
     note(std::string("npc-talk-guard ") + (npc_talk ? "on" : "off"));
     const bool event_data = On("BB_EVENT_DATA_GUARD") && stub_page && InstallEventDataGuard();
@@ -1069,7 +1117,7 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     note(std::string("facegen-lock ") + (face_lock ? "on" : "off"));
     note(std::string("facegen-guard ") + (face_guard ? "on" : "off") +
          (face_guard && face_test_delay_ms ? " (race test " + std::to_string(face_test_delay_ms) + " ms)" : ""));
-    if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard) {
+    if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard || batch_guard) {
         std::atexit([] {
             SfReport();
             FmodReport();
