@@ -123,7 +123,7 @@ namespace BloodborneLauncher.Views
             if (service == null)
             {
                 var off = Text(11, "TextFillColorSecondaryBrush",
-                               text: L.T("Friends need Online features: turn them on under Advanced networking and troubleshooting on the Play page."));
+                               text: L.T("Friends need Online features: turn them on in the Host tab's options on the Play page (or under Advanced networking and troubleshooting when you join)."));
                 off.TextWrapping = TextWrapping.Wrap;
                 off.TextTrimming = TextTrimming.None;
                 off.Margin = new Thickness(14, 2, 14, 12);

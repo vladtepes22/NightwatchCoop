@@ -128,7 +128,17 @@ public sealed partial class PlayPage
                     else JoinPublic(picked, rowHint);
                 });
             join.IsEnabled = open && !_publicJoining;
-            var card = Card(SymbolRegular.People24, row.Title, null, WithAccessMark(!row.Password, LockInfo(row.Password), join), out var hint);
+            UIElement buttons = join;
+            if (sameVersion && LobbyRows.Invadable(row))
+            {
+                // the host allows invasions (row rule 8): Invade asks for the code as Join does, then starts as an invader
+                var invade = SmallButton(L.T("Invade"), SymbolRegular.Shield24, (_, _) => JoinPublic(picked, rowHint, invade: true));
+                Tint(invade, true);
+                invade.ToolTip = L.T("Join as a hostile phantom. The host allows invasions: no password is needed or sent.");
+                invade.IsEnabled = !_publicJoining;
+                buttons = Row(invade, join);
+            }
+            var card = Card(SymbolRegular.People24, row.Title, null, WithAccessMark(!row.Password, LockInfo(row.Password), buttons), out var hint);
             rowHint = hint;
             if (!open) card.Opacity = 0.6;
             SetHint(hint, LobbyText.Details(row) +
@@ -176,20 +186,22 @@ public sealed partial class PlayPage
 
     /// <summary>Join on a public row: the password for a passworded party (asked again
     /// after a wrong one while tries are left), the ask, then the game starts with the released code.</summary>
-    private async void JoinPublic(LobbyRow row, TextBlock? hint)
+    private async void JoinPublic(LobbyRow row, TextBlock? hint, bool invade = false)
     {
         if (Ws.Game.Running)
         {
             Prompt.Tell(L.T("Join ") + row.Title, L.T("Restart the game to join ") + row.Title + ".");
             return;
         }
+        if (invade && !Prompt.Confirm(L.T("Invade"), string.Format(L.T("Invade {0}'s world? You join as a hostile phantom: the host and their guests can kill you and you can kill them. You go home when you die or when they die."), row.Title), L.T("Invade")))
+            return;
         if (_publicJoining || LobbyService.Transport is not { } transport || LobbyService.Identity is not { } identity) return;
         string? reason = null;
         using var guest = new LobbyGuest(transport, identity);
         while (true)
         {
             var password = "";
-            if (row.Password)
+            if (row.Password && !invade)
             {
                 if (AskLobbyPassword(row.Title, reason) is not { } typed)
                 {
@@ -206,7 +218,8 @@ public sealed partial class PlayPage
             if (result.Release is { } release)
             {
                 SetPublicState(row.Key, L.T("Joining…"));
-                StartPublicJoin(row, release, hint);
+                if (invade) JoinWithCode(row, release with { Password = "" }, JoinOptions.OfRow(row), invade: true);
+                else StartPublicJoin(row, release, hint);
                 return;
             }
             reason = LobbyText.Refusal(result);
@@ -274,7 +287,7 @@ public sealed partial class PlayPage
         JoinWithCode(row, release, hostOptions);
     }
 
-    private async void JoinWithCode(LobbyRow row, LobbyRelease release, Dictionary<string, string> hostOptions)
+    private async void JoinWithCode(LobbyRow row, LobbyRelease release, Dictionary<string, string> hostOptions, bool invade = false)
     {
         if (LobbyService.Demo)
         {
@@ -287,11 +300,13 @@ public sealed partial class PlayPage
         Core.Online.OnlineService.ExpectHost(release.Code, row.Host);
         SeamlessSettings.PendingJoin = (release.Code, release.Password);
         SeamlessSettings.PendingHostOptions = hostOptions;
+        SeamlessSettings.PendingInvade = invade;  // BB_PARTY_INVADE=1, no password (SeamlessSettings.Apply)
         try { await MainWindow.Instance!.PlayOrStopAsync(); }
         finally
         {
             SeamlessSettings.PendingJoin = null;
             SeamlessSettings.PendingHostOptions = null;
+            SeamlessSettings.PendingInvade = false;
             SetPublicState(row.Key, null);
         }
     }

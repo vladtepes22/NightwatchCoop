@@ -94,7 +94,7 @@ public sealed partial class PlayPage : LauncherPage
         invadeMods.Children.Add(invadeRows); invadeMods.Children.Add(modRows);
         System.Windows.Controls.ComboBox maxInvaders = null!;
         var invasions = ToggleRow(SymbolRegular.Shield24, L.T("Allow invasions"),
-            L.T("Other players can invade your world as a hostile phantom from the lobby browser, without the password. Co-op players still need it."),
+            L.T("Other players can invade your world as a hostile phantom with the Invade button in the lobby browser. Only a party without a password can be invaded."),
             () => Ini.Get("party_invaders", "0") == "1", v => Ini.Set("party_invaders", v ? "1" : "0"), invadeRows,
             () => maxInvaders.IsEnabled = Ini.Get("party_invaders", "0") == "1");
         // visy 0.7.9 (CL-7e748c): how many invaders at once, 1 or 2; the host's value, read live. Both count against Max players.
@@ -505,6 +505,9 @@ public sealed partial class PlayPage : LauncherPage
     /// <summary>The relay option's tooltip (user, 11 Dec): when, what, what the server sees, what off means, in plain words.</summary>
     internal static string RelayInfo => L.T("Used only when a direct connection, IPv6 and a relay through another party member all failed. Then the connection between that player and the host goes through the Nightwatch relay server in Frankfurt, which may add delay for that player only. The server sees which addresses talk to each other and how much; the game traffic itself stays encrypted between the players. Nothing is installed and no game restarts. Off: a join that cannot connect directly fails. Needs Online features.");
 
+    /// <summary>The line under the Online features switch (Host tab and Join).</summary>
+    internal static string AppearOfflineHint => L.T("Appear offline: click your name at the top right.");
+
     /// <summary>The Online features switch's tooltip.</summary>
     internal static string OnlineInfo => L.T("Friends, invites and the public lobby; guests' connection codes reach the host's launcher by themselves. While this is on, Cloudflare (which runs the server) sees this PC's IP address. The server stores this launcher's public keys and friend code, the day it registered and the month it was last online (unused for a year: deleted), who is friends with whom, pending friend requests (30 days) and blocks; never names. It counts players per day and week in a keyed sketch with no list of who, deleted when that day or week ends; these counts are private. A party listed in the public lobby without a password gives your IP address to anyone who presses Join. Off: no contact with the server at all; pasted codes and Local parties work as before.");
 
@@ -516,6 +519,8 @@ public sealed partial class PlayPage : LauncherPage
         var toggle = SettingToggle(SymbolRegular.Globe24, L.T("Online features (friends, lobby browser, ...)"), OnlineInfo,
             Core.Online.OnlineService.SettingKey, into, OnlineFeaturesChanged);
         toggle.ToolTip = OnlineInfo;
+        // where "Appear offline" is, before a first join (promised to visy, 11 Dec)
+        if (into.Children.Count > 0 && into.Children[^1] is SettingRow row) SetHint(row.Hint, AppearOfflineHint);
         return toggle;
     }
 

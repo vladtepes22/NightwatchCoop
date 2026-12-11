@@ -224,14 +224,25 @@ public static class LobbyRows
         return PartyDiscovery.RulesEnv(flags, insight);
     }
 
+    /// <summary>Rule id 8 (11 Dec): the host allows invasions (bbport.ini party_invaders). Not a start-up rule: no launch
+    /// variable; a row with it and no password gets an Invade button (the code is released as for Join, the game starts with
+    /// BB_PARTY_INVADE=1 and no password). Older launchers ignore it.</summary>
+    public const int RuleInvasions = 8;
+
+    /// <summary>The row's host takes invaders and an invader can get its code (no password: a passworded party's code is
+    /// released only through the gate, which an invader cannot pass).</summary>
+    public static bool Invadable(LobbyRow row) => row.Rules.Contains(RuleInvasions) && !row.Password;
+
     /// <summary>The host's start-up rules as row ids, from the values <see cref="SeamlessSettings.StartupRules"/> name (read
-    /// through <paramref name="value"/>: settings.json for party_start, bbport.ini for the rest).</summary>
+    /// through <paramref name="value"/>: settings.json for party_start, bbport.ini for the rest), and <see cref="RuleInvasions"/>.</summary>
     public static List<int> RuleIdsOf(Func<string, string> value)
     {
         string V(string key) => SeamlessSettings.StartupValue(key, value(key));
         var flags = (V("party_guest_lamps") == "1" ? 1 : 0) | (V("party_guest_mark") == "1" ? 2 : 0) |
                     (V("party_full_rewards") == "1" ? 4 : 0) | (V("party_start") == "immediate" ? 8 : 0) | (V("party_items") == "1" ? 16 : 0);
         var insight = V("party_guest_insight") switch { "full" => 1, "0" => 2, _ => 0 };
-        return RuleIds(flags, insight);
+        var ids = RuleIds(flags, insight);
+        if (value("party_invaders") == "1") ids.Add(RuleInvasions);
+        return ids;
     }
 }
