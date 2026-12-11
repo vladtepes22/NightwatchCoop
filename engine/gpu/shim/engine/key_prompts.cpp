@@ -243,6 +243,14 @@ std::optional<Keycap::Spec> IconSpec(int icon, const State& s) {
         case kDpad: return Spec{Spec::Keys, {"Up", "Left", "Down", "Right"}};
         default: break;
         }
+        // Nightwatch: a shoulder button's menu key when one is bound, else the world action's (below)
+        static constexpr struct {
+            int icon, action;
+        } kMenuKeys[] = {{kL1, kBindMenuL1}, {kR1, kBindMenuR1}, {kL2, kBindMenuL2}, {kR2, kBindMenuR2}};
+        for (const auto& k : kMenuKeys) {
+            if (k.icon != icon) continue;
+            if (auto spec = ActionSpec(k.action)) return spec;
+        }
     }
     switch (icon) {
     case kCross: return ActionSpec(kBindInteract);

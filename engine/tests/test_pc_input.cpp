@@ -209,6 +209,72 @@ void Rebinding() {
     host_bindings_load_defaults();
 }
 
+// Nightwatch: the shoulder buttons' menu-only actions. By default a keyboard has no key for R1 in a menu (Attack is
+// the left click, the pointer's click there), so a tab row only went back.
+void MenuKeys() {
+    host_bindings_load_defaults();
+    const auto pad_of = [](const Keyboard& k) {
+        PadState p;
+        host_bindings_apply(k.held, false, p);
+        return p;
+    };
+    for (int a = 0; a < kBindCount; ++a) {
+        const bool menu_only = a == kBindConfirm || a == kBindBack || (a >= kBindMenuL1 && a <= kBindMenuR2);
+        assert(host_binding_menu_only(a) == menu_only);
+        if (host_binding_info(a).button == PadBits::kR1) assert(host_binding_key(a) == 0); // no key is R1
+    }
+    assert(!host_binding_menu_only(-1) && !host_binding_menu_only(kBindCount));
+    assert(host_binding_ini_value(kBindMenuR1) == "none" && Described(kBindMenuL2) == "Unbound");
+    {
+        Keyboard k;
+        assert(pad_of(k.Down(SDL_SCANCODE_C)).buttons == PadBits::kL1); // Transform's key: a tab back, as ever
+    }
+
+    // Z / X the tabs, C / V the L2 / R2 pair, over the defaults' X Firearm (L2), C Transform (L1), V Strong (R2).
+    assert(host_bindings_parse("menu_l1", "Z") && host_bindings_parse("menu_r1", "X"));
+    assert(host_bindings_parse("menu_l2", "C") && host_bindings_parse("menu_r2", "V, Shift+X"));
+    assert(host_binding_ini_value(kBindMenuR2) == "V, Shift+X" && host_binding_ini_value(kBindFirearm) == "X, Mouse3");
+    {
+        Keyboard k; // in a menu the key is the menu action's alone
+        PadState p = pad_of(k.Down(SDL_SCANCODE_X));
+        assert(k.held[kBindMenuR1] && !k.held[kBindFirearm] && p.buttons == PadBits::kR1 && p.l2 == 0);
+        p = pad_of(k.Down(SDL_SCANCODE_LSHIFT)); // the longer combination wins, as between any two actions
+        assert(k.held[kBindMenuR2] && !k.held[kBindMenuR1] && !k.held[kBindFirearm] && (p.buttons & PadBits::kR2));
+        p = pad_of(k.Down(SDL_SCANCODE_LSHIFT, false).Down(SDL_SCANCODE_X, false).Down(SDL_SCANCODE_C));
+        assert(p.buttons == PadBits::kL2 && p.l2 == 255);
+        p = pad_of(k.Down(SDL_SCANCODE_C, false).Down(SDL_SCANCODE_Z).Down(SDL_SCANCODE_V));
+        assert(p.buttons == (PadBits::kL1 | PadBits::kR2) && p.r2 == 255);
+    }
+    g_in_menu = false;
+    {
+        Keyboard k; // in the world the same keys are the world actions' and the menu actions press nothing
+        PadState p = pad_of(k.Down(SDL_SCANCODE_X));
+        assert(k.held[kBindFirearm] && !k.held[kBindMenuR1] && p.buttons == PadBits::kL2);
+        p = pad_of(k.Down(SDL_SCANCODE_X, false).Down(SDL_SCANCODE_Z));
+        assert(p.buttons == 0);
+        p = pad_of(k.Down(SDL_SCANCODE_Z, false).Down(SDL_SCANCODE_C));
+        assert(p.buttons == PadBits::kL1 && p.l2 == 0);
+        assert(Pad({kBindMenuL1, kBindMenuR1, kBindMenuL2, kBindMenuR2}).buttons == 0);
+    }
+    g_in_menu = true;
+
+    // A capture takes its key from the actions of its own kind only.
+    host_bind_capture_begin(kBindMenuR1);
+    assert(host_bind_capture_key(SDL_SCANCODE_F));
+    assert(host_binding_key(kBindMenuR1) == SDL_SCANCODE_F && host_binding_key(kBindUseItem) == SDL_SCANCODE_F);
+    host_bind_capture_note_held(false);
+    host_bind_capture_begin(kBindMenuL1);
+    assert(host_bind_capture_key(SDL_SCANCODE_F));
+    assert(host_binding_key(kBindMenuL1) == SDL_SCANCODE_F && host_binding_key(kBindMenuR1) == 0);
+    host_bind_capture_note_held(false);
+    host_bind_capture_begin(kBindRoll);
+    assert(host_bind_capture_key(SDL_SCANCODE_F));
+    assert(host_binding_key(kBindRoll) == SDL_SCANCODE_F && host_binding_key(kBindUseItem) == 0);
+    assert(host_binding_key(kBindMenuL1) == SDL_SCANCODE_F);
+    host_bind_capture_note_held(false);
+    host_bindings_load_defaults();
+}
+
 void MouseCameraTurn() {
     using MouseTurn::DegreesPerCount;
     assert(std::abs(DegreesPerCount(5) - 0.25f) < 1e-6f && std::abs(DegreesPerCount(0) - 0.1f) < 1e-6f);
@@ -247,7 +313,8 @@ int main() {
     IniValues();
     Modifiers();
     Rebinding();
+    MenuKeys();
     MouseCameraTurn();
     std::puts("PC input: PASS (defaults, movement and walking, buttons and touchpad, bbport.ini values, modifiers, "
-              "rebinding, the mouse camera's turn)");
+              "rebinding, the menus' shoulder keys, the mouse camera's turn)");
 }

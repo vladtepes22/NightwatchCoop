@@ -54,6 +54,13 @@ constexpr BindingInfo kActions[kBindCount] = {
     // Co-op: gathers the party (party_gather.h), as System > Party > Gather the party and the
     // touchpad + L3 on a pad (a guest too while the host lets guests gather). Not a pad press: input.cpp sends it on the press, outside menus.
     {"gather", "Gather the Party", "Co-op: bring the party to you (each is asked first; a guest when the host allows it).", 0, "H", 0},
+    // Nightwatch: the shoulder buttons while a menu is open, for a keyboard whose Attack is a mouse button (the
+    // pointer's click in menus) or whose world keys sit elsewhere. Unbound by default: the world actions' keys
+    // (Transform, Attack, Firearm, Strong Attack) press the same buttons in menus as ever.
+    {"menu_l1", "Menu L1", "L1 in menus only: the previous tab. Its key may be a world action's key too.", kL1, nullptr, 0},
+    {"menu_r1", "Menu R1", "R1 in menus only: the next tab. Its key may be a world action's key too.", kR1, nullptr, 0},
+    {"menu_l2", "Menu L2", "L2 in menus only. Its key may be a world action's key too.", kL2, nullptr, 0},
+    {"menu_r2", "Menu R2", "R2 in menus only. Its key may be a world action's key too.", kR2, nullptr, 0},
     {"debug_menu", "Debug Menu", "Opens and closes the developers' debug menu (the Debug Menu plugin).", 0, "`", 0},
 };
 
@@ -172,6 +179,10 @@ int ActionNamed(const char* name) {
 
 bool Valid(int action) { return action >= 0 && action < kBindCount; }
 
+bool MenuOnly(int action) {
+    return action == kBindConfirm || action == kBindBack || (action >= kBindMenuL1 && action <= kBindMenuR2);
+}
+
 int SlotFor(const Binding& b, const Input& in) {
     if (!in.mouse && b.slot[kKeySlot].None()) return kKeySlot;
     if (in.mouse && !in.modifiers && b.slot[kMouseSlot].None()) return kMouseSlot;
@@ -197,9 +208,13 @@ void HeldOn(bool mouse, IsDown down, std::uint8_t modifiers, bool held[kBindCoun
     };
     Candidate found[kBindCount * kSlots];
     int count = 0;
+    // Nightwatch: a menu-only action is read in a menu alone (outside it its key is the world action's, and it
+    // outranks nothing).
+    const bool menu = menu_pointer_in_menu();
     {
         std::scoped_lock lock(g_lock);
         for (int a = 0; a < kBindCount; ++a) {
+            if (!menu && MenuOnly(a)) continue;
             for (const Input& in : g_bindings[a].slot) {
                 if (!in.None() && in.mouse == mouse && down(in.code) && (in.modifiers & ~modifiers) == 0)
                     found[count++] = {a, in};
@@ -213,6 +228,11 @@ void HeldOn(bool mouse, IsDown down, std::uint8_t modifiers, bool held[kBindCoun
         for (int j = 0; j < count && !outranked; ++j) {
             const std::uint8_t mine = found[i].input.modifiers, theirs = found[j].input.modifiers;
             outranked = found[j].input.code == found[i].input.code && theirs != mine && (theirs & mine) == mine;
+        }
+        // In a menu a key shared with a menu-only action is that action's alone: X on Firearm and on Menu R1
+        // presses R1 there, not L2 with it.
+        for (int j = 0; menu && j < count && !outranked && !MenuOnly(found[i].action); ++j) {
+            outranked = MenuOnly(found[j].action) && found[j].input == found[i].input;
         }
         if (!outranked) held[found[i].action] = true;
     }
@@ -258,9 +278,10 @@ constexpr std::int64_t kCaptureClickMs = 300;
 std::atomic<std::int64_t> g_clear_pressed{0};
 constexpr std::int64_t kClearKeyMs = 250;
 
+// A key goes to one action, but a menu-only action and a world action may share it (never both read at once).
 void TakeFromOthers(int action, const Input& in) {
     for (int b = 0; b < kBindCount; ++b) {
-        if (b == action) continue;
+        if (b == action || MenuOnly(b) != MenuOnly(action)) continue;
         for (Input& slot : g_bindings[b].slot) {
             if (slot == in) {
                 slot = {};
@@ -294,6 +315,8 @@ void BindKey(int action, int scancode, std::uint8_t modifiers) {
 }
 
 const BindingInfo& host_binding_info(int action) { return kActions[Valid(action) ? action : 0]; }
+
+bool host_binding_menu_only(int action) { return Valid(action) && MenuOnly(action); }
 
 std::uint64_t host_bindings_serial() { return g_serial.load(std::memory_order_relaxed); }
 
@@ -422,7 +445,7 @@ void host_bindings_apply(const bool held[kBindCount], bool strong, PadState& pad
     const bool menu = menu_pointer_in_menu();
     for (int a = 0; a < kBindCount; ++a) {
         if (!held[a]) continue;
-        if ((a == kBindConfirm || a == kBindBack) && !menu) continue;
+        if (MenuOnly(a) && !menu) continue;
         std::uint32_t bit = kActions[a].button;
         if (a == kBindAttack && strong) bit = kR2;
         if (a == kBindConfirm) bit = menu_confirm_button();
