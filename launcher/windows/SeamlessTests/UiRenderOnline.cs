@@ -26,10 +26,10 @@ internal static class UiRenderOnline
                 BloodborneLauncher.Core.Workspace.Current.Settings.Set("party_mode", "host");
                 var states = new (string Name, string? Text)[]
                 {
-                    ("guest-named", LobbyHostRules.HostLine(true, "guest", "Ashwyn", false, false, null, null, 0, 0, false)),
-                    ("guest-unnamed", LobbyHostRules.HostLine(true, "guest", "", false, false, null, null, 0, 0, false)),
-                    ("host-not-listed", LobbyHostRules.HostLine(true, "host", "", false, false, null, null, 0, 0, false)),
-                    ("appear-offline", LobbyHostRules.HostLine(true, "host", "", true, false, null, null, 0, 0, false)),
+                    ("guest-named", LobbyHostRules.HostLine(true, "guest", "Ashwyn", false, false, null, 0, 0, false)),
+                    ("guest-unnamed", LobbyHostRules.HostLine(true, "guest", "", false, false, null, 0, 0, false)),
+                    ("host-not-listed", LobbyHostRules.HostLine(true, "host", "", false, false, null, 0, 0, false)),
+                    ("appear-offline", LobbyHostRules.HostLine(true, "host", "", true, false, null, 0, 0, false)),
                 };
                 foreach (var (name, text) in states)
                 {
@@ -40,7 +40,7 @@ internal static class UiRenderOnline
                     Save(directory, "host-tab-lobby-line-" + name, (ScrollViewer)page.Content, page, line);
                 }
                 var sym = new NatReport(NatKind.Symmetric, 9307, true, new IPEndPoint(IPAddress.Parse("203.0.113.5"), 40001), 2, 2);
-                var lines = HostCheck.Lines(sym, new UpnpReport(UpnpState.NoRouter, ""), RouterOutside.Unknown, true, false);
+                var lines = HostCheck.Lines(sym, new UpnpReport(UpnpState.NoRouter, ""), RouterOutside.Unknown, true);
                 var box = new TextBlock { Text = string.Join("\n", lines), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20), FontSize = 14 };
                 var surface = new Border { Background = new SolidColorBrush(Color.FromRgb(32, 32, 36)), Child = box };
                 surface.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");

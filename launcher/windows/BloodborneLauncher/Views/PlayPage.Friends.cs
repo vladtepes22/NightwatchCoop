@@ -7,13 +7,13 @@ using Wpf.Ui.Controls;
 
 namespace BloodborneLauncher.Views;
 
-/// <summary>Play page, friends (friends.md D): VPN / LAN's "Friends can see and join my party" and "New party code" (an Online
+/// <summary>Play page, friends (friends.md D): Local's "Friends can see and join my party" and "New party code" (an Online
 /// party is always open to friends and has no code on screen: user, 10 Dec 2026), and Join from the friends column or an
 /// invite, which goes the same way as a pasted code (PendingJoin), with the host's Nocturne or randomized world set up first
 /// as the Join lists do it. A friend's passworded party asks the password through the lobby gate first; an invite skips it.</summary>
 public sealed partial class PlayPage
 {
-    /// <summary>Host tab, under the invasion and mod rows, VPN / LAN only: added only while the friends features are there.
+    /// <summary>Host tab, under the invasion and mod rows, Local only: added only while the friends features are there.
     /// A remove or block still renews the party secret without this button (FriendsController.RenewPartyCode).</summary>
     private void AddFriendsRows(Panel host)
     {
@@ -41,8 +41,7 @@ public sealed partial class PlayPage
 
     /// <summary>Join a friend's party (the column's Join, an invite's Join or YES in game): the same start as a pasted code,
     /// with the decrypted code and password for this start only. A running game closes first (asked, unless the player said
-    /// yes in game already); the VPN route connects the Nightwatch VPN first; the host's Nocturne or world is set up as the
-    /// Join lists do. <paramref name="confirmed"/>: the player already agreed (YES in game). <paramref name="hostKeyId"/>: the
+    /// yes in game already); the host's Nocturne or world is set up as the Join lists do. <paramref name="confirmed"/>: the player already agreed (YES in game). <paramref name="hostKeyId"/>: the
     /// friend's key id (32 hex): the launcher answering for this party code must be that friend's, or no connection code is
     /// sent to it (OnlineService.ExpectHost; friends-security.md 4 D).</summary>
     public async Task JoinFriendAsync(string name, FriendStatus party, JoinVerdict verdict, bool confirmed = false, string? hostKeyId = null)
@@ -90,13 +89,12 @@ public sealed partial class PlayPage
             await Ws.StopGameAsync();
             cover?.OldGameGone();
         }
-        if (verdict.Vpn && !await ConnectVpnForJoin()) return;
         StartJoining();
         async void Start()
         {
             Core.Online.OnlineService.ExpectHost(code, expect);
             SeamlessSettings.PendingJoin = (code, password);
-            Core.Online.Move.MoveEnv.PendingHostName = name;  // the title's VPN question names the host (friends.md F)
+            Core.Online.Move.MoveEnv.PendingHostName = name;  // the title's messages name the host (friends.md F)
             SeamlessSettings.PendingHostOptions = JoinOptions.OfParty(party);
             SeamlessSettings.PendingEnv = keepPlaying;
             try { await MainWindow.Instance!.PlayOrStopAsync(); }
@@ -126,7 +124,7 @@ public sealed partial class PlayPage
     /// <summary>Invite from nobody's party (Friends.GuestInvites, user 11 Dec 2026): the game hosts an Online party so the
     /// invite has a party to carry. <paramref name="restart"/>: a running (unlinked Join) game closes under the black cover
     /// (RestartCoverRule) and starts again as a host whose character continues (MoveEnv.HostRestart); otherwise a closed
-    /// game starts as a host (the title: the player picks the character). The Host tab's type becomes Online (VPN / LAN has
+    /// game starts as a host (the title: the player picks the character). The Host tab's type becomes Online (Local has
     /// no party code to invite with). True when the game runs as a host.</summary>
     public async Task<bool> HostForInviteAsync(bool restart, string friendName)
     {
@@ -148,8 +146,7 @@ public sealed partial class PlayPage
         if (IsLan)
         {
             S.Set(HostTypes.TypeKey, HostTypes.Online);
-            S.Set(HostTypes.RouteKey, "0");
-            ApplyHostMode(false);
+            ApplyHostMode();
             _hostMode.Select(0, notify: false);
             ShowHostTypeNote();
         }
@@ -160,22 +157,6 @@ public sealed partial class PlayPage
         try { await MainWindow.Instance!.PlayOrStopAsync(); }
         finally { SeamlessSettings.PendingEnv = null; }
         return Ws.Game.Running;
-    }
-
-    /// <summary>The Nightwatch VPN up before a join on the VPN route ("Connect and play"); false when it could not connect.</summary>
-    private async Task<bool> ConnectVpnForJoin()
-    {
-        if (NightwatchVpn.Shipped == null)
-        {
-            Prompt.Tell(L.T("Nightwatch VPN"), L.T("This launcher has no Nightwatch VPN, which this party uses."));
-            return false;
-        }
-        while (_vpn.Busy || _vpnSetup) await Task.Delay(500);
-        _adapters = await Task.Run(NetworkRoute.Enumerate);
-        if (VpnLobby.TunnelIp(_adapters) == null) await ToggleVpn();
-        if (VpnLobby.TunnelIp(_adapters) != null) return true;
-        if (_vpnNote.Length > 0) Prompt.Tell(L.T("Nightwatch VPN"), _vpnNote);
-        return false;
     }
 
     /// <summary>"Use Nocturne X" for a friend's party: fetched or switched as the lobby's row does it. False when declined or failed.</summary>

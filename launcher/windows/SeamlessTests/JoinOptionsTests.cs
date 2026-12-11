@@ -33,7 +33,7 @@ internal static class JoinOptionsTests
             WorldRejoin.Forget();
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
-        Console.WriteLine("PASS: a join starts with the host's player limit: lobby, friends, invite, come along, VPN lobby, heard party, VPN move restart, rejoin, refused join; the guest's setting stays");
+        Console.WriteLine("PASS: a join starts with the host's player limit: lobby, friends, invite, come along, heard party, rejoin, refused join; the guest's setting stays");
     }
 
     private const string Code = "203.0.113.20:9307";
@@ -79,7 +79,7 @@ internal static class JoinOptionsTests
         Check(own["BB_PARTY_MAX"] == "3" && own["BB_PARTY_LARGE"] == "0", "nothing known about the host: the guest's own limit");
 
         // The public lobby's Join: the row's limit and rules.
-        var row = new LobbyRow(new byte[16], LobbyRoute.Internet, false, null, 2, 6, "nightwatch-coop-test", "", "Grove", false, new[] { 1, 4 }, 0, 0, 0,
+        var row = new LobbyRow(new byte[16], false, null, 2, 6, "nightwatch-coop-test", "", "Grove", false, new[] { 1, 4 }, 0, 0, 0,
             new byte[65], new byte[64], new byte[16], new byte[65], "ABCD", 0);
         var rowEnv = Start(s, JoinOptions.OfRow(row));
         Six(s, rowEnv, "lobby Join");
@@ -102,10 +102,6 @@ internal static class JoinOptionsTests
             var env = Start(s, JoinOptions.OfParty(status with { Max = max }));
             Check(env["BB_PARTY_MAX"] == max.ToString() && env["BB_PARTY_LARGE"] == SeamlessSettings.LargeParty(max.ToString()), "every limit a host can have: " + max);
         }
-
-        // The Nightwatch VPN lobby's Join.
-        var game = new LobbyGame { Name = "Grove", Players = 2, Max = 6, Password = false, Build = "nightwatch-coop-test", Own = false, Ip = 0x0500080a, Port = 9307 };
-        Six(s, Start(s, JoinOptions.OfLobbyGame(game), code: game.JoinCode), "VPN lobby Join");
 
         // A party heard on the local network: its row's Join, and Play with the code or address it announces from.
         var announce = new PartyAnnounce(7, 9307, 30, 2, 6, false, true, "nightwatch-coop-test", "Grove", "");
@@ -151,19 +147,6 @@ internal static class JoinOptionsTests
         SeamlessSettings.Apply(s, after);
         Check(after["BB_PARTY_MAX"] == "3", "once only");
         s.Set("party_code", "");
-
-        // The Nightwatch VPN move's restart: the same host on another route, so the options of the join before it.
-        Start(s, JoinOptions.OfRow(row));
-        var restart = MoveEnv.Restart(Path.Combine(root, "code.txt"), AskIds.New(), 60);
-        Six(s, Start(s, SeamlessSettings.HostOptionsOfLastJoin(Code), restart), "the VPN move's restart");
-        Six(s, Start(s, SeamlessSettings.HostOptionsOfLastJoin(" " + Code + " "), restart), "the VPN move's restart, a second time");
-        Check(SeamlessSettings.HostOptionsOfLastJoin("203.0.113.99:9307") == null, "another host's code: not this host's options");
-        // A member that came in by an invite follows the same way.
-        Start(s, JoinOptions.OfParty(invite.Party));
-        Six(s, Start(s, SeamlessSettings.HostOptionsOfLastJoin(Code), restart), "an invited member's restart for the move");
-        // A member whose own limit already was the host's had no options, and needs none.
-        Start(s, null);
-        Check(SeamlessSettings.HostOptionsOfLastJoin(Code) == null, "a join without host options has none to repeat");
 
         // The join again after the host's world was built (WorldRejoin): the first join's options.
         Start(s, JoinOptions.OfRow(row));

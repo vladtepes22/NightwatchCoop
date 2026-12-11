@@ -17,7 +17,6 @@ Nightwatch Co-op stands on a lot of other people's work. The short list is in th
 | Renderer crash fixes | adapted from [AwesomeObserver](https://github.com/AwesomeObserver/bloodborne_pc) and [deadinside28](https://github.com/deadinside28/bloodborne_pc) |
 | Game patches: 60 FPS, camera and engine patches | Kyo, yogesh1239, Lance McDonald, illusion, emoose, auser1337 |
 | Server for the game's original online mode (its code is in the engine but not used: co-op here is peer to peer) | [droogie/bbhost](https://github.com/droogie/bbhost) |
-| VPN tunnel for online play (the official installer, unmodified) | [OpenVPN](https://github.com/OpenVPN/openvpn), GPL-2.0 |
 | Upscalers | FSR on Vulkan: [FireBurn/FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan) and AMD's signed FidelityFX SDK 2.4 for Vulkan (FSR 4.1.2 on Radeon, 3.1.6 elsewhere); FSR 4.1.1 on NVIDIA and Intel: [fsr4vk](https://github.com/dvj5411/fsr4vk); DLSS: NVIDIA DLSS SDK |
 | In-game Settings screen (the tabbed Settings book from the pause menu: Display, Sound, Enhancements, Controls with key and gamepad remapping, Party, System) | [zarok-lazarus](https://github.com/zarok-lazarus) |
 | Libraries | [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) (sound), [Dear ImGui](https://github.com/ocornut/imgui) (in-game menu), [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (controller mappings), [WPF-UI](https://github.com/lepoco/wpfui) (launcher UI) |

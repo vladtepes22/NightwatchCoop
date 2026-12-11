@@ -1,4 +1,3 @@
-using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -9,19 +8,15 @@ namespace BloodborneLauncher.Core.Online.Friends;
 /// "appear offline" or no status yet.</summary>
 public enum FriendState { Offline, Launcher, Alone, Hosting, InParty }
 
-/// <summary>The route a hosted party is reached on: the Internet directly, or the Nightwatch VPN (friends.md "Open" 6: rows
-/// of a party on the VPN route say "VPN"; Join connects the VPN first).</summary>
-public enum PartyRoute { Direct, Vpn }
-
 /// <summary>
 /// A friend status: the plaintext of a kind 5 body (PROTOCOL 1.7), schema v1. A UTF-8 JSON object:
 /// <code>
 /// {"v":1,"t":ms,"id":"b64u 16 B","seq":n,"state":"launcher|alone|hosting|in_party","name":"...",
-///  "area":"...","players":n,"max":n,"ng":n,"build":"...","mods":"...","world":"...","route":"direct|vpn",
+///  "area":"...","players":n,"max":n,"ng":n,"build":"...","mods":"...","world":"...",
 ///  "code":"...","password":"...","lock":true,"host":"...","hk":"b64u 16 B"}
 /// </code>
-/// "t", "id", "seq", "state" are always there. Hosting adds area / players / max / ng / build / mods / world / route; a
-/// party open to friends (<see cref="Open"/>: always under Online, the switch under VPN / LAN) adds its party code when it
+/// "t", "id", "seq", "state" are always there. Hosting adds area / players / max / ng / build / mods / world; a
+/// party open to friends (<see cref="Open"/>: always under Online, the switch under Local) adds its party code when it
 /// has no password, else "lock" (friends type the password through the lobby gate like anyone: user, 10 Dec). The password
 /// itself travels only in an invite's party (<see cref="OwnStatus.BuildInvite"/>), which joins without typing it. A
 /// randomized party adds its world code. In a party adds "host" (the host's name). "hk" only in a guest's invite
@@ -51,12 +46,11 @@ public sealed record FriendStatus
     /// <summary>The host's party build id or its version prefix ("nightwatch-coop-0.3.4-beta.4-...").</summary>
     public string Build { get; init; } = "";
     /// <summary>The host's mods label (CuratedMods.HostLabel: "nocturne@1.0", a world's label, "mods:" + hash), checked by
-    /// <see cref="VpnLobby.ValidModsLabel"/>; "" none.</summary>
+    /// <see cref="PartyDiscovery.ValidModsLabel"/>; "" none.</summary>
     public string Mods { get; init; } = "";
     /// <summary>A randomized party's canonical world code (checked by <see cref="WorldCode.Decode"/>); "" none.</summary>
     public string World { get; init; } = "";
-    public PartyRoute Route { get; init; } = PartyRoute.Direct;
-    /// <summary>The party code (or the VPN address on the VPN route); "" when the host does not open its party to friends.</summary>
+    /// <summary>The party code; "" when the host does not open its party to friends.</summary>
     public string Code { get; init; } = "";
     /// <summary>The password: only in an invite's party ("" in a status).</summary>
     public string Password { get; init; } = "";
@@ -110,7 +104,6 @@ public sealed record FriendStatus
             if (Build.Length > 0) o["build"] = Build;
             if (Mods.Length > 0) o["mods"] = Mods;
             if (World.Length > 0) o["world"] = World;
-            o["route"] = Route == PartyRoute.Vpn ? "vpn" : "direct";
             if (Code.Length > 0)
             {
                 o["code"] = Code;
@@ -137,7 +130,7 @@ public sealed record FriendStatus
         if (ParseState(Str(o, "state")) is not { } state) return null;
         var hosting = state == FriendState.Hosting;
         var mods = hosting ? Str(o, "mods") ?? "" : "";
-        if (mods.Length > 255 || mods.Any(c => c >= 0x80) || (mods.Length > 0 && !VpnLobby.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(mods)))) mods = "";
+        if (mods.Length > 255 || mods.Any(c => c >= 0x80) || (mods.Length > 0 && !PartyDiscovery.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(mods)))) mods = "";
         var world = hosting && WorldCode.Decode(Str(o, "world")) is { Kind: WorldCodeKind.Ok, Canonical: { } w } ? w : "";
         var build = hosting ? Str(o, "build") ?? "" : "";
         if (build.Length > MaxBuild || build.Any(c => c is < (char)0x21 or > (char)0x7e)) build = "";
@@ -168,7 +161,6 @@ public sealed record FriendStatus
             Build = build,
             Mods = mods,
             World = world,
-            Route = hosting && Str(o, "route") == "vpn" ? PartyRoute.Vpn : PartyRoute.Direct,
             Code = code,
             Password = password,
             Locked = hosting && code.Length == 0 && o["lock"] is JsonValue lv && lv.GetValueKind() == JsonValueKind.True,
@@ -187,18 +179,9 @@ public sealed record FriendStatus
     }
 
     /// <summary>The join code a status carries, checked as a code from the network (friends-security.md 4 A / D): a strict
-    /// BBP3 party code whose address suits the route, or on the VPN route a tunnel address "10.8.x.y:port". The canonical
-    /// text, or null.</summary>
-    public static string? AcceptJoinCode(string? code, PartyRoute route)
-    {
-        var scope = route == PartyRoute.Vpn ? EndpointScope.Vpn : EndpointScope.Internet;
-        if (EndpointRules.AcceptPartyCode(code, scope) is { } party) return party.Code;
-        if (route != PartyRoute.Vpn || code is not { Length: > 0 and <= 21 }) return null;
-        var colon = code.IndexOf(':');
-        if (colon <= 0 || !IPAddress.TryParse(code[..colon], out var address) || !int.TryParse(code[(colon + 1)..], out var port)) return null;
-        if (address.ToString() != code[..colon] || !EndpointRules.Allowed(EndpointScope.Vpn, address, port)) return null;
-        return NetworkRoute.HostAddress(address.ToString(), port);
-    }
+    /// BBP3 party code with a public address. The canonical text, or null. (An older launcher's status may still carry a
+    /// "route" key: it is ignored like any unknown key.)</summary>
+    public static string? AcceptJoinCode(string? code) => EndpointRules.AcceptPartyCode(code)?.Code;
 }
 
 /// <summary>PROTOCOL 1.4 for statuses: per sender, keep a status only when (seq, t) is newer than the last kept one (seq

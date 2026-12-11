@@ -777,7 +777,7 @@ namespace BloodborneLauncher.Core
             var installed = Installed(modsDir);
             if (installed.Kind != InstalledKind.Known || installed.Version is not { Length: > 0 } version) return null;
             var label = LabelKey + "@" + version.ToLowerInvariant();
-            return VpnLobby.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(label)) ? label : null;
+            return PartyDiscovery.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(label)) ? label : null;
         }
 
         /// <summary>A world's lobby label (its manifest's lobby_label), only when everything in it holds here: the folder name,
@@ -796,7 +796,7 @@ namespace BloodborneLauncher.Core
             // generate.lobby_label: "+i:" when it fits in the label
             if (m.Inputs is { } inputs && expected.Length + InputsKey.Length + 1 + 8 * inputs.Count <= LabelMax)
                 expected += "+" + InputsKey + string.Concat(inputs.Select(h => h.Length >= 8 ? h[..8] : "00000000"));
-            return m.LobbyLabel == expected && VpnLobby.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(expected)) ? expected : null;
+            return m.LobbyLabel == expected && PartyDiscovery.ValidModsLabel(System.Text.Encoding.ASCII.GetBytes(expected)) ? expected : null;
         }
 
         /// <summary>A randomized world a lobby label names: (generator number, code text, input-hash check, Nocturne version,
@@ -836,7 +836,7 @@ namespace BloodborneLauncher.Core
 
         private const string BuildKey = "g:";
         private const string InputsKey = "i:";
-        private const int LabelMax = 255; // VpnLobby.ValidModsLabel; generate.LABEL_MAX
+        private const int LabelMax = 255; // PartyDiscovery.ValidModsLabel; generate.LABEL_MAX
 
         /// <summary>The input-hash parts a world label names ("i:" + 8 hex per root: the game, then each base mod in load
         /// order; generate.lobby_label), or null when it names none or a malformed one. Untrusted: only compared.</summary>
@@ -915,7 +915,7 @@ namespace BloodborneLauncher.Core
         /// read) or the guest already has it; else "not available". Any other label only shows "modded".</summary>
         public static JoinChoice JoinAdvice(string? hostLabel, LocalMods local, IReadOnlyCollection<string>? offered = null)
         {
-            // 0.2.8 hosts add "patches:" + 8 hex (party_vpnlobby.h party_label): compared on its own, the rest is the mods part.
+            // 0.2.8 hosts add "patches:" + 8 hex (the game's party_label): compared on its own, the rest is the mods part.
             var parts = (hostLabel ?? "").Trim().Split('+', StringSplitOptions.RemoveEmptyEntries);
             var hostPatches = parts.LastOrDefault(p => p.StartsWith(PatchesKey, StringComparison.Ordinal))?[PatchesKey.Length..];
             var patchesDiffer = hostPatches != null && local.PatchesHash is { } ownPatches &&

@@ -35,7 +35,7 @@ namespace BloodborneLauncher.Views
     /// Appear offline, Copy my friend code; user, 10 Dec 2026, work/renders/profile/); then Add friend,
     /// Requests (accept and decline as icon buttons, block; my pending requests; the blocked list), a search box, collapsible groups with counts
     /// (Hosting, In a party, Online, Offline n/m), each row a name with its friend-code tail, one status line and the game
-    /// mode / VPN markers; Join (or Invite while hosting) on hover, focus or click. Every
+    /// mode markers; Join (or Invite while hosting) on hover, focus or click. Every
     /// name is a TextBlock's plain Text with an explicit left-to-right FlowDirection, never markup. Built in code in our
     /// theme brushes (Classic, Eldritch and the tints follow).
     /// </summary>
@@ -377,7 +377,7 @@ namespace BloodborneLauncher.Views
             var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Visibility = Visibility.Collapsed };
             if (row.Join.Kind is FriendJoin.Join or FriendJoin.JoinAnyway or FriendJoin.Blocked)
             {
-                var join = LauncherPage.SmallButton(row.Join.Label, row.Join.Vpn ? SymbolRegular.Globe24 : SymbolRegular.Play24,
+                var join = LauncherPage.SmallButton(row.Join.Label, SymbolRegular.Play24,
                     (_, _) => _host.Join(friend, row.Join), row.Join.Kind == FriendJoin.Join ? ControlAppearance.Primary : ControlAppearance.Secondary);
                 join.Padding = new Thickness(8, 3, 8, 3);
                 join.FontSize = 12;
@@ -452,7 +452,7 @@ namespace BloodborneLauncher.Views
         {
             if (!_rows.TryGetValue(keyId, out var border) || border.Tag is not (StackPanel markers, StackPanel actions, TextBlock tail, bool wide)) return;
             markers.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-            // A long action ("Connect and play", "Join anyway", Join + Invite) takes the tail's room; the name stays whole, and
+            // A long action ("Join anyway", Join + Invite) takes the tail's room; the name stays whole, and
             // the tail shows again when the row is left (and always in Requests, where look-alikes matter most).
             tail.Visibility = on && wide ? Visibility.Collapsed : Visibility.Visible;
             actions.Visibility = on ? Visibility.Visible : Visibility.Collapsed;

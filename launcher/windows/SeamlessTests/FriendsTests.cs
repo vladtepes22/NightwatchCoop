@@ -54,13 +54,13 @@ internal static class FriendsTests
     private static void StatusSchema()
     {
         var world = WorldCode.Encode(7, WorldCode.Defaults())!;
-        var s = Hosting() with { Name = "Ashwyn", Mods = "nocturne@1.2", World = world, Password = "pw", Route = PartyRoute.Direct, T = 1700000000000, Seq = 5 };
+        var s = Hosting() with { Name = "Ashwyn", Mods = "nocturne@1.2", World = world, Password = "pw", T = 1700000000000, Seq = 5 };
         var back = FriendStatus.Parse(s.ToJson());
         Check(back == s, "a hosting status round-trips");
         var id = new byte[16];
         Check(Encoding.UTF8.GetString((s with { World = "" }).ToJson(id)) ==
               "{\"v\":1,\"t\":1700000000000,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"seq\":5,\"state\":\"hosting\",\"name\":\"Ashwyn\",\"area\":\"Old Town\"," +
-              "\"players\":2,\"max\":4,\"ng\":1,\"build\":\"" + Prefix + "abc\",\"mods\":\"nocturne@1.2\",\"route\":\"direct\",\"code\":\"" + s.Code + "\",\"password\":\"pw\"}",
+              "\"players\":2,\"max\":4,\"ng\":1,\"build\":\"" + Prefix + "abc\",\"mods\":\"nocturne@1.2\",\"code\":\"" + s.Code + "\",\"password\":\"pw\"}",
             "the status JSON, key for key");
         // Not hosting: no party fields leak into the JSON.
         var guest = new FriendStatus { State = FriendState.InParty, Host = "Ashwyn", Name = "Pell", T = 2, Seq = 3, Code = "x", Password = "y", Area = "z" };
@@ -78,14 +78,15 @@ internal static class FriendsTests
         Check(odd.Players == 0 && odd.Max == 0 && odd.Ng == -1 && odd.Mods == "" && odd.World == "" && odd.Build == "" && odd.Code == "",
             "out-of-range or wrong-type fields are dropped, unknown keys ignored");
         Check(FriendStatus.Parse("{\"t\":1,\"seq\":1,\"state\":\"hosting\",\"players\":5,\"max\":3}"u8)!.Players == 3, "players never above max");
-        // The join code: strict BBP3 with a public address, or a tunnel address on the VPN route.
-        Check(FriendStatus.AcceptJoinCode(DemoFriendsTransport.DemoCode(1, false), PartyRoute.Direct) != null, "a public party code is accepted");
-        Check(FriendStatus.AcceptJoinCode(DemoFriendsTransport.DemoCode(1, false), PartyRoute.Vpn) == null, "a public code on the VPN route is refused");
-        var tunnel = NetworkRoute.HostAddress(NetworkRoute.Text((10u << 24) | (8u << 16) | 12u), 9307);
-        Check(FriendStatus.AcceptJoinCode(tunnel, PartyRoute.Vpn) == tunnel, "a tunnel address on the VPN route");
-        Check(FriendStatus.AcceptJoinCode(tunnel, PartyRoute.Direct) == null, "a tunnel address is not an Internet code");
+        // The join code: strict BBP3 with a public address.
+        Check(FriendStatus.AcceptJoinCode(DemoFriendsTransport.DemoCode(1, false)) != null, "a public party code is accepted");
+        var privateAddress = NetworkRoute.HostAddress(NetworkRoute.Text((10u << 24) | (20u << 16) | 12u), 9307);
+        Check(FriendStatus.AcceptJoinCode(privateAddress) == null, "a private address is not an Internet code");
         var lan = NetworkRoute.HostAddress(NetworkRoute.Text((192u << 24) | (168u << 16) | 5u), 9307);
-        Check(FriendStatus.AcceptJoinCode(lan, PartyRoute.Vpn) == null && FriendStatus.AcceptJoinCode("x:1", PartyRoute.Vpn) == null, "other addresses are refused");
+        Check(FriendStatus.AcceptJoinCode(lan) == null && FriendStatus.AcceptJoinCode("x:1") == null, "other addresses are refused");
+        // an older launcher's status with a "route" key: the key is ignored, a private address refused
+        var older = FriendStatus.Parse(Encoding.UTF8.GetBytes("{\"t\":1,\"seq\":1,\"state\":\"hosting\",\"route\":\"x\",\"code\":\"" + privateAddress + "\",\"max\":4}"))!;
+        Check(older.State == FriendState.Hosting && JoinGate.Decide(older, Prefix).Kind == FriendJoin.Blocked, "an older status's private code cannot be joined");
     }
 
     private static void Freshness()
@@ -119,8 +120,7 @@ internal static class FriendsTests
         var world = WorldCode.Encode(7, WorldCode.Defaults())!;
         Check(FriendRows.Markers(Hosting() with { Mods = "nocturne@1.2" }).SequenceEqual(new[] { "Nocturne" }), "Nocturne marker");
         Check(FriendRows.Markers(Hosting() with { World = world }).SequenceEqual(new[] { "Randomizer" }), "Randomizer marker");
-        Check(FriendRows.Markers(Hosting() with { Route = PartyRoute.Vpn }).SequenceEqual(new[] { "VPN" }), "VPN marker (Open 6)");
-        Check(FriendRows.Markers(Hosting() with { Route = PartyRoute.Vpn, Mods = "nocturne@1.2" }).SequenceEqual(new[] { "Nocturne", "VPN" }), "mode then VPN");
+        Check(FriendRows.Markers(Hosting()).Count == 0, "a plain party has no marker");
         Check(FriendRows.Markers(new FriendStatus { State = FriendState.Alone }).Count == 0, "no marker when not hosting");
         Check(FriendRows.Tail("NWF-0123-4567-89AB-CDEF") == "89AB-CDEF", "code tail: the last two groups (8 symbols)");
         Check(new Friend { KeyId = new string('a', 32), Code = "NWF-0123-4567-89AB-CDEF" }.Tail == "89AB-CDEF", "a friend added before this rule shows the 8-symbol tag from its stored code (nothing stored holds a tag)");
@@ -133,7 +133,7 @@ internal static class FriendsTests
     {
         var friends = new List<Friend>
         {
-            F("Ashwyn", Hosting()), F("Corvane", Hosting() with { Route = PartyRoute.Vpn }),
+            F("Ashwyn", Hosting()), F("Corvane", Hosting()),
             F("Brannoch", new FriendStatus { State = FriendState.InParty, Host = "Ashwyn" }),
             F("Sefa", new FriendStatus { State = FriendState.Launcher }), F("Odric", new FriendStatus { State = FriendState.Alone }),
             F("Wrenna", null), F("Garrick", null), F("Linnet", null),
@@ -161,9 +161,6 @@ internal static class FriendsTests
     {
         var ok = JoinGate.Decide(Hosting(), Prefix);
         Check(ok.Kind == FriendJoin.Join && ok.Label == "Join" && ok.Code == DemoFriendsTransport.DemoCode(1, false), "a plain join");
-        var tunnel = NetworkRoute.HostAddress(NetworkRoute.Text((10u << 24) | (8u << 16) | 12u), 9307);
-        var vpn = JoinGate.Decide(Hosting() with { Route = PartyRoute.Vpn, Code = tunnel }, Prefix);
-        Check(vpn.Kind == FriendJoin.Join && vpn.Vpn && vpn.Label == "Connect and play", "VPN route: Connect and play");
         Check(JoinGate.Decide(Hosting() with { Code = "" }, Prefix).Kind == FriendJoin.Closed, "not open to friends: no Join");
         Check(JoinGate.Decide(new FriendStatus { State = FriendState.Launcher }, Prefix).Kind == FriendJoin.None, "not hosting: no Join");
         Check(JoinGate.Decide(null, Prefix).Kind == FriendJoin.None, "offline: no Join");
@@ -178,8 +175,6 @@ internal static class FriendsTests
         Check(unknown.Kind == FriendJoin.JoinAnyway && unknown.Label == "Join anyway" && unknown.Why != null && unknown.CanJoin, "unknown version: Join anyway");
         var mods = JoinGate.Decide(Hosting() with { Mods = "mods:12345678" }, Prefix, s => s.Mods.Length > 0 ? "Other mods" : null);
         Check(mods.Kind == FriendJoin.JoinAnyway && mods.Why == "Other mods", "mods that may differ: Join anyway");
-        var vpnDoubt = JoinGate.Decide(Hosting() with { Route = PartyRoute.Vpn, Code = tunnel, Build = "" }, Prefix);
-        Check(vpnDoubt.Kind == FriendJoin.JoinAnyway && vpnDoubt.Vpn, "a doubtful VPN party still connects first");
     }
 
     // ---------------------------------------------------------------- invites
@@ -370,18 +365,10 @@ internal static class FriendsTests
         Check(CoopHostMode.HiddenHost(settings), "a hidden host");
         settings.Set(CoopHostMode.AppearOfflineKey, "0");
         Check(!CoopHostMode.AppearOffline(settings), "online again");
-        var ini = new Dictionary<string, string>();
-        CoopHostMode.Apply(isPublic: true, show: true, "auto", (k, v) => ini[k] = v, vpnLobby: false);
-        Check(ini["party_vpn_lobby"] == "0" && ini["party_discovery"] == "1" && ini["party_open"] == "1", "a hidden host on the VPN route: not in the VPN's lobby");
-        Check(CoopHostMode.Repair(true, true, (k, d) => ini.GetValueOrDefault(k, d), (k, v) => ini[k] = v) && ini["party_vpn_lobby"] == "1",
-            "online again at the next start: in the VPN's lobby again");
-        Check(!CoopHostMode.Repair(true, true, (k, d) => ini.GetValueOrDefault(k, d), (k, v) => ini[k] = v), "and nothing left to repair");
-        Check(CoopHostMode.Repair(true, true, (k, d) => ini.GetValueOrDefault(k, d), (k, v) => ini[k] = v, vpnLobby: false) && ini["party_vpn_lobby"] == "0",
-            "hidden at the next start: out of it");
     }
 
     private static OwnState Own(bool running = false, string role = "", bool open = true, string password = "pw") =>
-        new(running, role, "Old Town", 2, 4, 1, Prefix + "x", "", "", PartyRoute.Direct, DemoFriendsTransport.DemoCode(1, password.Length > 0), password, open, "Ashwyn", "Me");
+        new(running, role, "Old Town", 2, 4, 1, Prefix + "x", "", "", DemoFriendsTransport.DemoCode(1, password.Length > 0), password, open, "Ashwyn", "Me");
 
     private static async Task Service()
     {
@@ -409,7 +396,7 @@ internal static class FriendsTests
         await s.UpdateOwnAsync(Own(running: true, role: "host", password: ""));
         Check(t.Published[^1] is { State: FriendState.Hosting, Password: "", Locked: false, Code.Length: > 0 }, "hosting without a password: the code");
         await s.UpdateOwnAsync(Own(running: true, role: "host", open: false));
-        Check(t.Published[^1] is { Code: "", Password: "", Locked: false, State: FriendState.Hosting }, "VPN / LAN's Friends can see and join my party off: no code, no lock");
+        Check(t.Published[^1] is { Code: "", Password: "", Locked: false, State: FriendState.Hosting }, "Local's Friends can see and join my party off: no code, no lock");
         await s.UpdateOwnAsync(Own(running: true, role: "guest"));
         Check(t.Published[^1] is { State: FriendState.InParty, Host: "Ashwyn" }, "in a party");
         await s.UpdateOwnAsync(Own(running: true));
@@ -711,22 +698,19 @@ internal static class FriendsTests
             fresh.SkipExisting();
             Check(fresh.ReadNewRequests().Count == 0, "a new game's bridge skips the old entries");
             Check(GameBridge.ParseRequests("[]"u8).Count == 0 && GameBridge.ParseRequests("{"u8).Count == 0, "malformed request files");
-            var online = GameBridge.ParseRequests(Encoding.UTF8.GetBytes(
+            // the old move's answers and signals (code_wait, moved, no_traffic, drops, peer_lost) are not read any more
+            var gone = GameBridge.ParseRequests(Encoding.UTF8.GetBytes(
                 "{\"v\":1,\"seq\":2,\"items\":[{\"id\":\"0123456789abcde5\",\"type\":\"answer\",\"kind\":\"code_wait\",\"answer\":\"closed\"}," +
-                "{\"id\":\"0123456789abcde6\",\"type\":\"answer\",\"kind\":\"moved\",\"answer\":\"yes\"}]}"));
-            Check(online.Count == 2 && online[0].Kind == "code_wait" && online[1].Kind == "moved", "the game's code_wait report and the moved notice's answer");
-            Check(PartyCommandWriter.SerializeAsk("0123456789abcde6", "moved", "Host").Length > 0, "the moved question is an ask kind");
-            var refusedKind = false;
-            try { PartyCommandWriter.SerializeAsk("0123456789abcde7", "code_wait", "Host"); } catch (ArgumentException) { refusedKind = true; }
-            Check(refusedKind, "code_wait is the game's own report, never asked");
-            // F2 rows 9 / 10 / 11: the game's own questions' answers and the row 10 signal; an unknown signal is skipped
-            var signals = GameBridge.ParseRequests(Encoding.UTF8.GetBytes(
-                "{\"v\":1,\"seq\":4,\"items\":[{\"id\":\"0123456789abcde5\",\"type\":\"answer\",\"kind\":\"no_traffic\",\"answer\":\"yes\"}," +
-                "{\"id\":\"0123456789abcde6\",\"type\":\"answer\",\"kind\":\"drops\",\"answer\":\"no\"}," +
-                "{\"id\":\"0123456789abcde7\",\"type\":\"signal\",\"kind\":\"peer_lost\",\"to\":\"Cara\\u0007\"}," +
-                "{\"id\":\"0123456789abcde8\",\"type\":\"signal\",\"kind\":\"reboot\"}]}"));
-            Check(signals.Count == 3 && signals[0].Kind == "no_traffic" && signals[1] == new GameRequest("0123456789abcde6", "answer", "drops", "no", "") &&
-                  signals[2] == new GameRequest("0123456789abcde7", "signal", "peer_lost", "", "Cara"), "party_requests.json: signal answers and peer_lost (the member nobody hears, cleaned)");
+                "{\"id\":\"0123456789abcde6\",\"type\":\"answer\",\"kind\":\"moved\",\"answer\":\"yes\"}," +
+                "{\"id\":\"0123456789abcde7\",\"type\":\"answer\",\"kind\":\"no_traffic\",\"answer\":\"yes\"}," +
+                "{\"id\":\"0123456789abcde8\",\"type\":\"signal\",\"kind\":\"peer_lost\",\"to\":\"Cara\"}]}"));
+            Check(gone.Count == 0, "party_requests.json: the old move's answers and signals are skipped");
+            foreach (var kind in new[] { "moved", "code_wait", "unreachable", "move_host" })
+            {
+                var refusedKind = false;
+                try { PartyCommandWriter.SerializeAsk("0123456789abcde7", kind, "Host"); } catch (ArgumentException) { refusedKind = true; }
+                Check(refusedKind, "not an ask kind any more: " + kind);
+            }
 
             // Questions go through the game's command queue: both at once, in order, the bridge's own (taken back when the
             // game stops).
@@ -735,7 +719,7 @@ internal static class FriendsTests
             bridge.CancelAsk("00000000000000000000000000000002");
             Check(bridge.Queued == 2, "both commands queued");
             var taken = game.Poll();
-            Check(taken.Count == 2 && taken[0].ToJsonString() == "{\"seq\":1,\"action\":\"ask\",\"id\":\"00000000000000000000000000000002\",\"kind\":\"invite\",\"who\":\"Ashwyn\",\"target\":\"\",\"count\":0,\"install\":false}" &&
+            Check(taken.Count == 2 && taken[0].ToJsonString() == "{\"seq\":1,\"action\":\"ask\",\"id\":\"00000000000000000000000000000002\",\"kind\":\"invite\",\"who\":\"Ashwyn\",\"target\":\"\",\"count\":0}" &&
                   taken[1].ToJsonString() == "{\"seq\":2,\"action\":\"cancel_ask\",\"id\":\"00000000000000000000000000000002\"}", "the ask, then the cancel: " + string.Join(" ", taken.Select(t => t.ToJsonString())));
             bridge.Ask("00000000000000000000000000000003", "invite", "Ashwyn");
             bridge.GameStopped();
@@ -746,8 +730,8 @@ internal static class FriendsTests
 
     private static void Commands()
     {
-        var ask = Encoding.UTF8.GetString(PartyCommandWriter.SerializeAsk("0123456789abcdef", "invite_host", "Ash‮wyn", "", 2, true));
-        Check(ask == "{\"action\":\"ask\",\"id\":\"0123456789abcdef\",\"kind\":\"invite_host\",\"who\":\"Ashwyn\",\"target\":\"\",\"count\":2,\"install\":true}", "ask bytes: " + ask);
+        var ask = Encoding.UTF8.GetString(PartyCommandWriter.SerializeAsk("0123456789abcdef", "invite_host", "Ash‮wyn", "", 2));
+        Check(ask == "{\"action\":\"ask\",\"id\":\"0123456789abcdef\",\"kind\":\"invite_host\",\"who\":\"Ashwyn\",\"target\":\"\",\"count\":2}", "ask bytes: " + ask);
         var along = Encoding.UTF8.GetString(PartyCommandWriter.SerializeAsk("0123456789abcdef", "come_along", "Sefa", "Ashwyn"));
         Check(along.Contains("\"who\":\"Sefa\",\"target\":\"Ashwyn\""), "come along names both");
         foreach (var bad in new Action[]
@@ -790,7 +774,7 @@ internal static class FriendsTests
         var groups = FriendRows.Groups(friends, Prefix, false);
         Check(groups.Count == 4, "every group in the demo");
         var rows = groups.SelectMany(g => g.Rows).ToList();
-        Check(rows.Any(r => r.Markers.Contains("VPN") && r.Join.Kind == FriendJoin.Join && r.Join.Vpn), "a VPN row that joins");
+        Check(!rows.Any(r => r.Markers.Contains("VPN")), "no VPN marker on any row");
         Check(rows.Any(r => r.Markers.Contains("Nocturne")) && rows.Any(r => r.Markers.Contains("Randomizer")), "Nocturne and Randomizer rows");
         Check(rows.Any(r => r.Join.Kind == FriendJoin.Closed) && rows.Any(r => r.Join.Kind == FriendJoin.Blocked), "a closed and a blocked party");
         Check(rows.Count(r => r.Join.Kind == FriendJoin.Join) >= 3, "joinable parties");

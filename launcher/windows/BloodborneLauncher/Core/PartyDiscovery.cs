@@ -54,18 +54,41 @@ public static class PartyDiscovery
         return new PartyAnnounce(id, port, level, players, max, (d[3] & 1) != 0, (d[3] & 2) != 0, build, name, area, d[3]);
     }
 
+    /// <summary>A mods label's longest length (its length is one byte in the game's datagrams).</summary>
+    public const int MaxModsLabel = 255;
+
+    /// <summary>The mods label rule (the game's mods_label): 1..255 of a-z 0-9 @ . _ : + -.</summary>
+    public static bool ValidModsLabel(ReadOnlySpan<byte> label)
+    {
+        if (label.Length is < 1 or > MaxModsLabel) return false;
+        foreach (var c in label)
+            if (!(c is >= (byte)'a' and <= (byte)'z' or >= (byte)'0' and <= (byte)'9' or (byte)'@' or (byte)'.' or (byte)'_' or
+                  (byte)':' or (byte)'+' or (byte)'-'))
+                return false;
+        return true;
+    }
+
+    /// <summary>The version in a build id, for the lists: "nightwatch-coop-0.2.6-beta.3-a1b2c3" is "0.2.6 beta 3", and
+    /// "nightwatch-coop-0.2.6-a1b2c3" (a stable build, or a beta before beta 3) is "0.2.6".</summary>
+    public static string VersionOf(string build)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(build, @"^nightwatch-coop-(\d+\.\d+\.\d+)(?:-beta\.(\d+))?(?:-|$)");
+        if (!match.Success) return build;
+        return match.Groups[2].Success ? match.Groups[1].Value + " beta " + match.Groups[2].Value : match.Groups[1].Value;
+    }
+
     /// <summary>The largest mods label datagram: 8 + a 255-byte label.</summary>
-    public const int MaxModsPacket = 8 + VpnLobby.MaxModsLabel;
+    public const int MaxModsPacket = 8 + MaxModsLabel;
 
     /// <summary>The host's mods label datagram (party_discovery.h, game 0.7.9; sent after the 'A' announcement of the same
     /// game, only while it has gameplay mods): fa 'M' ver 1, id u32 big endian (the 'A' announcement's id), label length u8,
-    /// the label (1-255 of a-z 0-9 @ . _ : + -, <see cref="VpnLobby.ValidModsLabel"/>). Strict: anything else, a length that
+    /// the label (1-255 of a-z 0-9 @ . _ : + -, <see cref="ValidModsLabel"/>). Strict: anything else, a length that
     /// does not cover the rest exactly or another version, is null. The label is a key only, never a path or an address.</summary>
     public static (uint Id, string Label)? ParseMods(ReadOnlySpan<byte> d)
     {
         if (d.Length < 9 || d.Length > MaxModsPacket || d[0] != 0xfa || d[1] != (byte)'M' || d[2] != 1 || d[7] + 8 != d.Length) return null;
         var label = d[8..];
-        if (!VpnLobby.ValidModsLabel(label)) return null;
+        if (!ValidModsLabel(label)) return null;
         return ((uint)d[3] << 24 | (uint)d[4] << 16 | (uint)d[5] << 8 | d[6], System.Text.Encoding.ASCII.GetString(label));
     }
 
@@ -178,15 +201,6 @@ public static class PartyDiscovery
 
     public static string? PartySize(int max) => max is >= 2 and <= 6 ? max.ToString() : null;
 
-    /// <summary>How a heard party is reached: "VPN" on the Nightwatch VPN's tunnel or another VPN's network, else "LAN" (rows
-    /// on the VPN route say "VPN": DECISIONS 10 Dec).</summary>
-    public static string Tag(FoundParty party, IEnumerable<NetAdapter> adapters)
-    {
-        var ip = NetworkRoute.Parse(party.Ip);
-        if (VpnLobby.IsTunnelAddress(ip)) return "VPN";
-        var onNet = adapters.FirstOrDefault(a => a.Ip != 0 && a.Mask != 0 && (a.Ip & a.Mask) == (ip & a.Mask));
-        return onNet != null && NetworkRoute.KindOf(onNet) != VpnKind.None ? "VPN" : "LAN";
-    }
 
     /// <summary>The networks the list hears parties on ("LAN" for a plain local network), and whether a Tailscale
     /// adapter is up (its parties never show: discovery skips Tailscale, NetworkRoute.DiscoveryOk). A VPN whose app is not

@@ -84,7 +84,7 @@ internal static class CommandQueueTests
     {
         var bridge = new GameBridge(dir);
         bridge.Ask("0123456789abcdef", "invite", "Ann");
-        var code = EndpointRules.AcceptGuestCode("bbg1-0208-0g29-rg4a", EndpointScope.Internet)!;
+        var code = EndpointRules.AcceptGuestCode("bbg1-0208-0g29-rg4a")!;
         PartyCommandWriter.AddGuestCodes(dir, new[] { code });
         PartyCommandWriter.NewCode(dir);
         PartyCommandWriter.Write(dir, PartyAction.Quit);

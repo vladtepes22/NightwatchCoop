@@ -7,23 +7,22 @@ All of it happens on the launcher's **Play page**. The switch at the top has thr
 
 ## The words used here
 
-- **Party type** (Host): **Online** connects players over the internet. **VPN / LAN** is for your own VPN
-  (Radmin, Hamachi, Tailscale, ZeroTier) or a local network.
-- **Online features**: the friends list, the lobby and automatic codes. One switch, on by default, under
-  **Advanced networking and troubleshooting** on the Play page.
-- **Nightwatch VPN**: an optional private network, used only as a fallback when a direct connection fails.
-  See [Nightwatch VPN](nightwatch-vpn.md).
+- **Party type** (Host): **Online** connects players over the internet. **Local** is for a local network;
+  your own VPN (Radmin, Hamachi, Tailscale, ZeroTier) counts as local.
+- **Online features**: the friends list, the lobby and automatic codes. One switch, on by default: on the
+  Host tab beside **Max invaders**, on the Join tab under **Advanced networking and troubleshooting**.
+- **Nightwatch relay**: A join that cannot connect directly goes through the Nightwatch relay by itself. More in [Online features and your data](online-privacy.md#the-nightwatch-relay).
 
 ## Host a game
 
 1. Play page → **Host**, then set:
-   - **Party type:** **Online** or **VPN / LAN**.
+   - **Party type:** **Online** or **Local**.
    - **Player limit:** how many players.
    - **Password (optional):** see [Passwords and who can join](#passwords-and-who-can-join).
 2. Press **Host**. Allow the Windows Firewall prompt the first time.
 3. Load a save, or start one, as usual.
 4. **Online:** friends find your party in the lobby on their Join page, or you **Invite** them from the
-   friends list. **VPN / LAN:** press **Copy LAN / VPN code** and send the code to your friends. It stays
+   friends list. **Local:** press **Copy LAN code** and send the code to your friends. It stays
    the same in later sessions.
 
 An Online party asks your router to open the party port (9307) by UPnP, and tries IPv6 and hole punching
@@ -33,10 +32,9 @@ when that fails. You don't need to set anything up for this.
 
 1. Install the same release as the host. Everyone needs exactly the same build and gameplay mods.
 2. Play page → **Join**, then one of:
-   - pick the party in the **Lobby**. It lists Online parties and parties on the Nightwatch VPN (marked
-     "VPN");
+   - pick the party in the **Lobby**. It lists Online parties;
    - press **Join** beside a hosting friend in the friends list;
-   - **VPN / LAN:** pick the party in the list, or paste the host's code or address under **Join by host
+   - **Local:** pick the party in the list, or paste the host's code or address under **Join by host
      code or address**.
 3. Continue a save, or create a new character.
 
@@ -51,8 +49,7 @@ Until then it shows as "joining" or "Prologue".
 - An **Online** party is always listed in the lobby. Without a password it is open to everyone there.
   With one it shows a lock and everyone types the password, friends too. Players you invite join without
   it.
-- Under **VPN / LAN**, **Show my party in the lobby browser** lists the party on your VPN or local
-  network. With it off, only people with your code can join.
+- Under **Local**, **Show my party in the lobby browser** lists the party on your local network. With it off, only people with your code can join.
 - As in any peer-to-peer game, players in your party can see your IP address. A party listed without a
   password gives it to anyone who presses Join.
 
@@ -80,10 +77,10 @@ Only the **host** needs a reachable port; guests never do. Try these in order:
    open, and why not.
 2. **Press Fix firewall issues** on the host's Play page if Windows Firewall is the cause.
 3. **Let someone else host.** A player whose port is open can host for everyone.
-4. **Say yes to the Nightwatch VPN.** When a join fails, the game asks whether to move the party to the
-   [Nightwatch VPN](nightwatch-vpn.md). Every player is asked first; nothing switches on its own.
-5. **Open the port yourself** (optional): in the host's router, allow UPnP for the host PC, or forward
+4. **Open the port yourself** (optional): in the host's router, allow UPnP for the host PC, or forward
    **9307, TCP and UDP**, to it. Then restart the game.
+
+A join that cannot connect directly goes through the Nightwatch relay by itself.
 
 ## Party rules
 

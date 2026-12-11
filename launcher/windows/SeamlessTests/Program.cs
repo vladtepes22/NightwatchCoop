@@ -59,8 +59,8 @@ if (args.Length is 6 or 8 && args[0] == "--friends-pair")
     Environment.Exit(FriendsE2E.Pair(args));
     return;
 }
-// --move-e2e <http://127.0.0.1:port>: piece F (a failed join moves the party to the Nightwatch VPN) end to end against a
-// local Worker with three launcher identities, fake game folders, and a faked VPN and game start.
+// --move-e2e <http://127.0.0.1:port>: come along and a failed join's title word end to end against a local Worker with
+// several launcher identities, fake game folders, and a faked game close and join.
 if (args.Length == 2 && args[0] == "--move-e2e")
 {
     Environment.Exit(await MoveE2E.Run(args[1]));
@@ -71,48 +71,6 @@ if (args.Length == 2 && args[0] == "--move-e2e")
 if (args.Length == 7 && args[0] == "--online-watch")
 {
     Environment.Exit(await OnlineWatch.Run(args));
-    return;
-}
-// --vpn enroll|renew|ready|connect|disconnect|lobby <host:port> <pin> <folder>: the launcher's VPN client against a service
-// and OpenVPN GUI; prints only the outcome, never the host, an address or a key.
-if (args.Length == 5 && args[0] == "--vpn")
-{
-    var parts = args[2].Split(':');
-    var endpoint = new VpnEndpoint(parts[0], int.Parse(parts[1]), args[3].ToLowerInvariant());
-    try
-    {
-        if (args[1] == "connect")
-        {
-            NightwatchVpn.Connect(NightwatchVpn.Load(args[4])!, NightwatchVpn.GuiExe()!);
-            Console.WriteLine("asked OpenVPN GUI to connect");
-            return;
-        }
-        if (args[1] == "disconnect")
-        {
-            NightwatchVpn.Disconnect(NightwatchVpn.GuiExe()!);
-            Console.WriteLine("asked OpenVPN GUI to disconnect; profile gone: " + !File.Exists(NightwatchVpn.ProfilePath));
-            return;
-        }
-        if (args[1] == "lobby")
-        {
-            var test = VpnLobby.TestTarget();
-            var tunnel = VpnLobby.TunnelIp(NetworkRoute.Enumerate());
-            Console.WriteLine("tunnel address: " + (tunnel != null));
-            if (test == null && tunnel == null) return;
-            var games = VpnLobby.Fetch(test ?? new System.Net.IPEndPoint(System.Net.IPAddress.Parse(VpnLobby.Address), VpnLobby.Port), test != null ? null : tunnel);
-            Console.WriteLine(games == null ? "lobby: no answer" : "lobby games: " + games.Count + ", rows: " + string.Join(", ", VpnLobby.Rows(games, test != null).Select(g =>
-                $"{g.Name} {g.Players}/{g.Max} {VpnLobby.VersionOf(g.Build)} match={PartyDiscovery.BuildMatches(g.Build, "nightwatch-coop-0.2.6-")}")));
-            return;
-        }
-        var install = args[1] switch
-        {
-            "enroll" => await NightwatchVpn.EnrollAsync(endpoint, args[4]),
-            "renew" => await NightwatchVpn.RenewAsync(endpoint, args[4], NightwatchVpn.Load(args[4])!),
-            _ => await NightwatchVpn.ReadyAsync(endpoint, args[4]),
-        };
-        Console.WriteLine($"ok: id {install.InstallId[..6]}..., expires in {(install.Expires - NightwatchVpn.Now) / 3600} h");
-    }
-    catch (VpnException e) { Console.WriteLine("failed: " + e.Failure); Environment.Exit(1); }
     return;
 }
 // --map-prep <package> <game> <user folder>: the launcher's map preparation (MapPrep) end to end
@@ -198,7 +156,6 @@ if ((args.Length == 2 || args.Length == 3 && args[2] == "upnp") && args[0] == "-
     var outside = NatCheck.ClassifyOutside(upnpReport?.ExternalIp ?? "", nat.Public?.Address.ToString() ?? "");
     Console.WriteLine($"nat={nat.Kind} answered={nat.Answered}/{nat.Asked} partyPort={nat.PartyPort} portChanged={nat.PortChanged} upnp={upnpReport?.State} outside={outside}");
     Console.WriteLine($"gateway identified={NetworkMemory.GatewayMac() != null}");
-    Console.WriteLine("question: " + (HostCheck.Question(nat.Kind, false, false)?.Text ?? "none (host directly)"));
     await UpnpCheck.WaitIdleAsync(TimeSpan.FromSeconds(10));
     return;
 }
@@ -414,29 +371,7 @@ if (userStem != "Hunter")
     Check(SeamlessSettings.NameIsUnset(settings) && !SeamlessSettings.Name(settings).StartsWith(userStem + "-") && !SeamlessSettings.NameIsUnset(settings),
         "A stored name made from the Windows user name was kept");
 }
-{
-    LobbyGame Lobby(string name, int players = 1, bool password = false, string build = "test-hash") =>
-        new() { Name = name, Players = players, Max = 2, Password = password, Build = build, Own = false, Ip = 0, Port = 9307 };
-    var games = new[] { Lobby("full", 2), Lobby("open1"), Lobby("locked", password: true), Lobby("wrong", build: "other"), Lobby("open2") };
-    var all = LobbyListRules.Apply(games, "test-", false, false, false);
-    Check(string.Join(",", all.Games.Select(g => g.Name)) == "open1,open2,full,locked,wrong"
-        && all.Total == 5 && all.Hidden == 0, "Lobby ordering was not stable");
-    var defaults = LobbyListRules.Apply(games, "test-", true, true, false);
-    Check(defaults.Games.Count == 3 && defaults.Hidden == 2 && defaults.Total == 5, "Default lobby filters/count failed");
-    var unlocked = LobbyListRules.Apply(games, "test-", true, true, true);
-    Check(unlocked.Games.Count == 2 && unlocked.Hidden == 3, "Password filter failed");
-    Check(LobbyListRules.Apply(Array.Empty<LobbyGame>(), "test-", true, true, true).Total == 0, "Empty lobby count failed");
-    Check(LobbyListRules.Apply(games.Take(1), "test-", true, false, false).Hidden == 1, "All-hidden count failed");
-}
-Check(NightwatchVpn.SignUpRetrySeconds(null, "minutes left 901") == 54060
-    && NightwatchVpn.SignUpRetrySeconds(null, "retry in 12 minutes") == 720
-    && NightwatchVpn.SignUpRetrySeconds(61.1, "minutes left 901") == 62
-    && NightwatchVpn.SignUpRetrySeconds(null, "invalid") == 3600, "VPN retry time parsing failed");
-Check(NightwatchVpn.FormatSignUpLimit(54060) == "Sign-up limit reached, try again in about 16 hours. Ask in the Nightwatch Discord if this keeps happening."
-    && NightwatchVpn.FormatSignUpLimit(61).Contains("2 minutes.")
-    && NightwatchVpn.FormatSignUpLimit(3600).Contains("1 hours.")
-    && NightwatchVpn.FormatSignUpLimit(0).Contains("1 minutes."), "VPN rate limit rounding failed");
-Console.WriteLine("PASS: lobby filters/order/counts, player name sanitizer, VPN sign-up limit formatting");
+Console.WriteLine("PASS: player name sanitizer");
 settings.Set("party_mode", "");
 settings.PartyPassword = "";
 Check(SeamlessSettings.Validate(settings) == null, "Single player without a password rejected");
@@ -786,73 +721,31 @@ if (System.IO.File.Exists(System.IO.Path.Combine(msysSdl, "SDL3.dll")) && System
           !PartyDiscovery.BuildMatches("nightwatch-coop-0.2.6-0123", PartyDiscovery.BuildPrefix("0.2.6-beta.3")) &&
           !PartyDiscovery.BuildMatches("nightwatch-coop-0.2.6-beta.3-0123", PartyDiscovery.BuildPrefix("0.2.6")) &&
           PartyDiscovery.BuildMatches("nightwatch-coop-0.2.6-0123", PartyDiscovery.BuildPrefix("0.2.6")), "Betas are separate builds");
-    Check(VpnLobby.VersionOf("nightwatch-coop-0.2.6-beta.3-012345") == "0.2.6 beta 3" && VpnLobby.VersionOf("nightwatch-coop-0.2.6-beta.12-") == "0.2.6 beta 12" &&
-          VpnLobby.VersionOf("nightwatch-coop-0.2.6-0123456789abcdef") == "0.2.6" && VpnLobby.VersionOf("nightwatch-coop-0.2.6") == "0.2.6" &&
-          VpnLobby.VersionOf("0.7.5 (abc)") == "0.7.5 (abc)", "Version in the party list");
-    // The longest build the VPN lobby carries (32 characters) still names the beta.
-    Check("nightwatch-coop-0.2.6-beta.3-012".Length == 32 && VpnLobby.VersionOf("nightwatch-coop-0.2.6-beta.3-012") == "0.2.6 beta 3", "Beta inside the lobby's limit");
-    LobbyGame Game(bool password, bool own = false) => new() { Name = "h", Players = 1, Max = 2, Password = password, Build = "b", Own = own, Ip = NetworkRoute.Parse("10.8.0.5"), Port = 9307 };
-    Check(VpnLobby.Rows(new[] { Game(true), Game(false), Game(false, own: true) }).Count == 2, "A passwordless game is listed in the VPN lobby, your own is not");
-    // visy 0.7.8 extended list (nwlobby type 9): flags bit 2 = the host allows invaders, then area u32, phase u8, ng u8.
-    static byte[] Reply(byte type, byte flags, byte players, bool extended, byte phase = 3, byte ng = 1)
-    {
-        var row = new List<byte> { 10, 8, 0, 5, 0x24, 0x5b, flags, players, 2 };
-        if (extended) row.AddRange(new byte[] { 0x18, 0x01, 0x00, 0x00, phase, ng });
-        row.Add(1); row.Add((byte)'h'); row.Add(1); row.Add((byte)'b');
-        return new byte[] { 0xfa, (byte)'L', 1, type, 0, 1, 0, 0, 1 }.Concat(row).ToArray();
-    }
-    var ext = VpnLobby.ParseReply(Reply(9, 1 | 4, 1, true));
-    Check(ext is { } e1 && e1.Games.Count == 1 && e1.Games[0].Invaders && e1.Games[0].Password && e1.Games[0].Invadable && e1.Games[0].Port == 9307,
-        "The extended lobby reply carries Allow invaders");
-    Check(VpnLobby.ParseReply(Reply(9, 1 | 4, 2, true)) is { } e2 && !e2.Games[0].Invadable, "A full host is not invadable");
-    Check(VpnLobby.ParseReply(Reply(9, 1, 1, true)) is { } e3 && !e3.Games[0].Invaders, "A host without Allow invaders is not invadable");
-    Check(VpnLobby.ParseReply(Reply(3, 4, 1, false)) == null && VpnLobby.ParseReply(Reply(9, 1, 1, true, phase: 5)) == null &&
-          VpnLobby.ParseReply(Reply(9, 1, 1, true, ng: 9)) == null, "An invaders bit in a plain reply, or a bad phase / NG, is refused");
-    Check(VpnLobby.ParseReply(Reply(3, 1, 1, false)) is { } p1 && !p1.Games[0].Invaders, "The plain reply still parses (an older lobby)");
-    Check(VpnLobby.ListRequest(0, 3)[3] == 11 && VpnLobby.ListRequest(0, 2)[3] == 8 && VpnLobby.ListRequest(0)[3] == 2, "The extended list is asked with type 8");
-    // The labelled list (nwlobby type 12): type 9 plus the host's mods label after each build; strict charset, 255 at most (one length byte).
-    static byte[] Labelled(string label) => Reply(12, 1, 1, true).Concat(new[] { (byte)label.Length }).Concat(System.Text.Encoding.ASCII.GetBytes(label)).ToArray();
-    Check(VpnLobby.ParseReply(Labelled("nocturne@1.0")) is { } l1 && l1.Games[0].Mods == "nocturne@1.0" && l1.Games[0].Password, "The labelled reply carries the mods label");
-    Check(VpnLobby.ParseReply(Labelled("")) is { } l2 && l2.Games[0].Mods == "", "A host without mods has no label");
-    Check(VpnLobby.ParseReply(Labelled("../x")) == null && VpnLobby.ParseReply(Labelled("Nocturne@1.0")) == null &&
-          VpnLobby.ParseReply(Reply(12, 1, 1, true)) == null,
-        "A label outside a-z 0-9 @ . _ : + - or missing refuses the page");
-    Check(VpnLobby.ParseReply(Labelled(new string('a', 255))) is { } l4 && l4.Games[0].Mods.Length == 255, "A 255-character label (a world code) parses");
-    Check(VpnLobby.ParseReply(Reply(9, 1, 1, true)) is { } l3 && l3.Games[0].Mods == "", "The type 9 reply has no label");
-    // Type 15 (nwlobby types 13-15): type 12's rows plus the host's start-up rules (bit 7 known, bits 0-4, Insight 0..2).
-    static byte[] WithRules(byte flags, byte insight) =>
-        Reply(15, 1, 1, true).Concat(new byte[] { 4 }).Concat(System.Text.Encoding.ASCII.GetBytes("a.b1")).Concat(new[] { flags, insight }).ToArray();
-    Check(VpnLobby.ListRequest(0, 4)[3] == 14, "The list with start-up rules is asked with type 14");
-    Check(VpnLobby.ParseReply(WithRules(0x80 | 16 | 8, 1)) is { } r1 && r1.Games[0].Mods == "a.b1" && r1.Games[0].Rules is { } rr &&
-          rr["BB_PARTY_ITEMS"] == "1" && rr["BB_PARTY_START"] == "immediate" && rr["BB_PARTY_GUEST_INSIGHT"] == "full" && rr["BB_PARTY_GUEST_LAMPS"] == "0",
-          "The type 15 reply does not carry the host's start-up rules");
-    Check(VpnLobby.ParseReply(WithRules(0, 0)) is { } r2 && r2.Games[0].Rules == null, "A host without start-up rules got some");
-    Check(VpnLobby.ParseReply(WithRules(0x40, 0)) == null && VpnLobby.ParseReply(WithRules(0x80, 3)) == null &&
-          VpnLobby.ParseReply(WithRules(0x01, 0)) == null && VpnLobby.ParseReply(WithRules(0x80, 0)[..^1]) == null &&
-          VpnLobby.ParseReply(Reply(12, 1, 1, true).Concat(new byte[] { 0 }).ToArray()) is { } r3 && r3.Games[0].Rules == null,
-          "A bad rules pair was accepted, or a type 12 reply got rules");
+    Check(PartyDiscovery.VersionOf("nightwatch-coop-0.2.6-beta.3-012345") == "0.2.6 beta 3" && PartyDiscovery.VersionOf("nightwatch-coop-0.2.6-beta.12-") == "0.2.6 beta 12" &&
+          PartyDiscovery.VersionOf("nightwatch-coop-0.2.6-0123456789abcdef") == "0.2.6" && PartyDiscovery.VersionOf("nightwatch-coop-0.2.6") == "0.2.6" &&
+          PartyDiscovery.VersionOf("0.7.5 (abc)") == "0.7.5 (abc)", "Version in the party list");
+    // A 32-character build (the longest the game's lists carry) still names the beta.
+    Check("nightwatch-coop-0.2.6-beta.3-012".Length == 32 && PartyDiscovery.VersionOf("nightwatch-coop-0.2.6-beta.3-012") == "0.2.6 beta 3", "Beta inside the lobby's limit");
     // An Invade start: BB_PARTY_INVADE for that start only, and never the password.
     var invader = new LauncherSettings();
     invader.Set("party_mode", "join");
     invader.Set("party_name", "Invader_Test");
     var invadeEnv = new Dictionary<string, string>();
-    SeamlessSettings.PendingJoin = ("10.8.0.5:9307", "");
+    SeamlessSettings.PendingJoin = ("192.168.0.5:9307", "");
     SeamlessSettings.PendingInvade = true;
     try { SeamlessSettings.Apply(invader, invadeEnv); }
     finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingInvade = false; }
-    Check(invadeEnv["BB_PARTY_INVADE"] == "1" && invadeEnv["BB_PARTY_PASSWORD"] == "" && invadeEnv["BB_PARTY_CODE"] == "10.8.0.5:9307", "Invade starts as an invader without a password");
+    Check(invadeEnv["BB_PARTY_INVADE"] == "1" && invadeEnv["BB_PARTY_PASSWORD"] == "" && invadeEnv["BB_PARTY_CODE"] == "192.168.0.5:9307", "Invade starts as an invader without a password");
     var joinEnv = new Dictionary<string, string>();
-    SeamlessSettings.PendingJoin = ("10.8.0.5:9307", "pw");
+    SeamlessSettings.PendingJoin = ("192.168.0.5:9307", "pw");
     try { SeamlessSettings.Apply(invader, joinEnv); }
     finally { SeamlessSettings.PendingJoin = null; }
     Check(!joinEnv.ContainsKey("BB_PARTY_INVADE") && joinEnv["BB_PARTY_PASSWORD"] == "pw", "A plain Join is not an invasion and keeps its password");
-    Check(OpenVpnSetup.ResultOf(1605) == OpenVpnSetupResult.NotOurs && OpenVpnSetup.ResultOf(0) == OpenVpnSetupResult.Installed &&
-          OpenVpnSetup.UninstallArguments("a.msi", "l.log").StartsWith("/x \"a.msi\" /qn"), "VPN uninstall");
-    // A LAN party stays heard with the VPN up, and with it down again.
+    // A LAN party stays heard with a VPN adapter up, and with it down again.
     var lanHost = NetworkRoute.Parse("192.168.5.9");
     var wifi = new NetAdapter("Wi-Fi / Intel", NetworkRoute.Parse("192.168.5.2"), NetworkRoute.Parse("255.255.255.0"));
-    var tun = new NetAdapter("OpenVPN Data Channel Offload", NetworkRoute.Parse("10.8.0.7"), NetworkRoute.Parse("255.255.255.0"));
-    Check(NetworkRoute.SourceAllowed(lanHost, new[] { wifi }) && NetworkRoute.SourceAllowed(lanHost, new[] { wifi, tun }) && NetworkRoute.SourceAllowed(lanHost, new[] { tun, wifi }), "A LAN party with the VPN up");
+    var tun = new NetAdapter("WireGuard Tunnel", NetworkRoute.Parse("10.20.0.7"), NetworkRoute.Parse("255.255.255.0"));
+    Check(NetworkRoute.SourceAllowed(lanHost, new[] { wifi }) && NetworkRoute.SourceAllowed(lanHost, new[] { wifi, tun }) && NetworkRoute.SourceAllowed(lanHost, new[] { tun, wifi }), "A LAN party with a VPN adapter up");
     // A party on this PC is kept when the list restarts (the page's Book has no own addresses).
     var ownBook = new PartyDiscovery.Book();
     Check(ownBook.Feed(Packet(), "192.168.5.2", 1000) && ownBook.Snapshot(1000).Count == 1, "A party on this PC is listed");
@@ -996,7 +889,6 @@ CuratedModTests.Run();
 ModFeatureManifestTests.Run();
 SettingsSafetyTests.Run();
 Console.WriteLine("PASS: mod nightwatch.json read with the engine's rules (good, too new, beta suffix, unknown feature, bad JSON, none)");
-VpnTests.Run();
 ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();
 OnlineTests.Run();
@@ -1044,7 +936,7 @@ RelayTests.Run();
     Directory.Delete(tmp, recursive: true);
 }
 socketGuard.Finish();
-Console.WriteLine("PASS: host/join validation, party codes against the engine's, start-up rules, VPN route, party discovery, password, save isolation, rule settings, base renderer options, package updates and the map's input with an update");
+Console.WriteLine("PASS: host/join validation, party codes against the engine's, start-up rules, own-VPN route, party discovery, password, save isolation, rule settings, base renderer options, package updates and the map's input with an update");
 
 [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
 [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)]

@@ -8,8 +8,9 @@ using System.Text.Json;
 
 namespace BloodborneLauncher.Core;
 
-/// <summary>What this PC remembers about one network: the last Host check and whether a join failed here without the VPN
-/// (set by the failed-join flow, friends.md F). Kept only in the launcher's config dir; never sent anywhere.</summary>
+/// <summary>What this PC remembers about one network: the last connection check and the hosting game's own measurement.
+/// Kept only in the launcher's config dir; never sent anywhere. (Keys of older launchers in the file are ignored and go at
+/// the next save.)</summary>
 public sealed record NetworkRecord
 {
     /// <summary>The last check's <see cref="NatKind"/> name ("" before the first).</summary>
@@ -21,15 +22,6 @@ public sealed record NetworkRecord
     /// the first) and when it was last seen: the check follows it while it is recent (<see cref="HostCheck.Follow"/>).</summary>
     public string Game { get; init; } = "";
     public DateTime? GameAt { get; init; }
-    /// <summary>A friend could not reach this PC's party here (or this guest failed with two hosts): the next Host asks.</summary>
-    public bool FailedJoin { get; init; }
-    public DateTime? FailedAt { get; init; }
-    /// <summary>Hosts a join failed with here (salted hashes of their key ids, Online.Move.FailedHosts): a guest marks its own
-    /// network only from two hosts on.</summary>
-    public Dictionary<string, DateTime>? FailedHosts { get; init; }
-
-    /// <summary>The mark as it stands now: set, and not older than <see cref="Online.Move.NetworkMark.Life"/> (7 days).</summary>
-    public bool FailedNow(DateTime now) => Online.Move.NetworkMark.Active(FailedJoin, FailedAt, now);
 }
 
 /// <summary>The per-network records (networks.json in the config dir, so a second launcher with BB_LAUNCHER_CONFIG_DIR
@@ -78,20 +70,13 @@ public sealed class NetworkBook
     /// <summary>The network's key: HMAC-SHA256 of the gateway's MAC under this install's salt, 32 hex digits.</summary>
     public string Key(ReadOnlySpan<byte> mac) => Convert.ToHexString(HMACSHA256.HashData(_salt, mac)).ToLowerInvariant()[..32];
 
-    /// <summary>A host's entry in <see cref="NetworkRecord.FailedHosts"/>: its key id under this install's salt (16 hex digits).</summary>
-    public string HostKey(ReadOnlySpan<byte> keyId)
-    {
-        byte[] data = [.. "nw-host"u8, .. keyId];
-        return Convert.ToHexString(HMACSHA256.HashData(_salt, data)).ToLowerInvariant()[..16];
-    }
-
     public NetworkRecord? Get(string key) => _networks.GetValueOrDefault(key);
 
     public void Put(string key, NetworkRecord record)
     {
         _networks[key] = record;
         // Bounded: the networks seen longest ago go first.
-        static DateTime Seen(NetworkRecord r) => new[] { r.FailedAt, r.Checked, r.GameAt }.Max() ?? DateTime.MinValue;
+        static DateTime Seen(NetworkRecord r) => new[] { r.Checked, r.GameAt }.Max() ?? DateTime.MinValue;
         foreach (var old in _networks.OrderByDescending(n => Seen(n.Value))
                      .Skip(MaxNetworks).Select(n => n.Key).ToList())
             _networks.Remove(old);
@@ -112,7 +97,7 @@ public sealed class NetworkBook
     }
 }
 
-/// <summary>The network this PC is on now, and the calls the Host check and the failed-join flow use.</summary>
+/// <summary>The network this PC is on now, and the calls the connection check uses.</summary>
 public static class NetworkMemory
 {
     private static readonly object Lock = new();
@@ -131,7 +116,7 @@ public static class NetworkMemory
         }
     }
 
-    /// <summary>Stores a check's result for the current network (the failed mark is kept).</summary>
+    /// <summary>Stores a check's result for the current network.</summary>
     public static void RememberCheck(NatKind kind, UpnpState? upnp)
     {
         lock (Lock)
@@ -163,54 +148,6 @@ public static class NetworkMemory
             if (CurrentKey(book) is not { } key) return;
             book.Put(key, (book.Get(key) ?? new NetworkRecord()) with { Game = word, GameAt = now });
             book.Save();
-        }
-    }
-
-    /// <summary>For the failed-join flow (friends.md F): a friend could not reach this PC's party on the current network
-    /// (or, on a guest, it failed with two or more hosts). The next Host here asks the remembered question
-    /// (<see cref="HostCheck.Question"/>). False when the network cannot be told apart. Call off the UI thread (ARP).</summary>
-    public static bool MarkFailedHere() => SetFailed(true);
-
-    /// <summary>The network worked without the VPN after all (a direct join here: friends-review T5): the mark goes, and so do
-    /// the hosts a guest failed with here. False when nothing was set or the network cannot be told apart. Off the UI thread.</summary>
-    public static bool ClearFailedHere()
-    {
-        lock (Lock)
-        {
-            var book = NetworkBook.Load(Paths.ConfigDir);
-            if (CurrentKey(book) is not { } key || book.Get(key) is not { } old || (!old.FailedJoin && old.FailedHosts is not { Count: > 0 })) return false;
-            book.Put(key, old with { FailedJoin = false, FailedAt = null, FailedHosts = null });
-            return book.Save();
-        }
-    }
-
-    /// <summary>A guest's join with this host failed here (friends.md F): remembered for this network, and the network is marked
-    /// from the second host on (one host's failure is that host's network). True when it is marked now. Off the UI thread.</summary>
-    public static bool NoteFailedHost(byte[] hostKeyId)
-    {
-        lock (Lock)
-        {
-            var book = NetworkBook.Load(Paths.ConfigDir);
-            if (CurrentKey(book) is not { } key) return false;
-            var old = book.Get(key) ?? new NetworkRecord();
-            var hosts = Online.Move.FailedHosts.Add(old.FailedHosts, book.HostKey(hostKeyId), DateTime.UtcNow);
-            var mark = Online.Move.FailedHosts.ShouldMark(hosts);
-            var now = DateTime.UtcNow;
-            var still = old.FailedNow(now);
-            book.Put(key, old with { FailedHosts = hosts, FailedJoin = still || mark, FailedAt = mark ? now : still ? old.FailedAt : null });
-            return book.Save() && mark;
-        }
-    }
-
-    private static bool SetFailed(bool failed)
-    {
-        lock (Lock)
-        {
-            var book = NetworkBook.Load(Paths.ConfigDir);
-            if (CurrentKey(book) is not { } key) return false;
-            var old = book.Get(key) ?? new NetworkRecord();
-            book.Put(key, old with { FailedJoin = failed, FailedAt = failed ? DateTime.UtcNow : null });
-            return book.Save();
         }
     }
 

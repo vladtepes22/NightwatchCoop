@@ -70,12 +70,10 @@ public sealed record OnlineOptions(Uri Server, bool TestMode, bool AllowLoopback
 /// password and the party size. Never saved; the password stays in memory.</summary>
 public sealed record PartyRun(string Mode, string Code, string Password, int MaxPlayers, long StartedMs)
 {
-    /// <summary>BB_ONLINE_JOIN_ID: the id of the title's VPN question for this join (piece F); "" without one.</summary>
+    /// <summary>BB_ONLINE_JOIN_ID: the id the title's login wait answers to for this join (piece F); "" without one.</summary>
     public string JoinId { get; init; } = "";
-    /// <summary>BB_ONLINE_HOST_NAME: the host's name the question uses ("" unknown).</summary>
+    /// <summary>BB_ONLINE_HOST_NAME: the host's name the title's messages use ("" unknown).</summary>
     public string HostName { get; init; } = "";
-    /// <summary>BB_PARTY_CODE_FILE: a moved guest waits for its code there (the join is on the Nightwatch VPN).</summary>
-    public string CodeFile { get; init; } = "";
     /// <summary>The relay of last resort's switch as this run got it (<see cref="RelayOption"/>): off, no token is fetched.</summary>
     public bool Relay { get; init; } = true;
 
@@ -87,7 +85,7 @@ public sealed record PartyRun(string Mode, string Code, string Password, int Max
         return new PartyRun(mode, Get("BB_PARTY_CODE").Trim(), Get("BB_PARTY_PASSWORD"),
             int.TryParse(Get("BB_PARTY_MAX"), out var max) ? Math.Clamp(max, 2, 8) : 4, OnlineEnvelope.NowMs())
         {
-            JoinId = Get("BB_ONLINE_HELP") == "1" ? Get("BB_ONLINE_JOIN_ID") : "", HostName = Get("BB_ONLINE_HOST_NAME"), CodeFile = Get("BB_PARTY_CODE_FILE"),
+            JoinId = Get("BB_ONLINE_HELP") == "1" ? Get("BB_ONLINE_JOIN_ID") : "", HostName = Get("BB_ONLINE_HOST_NAME"),
             Relay = Get(RelayOption.Env) != "0",
         };
     }
@@ -105,7 +103,7 @@ public sealed record GameView(bool Running, string UserDir);
 /// <item>guest: while the game joins with an Internet party code, a <see cref="MailboxGuest"/>;</item>
 /// <item>join statistics: one anonymous outcome per join attempt (<see cref="JoinWatch"/>).</item>
 /// </list>
-/// For the later steps (friends, lobby, VPN move): <see cref="Client"/> for signed / plain calls, the presence socket
+/// For the later steps (friends, lobby, come along): <see cref="Client"/> for signed / plain calls, the presence socket
 /// (<see cref="StartPresence"/>, <see cref="SendPresenceAsync"/>, <see cref="PresenceFrame"/>), and the state events.
 /// Events are raised on thread-pool threads: marshal to the UI yourself. Nothing here logs keys, codes or addresses.</summary>
 public sealed class OnlineService : IAsyncDisposable
@@ -152,7 +150,7 @@ public sealed class OnlineService : IAsyncDisposable
         {
             var run = _run;
             var guest = _guest;
-            if (run is not { Mode: "join" }) return null;  // a moved guest (no code, the VPN): no mailbox, so OwnRoute
+            if (run is not { Mode: "join" }) return null;
             var key = guest?.ExpectedHostKeyId;
             return new Friends.GuestParty(run.Code, run.Password, run.MaxPlayers, guest != null,
                 key is { Length: OnlineCrypto.KeyIdLength } ? Friends.FriendCrypto.Hex(key) : "", run.HostName);
@@ -160,9 +158,9 @@ public sealed class OnlineService : IAsyncDisposable
     }
     /// <summary>The last join outcome sent to the statistics (tests).</summary>
     public JoinOutcome? LastOutcome { get; private set; }
-    /// <summary>The window's side of a party move (piece F, come along); set before <see cref="Start"/>. Null: no moves.</summary>
+    /// <summary>The window's side of come along and a failed join's messages; set before <see cref="Start"/>. Null: none.</summary>
     public Move.IMoveActions? MoveActions { get; init; }
-    /// <summary>The party moves (null until the client is up, or without <see cref="MoveActions"/>).</summary>
+    /// <summary>Come along and a failed join's messages (null until the client is up, or without <see cref="MoveActions"/>).</summary>
     public Move.PartyMoves? Moves { get; private set; }
 
     /// <summary>The identity is loaded (how: a recreated identity needs a notice).</summary>
@@ -349,15 +347,13 @@ public sealed class OnlineService : IAsyncDisposable
 
     private JoinWatch? WatchFor(PartyRun run)
     {
-        if (run.Code.Length == 0 && run.CodeFile.Length > 0) return new JoinWatch(true);  // a moved guest: on the VPN
         var code = run.Code;
         if (GuestCodes.DecodeParty(code) is { } party)
-            return party.Lan ? null : new JoinWatch(EndpointRules.IsTunnel(party.Address4));
+            return party.Lan ? null : new JoinWatch();
         // "host:port" or an address: a LAN address is not reported
         var host = code.Contains(']') ? code.Split(']')[0].TrimStart('[') : code.Split(':')[0];
-        if (!IPAddress.TryParse(host, out var ip)) return new JoinWatch(false);
-        if (EndpointRules.IsTunnel(ip)) return new JoinWatch(true);
-        return EndpointRules.IsPublicUnicast(ip) ? new JoinWatch(false) : null;
+        if (!IPAddress.TryParse(host, out var ip)) return new JoinWatch();
+        return EndpointRules.IsPublicUnicast(ip) ? new JoinWatch() : null;
     }
 
     private async Task HostTickAsync(PartyRun run, GameView view, SeamlessSession.Status? status)
@@ -466,7 +462,6 @@ public sealed class OnlineService : IAsyncDisposable
         var host = _host;
         _host = null;
         _hostTag = null;
-        if (Moves?.KeepAlive(host) == true) return;  // a party move still reaches its guests through it; it ends there
         await host.DisposeAsync().ConfigureAwait(false);
     }
 

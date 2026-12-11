@@ -12,7 +12,7 @@ using Wpf.Ui.Controls;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 /// <summary>The friends UI (friends.md D) off-screen, from the demo friends (BB_FRIENDS_DEMO): the column with every group,
-/// Join on hover (a plain party, a VPN-route party), Invite while hosting, Add friend, Requests, the invite pop-up (Join,
+/// Join on hover, Invite while hosting, Add friend, Requests, the invite pop-up (Join,
 /// Join anyway), the Windows notification card, the Host tab's new rows, and the column over the Play page; each in Classic
 /// and Eldritch. Names and places are invented.</summary>
 internal static class FriendsShots
@@ -41,7 +41,6 @@ internal static class FriendsShots
         settings.Set("party_stun", "off");
         settings.Set("party_name", "Nightjar");
         settings.Set("party_mode", "host");
-        settings.Set("party_host_public", "0");
         var shots = 0;
         foreach (var (theme, look) in new[] { ("default", "classic"), ("eldritch", "eldritch") })
         {
@@ -56,7 +55,7 @@ internal static class FriendsShots
 
             (column, _, _) = Column(hosting: false);
             column.ShowActions(DemoFriendsTransport.Fake("Corvane").KeyId);
-            Save(Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"column-vpn-hover-{look}.png")); shots++;
+            Save(Frame(column, shade), FriendsColumn.ColumnWidth, 900, Path.Combine(output, $"column-hover-{look}.png")); shots++;
 
             DemoFriendsTransport.LongNames = true;
             (column, _, _) = Column(hosting: false);
@@ -94,7 +93,7 @@ internal static class FriendsShots
             ((Border)popup.Parent).Child = null;
             demo.InviteNow("Corvane", p => p with { Build = "" });
             popup.Show(service.Invites.Current!, JoinGate.Decide(service.Invites.Current!.Invite.Party, prefix), focus: false);
-            Save(Frame(popup, shade), 352, 250, Path.Combine(output, $"invite-popup-anyway-vpn-{look}.png")); shots++;
+            Save(Frame(popup, shade), 352, 250, Path.Combine(output, $"invite-popup-anyway-{look}.png")); shots++;
 
             // The Windows notification's card (its window is not shown here: the card is its content).
             var notice = (Window)Activator.CreateInstance(typeof(InviteNotice), Private, null, new object[] { service.Invites.Current! }, null)!;
@@ -103,15 +102,15 @@ internal static class FriendsShots
             Save(Frame(card, Colors.Transparent, pad: 16), 332, 150, Path.Combine(output, $"invite-notice-{look}.png")); shots++;
             notice.Close();
 
-            // The Host tab with "Friends can see and join my party" and "New party code": VPN / LAN's (an Online party is always
+            // The Host tab with "Friends can see and join my party" and "New party code": Local's (an Online party is always
             // open to friends and shows no code: user, 10 Dec 2026).
             Workspace.Current.Settings.Set(HostTypes.TypeKey, HostTypes.Lan);
-            var page = new PlayPage(false);
+            var page = new PlayPage(true);
             HostTab(output, $"host-tab-{look}.png", shade, page); shots++;
             Workspace.Current.Settings.Set(HostTypes.TypeKey, HostTypes.Online);
 
             // The column over the Play page, as it slides out from the right edge.
-            var scenePage = new PlayPage(false);
+            var scenePage = new PlayPage(true);
             typeof(LauncherPage).GetMethod("Sectionize", Private)!.Invoke(scenePage, null);
             var content = (UIElement)scenePage.Content; scenePage.Content = null;
             (column, _, _) = Column(hosting: false);

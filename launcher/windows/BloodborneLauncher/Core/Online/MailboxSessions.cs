@@ -39,7 +39,6 @@ public sealed class MailboxHost : IAsyncDisposable
     /// <summary>The NAT word each guest code came with (its mailbox message), for the game's verdict of a failed punch.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _natOf = new(StringComparer.Ordinal);
     private readonly object _membersLock = new();
-    private readonly Dictionary<string, long> _codeSeen = new(StringComparer.Ordinal);  // tag -> last guest code (under _membersLock)
     private readonly ConcurrentQueue<byte[]> _incoming = new();
     private readonly ConcurrentDictionary<BlobRefusal, int> _refused = new();
     private readonly CancellationTokenSource _stop = new();
@@ -55,10 +54,6 @@ public sealed class MailboxHost : IAsyncDisposable
     /// <summary>A batch of guest codes was written for the game (the count).</summary>
     public event Action<int>? CodesHanded;
     public int Handed => Volatile.Read(ref _handed);
-    /// <summary>A guest's join request or a member's answer to a move (kind 10, piece F), raised on the session's loop.</summary>
-    public event Action<Move.ToHostMessage>? PartyRequest;
-    /// <summary>During a party move the game is gone or about to be: guest codes are no longer handed to it.</summary>
-    public bool HandOverPaused { get; set; }
     public int RelayAnswers { get; private set; }
     public IReadOnlyDictionary<BlobRefusal, int> Refused => _refused;
     internal byte[] MailboxId => _box.Id;
@@ -72,29 +67,13 @@ public sealed class MailboxHost : IAsyncDisposable
     }
 
     /// <summary>The host's game status (OnlineService, every ~0.5 s while it hosts): the members it has connected decide which
-    /// senders are members. Without a fresh hosting status (the game closed for a party move, a restart) the last party is
-    /// kept, so a move still reaches the members it had.</summary>
+    /// senders are members. Without a fresh hosting status (a restart) the last party is
+    /// kept, so come along still reaches the members it had.</summary>
     public void UpdateGame(SeamlessSession.Status? status)
     {
         if (!PartyStates.Hosting(status?.role, status?.state)) return;
         var keys = MemberRules.GameKeys(status);
         lock (_membersLock) _planner.SetGame(keys);
-    }
-
-    /// <summary>A sender the host's game knows lately (friends-review S2): a member by the game's word (S1, <see cref="IsMember"/>),
-    /// or one whose guest code this mailbox handed to the game within <paramref name="windowMs"/> (a guest still joining).
-    /// Move requests are taken only from these.</summary>
-    internal bool SeenRecently(byte[] tag, long nowMs, long windowMs)
-    {
-        lock (_membersLock)
-            return _planner.IsMember(tag, nowMs) ||
-                   _codeSeen.TryGetValue(B64u.Encode(tag), out var at) && nowMs - at <= windowMs && at - nowMs <= 120_000;
-    }
-
-    /// <summary>The sender is a member by the game's word (its guest code at an address the game has connected; S1).</summary>
-    internal bool IsMember(byte[] tag, long nowMs)
-    {
-        lock (_membersLock) return _planner.IsMember(tag, nowMs);
     }
 
     /// <summary>Puts a blob for one tag (a host-signed party message) in the mailbox, replacing <paramref name="slot"/>'s last one.</summary>
@@ -257,11 +236,6 @@ public sealed class MailboxHost : IAsyncDisposable
         var message = MailboxCrypto.OpenGuestCode(_box, _sessPriv, blob, _guard, nowMs, _accept, out var why);
         if (message == null)
         {
-            if (why == BlobRefusal.NotSealedToUs && Move.PartyMessages.OpenToHost(_box, _sessPriv, blob, _guard, nowMs) is { } request)
-            {
-                OnlineFaults.Raise("mailbox host request", PartyRequest, request);
-                return;
-            }
             _refused.AddOrUpdate(why, 1, (_, n) => n + 1);
             return;
         }
@@ -269,9 +243,6 @@ public sealed class MailboxHost : IAsyncDisposable
         lock (_membersLock)
         {
             _planner.Note(message.Tag, message.Code, message.Code6, message.JoinPub, nowMs);
-            var tagKey = B64u.Encode(message.Tag);
-            if (_codeSeen.Count >= 64 && !_codeSeen.ContainsKey(tagKey)) _codeSeen.Remove(_codeSeen.MinBy(e => e.Value).Key);
-            _codeSeen[tagKey] = nowMs;
             // a member (by the game's word, not the message's "member" flag) is only a relay candidate
             if (_planner.IsMember(message.Tag, nowMs)) return;
             codes = _planner.AnswerFor(message.Tag, nowMs);
@@ -309,7 +280,7 @@ public sealed class MailboxHost : IAsyncDisposable
     /// <summary>One command per batch, into the game's command queue (acknowledged by the game, sent again until then).</summary>
     private void HandOver()
     {
-        if (HandOverPaused || _intake.Waiting == 0) return;
+        if (_intake.Waiting == 0) return;
         var batch = _intake.TakeBatch();
         try { PartyCommandWriter.AddGuestCodes(_userDir, batch, c => _natOf.TryGetValue(c.Code, out var nat) ? nat : null); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -385,7 +356,7 @@ public sealed class MailboxGuest : IAsyncDisposable
     internal MailboxKeys Box => _box;
     /// <summary>The host hello this join uses (verified, pinned or expected); null before one.</summary>
     internal HostHello? Hello => _hello;
-    /// <summary>A copy of this join's key pair J (the session clears its own when it ends; a party move outlives it).</summary>
+    /// <summary>A copy of this join's key pair J (the session clears its own when it ends).</summary>
     internal (byte[] Priv, byte[] Pub) JoinKeyCopy() => ((byte[])_joinPriv.Clone(), (byte[])_joinPub.Clone());
 
     public MailboxGuest(OnlineClient client, MailboxKeys box, string userDir, Func<GuestEndpoint, bool> accept, HostPins? pins,

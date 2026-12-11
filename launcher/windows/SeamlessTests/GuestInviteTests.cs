@@ -68,7 +68,7 @@ internal static class GuestInviteTests
             "a pasted code (the first hello trusted): only the host can invite");
         Check(Offer(true, "join", "guest", "joined", guest: guest with { HostKey = "zz" }).Why == NoInvite.PastedCode, "a broken key counts as none");
         Check(Offer(true, "join", "guest", "joined", guest: guest with { Mailbox = false }) is { Way: InviteWay.None, Why: NoInvite.OwnRoute },
-            "a VPN / LAN code (no mailbox, no key): only the host can invite");
+            "a Local code (no mailbox, no key): only the host can invite");
         Check(Offer(true, "", "guest", "joined") is { Way: InviteWay.None, Why: NoInvite.HostOnly }, "a join this launcher did not watch: only the host");
         Check(Offer(true, "join", "guest", "reconnecting", guest: guest) is { Way: InviteWay.None, Why: NoInvite.Reconnecting },
             "a guest reconnecting: no restart over its party");
@@ -109,16 +109,16 @@ internal static class GuestInviteTests
             new SeamlessSession.Member("Gus", true, true, true, 0, "m24_02_00_00"),
             new SeamlessSession.Member("Lost", false, false, false, 0, ""));
         var party = GuestInvites.Build(g, game, Prefix + "abc", "nocturne@1.2");
-        Check(party is { State: FriendState.Hosting, Name: "Hanna", Players: 2, Max: 4, Ng: 2, Route: PartyRoute.Direct, Password: "hunter", Mods: "nocturne@1.2" },
+        Check(party is { State: FriendState.Hosting, Name: "Hanna", Players: 2, Max: 4, Ng: 2, Password: "hunter", Mods: "nocturne@1.2" },
             "the host's party: its name, the members in, the run's size, the host's NG, the password");
-        Check(party!.Code == FriendStatus.AcceptJoinCode(g.Code, PartyRoute.Direct) && party.HostKey == g.HostKey, "the code joined with, the host's key");
+        Check(party!.Code == FriendStatus.AcceptJoinCode(g.Code) && party.HostKey == g.HostKey, "the code joined with, the host's key");
         Check(party.Area == AreaNames.Name("m24_01_00_00", 0), "the host member's area");
         Check(party.Build == Prefix + "abc", "this build (the host's: they play together)");
         Check(GuestInvites.Build(g, game, Prefix, "-")!.Mods == "", "no mods label: none");
         Check(GuestInvites.Build(g, null, Prefix, "")!.Players == 1, "no game status: one player");
         Check(GuestInvites.Build(g with { HostKey = "" }, game, Prefix, "") == null, "no pinned key: no guest invite");
         Check(GuestInvites.Build(g with { Mailbox = false }, game, Prefix, "") == null, "no mailbox: no guest invite");
-        Check(GuestInvites.Build(g with { Code = "10.8.0.5:7777" }, game, Prefix, "") == null, "not an Internet party code: none");
+        Check(GuestInvites.Build(g with { Code = "10.20.0.5:7777" }, game, Prefix, "") == null, "not an Internet party code: none");
         Check(GuestInvites.Build(g with { Password = "a\nb" }, game, Prefix, "") == null, "a password the receiver would refuse: none");
         Check(GuestInvites.Build(g with { HostName = "" }, game, Prefix, "")!.Name == NameRules.Clean(""), "an unknown host's name: the cleaned default");
         Check(GuestInvites.Build(g with { Max = 40 }, game, Prefix, "")!.Max == FriendStatus.MaxPlayers, "the size is clamped");
@@ -239,7 +239,7 @@ internal static class GuestInviteTests
     private static void Ask()
     {
         var ask = Encoding.UTF8.GetString(PartyCommandWriter.SerializeAsk("0123456789abcdef", "invite", "Hanna", "Bob", via: "Gus"));
-        Check(ask == "{\"action\":\"ask\",\"id\":\"0123456789abcdef\",\"kind\":\"invite\",\"who\":\"Hanna\",\"target\":\"Bob\",\"count\":0,\"install\":false,\"via\":\"Gus\"}",
+        Check(ask == "{\"action\":\"ask\",\"id\":\"0123456789abcdef\",\"kind\":\"invite\",\"who\":\"Hanna\",\"target\":\"Bob\",\"count\":0,\"via\":\"Gus\"}",
             "a guest's invite question names the host (who) and the guest (via): " + ask);
         var plain = Encoding.UTF8.GetString(PartyCommandWriter.SerializeAsk("0123456789abcdef", "invite", "Hanna"));
         Check(!plain.Contains("via"), "a host's invite has no via");

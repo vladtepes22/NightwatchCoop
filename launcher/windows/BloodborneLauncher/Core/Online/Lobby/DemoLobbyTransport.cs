@@ -210,10 +210,10 @@ public sealed class LobbyHub
 }
 
 /// <summary><c>BB_LOBBY_DEMO=1</c>: the Join page's public list filled with twelve invented parties that cover every kind of
-/// row (Internet / VPN, password, full, randomized, Nocturne, other mods, another version, NG levels), each answered by a real
+/// row (password, full, randomized, Nocturne, other mods, another version, NG levels), each answered by a real
 /// <see cref="LobbyHost"/> on an in-memory <see cref="LobbyHub"/>, so Join, the password gate and its refusals work end to
-/// end. Every passworded demo party's password is "demo". Codes carry made-up addresses (random public ones for Internet
-/// rows, tunnel ones for VPN rows); the page never starts a game from a demo row.</summary>
+/// end. Every passworded demo party's password is "demo". Codes carry made-up addresses (random public
+/// ones); the page never starts a game from a demo row.</summary>
 public sealed class DemoLobbyTransport : ILobbyTransport
 {
     public const string Password = "demo";
@@ -249,20 +249,20 @@ public sealed class DemoLobbyTransport : ILobbyTransport
         var build = (prefix ?? PartyDiscovery.BuildPrefix(Updater.ReleaseVersion())) + "demo";
         const string Old = "nightwatch-coop-0.2.9-demo";
         var world = "rando1:demo+w:0a1b2c3d";
-        var rows = new (string Name, LobbyRoute Route, bool Pw, int Players, int Max, string Build, string Mods, string? World, int[] Rules, uint Area, int Phase, int Ng)[]
+        var rows = new (string Name, bool Pw, int Players, int Max, string Build, string Mods, string? World, int[] Rules, uint Area, int Phase, int Ng)[]
         {
-            ("Ashen_Hunter", LobbyRoute.Internet, false, 1, 4, build, "", null, new[] { 1, 2, 3, 5 }, 0x0101, 1, 0),
-            ("Moonside", LobbyRoute.Internet, true, 2, 4, build, "", null, new[] { 1, 3 }, 0x0102, 3, 1),
-            ("Grove_Watch", LobbyRoute.Vpn, false, 1, 3, build, "", null, new[] { 1, 2, 3, 4, 5 }, 0x0104, 2, 0),
-            ("Lamplighter", LobbyRoute.Vpn, true, 3, 4, build, "nocturne@1.3", null, new[] { 1, 5, 6 }, 0x0103, 3, 2),
-            ("FullHouse", LobbyRoute.Internet, false, 4, 4, build, "", null, new[] { 1, 2 }, 0x0106, 1, 0),
-            ("Rando_Run", LobbyRoute.Internet, false, 1, 3, build, "", world, new[] { 1, 2, 3, 5 }, 0, 0, 0),
-            ("Nocturne_Night", LobbyRoute.Internet, false, 2, 6, build, "nocturne@1.3", null, new[] { 1, 3, 5 }, 0x0105, 4, 3),
-            ("ModdedPals", LobbyRoute.Internet, false, 1, 4, build, "mods:3f9a12c0", null, new[] { 1 }, 0, 0, 0),
-            ("OldTimer", LobbyRoute.Internet, false, 1, 4, Old, "", null, new[] { 1, 2, 3, 5 }, 0x0101, 1, 0),
-            ("Deep_NG7", LobbyRoute.Internet, true, 1, 2, build, "", null, new[] { 1, 2, 3, 5, 7 }, 0x0103, 3, 7),
-            ("RandoLocked", LobbyRoute.Vpn, true, 2, 4, build, "nocturne@1.3", "nocturne@1.3+" + world, new[] { 1, 3, 5 }, 0, 0, 1),
-            ("NG_Plus_Two", LobbyRoute.Internet, false, 2, 3, build, "", null, new[] { 1, 2, 3, 5 }, 0x0105, 2, 2),
+            ("Ashen_Hunter", false, 1, 4, build, "", null, new[] { 1, 2, 3, 5 }, 0x0101, 1, 0),
+            ("Moonside", true, 2, 4, build, "", null, new[] { 1, 3 }, 0x0102, 3, 1),
+            ("Grove_Watch", false, 1, 3, build, "", null, new[] { 1, 2, 3, 4, 5 }, 0x0104, 2, 0),
+            ("Lamplighter", true, 3, 4, build, "nocturne@1.3", null, new[] { 1, 5, 6 }, 0x0103, 3, 2),
+            ("FullHouse", false, 4, 4, build, "", null, new[] { 1, 2 }, 0x0106, 1, 0),
+            ("Rando_Run", false, 1, 3, build, "", world, new[] { 1, 2, 3, 5 }, 0, 0, 0),
+            ("Nocturne_Night", false, 2, 6, build, "nocturne@1.3", null, new[] { 1, 3, 5 }, 0x0105, 4, 3),
+            ("ModdedPals", false, 1, 4, build, "mods:3f9a12c0", null, new[] { 1 }, 0, 0, 0),
+            ("OldTimer", false, 1, 4, Old, "", null, new[] { 1, 2, 3, 5 }, 0x0101, 1, 0),
+            ("Deep_NG7", true, 1, 2, build, "", null, new[] { 1, 2, 3, 5, 7 }, 0x0103, 3, 7),
+            ("RandoLocked", true, 2, 4, build, "nocturne@1.3", "nocturne@1.3+" + world, new[] { 1, 3, 5 }, 0, 0, 1),
+            ("NG_Plus_Two", false, 2, 3, build, "", null, new[] { 1, 2, 3, 5 }, 0x0105, 2, 2),
         };
         var hosts = new List<LobbyHost>();
         var addresses = 0;
@@ -271,10 +271,8 @@ public sealed class DemoLobbyTransport : ILobbyTransport
             var identity = OnlineIdentity.New();
             var socket = hub.Connect(identity, "demo-address-" + addresses++ / 2);  // two hosts per address, as the cap allows
             var host = new LobbyHost(socket, identity);
-            var code = row.Route == LobbyRoute.Vpn
-                ? PartyCodes.Encode(false, row.Pw, new byte[] { 10, 8, 0, (byte)(2 + hosts.Count) }, GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6))
-                : PartyCodes.Encode(false, row.Pw, RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
-            var offer = new LobbyOffer(row.Route, code, row.Pw ? Password : "", row.World, row.Players, row.Max, row.Build, row.Mods, row.Name,
+            var code = PartyCodes.Encode(false, row.Pw, RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
+            var offer = new LobbyOffer(code, row.Pw ? Password : "", row.World, row.Players, row.Max, row.Build, row.Mods, row.Name,
                 row.Rules, row.Area, row.Phase, row.Ng);
             // off the UI thread: the passworded rows derive their gate key, and nothing may wait on the UI's context
             Task.Run(() => host.UpdateAsync(offer)).GetAwaiter().GetResult();

@@ -68,34 +68,29 @@ internal static class CoopSetupTests
 
     private static void HostModes()
     {
-        foreach (var isPublic in new[] { false, true })
         foreach (var show in new[] { false, true })
         foreach (var pref in new[] { "off", "", "auto", "Example VPN" })
         {
             var writes = new Dictionary<string, string>();
-            CoopHostMode.Apply(isPublic, show, pref, (k, v) => writes.Add(k, v));
-            Check(writes.Count == 4, "Host mode writes exactly four settings");
-            Check(writes["party_vpn_lobby"] == (isPublic && show ? "1" : "0"), "Lobby follows public visibility");
+            CoopHostMode.Apply(show, pref, (k, v) => writes.Add(k, v));
+            Check(writes.Count == 3, "Host mode writes exactly three settings");
             Check(writes["party_discovery"] == (show ? "1" : "0") && writes["party_open"] == (show ? "1" : "0"), "Discovery and open follow Show");
-            Check(writes["party_vpn"] == (isPublic || pref is "off" or "" ? "auto" : pref), "Private keeps a named adapter; public uses auto");
+            Check(writes["party_vpn"] == (pref is "off" or "" ? "auto" : pref), "A named adapter is kept");
         }
-        foreach (var (discovery, open, repairs, lobby) in new[] { ("1", "", true, "1"), ("1", "0", true, "1"), ("", "", true, "1"), ("1", "1", true, "1"), ("0", "0", false, ""), ("0", "", false, "") })
+        foreach (var (discovery, open, repairs) in new[] { ("1", "", true), ("1", "0", true), ("", "", true), ("1", "1", false), ("0", "0", false), ("0", "", false) })
         {
             var ini = new Dictionary<string, string>();
             if (discovery.Length > 0) ini["party_discovery"] = discovery;
             if (open.Length > 0) ini["party_open"] = open;
-            var repaired = CoopHostMode.Repair(true, (k, d) => ini.TryGetValue(k, out var v) ? v : d, (k, v) => ini[k] = v);
+            var repaired = CoopHostMode.Repair((k, d) => ini.TryGetValue(k, out var v) ? v : d, (k, v) => ini[k] = v);
             Check(repaired == repairs, "Repair only when show and open differ");
-            Check(!repairs || (ini["party_open"] == "1" && ini["party_vpn_lobby"] == lobby), "Repair opens the shown party and lists it");
+            Check(!repairs || ini["party_open"] == "1", "Repair opens the shown party");
         }
-        // Shown, open and listed: nothing to repair; shown and open but left out of the list by the old lobby switch: listed again.
-        var listed = new Dictionary<string, string> { ["party_discovery"] = "1", ["party_open"] = "1", ["party_vpn_lobby"] = "1" };
-        Check(!CoopHostMode.Repair(true, (k, d) => listed.TryGetValue(k, out var v) ? v : d, (k, v) => listed[k] = v), "A consistent install was repaired");
-        var unlisted = new Dictionary<string, string> { ["party_discovery"] = "1", ["party_open"] = "1", ["party_vpn_lobby"] = "0" };
-        Check(CoopHostMode.Repair(true, (k, d) => unlisted.TryGetValue(k, out var v) ? v : d, (k, v) => unlisted[k] = v) && unlisted["party_vpn_lobby"] == "1",
-            "A shown Nightwatch Online party left out of the lobby was not listed again");
-        var lanIni = new Dictionary<string, string> { ["party_discovery"] = "1", ["party_open"] = "1", ["party_vpn_lobby"] = "0" };
-        Check(!CoopHostMode.Repair(false, (k, d) => lanIni.TryGetValue(k, out var v) ? v : d, (k, v) => lanIni[k] = v), "A UPnP/VPN/LAN host is not put in the VPN lobby");
+        var listed = new Dictionary<string, string> { ["party_discovery"] = "1", ["party_open"] = "1" };
+        Check(!CoopHostMode.Repair((k, d) => listed.TryGetValue(k, out var v) ? v : d, (k, v) => listed[k] = v), "A consistent install was repaired");
+        var hidden = new Dictionary<string, string> { ["party_discovery"] = "1", ["party_open"] = "1" };
+        Check(CoopHostMode.Repair(false, (k, d) => hidden.TryGetValue(k, out var v) ? v : d, (k, v) => hidden[k] = v) && hidden["party_discovery"] == "0" &&
+              hidden["party_open"] == "0", "A host whose party is not shown is closed again");
         Check(CoopHostMode.MatchesSearch("Example Party", " pArT "), "Search ignores case and outer spaces");
         Check(CoopHostMode.MatchesSearch("Example Party", ""), "Empty search includes every party");
         Check(!CoopHostMode.MatchesSearch("Example Party", "absent"), "Search rejects nonmatches");
@@ -147,8 +142,6 @@ internal static class CoopSetupTests
         Check(!Ids(host with { LocalAddress = "100.70.0.1" }).Contains("nat"), "CGNAT alone is no problem");
         var two = new[] { "A", "B" };
         Check(Ids(host with { VpnsUp = two }).Contains("vpns") && !Ids(host with { VpnsUp = two, AutomaticRoute = false }).Contains("vpns") && !Ids(host with { VpnsUp = new[] { "A" } }).Contains("vpns"), "Several VPNs");
-        Check(Ids(new CheckFacts { VpnNote = "wait" }).Contains("vpn"), "A VPN failure's message");
-        Check(Ids(new CheckFacts { ClockSkew = TimeSpan.FromHours(-2) }).Contains("clock") && !Ids(new CheckFacts { ClockSkew = TimeSpan.FromMinutes(5) }).Contains("clock"), "Clock");
         Check(ConnectionCheck.Detect(new CheckFacts { MissingFiles = new[] { "bb-probe.exe" } })[0].Text.StartsWith("bb-probe.exe"), "Missing file is named");
 
         var lines = FirewallFix.Script(9307, exe, @"C:\Game\Launcher.exe").Split('\n');

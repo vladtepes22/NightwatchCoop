@@ -19,7 +19,6 @@ internal static class AreaShots
         Environment.SetEnvironmentVariable("BB_LAUNCHER_CONFIG_DIR", config);
         Environment.SetEnvironmentVariable("BB_LOBBY_DEMO", "1");
         Environment.SetEnvironmentVariable(DemoFriendsTransport.Variable, "1");
-        Environment.SetEnvironmentVariable("BB_PARTY_VPNLOBBY_ADDR", "127.0.0.1:1");
         var settings = Workspace.Current.Settings;
         settings.Set("party_stun", "off");
         settings.Set("party_name", "Example");

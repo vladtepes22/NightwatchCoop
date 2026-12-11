@@ -212,8 +212,8 @@ public static partial class SeamlessSettings
         return null;
     }
 
-    /// <summary>A join from the Nightwatch VPN lobby, for the one start it is set around: the host's tunnel address and
-    /// the password stay in memory and go to the game's environment, never into the saved settings.</summary>
+    /// <summary>A join the launcher starts with a code of its own, for the one start it is set around: the code and the
+    /// password stay in memory and go to the game's environment, never into the saved settings.</summary>
     public static (string Code, string Password)? PendingJoin { get; set; }
 
     /// <summary>The start PendingJoin is set around joins as an invader (visy 0.7.8 invasions, docs/party/invasions.md): the
@@ -229,13 +229,7 @@ public static partial class SeamlessSettings
     /// limit. The Play page sets it; null: nothing is heard.</summary>
     public static Func<string, Dictionary<string, string>?>? HeardHostOptions { get; set; }
 
-    /// <summary>The host's options a join of <paramref name="code"/> starts with again: the ones the last join start of this
-    /// launcher used for the same host (its row's, its status's, its invite's, or the ones a refusal left). For a start
-    /// that follows a party to another route (the Nightwatch VPN move), where the host and its player limit stay the same.</summary>
-    public static Dictionary<string, string>? HostOptionsOfLastJoin(string code) =>
-        WorldRejoin.LastJoin is { HostOptions: { Count: > 0 } options } last && last.Code == code.Trim() ? new Dictionary<string, string>(options) : null;
-
-    /// <summary>Variables for the one start this is set around, applied last (a party move's restart, friends.md F).</summary>
+    /// <summary>Variables for the one start this is set around, applied last (a restart as host, friends.md D).</summary>
     public static Dictionary<string, string>? PendingEnv { get; set; }
 
     /// <summary>The host the game joins.</summary>
@@ -272,6 +266,8 @@ public static partial class SeamlessSettings
         env["BB_PARTY_AUTO"] = "1";
         env["BB_RELAUNCH_LOOP"] = "1";
         env["BB_PARTY_LOG"] = s.Str("party_log");
+        // The Nightwatch relay as a join's last measure (Host and Join; off while online features are off).
+        env[Online.RelayOption.Env] = Online.RelayOption.On(s) ? "1" : "0";
         foreach (var option in Switches) env[option.Environment] = Flag(s, option.Key) ? "1" : "0";
         env[Online.RelayOption.Env] = Online.RelayOption.On(s) ? "1" : "0";  // the relay of last resort (RelayOption.cs)
         var hostOptions = s.Str("party_mode") == "join" ? ApplyHostOptions(s, env, consume: forStart) : null;
@@ -284,11 +280,11 @@ public static partial class SeamlessSettings
         // (=2), from the size this start really uses (a guest's comes from the host).
         env["BB_PARTY_LARGE"] = LargeParty(env["BB_PARTY_MAX"]);
         // The host this start joins, for a join again after building the host's world (WorldRejoin); not for an invasion.
-        // The host's options go with it: the join again, and a restart that follows the party, start with the same ones.
+        // The host's options go with it: the join again starts with the same ones.
         if (!forStart) { }
         else if (s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null)) WorldRejoin.Started(Code(s).Trim(), Password(s), hostOptions);
         else WorldRejoin.Forget();
-        // Online features (friends.md F): a join with an Internet party code lets the title ask about the Nightwatch VPN.
+        // Online features (friends.md F): a join with an Internet party code lets the title say when the host isn't hosting.
         if (forStart && s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null))
             foreach (var (key, value) in Online.Move.MoveEnv.ForStart(env["BB_PARTY_CODE"])) env[key] = value;
         if (PendingEnv is { } extra)

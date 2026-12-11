@@ -135,11 +135,6 @@ public sealed class GameBridge
                     if (PartyCommandWriter.AnswerKinds.Contains(kind) && answer is "yes" or "no" or "closed")
                         list.Add(new GameRequest(id, "answer", kind, answer, ""));
                     break;
-                case "signal":
-                    // peer_lost: "to" = the member nobody hears (its game name; the host's question names it)
-                    if (S(item, "kind") is Move.GameSignals.PeerLost)
-                        list.Add(new GameRequest(id, "signal", Move.GameSignals.PeerLost, "", S(item, "to").Length > 0 ? NameRules.Clean(S(item, "to")) : ""));
-                    break;
             }
         }
         return list;
@@ -181,8 +176,8 @@ public sealed class GameBridge
     // ---------------------------------------------------------------- questions
 
     /// <summary>A YES / NO question in game, into the game's command queue.</summary>
-    public void Ask(string id, string kind, string who, string target = "", int count = 0, bool install = false, string via = "") =>
-        PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeAsk(id, kind, who, target, count, install, via), this);
+    public void Ask(string id, string kind, string who, string target = "", int count = 0, string via = "") =>
+        PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeAsk(id, kind, who, target, count, via), this);
 
     public void CancelAsk(string id) => PartyCommandWriter.WriteBytes(_userDir, PartyCommandWriter.SerializeCancelAsk(id), this);
 

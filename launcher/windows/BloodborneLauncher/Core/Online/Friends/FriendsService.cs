@@ -2,12 +2,12 @@ namespace BloodborneLauncher.Core.Online.Friends;
 
 /// <summary>What the launcher knows about this player right now, for its own status (<see cref="OwnStatus.Build"/>).</summary>
 public sealed record OwnState(bool GameRunning, string Role, string Area, int Players, int Max, int Ng, string Build, string Mods,
-    string World, PartyRoute Route, string Code, string Password, bool OpenToFriends, string HostName, string Name);
+    string World, string Code, string Password, bool OpenToFriends, string HostName, string Name);
 
 public static class OwnStatus
 {
     /// <summary>My status from my state: in the launcher (no game), hosting (the party_status role "host"), in a party
-    /// ("guest"), else playing alone. Open to friends (always under Online, the switch under VPN / LAN): the code when the
+    /// ("guest"), else playing alone. Open to friends (always under Online, the switch under Local): the code when the
     /// party has no password, else only the lock; the password never goes out in a status (friends type it, user 10 Dec).
     /// T and Seq are set when it is published.</summary>
     public static FriendStatus Build(OwnState s)
@@ -22,7 +22,7 @@ public static class OwnStatus
             {
                 State = FriendState.Hosting, Name = name, Area = NameRules.CleanArea(s.Area),
                 Players = Math.Clamp(s.Players, 0, FriendStatus.MaxPlayers), Max = Math.Clamp(s.Max, 0, FriendStatus.MaxPlayers),
-                Ng = s.Ng, Build = s.Build, Mods = s.Mods, World = s.World, Route = s.Route,
+                Ng = s.Ng, Build = s.Build, Mods = s.Mods, World = s.World,
                 Code = open && !locked ? s.Code : "", Locked = open && locked,
             };
         }

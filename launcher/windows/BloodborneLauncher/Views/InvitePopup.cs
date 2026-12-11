@@ -14,7 +14,7 @@ namespace BloodborneLauncher.Views
     /// <summary>
     /// The launcher's invite pop-up (friends.md D, "Invite notifications"): a card in the window's lower right corner,
     /// "&lt;name&gt; sent you an invite" with the party's line and markers, a bar of the time left, and Join / Ignore. Join
-    /// reads as the Join gate says (Join, Join anyway with the difference, Connect and play for the VPN route; a certain
+    /// reads as the Join gate says (Join, Join anyway with the difference; a certain
     /// failure disables it with the reason). It disappears when the invite expires or goes. Keyboard and pad: Join has the
     /// focus, Esc ignores.
     /// </summary>
@@ -113,7 +113,7 @@ namespace BloodborneLauncher.Views
             _why.Text = verdict.Why ?? "";
             _why.Visibility = verdict.Kind is FriendJoin.JoinAnyway or FriendJoin.Blocked && verdict.Why != null ? Visibility.Visible : Visibility.Collapsed;
             _join.Content = verdict.Kind is FriendJoin.Join or FriendJoin.JoinAnyway or FriendJoin.Blocked ? verdict.Label : L.T("Join");
-            _join.Icon = new SymbolIcon { Symbol = verdict.Vpn ? SymbolRegular.Globe24 : SymbolRegular.Play24 };
+            _join.Icon = new SymbolIcon { Symbol = SymbolRegular.Play24 };
             _join.IsEnabled = verdict.CanJoin;
             Visibility = Visibility.Visible;
             if (focus) Dispatcher.BeginInvoke(() => (verdict.CanJoin ? _join : _ignore).Focus(), System.Windows.Threading.DispatcherPriority.Input);

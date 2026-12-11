@@ -39,8 +39,6 @@ public sealed class FriendsController : IFriendsColumnHost
     private HostInvite? _hostInvite;  // a "host first" invite waiting for this player's party to open
     private string _modsLabel = "";
     private bool _modsBusy;
-    private string? _tunnelIp;
-    private long _tunnelAt = long.MinValue;
     private LocalMods? _local;
     private long _localAt = long.MinValue;
 
@@ -312,8 +310,8 @@ public sealed class FriendsController : IFriendsColumnHost
         }
     }
 
-    /// <summary>The slower facts, refreshed in the background: the mods label while hosting, the VPN tunnel address, the
-    /// local mods for the Join gate's doubts.</summary>
+    /// <summary>The slower facts, refreshed in the background: the mods label while hosting and the local mods for the Join
+    /// gate's doubts.</summary>
     private void RefreshCaches()
     {
         var now = Environment.TickCount64;
@@ -327,12 +325,6 @@ public sealed class FriendsController : IFriendsColumnHost
                 _modsBusy = false;
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
-        if (now - _tunnelAt > 10_000)
-        {
-            _tunnelAt = now;
-            _ = Task.Run(() => VpnLobby.TunnelIp(NetworkRoute.Enumerate())).ContinueWith(t => _tunnelIp = t.IsCompletedSuccessfully ? t.Result : null,
-                TaskScheduler.FromCurrentSynchronizationContext());
-        }
         if (now - _localAt > 15_000)
         {
             _localAt = now;
@@ -343,17 +335,15 @@ public sealed class FriendsController : IFriendsColumnHost
         }
     }
 
-    /// <summary>This player's state for the status: role, area and players from party_status.json, the party code of its
-    /// route (the Internet code, or the tunnel address on the Nightwatch VPN), the password, the mods label and world code.</summary>
+    /// <summary>This player's state for the status: role, area and players from party_status.json, the party code (the
+    /// Internet code), the password, the mods label and world code.</summary>
     private OwnState ReadOwnState(bool running)
     {
         var status = _status = running ? SeamlessSession.Read(S) : null;
         var hosting = PartyStates.Hosting(status?.role, status?.state);
-        var vpn = HostTypes.OnVpnRoute(S);  // an Online party on the Nightwatch VPN route
-        var port = int.TryParse(S.Str("party_port"), out var p) && p is >= 1 and <= 65535 ? p : NetworkRoute.DefaultPort;
-        var internet = hosting && !vpn ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Internet : "";
+        var internet = hosting ? PartyCodes.ReadFile(GameEnvironment.UserDir(S)).Internet : "";
         var max = int.TryParse(PartyDiscovery.PartySize(int.TryParse(S.Str("party_max"), out var m) ? m : 0) ?? "3", out var size) ? size : 3;
-        return OwnStateReader.From(new OwnInputs(running, status, internet, vpn, _tunnelIp, port, SeamlessSettings.Password(S),
+        return OwnStateReader.From(new OwnInputs(running, status, internet, SeamlessSettings.Password(S),
             CoopHostMode.FriendsOpen(S), max, OwnPrefix, _modsLabel, SeamlessSettings.Name(S)));
     }
 
@@ -442,8 +432,7 @@ public sealed class FriendsController : IFriendsColumnHost
         }
         if (Demo)
         {
-            Prompt.Tell(L.T("Friends demo"), string.Format(L.T("Here the game would start and join {0}'s party ({1})."), name, FriendRows.Line(party)) +
-                (verdict.Vpn ? " " + L.T("The Nightwatch VPN would connect first.") : ""));
+            Prompt.Tell(L.T("Friends demo"), string.Format(L.T("Here the game would start and join {0}'s party ({1})."), name, FriendRows.Line(party)));
             return;
         }
         _window.ShowFriends(false);

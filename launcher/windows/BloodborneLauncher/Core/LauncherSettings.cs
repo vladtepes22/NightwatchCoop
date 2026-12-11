@@ -355,6 +355,7 @@ namespace BloodborneLauncher.Core
 
         /// <summary>Forgets a setting: it reads as absent ("" / false / 0) again.</summary>
         public void Remove(string key) => _data.Remove(key);
+        public bool Has(string key) => _data.ContainsKey(key);
 
         /// <summary>Every setting as stored (shared settings).</summary>
         public IEnumerable<KeyValuePair<string, JsonNode?>> All => _data;

@@ -6,7 +6,7 @@ using BloodborneLauncher.Core.Online;
 using BloodborneLauncher.Core.Online.Friends;
 using BloodborneLauncher.Core.Online.Lobby;
 
-/// <summary>The public lobby (Core/Online/Lobby): row validation, the merge with the VPN lobby, filters, the host's row, the
+/// <summary>The public lobby (Core/Online/Lobby): row validation, filters, the host's row, the
 /// code release and the password gate end to end over the in-memory Worker (LobbyHub), the caps, the release's checks and the
 /// list fetched only while the Join page is visible.</summary>
 internal static class LobbyTests
@@ -60,12 +60,12 @@ internal static class LobbyTests
     private static string PublicCode(bool password) =>
         PartyCodes.Encode(false, password, DemoLobbyTransport.RandomPublic(), GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
 
-    private static string TunnelCode(bool password) =>
-        PartyCodes.Encode(false, password, new byte[] { 10, 8, 1, 20 }, GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
+    private static string PrivateCode(bool password) =>
+        PartyCodes.Encode(false, password, new byte[] { 10, 20, 1, 20 }, GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
 
-    private static LobbyOffer Offer(LobbyRoute route = LobbyRoute.Internet, string password = "", string? world = null, int players = 1,
+    private static LobbyOffer Offer(string password = "", string? world = null, int players = 1,
         int max = 4, string? build = null, string mods = "", string? name = "Tester", uint area = 0x0101) =>
-        new(route, route == LobbyRoute.Vpn ? TunnelCode(password.Length > 0) : PublicCode(password.Length > 0), password, world, players, max,
+        new(PublicCode(password.Length > 0), password, world, players, max,
             build ?? Prefix + "test", mods, name, new[] { 1, 2, 3, 5 }, area, 3, 1);
 
     internal static void Run()
@@ -76,7 +76,6 @@ internal static class LobbyTests
         {
             Rows();
             ListAnswer();
-            Merge();
             Filters();
             HostRules();
             Release();
@@ -121,7 +120,7 @@ internal static class LobbyTests
     {
         var (good, host) = PublicRow();
         var parsed = Parse(good);
-        Check(parsed is { Password: true, Players: 1, Max: 4, Route: LobbyRoute.Internet, Ng: 1, Phase: 3, Area: 0x0101 } && parsed.Name == "Tester" &&
+        Check(parsed is { Password: true, Players: 1, Max: 4, Ng: 1, Phase: 3, Area: 0x0101 } && parsed.Name == "Tester" &&
               parsed.Tail == FriendRows.Tail(host.FriendCode) && parsed.Rules.SequenceEqual(new[] { 1, 2, 3, 5 }), "a good row is read with its fields");
 
         // a Worker that sends 8 (or all 16) symbols is accepted; the tag shown is still the code's last 8
@@ -191,7 +190,7 @@ internal static class LobbyTests
             ("sign_pub of another key", With(good, "sign_pub", B64u.Encode(other.SignPub))),
         };
         foreach (var (why, row) in cases) Check(Parse(row) == null, "accepted a row with " + why);
-        Check(StrictJson.Parse("{\"route\":\"vpn\",\"route\":\"internet\"}", 100) == null, "a repeated key parsed");
+        Check(StrictJson.Parse("{\"route\":\"x\",\"route\":\"internet\"}", 100) == null, "a repeated key parsed");
 
         // mods: cleaned (NFC, no bidi / zero-width / control, 32 text elements), never refused for its content
         var label = Parse(With(good, "mods", "‮nocturne@1.3​" + new string('x', 100) + "\u0007"))!.Mods;
@@ -237,32 +236,7 @@ internal static class LobbyTests
 
     // ---------------------------------------------------------------- merge and filters
 
-    private static LobbyGame Game(string name, int max, bool password, string build) => new()
-    {
-        Name = name, Players = 1, Max = max, Password = password, Build = build, Own = false, Ip = 0x0a080105, Port = 9307,
-    };
-
     private static LobbyRow Row(LobbyOffer offer) => Parse(PublicRow(offer).Row)!;
-
-    private static void Merge()
-    {
-        var build = Prefix + "test";
-        var vpn = Row(Offer(LobbyRoute.Vpn, name: "Grove"));
-        var vpnPw = Row(Offer(LobbyRoute.Vpn, password: "x", name: "Locked"));
-        var internet = Row(Offer(LobbyRoute.Internet, name: "Grove"));
-        var games = new[] { Game("Grove", 4, false, build + "-abc"), Game("Locked", 4, false, build) };
-        var kept = LobbyList.WithoutVpnLobby(new[] { vpn, vpnPw, internet }, games);
-        Check(!kept.Contains(vpn) && kept.Contains(vpnPw) && kept.Contains(internet), "a VPN party in both lists shows once; other rows stay");
-        // two VPN lobby games with the row's name: no merge (which one is it?)
-        kept = LobbyList.WithoutVpnLobby(new[] { vpn }, new[] { Game("Grove", 4, false, build), Game("Grove", 4, false, build) });
-        Check(kept.Contains(vpn), "an ambiguous match merged");
-        Check(LobbyList.WithoutVpnLobby(new[] { vpn }, new[] { Game("Grove", 3, false, build) }).Contains(vpn), "another player limit merged");
-        Check(LobbyList.WithoutVpnLobby(new[] { vpn }, new[] { Game("Grove", 4, false, "nightwatch-coop-0.0.1-x") }).Contains(vpn), "another version merged");
-        var grove = Row(Offer(LobbyRoute.Vpn, name: "Grove_Watch", max: 3, build: Prefix + "demo"));
-        var lamp = Row(Offer(LobbyRoute.Vpn, password: "x", name: "Lamplighter", build: Prefix + "demo"));
-        Check(!LobbyList.WithoutVpnLobby(new[] { grove, lamp }, new[] { Game("Grove_Watch", 3, false, Prefix + "fixture"), Game("TunnelOnly", 4, true, Prefix + "fixture") })
-            .Contains(grove), "the demo's VPN party in both lists shows once");
-    }
 
     private static void Filters()
     {
@@ -287,14 +261,14 @@ internal static class LobbyTests
         var mine = Parse(PublicRowFor(me))!;
         var shown = LobbyList.Apply(all.Append(mine), Prefix, false, false, false, "", me.KeyId);
         Check(!shown.Rows.Contains(mine) && shown.Total == 6, "your own row is not listed");
-        // text: route mark, mods, NG, the area only when named
-        var vpnRow = Row(Offer(LobbyRoute.Vpn, world: "rando1:x+w:00000000", mods: "nocturne@1.3"));
-        var details = LobbyText.Details(vpnRow);
-        Check(details.StartsWith("VPN · 1 / 4", StringComparison.Ordinal) && details.Contains("NG+1") && details.Contains(Localization.T("Night")) &&
-              !details.Contains(" - ") && details.EndsWith(vpnRow.Tail, StringComparison.Ordinal), "details: " + details);
-        Check(LobbyText.Mods(vpnRow) == "Randomizer (Nocturne 1.3)" && LobbyText.Mods(Row(Offer(mods: "mods:3f9a12c0"))) == "Modded" &&
+        // text: mods, NG, the area only when named
+        var randoRow = Row(Offer(world: "rando1:x+w:00000000", mods: "nocturne@1.3"));
+        var details = LobbyText.Details(randoRow);
+        Check(details.StartsWith("1 / 4", StringComparison.Ordinal) && details.Contains("NG+1") && details.Contains(Localization.T("Night")) &&
+              !details.Contains(" - ") && details.EndsWith(randoRow.Tail, StringComparison.Ordinal), "details: " + details);
+        Check(LobbyText.Mods(randoRow) == "Randomizer (Nocturne 1.3)" && LobbyText.Mods(Row(Offer(mods: "mods:3f9a12c0"))) == "Modded" &&
               LobbyText.Mods(Row(Offer(mods: "nocturne@1.3"))) == "Nocturne 1.3" && LobbyText.Mods(open) == "", "mods text");
-        Check(!LobbyText.Details(open).StartsWith("VPN", StringComparison.Ordinal), "an Internet row carries no route mark");
+        Check(!LobbyText.Details(open).Contains("VPN"), "a row carries no route mark");
         // area names: the main maps by id, the chalice dungeons generic, anything else (or 0) no area and no stray separator
         var yharnam = LobbyText.Details(Row(Offer(area: 0x18010000)));
         Check(LobbyText.Area(0x18010000) == "Central Yharnam" && yharnam.Contains(" · Central Yharnam · NWF-") && !yharnam.Contains("0x"), "named area in the row: " + yharnam);
@@ -324,17 +298,15 @@ internal static class LobbyTests
 
     private static void HostRules()
     {
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Cone, false) == LobbyRoute.Internet, "Internet host listed");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, null, false) == LobbyRoute.Internet, "unchecked host listed");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Blocked, false) == null, "UDP blocked: not listed");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Cone, true) == null, "failed network: not listed");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, true, NatKind.Cone, false) == null, "the VPN / LAN party type: not listed");
-        // Appear offline (user, 10 Dec): no row on either route; back online, the row is posted again.
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Cone, false, appearOffline: true) == null &&
-              LobbyHostRules.RouteFor(true, true, true, true, true, true, false, null, false, appearOffline: true) == null,
-            "appear offline: no lobby row, Internet or VPN");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, false, false, false, NatKind.Cone, false, appearOffline: false) == LobbyRoute.Internet,
-            "online again: listed again");
+        Check(LobbyHostRules.Listed(true, true, true, true, false, NatKind.Cone), "Internet host listed");
+        Check(LobbyHostRules.Listed(true, true, true, true, false, null), "unchecked host listed");
+        Check(!LobbyHostRules.Listed(true, true, true, true, false, NatKind.Blocked), "UDP blocked: not listed");
+        Check(!LobbyHostRules.Listed(true, true, true, true, true, NatKind.Cone), "the Local party type: not listed");
+        Check(!LobbyHostRules.Listed(true, true, true, true, false, NatKind.Cone, mailboxSlotTaken: true), "slot taken: not listed");
+        // Appear offline (user, 10 Dec): no row; back online, the row is posted again.
+        Check(!LobbyHostRules.Listed(true, true, true, true, false, NatKind.Cone, appearOffline: true) &&
+              !LobbyHostRules.Listed(true, true, true, true, false, null, appearOffline: true), "appear offline: no lobby row");
+        Check(LobbyHostRules.Listed(true, true, true, true, false, NatKind.Cone, appearOffline: false), "online again: listed again");
         // What the running game is: its own word first, then the mode it was started in; the Host tab's setting never.
         Check(LobbyHostRules.GameRole("host", null) == "host" && LobbyHostRules.GameRole("join", null) == "guest" && LobbyHostRules.GameRole(null, null) == "" &&
               LobbyHostRules.GameRole("join", "guest") == "guest" && LobbyHostRules.GameRole("host", "guest") == "guest" &&
@@ -342,29 +314,25 @@ internal static class LobbyTests
             "the game's role: its status, else its start mode");
         // The Host tab's lobby line.
         string? Line(bool running, string role, string guestOf = "", bool offline = false, bool listed = false, string? error = null,
-            LobbyRoute? route = null, bool gate = false) => LobbyHostRules.HostLine(running, role, guestOf, offline, listed, error, route, 3, 2, gate);
+            bool gate = false) => LobbyHostRules.HostLine(running, role, guestOf, offline, listed, error, 3, 2, gate);
         Check(Line(true, "guest", "Ashwyn") == "You're in Ashwyn's party.", "a guest's game: the host tab names the host: " + Line(true, "guest", "Ashwyn"));
-        Check(Line(true, "guest") == null && Line(true, "guest", listed: true, route: LobbyRoute.Internet) == null && Line(true, "guest", offline: true) == null,
+        Check(Line(true, "guest") == null && Line(true, "guest", listed: true) == null && Line(true, "guest", offline: true) == null,
             "a guest's game with no host name yet: no line at all");
         Check(Line(true, "host") == "Not in the lobby right now (your connection does not list it).", "a host that is not listed");
         Check(Line(false, "") == "Listed in the lobby while your game hosts." && Line(true, "") == "Listed in the lobby while your game hosts.",
             "no game, or a game outside a party");
         Check(Line(false, "guest", "Ashwyn") == "Listed in the lobby while your game hosts.", "a closed game is nobody's guest");
-        Check(Line(true, "host", listed: true, route: LobbyRoute.Internet) == "Listed in the lobby. 3 asked to join, 2 were let in." &&
-              Line(true, "host", listed: true, route: LobbyRoute.Vpn)!.StartsWith("Listed in the lobby (VPN).") &&
-              Line(true, "host", listed: true, route: LobbyRoute.Internet, gate: true)!.Contains("\n"), "a listed host with its counts");
+        Check(Line(true, "host", listed: true) == "Listed in the lobby. 3 asked to join, 2 were let in." &&
+              Line(true, "host", listed: true, gate: true)!.Contains("\n"), "a listed host with its counts");
         Check(Line(true, "host", error: "row_limit")!.Contains("row_limit"), "a refused row says why");
         Check(Line(true, "host", offline: true) == Line(false, "", offline: true) && Line(true, "host", offline: true)!.StartsWith("You appear offline"),
             "appear offline: the line says only invited players join");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, true, true, false, NatKind.Blocked, true) == LobbyRoute.Vpn, "VPN type: a VPN row");
-        Check(LobbyHostRules.RouteFor(true, true, true, true, true, false, false, null, false) == null, "VPN type with the tunnel down");
-        Check(LobbyHostRules.RouteFor(true, true, false, true, false, false, false, NatKind.Cone, false) == null, "master switch off");
-        Check(LobbyHostRules.RouteFor(true, true, true, false, false, false, false, NatKind.Cone, false) == null, "Show my party off");
-        Check(LobbyHostRules.RouteFor(false, true, true, true, false, false, false, NatKind.Cone, false) == null, "not hosting");
-        Check(LobbyHostRules.RouteFor(true, false, true, true, false, false, false, NatKind.Cone, false) == null, "game not running");
-        Check(LobbyHostRules.CodeFor(LobbyRoute.Internet, TunnelCode(false)) == null && LobbyHostRules.CodeFor(LobbyRoute.Vpn, TunnelCode(false)) != null &&
-              LobbyHostRules.CodeFor(LobbyRoute.Internet, PublicCode(false)) != null && LobbyHostRules.CodeFor(LobbyRoute.Vpn, PublicCode(false)) == null,
-            "a row only with a code its route allows");
+        Check(!LobbyHostRules.Listed(true, true, false, true, false, NatKind.Cone), "master switch off");
+        Check(!LobbyHostRules.Listed(true, true, true, false, false, NatKind.Cone), "Show my party off");
+        Check(!LobbyHostRules.Listed(false, true, true, true, false, NatKind.Cone), "not hosting");
+        Check(!LobbyHostRules.Listed(true, false, true, true, false, NatKind.Cone), "game not running");
+        Check(LobbyHostRules.CodeFor(PrivateCode(false)) == null && LobbyHostRules.CodeFor(PublicCode(false)) != null,
+            "a row only with a public code (a private address is refused)");
         Check(LobbyHostRules.Labels("nocturne@1.3+rando1:abc+w:0a1b2c3d") == ("nocturne@1.3", "nocturne@1.3+rando1:abc+w:0a1b2c3d") &&
               LobbyHostRules.Labels("rando1:abc+w:0a1b2c3d") == ("", "rando1:abc+w:0a1b2c3d") && LobbyHostRules.Labels("nocturne@1.3") == ("nocturne@1.3", null) &&
               LobbyHostRules.Labels(null) == ("", null), "a world label stays out of the row");
@@ -377,35 +345,33 @@ internal static class LobbyTests
     private static void Release()
     {
         var code = PublicCode(true);
-        var r = LobbyPayloads.ReadRelease(Body(LobbyPayloads.Release(code, "pw", null)), LobbyRoute.Internet);
+        var r = LobbyPayloads.ReadRelease(Body(LobbyPayloads.Release(code, "pw", null)));
         Check(r != null && r.Code == code && r.Password == "pw" && r.World == null && r.Info.Password, "an Internet release");
         var world = "nocturne@1.3+rando1:abcdefgh+w:0a1b2c3d+g:0123abcd";
-        Check(LobbyPayloads.ReadRelease(Body(LobbyPayloads.Release(code, "", world)), LobbyRoute.Internet)?.World == world, "the world label passes untouched");
-        var tunnel = TunnelCode(false);
-        Check(LobbyPayloads.ReadRelease(Body(LobbyPayloads.Release(tunnel, "", null)), LobbyRoute.Vpn) != null, "a VPN release");
+        Check(LobbyPayloads.ReadRelease(Body(LobbyPayloads.Release(code, "", world)))?.World == world, "the world label passes untouched");
+        var privateCode = PrivateCode(false);
         var lan = PartyCodes.Encode(true, false, new byte[] { 192, 168, 1, 20 }, GuestCodes.DefaultPort, RandomNumberGenerator.GetBytes(6));
         var guest = GuestCodes.EncodeGuest4(new IPAddress(DemoLobbyTransport.RandomPublic()), 9307);
-        var refused = new (string Why, JsonObject Body, LobbyRoute Route)[]
+        var refused = new (string Why, JsonObject Body)[]
         {
-            ("a tunnel code on an Internet row", LobbyPayloads.Release(tunnel, "", null), LobbyRoute.Internet),
-            ("a public code on a VPN row", LobbyPayloads.Release(code, "", null), LobbyRoute.Vpn),
-            ("a LAN code", LobbyPayloads.Release(lan, "", null), LobbyRoute.Internet),
-            ("a guest code", LobbyPayloads.Release(guest, "", null), LobbyRoute.Internet),
-            ("a host:port", LobbyPayloads.Release("example.net:9307", "", null), LobbyRoute.Internet),
-            ("a CRC-bad code", LobbyPayloads.Release(code[..^1] + (code[^1] == '0' ? '1' : '0'), "", null), LobbyRoute.Internet),
-            ("a world of 256", LobbyPayloads.Release(code, "", new string('a', 256)), LobbyRoute.Internet),
-            ("a world with capitals", LobbyPayloads.Release(code, "", "RANDO1:X"), LobbyRoute.Internet),
-            ("a world with a slash", LobbyPayloads.Release(code, "", "../x"), LobbyRoute.Internet),
-            ("an empty world", LobbyPayloads.Release(code, "", ""), LobbyRoute.Internet),
-            ("a password of 65", LobbyPayloads.Release(code, new string('p', 65), null), LobbyRoute.Internet),
-            ("a password with a line break", LobbyPayloads.Release(code, "a\nb", null), LobbyRoute.Internet),
+            ("a private code", LobbyPayloads.Release(privateCode, "", null)),
+            ("a LAN code", LobbyPayloads.Release(lan, "", null)),
+            ("a guest code", LobbyPayloads.Release(guest, "", null)),
+            ("a host:port", LobbyPayloads.Release("example.net:9307", "", null)),
+            ("a CRC-bad code", LobbyPayloads.Release(code[..^1] + (code[^1] == '0' ? '1' : '0'), "", null)),
+            ("a world of 256", LobbyPayloads.Release(code, "", new string('a', 256))),
+            ("a world with capitals", LobbyPayloads.Release(code, "", "RANDO1:X")),
+            ("a world with a slash", LobbyPayloads.Release(code, "", "../x")),
+            ("an empty world", LobbyPayloads.Release(code, "", "")),
+            ("a password of 65", LobbyPayloads.Release(code, new string('p', 65), null)),
+            ("a password with a line break", LobbyPayloads.Release(code, "a\nb", null)),
         };
-        foreach (var (why, body, route) in refused) Check(LobbyPayloads.ReadRelease(Body(body), route) == null, "accepted " + why);
+        foreach (var (why, body) in refused) Check(LobbyPayloads.ReadRelease(Body(body)) == null, "accepted " + why);
         var extra = LobbyPayloads.Release(code, "", null);
         extra["path"] = "x";
-        Check(LobbyPayloads.ReadRelease(Body(extra), LobbyRoute.Internet) == null, "a release with an unknown key");
+        Check(LobbyPayloads.ReadRelease(Body(extra)) == null, "a release with an unknown key");
         var max = new string('a', 255);
-        Check(LobbyPayloads.ReadRelease(Body(LobbyPayloads.Release(code, "", max)), LobbyRoute.Internet)?.World == max, "a world of 255 passes");
+        Check(LobbyPayloads.ReadRelease(Body(LobbyPayloads.Release(code, "", max)))?.World == max, "a world of 255 passes");
         Check(LobbyPayloads.ReadRefusal(Body(LobbyPayloads.Refuse(LobbyRefusal.WrongPassword, 3))) is { Why: LobbyRefusal.WrongPassword, Left: 3 } &&
               LobbyPayloads.ReadRefusal(Body(new JsonObject { ["refuse"] = "wrong_password", ["left"] = 99 })) == null &&
               LobbyPayloads.ReadRefusal(Body(new JsonObject { ["refuse"] = "nope" })) == null, "refusals");
@@ -479,10 +445,6 @@ internal static class LobbyTests
         var result = await guest.RequestAsync(row, "");
         Check(result.Release is { } r && r.Code == offer.Code && r.World == world && r.Password == "", "a passwordless release with the world label");
         Check(party.Host.Released == 1 && party.Host.Asks == 1, "the host counts the release");
-        // a VPN row's release is a tunnel code
-        using var vpnParty = new Party();
-        var vpnRow = await vpnParty.List(Offer(LobbyRoute.Vpn));
-        Check((await vpnParty.Guest().Guest.RequestAsync(vpnRow, "")).Release?.Info.Address4.GetAddressBytes()[0] == 10, "a VPN release");
         // full party: refused
         using var fullParty = new Party();
         var fullRow = await fullParty.List(Offer(players: 3, max: 3));
@@ -718,11 +680,9 @@ internal static class LobbyTests
         var parsed = LobbyRows.ParseList(await demo.FetchListAsync(default))!.Value;
         var rows = parsed.Rows;
         Check(rows.Count == 12 && parsed.Dropped == 0, "the demo lists 12 valid rows: " + rows.Count);
-        Check(rows.Any(r => r.Route == LobbyRoute.Vpn) && rows.Any(r => r.Route == LobbyRoute.Internet) && rows.Any(r => r.Password) &&
+        Check(rows.Any(r => r.Password) &&
               rows.Any(r => r.Full) && rows.Any(r => r.Randomized) && rows.Any(r => r.Mods.StartsWith("nocturne@", StringComparison.Ordinal)) &&
               rows.Any(r => !LobbyList.SameVersion(r.Build, Prefix)) && rows.Select(r => r.Ng).Distinct().Count() >= 4, "the demo covers every kind");
-        var fixture = new[] { Game("Grove_Watch", 3, false, Prefix + "fixture") };
-        Check(LobbyList.WithoutVpnLobby(rows, fixture).Count == 11, "the demo's VPN party in both lists shows once");
         var guest = new LobbyGuest(demo, demo.Guest);
         var locked = rows.First(r => r.Password && !r.Full);
         Check((await guest.RequestAsync(locked, DemoLobbyTransport.Password)).Release != null, "the demo's password gate releases");

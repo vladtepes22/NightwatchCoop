@@ -8,7 +8,7 @@ import io, json, re, sys
 need = json.load(io.open(sys.argv[1], encoding="utf-8"))["strings"]
 out = sys.argv[2]
 HOLE = re.compile(r"\{(\d+)(?::[^}]*)?\}")
-KEEP = ["Nightwatch VPN", "UPnP", "IPv6", "NAT", "FRITZ!Box", "Radmin", "UDP", "TCP", "Nightwatch"]
+KEEP = ["UPnP", "IPv6", "NAT", "FRITZ!Box", "Radmin", "UDP", "TCP", "Nightwatch"]
 bad = 0
 for lang in sys.argv[3:]:
     problems = []

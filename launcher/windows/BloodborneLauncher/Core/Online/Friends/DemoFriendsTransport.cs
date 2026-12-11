@@ -5,7 +5,7 @@ namespace BloodborneLauncher.Core.Online.Friends;
 
 /// <summary>
 /// A friends transport with no server (BB_FRIENDS_DEMO=1, and the renders): a fixed set of invented friends in every state
-/// (hosting with area / players / NG, a party on the VPN route, Nocturne, a randomized world, a party not open to friends,
+/// (hosting with area / players / NG, Nocturne, a randomized world, a party not open to friends,
 /// another version, in a party, in the launcher, playing alone, offline), a pending incoming request and an outgoing one,
 /// and one scripted invite about 10 s after it connects. Names and places are made up; the party codes point at made-up
 /// addresses (the demo's Join only says what it would do: see FriendsController).
@@ -81,11 +81,11 @@ public sealed class DemoFriendsTransport : IFriendsTransport
         FriendStatus Hosting(string area, int players, int max, int ng, int n) => new()
         {
             State = FriendState.Hosting, Area = area, Players = players, Max = max, Ng = ng, Build = _ownBuild,
-            Code = DemoCode(n, false), Route = PartyRoute.Direct,
+            Code = DemoCode(n, false),
         };
         var world = WorldCode.Encode(424242, WorldCode.Defaults()) ?? "";
         Friend("Ashwyn", Hosting("Old Town", 2, 4, 1, 1));
-        Friend("Corvane", Hosting("Lower Market", 1, 3, 0, 2) with { Route = PartyRoute.Vpn, Code = TunnelCode(2) });
+        Friend("Corvane", Hosting("Lower Market", 1, 3, 0, 2));
         Friend("Mireth", Hosting("Harbor Gate", 2, 3, 2, 3) with { Mods = "nocturne@1.2" });
         Friend("Tobin", Hosting("Chapel Ruins", 1, 4, 0, 4) with { World = world });
         Friend("Pell", Hosting("Quiet Hollow", 3, 4, 0, 5) with { Code = "", Password = "" });
@@ -104,9 +104,6 @@ public sealed class DemoFriendsTransport : IFriendsTransport
         _incoming.Add(Who("Quillan"));
         _outgoing.Add(Who("Dovemere"));
     }
-
-    /// <summary>A made-up VPN address code (inside the tunnel range, which no one outside the VPN can reach).</summary>
-    private static string TunnelCode(int n) => NetworkRoute.HostAddress(NetworkRoute.Text((10u << 24) | (8u << 16) | (1u << 8) | (uint)(10 + n)), 9307);
 
     /// <summary>The demo's statuses, for the renders (no socket needed).</summary>
     public IReadOnlyDictionary<string, FriendStatus> Statuses => _statuses;

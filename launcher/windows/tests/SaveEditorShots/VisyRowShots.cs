@@ -30,7 +30,7 @@ internal static class VisyRowShots
             settings.Set("ui_theme_colour", "");
             LauncherTheme.Apply(settings, true);
             var shade = LauncherTheme.ShadeColour(settings);
-            var party = new PlayPage(false);
+            var party = new PlayPage(true);
             typeof(PlayPage).GetMethod("ShowTab", Private)!.Invoke(party, new object[] { 3, false });
             Shot(output, $"{look}-party-cheat-watch.png", shade, party, "Log suspicious party vitals (host)");
             Shot(output, $"{look}-mods-absolution.png", shade, new ModsPage(), "Absolution (calm NPCs you hit)");

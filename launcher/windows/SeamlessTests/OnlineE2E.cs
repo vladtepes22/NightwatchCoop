@@ -246,7 +246,7 @@ internal static class OnlineE2E
                        await Put(Fake(gameA.GuestCode, copyJ)), "a code holder posts two codes marked member (one repeats guest A's code)");
                 await Task.Delay(2000);
                 var tags = mailbox.Members().Select(m => B64u.Encode(m.Tag)).ToList();
-                Report(tags.Count == 1 && tags[0] == tagA, "host: neither is a member (no come-along, move or VPN code; never a relay candidate)");
+                Report(tags.Count == 1 && tags[0] == tagA, "host: neither is a member (no come-along; never a relay candidate)");
                 // the new code went to the game like any joining guest's (the copy of A's code was handed already)
                 Report(await Until(() => hostGame.TakeCommand() is { Action: "add_guest_code" } c && c.Name == GuestCodes.EncodeGuest4(IPAddress.Parse("1.0.0.1"), 40020), 10),
                     "host: the code holder's new code went to the game as a joining guest's");

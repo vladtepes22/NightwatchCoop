@@ -1,8 +1,9 @@
 # Online features and your data
 
 The friends list, the lobby and automatic codes use a small server run for this project. This page says
-what it sees and stores. To have no contact with it at all, turn **Online features** off (Play page,
-under **Advanced networking and troubleshooting**): codes by hand, LAN and your own VPN work as before.
+what it sees and stores. To have no contact with it at all, turn **Online features** off (Play page: on
+the Host tab beside **Max invaders**, on the Join tab under **Advanced networking and troubleshooting**):
+codes by hand and Local parties work as before.
 
 The game itself is always peer to peer. Co-op never uses official servers.
 
@@ -42,6 +43,10 @@ with a server secret. The sketch has no entry per player and is deleted when tha
 anyone holding both the secret and the stored data could only guess whether a given player was among
 them. These statistics (players, peak online, how joins connected) are private and not published.
 
-## The Nightwatch VPN
+## The Nightwatch relay
 
-The VPN is a separate, optional service with its own short list: [Nightwatch VPN](nightwatch-vpn.md#what-it-knows-about-you).
+A join that cannot connect directly goes through the Nightwatch relay by itself. Only when a direct connection, IPv6 and a relay through another party member all failed does
+the connection between that player and the host go through the relay server in Frankfurt; it sees which addresses
+talk to each other and how much, and the game traffic itself stays encrypted between the players. To turn it off:
+**Relay to Frankfurt server as a last measure** under **Advanced networking and troubleshooting** (off, a join
+that cannot connect directly fails). It is off while Online features are off.

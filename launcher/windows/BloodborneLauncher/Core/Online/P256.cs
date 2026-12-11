@@ -16,7 +16,7 @@ namespace BloodborneLauncher.Core.Online;
 /// SEC1 uncompressed (65 bytes, 0x04 || X || Y).
 ///
 /// Two backends give the same bytes: CNG (.NET's ECDsa / ECDiffieHellman) on Windows and BouncyCastle (managed code)
-/// under Wine / Proton, whose CNG cannot make or load a P-256 key (see <see cref="Core.VpnKey"/>). BB_ONLINE_KEYS=bc / cng
+/// under Wine / Proton, whose CNG cannot make or load a P-256 key. BB_ONLINE_KEYS=bc / cng
 /// forces one; the tests run both and cross-check them.</summary>
 public interface IP256
 {

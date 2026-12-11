@@ -11,7 +11,7 @@ using Wpf.Ui.Controls;
 using TextBlock = System.Windows.Controls.TextBlock;
 
 /// <summary>"--who-joins": the REAL Host tab as built (user, 10 Dec 2026; DECISIONS "replaces the same day's Who can join
-/// selector"): Online without and with a password (no lobby switch, no friends switch, no party code), and VPN / LAN (its
+/// selector"): Online without and with a password (no lobby switch, no friends switch, no party code), and Local (its
 /// lobby switch, the friends switch and New party code, its code line), in Classic and Eldritch, plus the password's
 /// tooltip text drawn under its row (a tooltip does not render off-screen). Nothing is saved; no window, game or network.</summary>
 internal static class WhoJoinsShots
@@ -22,15 +22,13 @@ internal static class WhoJoinsShots
     internal static void Run(string output)
     {
         Directory.CreateDirectory(output);
-        Environment.SetEnvironmentVariable("BB_FRIENDS_DEMO", "1");  // the friends rows exist (VPN / LAN shows them)
+        Environment.SetEnvironmentVariable("BB_FRIENDS_DEMO", "1");  // the friends rows exist (Local shows them)
         var config = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nw-who-joins-" + Guid.NewGuid().ToString("N"));
         Environment.SetEnvironmentVariable("BB_LAUNCHER_CONFIG_DIR", config);
         var settings = Workspace.Current.Settings;
         settings.Set("party_stun", "off");
         settings.Set("party_name", "Example");
         settings.Set("party_mode", "host");
-        settings.Set(HostTypes.RouteKey, "0");
-        settings.Set(HostTypes.WhyKey, HostTypes.WhyPlayer);
         var count = 0;
         foreach (var (theme, look) in new[] { ("default", "classic"), ("eldritch", "eldritch") })
         {
@@ -40,12 +38,12 @@ internal static class WhoJoinsShots
             var shade = LauncherTheme.ShadeColour(settings);
             foreach (var (type, password, name) in new[]
                      {
-                         (HostTypes.Online, "", "online"), (HostTypes.Online, "hunter", "online-password"), (HostTypes.Lan, "hunter", "vpn-lan"),
+                         (HostTypes.Online, "", "online"), (HostTypes.Online, "hunter", "online-password"), (HostTypes.Lan, "hunter", "local"),
                      })
             {
                 settings.Set(HostTypes.TypeKey, type);
                 settings.PartyPassword = password;
-                Save(Render(new PlayPage(false), shade, tooltip: name == "online-password"), System.IO.Path.Combine(output, $"host-{name}-{look}.png"));
+                Save(Render(new PlayPage(true), shade, tooltip: name == "online-password"), System.IO.Path.Combine(output, $"host-{name}-{look}.png"));
                 count++;
             }
         }
@@ -55,10 +53,10 @@ internal static class WhoJoinsShots
     }
 
     /// <summary>The page laid out off-screen, cut from the Party type row to the end of the host rows (the code line under
-    /// VPN / LAN). <paramref name="tooltip"/>: the password's (i) text drawn under the cut, as it would pop up.</summary>
+    /// Local). <paramref name="tooltip"/>: the password's (i) text drawn under the cut, as it would pop up.</summary>
     private static BitmapSource Render(PlayPage page, Color shade, bool tooltip)
     {
-        foreach (var name in new[] { "ShowMode", "UpdateInvite", "UpdateVpn" })
+        foreach (var name in new[] { "ShowMode", "UpdateInvite" })
             typeof(PlayPage).GetMethod(name, Private)!.Invoke(page, null);
         typeof(LauncherPage).GetMethod("Sectionize", Private)!.Invoke(page, null);
         var content = (UIElement)page.Content;

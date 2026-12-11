@@ -8,9 +8,10 @@ using System.Windows.Media.Imaging;
 using BloodborneLauncher.Core;
 using BloodborneLauncher.Views;
 
-/// <summary>The Host tab's party types "Online" and "VPN / LAN" (user, 10 Dec 2026; work/renders/host-tab/README.md), drawn
-/// off-screen from the real PlayPage: Online, Online after Connect anyway (the Nightwatch VPN route), VPN / LAN, and the
-/// question Connect asks first. The VPN's state is set on the page (PreviewVpn): nothing connects, installs or opens.</summary>
+/// <summary>The Host tab's party types "Online" and "Local" (user, 10 Dec 2026; work/renders/host-tab/README.md), drawn
+/// off-screen from the real PlayPage: Online (the Online features switch beside Max invaders, the relay option under
+/// Advanced), Online with online features off (the relay option off and greyed), Local, and the Join tab's advanced options
+/// (its own Online features switch and the same relay option). Nothing connects or opens.</summary>
 internal static class HostTabShots
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -32,26 +33,33 @@ internal static class HostTabShots
             settings.Set("ui_theme_colour", "");
             LauncherTheme.Apply(settings, true);
             var shade = LauncherTheme.ShadeColour(settings);
-            Shot(output, $"{look}-online.png", shade, Page(settings, HostTypes.Online, vpnRoute: false));
-            Shot(output, $"{look}-online-connect-anyway.png", shade, Page(settings, HostTypes.Online, vpnRoute: true));
-            Shot(output, $"{look}-vpn-lan.png", shade, Page(settings, HostTypes.Lan, vpnRoute: false));
-            PromptShot(output, $"{look}-connect-question.png", shade);
+            Shot(output, $"{look}-online.png", shade, Page(settings, "host", HostTypes.Online, online: true));
+            Shot(output, $"{look}-online-features-off.png", shade, Page(settings, "host", HostTypes.Online, online: false));
+            Shot(output, $"{look}-local.png", shade, Page(settings, "host", HostTypes.Lan, online: true));
+            Shot(output, $"{look}-join-advanced.png", shade, Page(settings, "join", HostTypes.Online, online: true));
             count += 4;
         }
+        settings.Set("party_mode", "host");
+        settings.Set(BloodborneLauncher.Core.Online.OnlineService.SettingKey, true);
         if (Directory.Exists(config)) Directory.Delete(config, true);
         Console.WriteLine($"host tab renders: {count}");
     }
 
-    /// <summary>The page for a type; on the VPN route after Connect anyway, the tunnel up. The Nightwatch VPN is installed
-    /// in every shot (the row shows Uninstall).</summary>
-    private static PlayPage Page(LauncherSettings settings, string type, bool vpnRoute)
+    /// <summary>The page for a mode and a type, with online features on or off (the stored relay choice stays on).</summary>
+    private static PlayPage Page(LauncherSettings settings, string mode, string type, bool online)
     {
+        settings.Set("party_mode", mode);
         settings.Set(HostTypes.TypeKey, type);
-        settings.Set(HostTypes.RouteKey, vpnRoute ? "1" : "0");
-        settings.Set(HostTypes.WhyKey, HostTypes.WhyPlayer);
-        var page = new PlayPage(vpnRoute) { PreviewVpn = (true, vpnRoute) };
-        foreach (var name in new[] { "ShowMode", "UpdateInvite", "UpdateVpn" })
+        settings.Set(BloodborneLauncher.Core.Online.OnlineService.SettingKey, online);
+        settings.Remove(BloodborneLauncher.Core.Online.RelayOption.Key);
+        var page = new PlayPage(true);
+        foreach (var name in new[] { "ShowMode", "UpdateInvite" })
             typeof(PlayPage).GetMethod(name, Private)!.Invoke(page, null);
+        // A switch's checked look does not render off-screen: its state is checked here instead.
+        Wpf.Ui.Controls.ToggleSwitch Toggle(string field) => (Wpf.Ui.Controls.ToggleSwitch)typeof(PlayPage).GetField(field, Private)!.GetValue(page)!;
+        var relay = Toggle("_relay");
+        if (relay.IsChecked != online || relay.IsEnabled != online || Toggle("_onlineHost").IsChecked != online || Toggle("_onlineJoin").IsChecked != online)
+            throw new InvalidOperationException($"switches with online features {online}: relay {relay.IsChecked}/{relay.IsEnabled}");
         return page;
     }
 
@@ -67,7 +75,7 @@ internal static class HostTabShots
     /// <summary>The Party tab with Advanced networking open, as tall as it lays out.</summary>
     private static void Shot(string output, string name, Color shade, PlayPage page)
     {
-        // Sectionize without Loaded: no timers, listeners, VPN calls or windows (as the co-op shots).
+        // Sectionize without Loaded: no timers, listeners, network calls or windows (as the co-op shots).
         typeof(LauncherPage).GetMethod("Sectionize", Private)!.Invoke(page, null);
         var content = (UIElement)page.Content; page.Content = null;
         foreach (var section in Logical(content).OfType<AdvancedSection>().Where(s => s.IsVisible || s.Visibility == Visibility.Visible))
@@ -82,31 +90,6 @@ internal static class HostTabShots
         var bitmap = new RenderTargetBitmap(Width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(root);
         Save(bitmap, Path.Combine(output, name));
-    }
-
-    /// <summary>The question Connect asks (Prompt.Choose, PlayPage.ConnectQuestion), its card alone on the theme's shade.</summary>
-    private static void PromptShot(string output, string name, Color shade)
-    {
-        var (title, text, choices) = PlayPage.ConnectQuestion;
-        var ctor = typeof(Prompt).GetConstructors(Private).Single();
-        var prompt = (Prompt)ctor.Invoke(new object?[] { title, text, Array.Empty<Prompt.Field>(), "", false, choices, null, null });
-        var card = (Border)prompt.Content;
-        prompt.Content = null;
-        card.RenderTransform = Transform.Identity;
-        var root = new Border { Child = card, Background = new SolidColorBrush(shade) };
-        root.SetResourceReference(TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
-        root.Measure(new Size(640, double.PositiveInfinity));
-        var size = root.DesiredSize;
-        var width = (int)Math.Ceiling(Math.Max(size.Width, 360));
-        var height = (int)Math.Ceiling(size.Height);
-        root.Measure(new Size(width, height));
-        root.Arrange(new Rect(0, 0, width, height));
-        root.UpdateLayout();
-        Clipped(root, width, name);
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(root);
-        Save(bitmap, Path.Combine(output, name));
-        prompt.Close();
     }
 
     /// <summary>A button that sticks out of the picture is a layout bug, not a render.</summary>

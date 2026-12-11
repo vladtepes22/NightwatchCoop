@@ -105,13 +105,6 @@ namespace BloodborneLauncher
             Activated += (_, _) => Wake();
             Deactivated += (_, _) => Wake();
             StateChanged += (_, _) => Wake();
-            // visy 0.7.8 handoff (Core/VpnIdle.cs): an idle Nightwatch VPN tunnel goes, and comes back when needed.
-            Activated += (_, _) => { _inactiveSince = null; _ = VpnIdleNow(VpnIdleTrigger.WindowActivated); };
-            Deactivated += (_, _) => _inactiveSince ??= DateTime.UtcNow;
-            StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) _inactiveSince ??= DateTime.UtcNow; };
-            var vpnIdle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-            vpnIdle.Tick += (_, _) => _ = VpnIdleNow(VpnIdleTrigger.Tick);
-            vpnIdle.Start();
             ApplyIcon();
             InitFriends();  // friends.md D: the friends column and invites (only with the friends features)
 
@@ -136,14 +129,6 @@ namespace BloodborneLauncher
             {
                 Updater.CleanUp();
                 TellConfigMove(ws);
-                // Nightwatch VPN, only for an install that already enrolled: the key-holding profile does not outlive the
-                // tunnel, and the keys renew in the background.
-                if (NightwatchVpn.Shipped is { } vpn)
-                    _ = Task.Run(async () =>
-                    {
-                        if (VpnLobby.TunnelIp(NetworkRoute.Enumerate()) == null) NightwatchVpn.DeleteProfile();
-                        await NightwatchVpn.RenewIfDueAsync(vpn, Paths.ConfigDir);
-                    });
                 // Running a beta means choosing beta: kept after updating to a stable release.
                 if (Updater.CurrentBeta > 0 && ws.Settings.Str("update_channel").Length == 0)
                 {
@@ -644,14 +629,6 @@ namespace BloodborneLauncher
         private void MaximizeWindow_Click(object sender, RoutedEventArgs e) =>
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-        private DateTime? _inactiveSince;
-
-        /// <summary>The Play page decides (VpnIdle); before it was ever shown the player never connected here.</summary>
-        private Task VpnIdleNow(VpnIdleTrigger trigger) =>
-            _pages.TryGetValue(typeof(PlayPage), out var page) && page is PlayPage coop
-                ? coop.VpnIdleCheck(trigger, IsActive && WindowState != WindowState.Minimized, _inactiveSince)
-                : Task.CompletedTask;
-
         // ---------------------------------------------------------------- navigation
 
         private void SidebarItem_Checked(object sender, RoutedEventArgs e)
@@ -1105,8 +1082,7 @@ namespace BloodborneLauncher
             var s = ws.Settings;
             var ini = ws.Ini;
             if (s.Str("party_mode") == "host" &&
-                CoopHostMode.Repair(HostTypes.OnVpnRoute(s), CoopHostMode.Listed(s), (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v),
-                    vpnLobby: !CoopHostMode.HiddenHost(s)))
+                CoopHostMode.Repair(CoopHostMode.Listed(s), (k, d) => ini.Get(k, d), (k, v) => ini.Set(k, v)))
                 ini.Save();
             if (SeamlessSettings.Validate(s) is { } partyProblem)
             {
@@ -1117,13 +1093,6 @@ namespace BloodborneLauncher
             if (Views.ModsPage.Switching != null)
             {
                 Prompt.Tell(L.T("Nocturne"), Views.ModsPage.DownloadText()); // the game reads its mods at start: wait for the switch
-                return;
-            }
-            if (Views.PlayPage.NeedsVpn(s))
-            {
-                Views.PlayPage.HostDirectlyAgain(s);
-                ws.SaveSoon();
-                Show("seamless");
                 return;
             }
             // No public online play (no shadNet, no The Hunter's Dream): co-op is the party's own.
@@ -1282,22 +1251,6 @@ namespace BloodborneLauncher
             }
 
             if (_updating) return;
-            // visy 0.7.8 handoff (VpnIdle): a VPN tunnel dropped while idle comes back before a party game starts;
-            // bounded, then the game starts anyway (the Co-op tab says if the connection did not come up).
-            if (s.Str("party_mode") is "host" or "join")
-                await Task.WhenAny(VpnIdleNow(VpnIdleTrigger.Play), Task.Delay(VpnIdle.PlayWait));
-            // The Host connection check (friends.md E): the Nightwatch VPN is offered only when UDP is certainly blocked
-            // or a join failed on this network before; everything else hosts directly.
-            if (s.Str("party_mode") == "host" && PageOf(typeof(Views.PlayPage)) is Views.PlayPage checking && !await checking.CheckBeforeHosting())
-            {
-                Show("seamless");
-                return;
-            }
-            if (Views.PlayPage.HostsOnline(s) && PageOf(typeof(Views.PlayPage)) is Views.PlayPage coop && !await coop.ReadyToHostOnline())
-            {
-                Show("seamless");
-                return;
-            }
             // A check's socket or UPnP mapping of the party port is gone before the game binds and maps it.
             await NatCheck.WaitIdleAsync(TimeSpan.FromSeconds(5));
             await UpnpCheck.WaitIdleAsync(TimeSpan.FromSeconds(10));
