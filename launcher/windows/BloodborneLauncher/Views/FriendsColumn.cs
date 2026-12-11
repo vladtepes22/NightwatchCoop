@@ -139,6 +139,24 @@ namespace BloodborneLauncher.Views
             return block;
         }
 
+        /// <summary>Is the text cut by its ellipsis (wider than the room it got)?</summary>
+        internal static bool IsCut(TextBlock block)
+        {
+            if (block.ActualWidth <= 0 || block.Text.Length == 0) return false;
+            var text = new FormattedText(block.Text, System.Globalization.CultureInfo.CurrentUICulture, block.FlowDirection,
+                new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch), block.FontSize, Brushes.Black,
+                VisualTreeHelper.GetDpi(block).PixelsPerDip);
+            return text.WidthIncludingTrailingWhitespace + block.Padding.Left + block.Padding.Right > block.ActualWidth + 1;
+        }
+
+        /// <summary>A cut name's hover text: the whole name, then <paramref name="also"/> (the hover text of what holds it, which
+        /// the name's own covers); none while the name fits, so the holder's shows.</summary>
+        internal static void SetCutTip(TextBlock block, string? also = null) =>
+            block.ToolTip = IsCut(block) ? (also == null ? block.Text : block.Text + "\n" + also) : null;
+
+        /// <summary>Keeps <see cref="SetCutTip"/> current while the name's room changes.</summary>
+        internal static void CutTip(TextBlock block, string? also = null) => block.SizeChanged += (_, _) => SetCutTip(block, also);
+
         private static Button ToolButton(string text, SymbolRegular icon, UIElement? extra = null)
         {
             var content = new StackPanel { Orientation = Orientation.Horizontal };
@@ -341,6 +359,7 @@ namespace BloodborneLauncher.Views
             DockPanel.SetDock(tail, Dock.Right);
             nameLine.Children.Add(tail);
             var name = Plain(13, "TextFillColorPrimaryBrush", FontWeights.Medium, row.Name);
+            CutTip(name, row.Join.Why);  // a long name is cut, the tag and the markers stay whole
             nameLine.Children.Add(name);
             text.Children.Add(nameLine);
             var status = Plain(11.5, row.State == FriendState.Hosting ? "AccentTextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush", text: row.Line);
@@ -562,7 +581,9 @@ namespace BloodborneLauncher.Views
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var who = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            who.Children.Add(Plain(12.5, "TextFillColorPrimaryBrush", FontWeights.Medium, name));
+            var shown = Plain(12.5, "TextFillColorPrimaryBrush", FontWeights.Medium, name);
+            CutTip(shown);
+            who.Children.Add(shown);
             var t = Plain(10.5, "TextFillColorTertiaryBrush", text: (tailLabel != null ? tailLabel + " " : "#") + tail);
             t.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
             who.Children.Add(t);

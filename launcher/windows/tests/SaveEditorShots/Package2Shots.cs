@@ -18,8 +18,8 @@ using TextBlock = System.Windows.Controls.TextBlock;
 
 /// <summary>The friends column's small fixes of the second online test package, off-screen on the real controls (demo
 /// friends, invented names), in Classic and Eldritch with the launcher's glass palette: a friend request's Accept / Decline /
-/// Block as outlined icons, the own card with the pencil as it is and under the pointer, Copy my friend code saying "Copied", and rows with 8-symbol tags.
-/// What a picture can't show is checked on the controls: hand cursors, hover texts, the "Copied" state and its end, and
+/// Block as outlined icons, the own card with the pencil as it is and under the pointer, Copy my friend code saying "Copied",
+/// rows with 8-symbol tags, and the longest names cut beside a whole tag. What a picture can't show is checked on the controls: hand cursors, hover texts, the "Copied" state and its end, and
 /// that a row's Manage menu hangs on the column, which a rebuild of the rows leaves alone.</summary>
 internal static class Package2Shots
 {
@@ -71,6 +71,8 @@ internal static class Package2Shots
                 WidenTags(list, only: 1);  // the long name gets the long tag
                 var root = Frame(column, shade);
                 Layout(root, FriendsColumn.ColumnWidth, 560);
+                var longName = Logical(list).OfType<TextBlock>().Single(t => t.Text == "Wintermere_Hollow_Warden");
+                Require(FriendsColumn.IsCut(longName) && (string?)longName.ToolTip == longName.Text, "requests: the cut long name has no hover text with the full name");
                 var panel = (FrameworkElement)VisualTreeHelper.GetParent(list);
                 var top = panel.TransformToAncestor(root).Transform(new Point(0, 0)).Y;
                 Save(root, FriendsColumn.ColumnWidth, 560, new Rect(0, Math.Max(0, top - 52), FriendsColumn.ColumnWidth, panel.ActualHeight + 64),
@@ -99,6 +101,22 @@ internal static class Package2Shots
                 Save(root, FriendsColumn.ColumnWidth, 560, null, Path.Combine(output, $"tags-8-symbols-{look}.png")); shots++;
                 settings.Set("party_name", "Nightjar");
             }
+
+            // ---- the longest names: 24-element friends (one hovered, Join shown), a 16-letter own name of wide letters. The
+            // name is cut with an ellipsis; the tag, the markers and the buttons stay whole; the cut name has its full hover text.
+            {
+                settings.Set("party_name", "WWWWWWWWWWWWWWWW");
+                DemoFriendsTransport.LongNames = true;
+                var (column, _, _) = Column(requests: false);
+                var hovered = DemoFriendsTransport.Fake("Maximilian the Unbroken VI").KeyId;
+                column.ShowActions(hovered);
+                var root = Frame(column, shade);
+                Layout(root, FriendsColumn.ColumnWidth, 760);
+                Save(root, FriendsColumn.ColumnWidth, 760, null, Path.Combine(output, $"long-names-{look}.png")); shots++;
+                LongNameChecks(column, root);
+                DemoFriendsTransport.LongNames = false;
+                settings.Set("party_name", "Nightjar");
+            }
         }
         CardChecks();
         MenuChecks();
@@ -112,7 +130,7 @@ internal static class Package2Shots
         if (requests)
         {
             var incoming = (List<FriendIdentity>)typeof(DemoFriendsTransport).GetField("_incoming", Private)!.GetValue(demo)!;
-            foreach (var name in new[] { "Wintermere_Hollow", "Tam" })
+            foreach (var name in new[] { "Wintermere_Hollow_Warden", "Tam" })
             {
                 var (id, code) = DemoFriendsTransport.Fake(name);
                 incoming.Add(new FriendIdentity(id, code, name));
@@ -156,6 +174,30 @@ internal static class Package2Shots
         }
         Require(accepts.All(a => ((SymbolIcon)a.Icon!).Symbol == SymbolRegular.Checkmark24) && declines.All(d => ((SymbolIcon)d.Icon!).Symbol == SymbolRegular.Dismiss24),
             "requests: a check mark and a cross");
+    }
+
+    /// <summary>The longest names: every friend's, request's and the own name is whole or cut with its full name as hover text;
+    /// no tag (#...) is cut; the markers, the hovered row's buttons and the card's pencil lie inside the column.</summary>
+    private static void LongNameChecks(FriendsColumn column, FrameworkElement root)
+    {
+        var texts = Visual(column).OfType<TextBlock>().Where(t => t.ActualWidth > 0).ToList();
+        foreach (var start in new[] { "Maximilian", "Ottoline", "WWWWWWWWWWWWWWWW" })  // the names as the rows clean them
+        {
+            var block = texts.FirstOrDefault(t => t.Text.StartsWith(start, StringComparison.Ordinal));
+            Require(block != null, $"long names: {start}... is not shown");
+            Require(FriendsColumn.IsCut(block!), $"long names: {block!.Text} fits, so the render shows no cut");
+            Require(block.ToolTip is string tip && tip.StartsWith(block.Text, StringComparison.Ordinal), $"long names: the cut {block.Text} has no hover text with the full name");
+        }
+        var plain = texts.FirstOrDefault(t => t.Text == "Corvane");
+        Require(plain != null && !FriendsColumn.IsCut(plain) && plain.ToolTip == null, "long names: a short name has a hover text of its own");
+        foreach (var tag in texts.Where(t => Regex.IsMatch(t.Text, "^#[0-9A-Z]{4}-[0-9A-Z]{4}$")))
+            Require(!FriendsColumn.IsCut(tag), $"long names: the tag {tag.Text} is cut");
+        var width = column.ActualWidth;
+        foreach (var e in Visual(column).OfType<FrameworkElement>().Where(e => e.ActualWidth > 0 && e is Border { Child: TextBlock } or Wpf.Ui.Controls.Button))
+        {
+            var box = e.TransformToAncestor(root).TransformBounds(new Rect(0, 0, e.ActualWidth, e.ActualHeight));
+            Require(box.Left >= -0.5 && box.Right <= width + 0.5, $"long names: {e.GetType().Name} sticks out of the column ({box.Left:0}-{box.Right:0} of {width:0})");
+        }
     }
 
     /// <summary>Copy my friend code: a click copies and the line reads "Copied" with a check mark; it reads its own text again
