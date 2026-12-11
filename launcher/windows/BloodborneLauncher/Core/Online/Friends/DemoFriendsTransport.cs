@@ -45,6 +45,17 @@ public sealed class DemoFriendsTransport : IFriendsTransport
     public event Action? FriendsChanged;
     public event Action<bool>? ConnectionChanged;
     public event Action<int>? SocketsChanged;
+    public event Action<int?>? OnlinePlayersChanged;
+    /// <summary>The number the demo reports as the players online (tests and renders check it).</summary>
+    public const int DemoOnlinePlayers = 42;
+    public int? OnlinePlayers { get; private set; }
+
+    private void SetOnline(int? n)
+    {
+        if (OnlinePlayers == n) return;
+        OnlinePlayers = n;
+        OnlinePlayersChanged?.Invoke(n);
+    }
 
     /// <summary>A made-up identity: key id and friend code from a hash of the name (no real key behind it).</summary>
     public static (string KeyId, string Code) Fake(string name)
@@ -122,6 +133,7 @@ public sealed class DemoFriendsTransport : IFriendsTransport
             Connected = true;
             ConnectionChanged?.Invoke(true);
             SocketsChanged?.Invoke(1);
+            SetOnline(DemoOnlinePlayers);
             await Task.Delay(200, token);
             foreach (var (id, status) in _statuses) StatusReceived?.Invoke(id, status);
             await Task.Delay(_inviteAfter, token);
@@ -136,6 +148,7 @@ public sealed class DemoFriendsTransport : IFriendsTransport
     {
         Connected = true;
         ConnectionChanged?.Invoke(true);
+        SetOnline(DemoOnlinePlayers);
         foreach (var (id, status) in _statuses) StatusReceived?.Invoke(id, status);
     }
 
@@ -153,6 +166,7 @@ public sealed class DemoFriendsTransport : IFriendsTransport
     {
         _run?.Cancel();
         _run = null;
+        SetOnline(null);
         if (Connected) { Connected = false; ConnectionChanged?.Invoke(false); }
     }
 

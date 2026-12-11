@@ -3272,5 +3272,6 @@
   "The invite to {0} goes out once your party is open.": "La invitación a {0} se envía cuando tu grupo esté abierto.",
   "The invite to {0} was not sent: the game did not start as a host.": "La invitación a {0} no se envió: el juego no se inició como anfitrión.",
   "The invite to {0} was not sent: your party did not open in time.": "La invitación a {0} no se envió: tu grupo no se abrió a tiempo.",
-  "Hosting a party for {0}…": "Alojando un grupo para {0}…"
+  "Hosting a party for {0}…": "Alojando un grupo para {0}…",
+  "Online players: {0}": "Online players: {0}"
 }

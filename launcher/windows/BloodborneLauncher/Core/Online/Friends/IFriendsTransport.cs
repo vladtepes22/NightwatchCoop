@@ -89,6 +89,11 @@ public interface IFriendsTransport : IDisposable
     event Action? FriendsChanged;
     /// <summary>The socket opened (true, after "ready") or closed (false).</summary>
     event Action<bool>? ConnectionChanged;
+    /// <summary>The players online now, as the Worker last sent it over the open presence socket ("online" frame, PROTOCOL 3.2);
+    /// null until it came and again once the socket closed (a number from a closed socket is never kept).</summary>
+    int? OnlinePlayers { get; }
+    /// <summary>The number changed (a value), or went away with the socket (null).</summary>
+    event Action<int?>? OnlinePlayersChanged;
     /// <summary>"ready" said sockets &gt; 1: the identity is open elsewhere too (the small "also open elsewhere" note).</summary>
     event Action<int>? SocketsChanged;
 }

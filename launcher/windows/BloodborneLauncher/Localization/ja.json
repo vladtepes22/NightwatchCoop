@@ -3272,5 +3272,6 @@
   "The invite to {0} goes out once your party is open.": "{0} への招待は、パーティーが開いたら送られます。",
   "The invite to {0} was not sent: the game did not start as a host.": "{0} への招待は送信されませんでした: ゲームがホストとして起動しませんでした。",
   "The invite to {0} was not sent: your party did not open in time.": "{0} への招待は送信されませんでした: パーティーが時間内に開きませんでした。",
-  "Hosting a party for {0}…": "{0} のためにパーティーをホスト中…"
+  "Hosting a party for {0}…": "{0} のためにパーティーをホスト中…",
+  "Online players: {0}": "Online players: {0}"
 }

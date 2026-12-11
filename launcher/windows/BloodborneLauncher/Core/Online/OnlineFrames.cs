@@ -88,6 +88,8 @@ public static partial class ServerFrames
                    (!f.Has("field") || f.Str("field") is { Length: <= 64 }),
         "status" => Id(f, "from") && f.Bytes("body") is { Length: >= BlobMin and <= 2048 } && f.Bytes("wrap", 60) != null,
         "offline" => Id(f, "from"),
+        // 3.2: the players online now (PROTOCOL.md; a launcher before this frame ignored it as an unknown type)
+        "online" => f.Int("n") is >= 0 and <= 1_000_000,
         "invite" => Id(f, "from") && Blob(f, "blob"),
         "lobby_ok" => f.Raw("row_id") is { ValueKind: JsonValueKind.Null } || Id(f, "row_id"),
         "ask" => Id(f, "ask") && Id(f, "row") && Id(f, "from") && f.Bytes("sign_pub", P256.PublicLength) != null && Blob(f, "blob"),

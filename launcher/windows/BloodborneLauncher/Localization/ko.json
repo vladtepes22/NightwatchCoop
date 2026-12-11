@@ -3272,5 +3272,6 @@
   "The invite to {0} goes out once your party is open.": "{0}님에게 보낼 초대는 파티가 열리면 전송됩니다.",
   "The invite to {0} was not sent: the game did not start as a host.": "{0}님에게 초대를 보내지 못했습니다: 게임이 호스트로 시작되지 않았습니다.",
   "The invite to {0} was not sent: your party did not open in time.": "{0}님에게 초대를 보내지 못했습니다: 파티가 제시간에 열리지 않았습니다.",
-  "Hosting a party for {0}…": "{0}님을 위해 파티를 호스트하는 중…"
+  "Hosting a party for {0}…": "{0}님을 위해 파티를 호스트하는 중…",
+  "Online players: {0}": "Online players: {0}"
 }

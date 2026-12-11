@@ -220,6 +220,8 @@ public sealed class LiveFriendsTransport : IFriendsTransport
     public event Action? FriendsChanged;
     public event Action<bool>? ConnectionChanged;
     public event Action<int>? SocketsChanged;
+    public event Action<int?>? OnlinePlayersChanged;
+    public int? OnlinePlayers { get; private set; }
 
     /// <summary>The status frames sent last (tests).</summary>
     internal IReadOnlyList<JsonObject>? LastFrames => _lastFrames;
@@ -281,6 +283,11 @@ public sealed class LiveFriendsTransport : IFriendsTransport
 
     private void OnDown()
     {
+        if (OnlinePlayers != null)
+        {
+            OnlinePlayers = null;
+            OnlinePlayersChanged?.Invoke(null);
+        }
         lock (_lock)
         {
             // Nothing a closed socket said stays true; the Worker sends its cached statuses again after the next "ready".
@@ -324,6 +331,13 @@ public sealed class LiveFriendsTransport : IFriendsTransport
                     lock (_lock) keys = _friends.GetValueOrDefault(hex);
                     if (keys != null && _identity != null && FriendCrypto.OpenInvite(_identity, keys, blob) is { } invite)
                         InviteReceived?.Invoke(hex, invite);
+                }
+                break;
+            case "online":
+                if (_connected && frame.Json.Int("n") is { } n and >= 0 and <= int.MaxValue && OnlinePlayers != (int)n)
+                {
+                    OnlinePlayers = (int)n;
+                    OnlinePlayersChanged?.Invoke(OnlinePlayers);
                 }
                 break;
             case "friends_changed":

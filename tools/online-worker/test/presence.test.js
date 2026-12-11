@@ -268,3 +268,69 @@ describe("state loss", () => {
     sb.close();
   });
 });
+
+describe("online frame (PROTOCOL 3.2)", () => {
+  const keys = async () => (await hub().testHook("state")).keys;
+  const quiet = async (...socks) => {
+    for (const x of socks) expect(await x.none("online")).toBe(true);
+  };
+
+  it("is sent after ready, follows the count at most once a minute and never repeats a number", async () => {
+    const a = await registered();
+    const b = await registered();
+    const c = await registered();
+    const sa = await presence(a);
+    const first = (await sa.next("online")).n;
+    expect(first).toBeGreaterThanOrEqual(1);
+    // a second socket of the same identity is not counted twice
+    const sa2 = await presence(a);
+    expect((await sa2.next("online")).n).toBe(first);
+    expect(await keys()).toBeGreaterThanOrEqual(1);
+    const hide = (s) => s.send({ type: "status", hidden: true });
+    let clock = 0;
+    const tick = async (ms) => {
+      clock += ms;
+      await hub().testHook("clock", clock);
+    };
+    try {
+      // bring the shown number up to the live one, so the rest is exact
+      await tick(61_000);
+      hide(sa);
+      let shown = first;
+      const live0 = await keys();
+      if (live0 !== first) shown = (await sa.next("online")).n;
+      expect(shown).toBe(live0);
+      await sa2.next("online").catch(() => {});
+      // a second identity within the minute changes nothing
+      const sb = await presence(b);
+      expect((await sb.next("online")).n).toBe(shown);
+      hide(sb);
+      await quiet(sa, sb);
+      // after the minute: one frame to every socket
+      await tick(61_000);
+      hide(sb);
+      for (const x of [sa, sa2, sb]) expect((await x.next("online")).n).toBe(shown + 1);
+      // unchanged: nothing is sent, however many events
+      await tick(1_000);
+      hide(sa);
+      hide(sb);
+      await quiet(sa, sb);
+      // a close is reported after the minute, not before
+      sb.close();
+      for (let i = 0; i < 50 && (await keys()) > shown; i++) await new Promise((r) => setTimeout(r, 20));
+      hide(sa);
+      await quiet(sa);
+      await tick(61_000);
+      hide(sa);
+      expect((await sa.next("online")).n).toBe(shown);
+      // a new socket gets the number the others hold
+      const sc = await presence(c);
+      expect((await sc.next("online")).n).toBe(shown);
+      sc.close();
+    } finally {
+      await hub().testHook("clock", 0);
+    }
+    sa.close();
+    sa2.close();
+  });
+});

@@ -283,6 +283,9 @@ internal static class FriendsTests
         public event Action? FriendsChanged;
         public event Action<bool>? ConnectionChanged;
         public event Action<int>? SocketsChanged;
+        public event Action<int?>? OnlinePlayersChanged;
+        public int? OnlinePlayers { get; private set; }
+        public void Online(int? n) { OnlinePlayers = n; OnlinePlayersChanged?.Invoke(n); }
         public void Status(string from, FriendStatus s) => StatusReceived?.Invoke(from, s);
         public void Offline(string from) => FriendOffline?.Invoke(from);
         public void Invite(string from, Invite i) => InviteReceived?.Invoke(from, i);
@@ -388,6 +391,14 @@ internal static class FriendsTests
         var clock = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
         var t = new Recording();
         var s = new FriendsService(t, () => clock);
+        var onlineSeen = new List<int?>();
+        void Shown(int? n) => onlineSeen.Add(n);
+        FriendsService.OnlinePlayersShown += Shown;
+        t.Online(DemoFriendsTransport.DemoOnlinePlayers);
+        Check(s.OnlinePlayers == 42 && onlineSeen.SequenceEqual(new int?[] { 42 }), "the service exposes the online players");
+        t.Online(null);
+        Check(s.OnlinePlayers == null && onlineSeen[^1] == null, "and clears them with the socket");
+        FriendsService.OnlinePlayersShown -= Shown;
         var ash = DemoFriendsTransport.Fake("Ashwyn");
         var sefa = DemoFriendsTransport.Fake("Sefa");
         t.List = new FriendListSnapshot(new[] { new FriendIdentity(ash.KeyId, ash.Code, "Ash‮wyn"), new FriendIdentity(sefa.KeyId, sefa.Code, "Sefa") },

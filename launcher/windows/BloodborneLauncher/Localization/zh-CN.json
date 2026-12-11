@@ -3273,5 +3273,6 @@
   "The invite to {0} goes out once your party is open.": "给 {0} 的邀请将在队伍开放后发出。",
   "The invite to {0} was not sent: the game did not start as a host.": "未向 {0} 发送邀请：游戏没有以房主身份启动。",
   "The invite to {0} was not sent: your party did not open in time.": "未向 {0} 发送邀请：队伍没有及时开放。",
-  "Hosting a party for {0}…": "正在为 {0} 托管队伍…"
+  "Hosting a party for {0}…": "正在为 {0} 托管队伍…",
+  "Online players: {0}": "Online players: {0}"
 }

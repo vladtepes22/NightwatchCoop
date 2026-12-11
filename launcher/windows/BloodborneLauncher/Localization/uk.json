@@ -3272,5 +3272,6 @@
   "The invite to {0} goes out once your party is open.": "Запрошення для {0} піде, коли ваша група відкриється.",
   "The invite to {0} was not sent: the game did not start as a host.": "Запрошення для {0} не надіслано: гра не запустилася як хост.",
   "The invite to {0} was not sent: your party did not open in time.": "Запрошення для {0} не надіслано: група не відкрилася вчасно.",
-  "Hosting a party for {0}…": "Створюємо групу для {0}…"
+  "Hosting a party for {0}…": "Створюємо групу для {0}…",
+  "Online players: {0}": "Online players: {0}"
 }

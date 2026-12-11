@@ -113,6 +113,9 @@ namespace BloodborneLauncher
             vpnIdle.Tick += (_, _) => _ = VpnIdleNow(VpnIdleTrigger.Tick);
             vpnIdle.Start();
             ApplyIcon();
+            // "Online players: N" (Core/Online/Friends/FriendsService.OnlinePlayersShown): shown only while a presence socket is up.
+            Core.Online.Friends.FriendsService.OnlinePlayersShown += ShowOnlinePlayers;
+            Closed += (_, _) => Core.Online.Friends.FriendsService.OnlinePlayersShown -= ShowOnlinePlayers;
             InitFriends();  // friends.md D: the friends column and invites (only with the friends features)
 
             var version = typeof(MainWindow).Assembly.GetName().Version;
@@ -266,6 +269,13 @@ namespace BloodborneLauncher
         }
 
         /// <summary>The status bar's bar and text while the host's world builds.</summary>
+        /// <summary>The status bar's "Online players: N": a number while the presence socket is up, hidden otherwise.</summary>
+        private void ShowOnlinePlayers(int? n)
+        {
+            OnlineText.Text = n is { } count ? L.F($"Online players: {count}") : "";
+            OnlineText.Visibility = n == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void ShowBuildBar(double fraction, string text)
         {
             BuildBar.Visibility = Visibility.Visible;
