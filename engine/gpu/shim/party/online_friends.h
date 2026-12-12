@@ -30,7 +30,7 @@ bool ParseFriends(const std::string& text, std::vector<Friend>* out);
 /// The row's Invite works: the launcher says so and the friend is online.
 inline bool Invitable(const Friend& f) { return f.can_invite && f.state != "offline"; }
 
-/// The row's help line in English (ru = false) or Russian: the status line, then what a double press does (invite; with
+/// The row's help line in English (ru = false) or Russian: the status line, then what a press does (invite; with
 /// "restart" host first), or why Invite is off for an online friend; the page cuts it to its help length.
 std::string FriendHelp(const Friend& f, bool ru);
 

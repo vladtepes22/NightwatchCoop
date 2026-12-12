@@ -355,7 +355,7 @@ Rows PartyRows() {
 }
 // Friends (user, 11 Dec 2026): the "Party: friends" page's rows, the same rows, texts and invites as that page in the
 // Party Settings list (one implementation, BbGameMenu::Pages RefreshFriends): one row per friend from the launcher's
-// list (or "No friends online"), Confirm (after Yes) invites as the launcher decides it (a host, a guest into its host's
+// list (or "No friends online"), Confirm invites at once as the launcher decides it (a host, a guest into its host's
 // party, or in nobody's party hosting first). The rows' names and helps are run-time texts that change in place; the
 // rows themselves follow the list (FriendsShown).
 Rows FriendRows() {

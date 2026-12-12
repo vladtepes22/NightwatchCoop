@@ -144,11 +144,12 @@ int Scaled(std::atomic<float> Values::*member, const float* table) {
         [member, table](int i) { (BbSettings::Get().*member) = table[std::clamp(i, 0, 10)]; });
 }
 
-/// A button (Kind::Button): `fn` on every press (Press).
-int Button(std::function<void()> fn) {
+/// A button (Kind::Button): `fn` on every press (Press); with `available`, a press while it says no does nothing.
+int Button(std::function<void()> fn, std::function<bool()> available = nullptr) {
     Field f;
     f.kind = Kind::Button;
     f.run = std::move(fn);
+    f.available = std::move(available);
     return AddField(std::move(f));
 }
 
@@ -869,10 +870,10 @@ void DefineAll() {
         friend_texts.name[k] = AddDynamic(MaxNameLength);
         friend_texts.value[k] = AddDynamic(MaxValueLength);
         friend_texts.help[k] = AddDynamic(MaxHelpLength);
-        // Invite asks once (user, 11 Dec 2026): in the Settings book its Yes / No box (one press, then Yes); in the
-        // game's own Party Settings list, which has no box, the pages' "Press again to confirm". A row that can't
-        // invite (an offline friend, a reason from the launcher) takes no press at all.
-        AddRow(Confirmed([k] {
+        // Invite is one press (user, 12 Dec 2026: the confirm step made every invite look like it needed two), in the
+        // Settings book and in the game's own Party Settings list. A row that can't invite (an offline friend, a reason
+        // from the launcher) takes no press at all.
+        AddRow(Button([k] {
                    if (friend_invitable[k] && !friend_ids[k].empty() && party::online::InviteFriend(friend_ids[k]))
                        party::status::SetLastEvent("Invite sent");
                },
