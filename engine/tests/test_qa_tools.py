@@ -50,9 +50,27 @@ class LayerChoice(unittest.TestCase):
         self.assertEqual(qa.layers_for(['launcher/windows/BloodborneLauncher/Core/WorldSaves.cs']), ['launcher'])
 
     def test_a_merge_makes_a_world_from_the_tree(self):
-        self.assertEqual(qa.LEVELS['merge'], ['native', 'python', 'launcher', 'world'])
+        self.assertEqual(qa.LEVELS['merge'], ['native', 'python', 'tools', 'worker', 'relay', 'launcher', 'world'])
         self.assertIn('generator', qa.LEVELS['release'])
         self.assertIn('world', qa.LEVELS['release'])
+
+    def test_every_suite_runs_at_merge_and_release(self):
+        for layer in ('tools', 'worker', 'relay'):
+            self.assertIn(layer, qa.LEVELS['merge'])
+            self.assertIn(layer, qa.LEVELS['release'])
+        self.assertEqual(set(qa.LEVELS['release']), set(qa.LAYERS))
+        for row in ('relay', 'relaykill', 'unreachable'):
+            self.assertIn(row, qa.RELEASE_SCENARIOS)
+
+    def test_tool_suites_by_path(self):
+        self.assertEqual(qa.layers_for(['tools/online-worker/src/index.js']), ['worker'])
+        self.assertEqual(qa.layers_for(['tools/relay-server/relay.js']), ['relay'])
+        for name in ('tools/area_check.py', 'tools/test_area_check.py', 'tools/catalog_intake.py',
+                     'tools/merger/merge_param.py', 'tools/merger/tests/test_merger.py'):
+            self.assertEqual(qa.layers_for([name]), ['tools'], name)
+        self.assertEqual(qa.layers_for(['engine/gpu/shim/area_check_rules.h']), ['native', 'tools', 'smoke'])
+        for name in qa.TOOLS_TESTS:
+            self.assertTrue((TOOLS.parent / name).exists(), name)
 
     def test_layers_come_in_run_order(self):
         layers = qa.layers_for(['launcher/x.cs', 'engine/gpu/shim/party/x.cpp', 'engine/scripts/x.py'])
@@ -97,6 +115,17 @@ class World(unittest.TestCase):
             self.assertEqual(qa.generator_difference(folder, tree), '')
         self.assertIn('randomizer.py', qa.generator_modules())
         self.assertFalse([n for n in qa.generator_modules() if n.startswith(('_', 'test_'))])
+
+
+class Pytest(unittest.TestCase):
+    def test_counts(self):
+        out = 'x\nFAILED tests/test_a.py::test_b - AssertionError\n3 failed, 150 passed, 19 skipped, 2 warnings, 16 errors in 33.62s\n'
+        self.assertEqual(qa.parse_pytest(out), (True, '188 tests: 150 passed, 3 failed, 16 errors, 19 skipped'))
+        self.assertEqual(qa.parse_pytest('===== 70 passed in 92.23s (0:01:32) =====\n'), (True, '70 tests: 70 passed'))
+
+    def test_nothing_ran(self):
+        self.assertEqual(qa.parse_pytest('no tests ran in 0.01s\n'), (True, '0 tests: none ran'))
+        self.assertEqual(qa.parse_pytest('No module named pytest'), (False, 'no pytest summary'))
 
 
 class Ctest(unittest.TestCase):

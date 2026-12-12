@@ -18,11 +18,16 @@ sys.path.insert(0, str(ROOT / "tools" / "name_filter"))
 import namefilter as nf  # noqa: E402
 
 VECTORS = ROOT / "tests" / "name_filter_vectors.txt"
+# Nightwatch carries only the generated embed (scripts/namefilter_data.py), not visy's data/name_filter folder or its
+# generator tools/name_filter: load_texts() reads the folder when there is one, else that embed.
+DATA_DIR = ROOT / "data" / "name_filter"
+GEN_EMBED = ROOT / "tools" / "name_filter" / "gen_embed.py"
+TEXTS = nf.load_texts()
 
 
 @pytest.fixture(scope="module")
 def flt():
-    return nf.NameFilter(nf.load_texts(str(ROOT / "data" / "name_filter")))
+    return nf.NameFilter(TEXTS)
 
 
 def vectors():
@@ -79,6 +84,8 @@ def test_long_name_is_bounded(flt):
     assert time.time() - t0 < 2.0
 
 
+@pytest.mark.skipif(not GEN_EMBED.exists() or not DATA_DIR.is_dir(),
+                    reason="visy's data/name_filter and tools/name_filter are not in this tree (only the embed is)")
 def test_embedded_copy_in_sync():
     r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "name_filter" / "gen_embed.py"), "--check"],
                        capture_output=True, text=True)
@@ -86,7 +93,7 @@ def test_embedded_copy_in_sync():
 
 
 def test_data_files_wellformed():
-    texts = nf.load_texts(str(ROOT / "data" / "name_filter"))
+    texts = TEXTS
     for f in nf.FILES:
         assert f in texts and texts[f].strip()
     for ln in texts["strict.txt"].splitlines():
@@ -105,12 +112,12 @@ def _exe():
 
 def _random_names(n, seed=7):
     rnd = random.Random(seed)
-    words = [w.split()[0] for w in (ROOT / "data" / "name_filter" / "strict.txt").read_text(encoding="utf-8").splitlines()
+    words = [w.split()[0] for w in TEXTS["strict.txt"].splitlines()
              if w and not w.startswith("#")]
     words += [w.strip() for f in ("identity.txt", "violence.txt", "people.txt", "link.txt")
-              for w in (ROOT / "data" / "name_filter" / f).read_text(encoding="utf-8").split("\n") if w and w[0] != "#"]
+              for w in TEXTS[f].split("\n") if w and w[0] != "#"]
     words = [w.split()[0] for w in words]
-    cm = [int(ln.split("\t")[0].split("-")[0], 16) for ln in (ROOT / "data" / "name_filter" / "charmap.tsv").read_text(encoding="utf-8").split("\n")
+    cm = [int(ln.split("\t")[0].split("-")[0], 16) for ln in TEXTS["charmap.tsv"].split("\n")
           if ln and ln[0] != "#"]
     seps = [" ", ".", "_", "-", "​", "!", "@", "$", "1", "3", "0", "x", "*", "‮", "́"]
     out = []
@@ -166,6 +173,8 @@ def test_launcher_masks_rows_unless_turned_off():
     assert L.shown_party_name("Gehrman") == "Gehrman"
 
 
+@pytest.mark.skipif(not (ROOT / "tools" / "discord" / "netdoctor_bot.py").exists(),
+                    reason="visy's Discord bot (tools/discord/netdoctor_bot.py) is not in this tree")
 def test_iosefka_report_scrubs_member_names():
     sys.path.insert(0, str(ROOT / "tools" / "discord"))
     import netdoctor_bot as bot

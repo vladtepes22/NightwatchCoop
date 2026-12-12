@@ -8,8 +8,13 @@
 
 Layers (QA_TESTING.md has the why of each):
   build     cmake out/gpu + build.sh (LTO default; re-hashes the party build ID)
-  native    ninja seamless-tests + ctest -j8
-  python    engine Python unittests (CLANG64 Python 3.12)
+  native    ninja seamless-tests + ctest -j8 (change level: ctest -LE gpu; the gpu-labelled tests run at merge and release)
+  python    engine/tests through pytest (CLANG64 Python 3.12): unittest classes and plain pytest functions alike
+  tools     tools/ Python tests through pytest: area_check, catalog_intake, tools/merger/tests (the merger's game
+            round trip reads the game, --game; skips without it)
+  worker    tools/online-worker: npm test (vitest in the Workers pool + the protocol vectors); npm ci first when
+            node_modules is missing. Never deploys, never starts wrangler dev
+  relay     tools/relay-server: npm test (node --test; needs node >= 24)
   launcher  dotnet SeamlessTests, LocalizationChecks, DisplayChecks
   smoke     tools/smoke-game.py: one headless, muted new game (party tick, new-game progression, no crash line)
   coop      tools/smoke-coop.py rows from tools/qa_scenarios.json (host + guest, headless, isolated saves)
@@ -42,17 +47,23 @@ import zipfile
 REPO = Path(__file__).resolve().parent.parent
 BASH = Path(r'C:\msys64\usr\bin\bash.exe')
 PYTHON = Path(os.environ.get('BB_QA_PYTHON', r'C:\msys64\clang64\bin\python.exe'))
-LAYERS = ['build', 'native', 'python', 'launcher', 'generator', 'smoke', 'coop', 'world', 'privacy']
+LAYERS = ['build', 'native', 'python', 'tools', 'worker', 'relay', 'launcher', 'generator', 'smoke', 'coop', 'world',
+          'privacy']
 LEVELS = {
-    'merge': ['native', 'python', 'launcher', 'world'],
-    'release': ['build', 'native', 'python', 'launcher', 'generator', 'smoke', 'coop', 'world', 'privacy'],
+    'merge': ['native', 'python', 'tools', 'worker', 'relay', 'launcher', 'world'],
+    'release': ['build', 'native', 'python', 'tools', 'worker', 'relay', 'launcher', 'generator', 'smoke', 'coop', 'world',
+                'privacy'],
 }
-RELEASE_SCENARIOS = ['join', 'bossregion', 'core', 'deaths', 'boss', 'guestrest', 'loadgap', 'invade']
+RELEASE_SCENARIOS = ['join', 'bossregion', 'core', 'deaths', 'boss', 'guestrest', 'loadgap', 'invade',
+                     'relay', 'relaykill', 'unreachable']
+# The Python tests of tools/ (the generator's own tests are the generator layer).
+TOOLS_TESTS = ['tools/test_area_check.py', 'tools/test_catalog_intake.py', 'tools/merger/tests']
 # Touched path -> layers; the first matching rule wins (a party-only change needs the co-op rows, not the solo
 # smoke). The order of LAYERS decides the run order.
 RULES = [
     (r'^engine/gpu/shim/(party|net)/', ['native', 'coop']),
     (r'^engine/(tests/.*\.(c|cc|cpp|h)$|gpu/cmake/)', ['native']),
+    (r'^engine/gpu/shim/area_check_rules\.h$', ['native', 'tools', 'smoke']),  # tools/area_check.py reads its place list
     (r'^engine/(gpu|src|start)/', ['native', 'smoke']),
     (r'^engine/(scripts/|tools/|tests/.*\.py$)', ['python']),
     # The launcher's side of a world (its folder name, manifest, code, the generator's command line) and the generator
@@ -63,6 +74,9 @@ RULES = [
     (r'^tools/randomizer/', ['python', 'generator', 'world']),
     (r'^tools/(package-seamless|release)\.ps1$', ['smoke']),
     (r'^tools/(smoke-|qa)', ['python']),
+    (r'^tools/online-worker/', ['worker']),
+    (r'^tools/relay-server/', ['relay']),
+    (r'^tools/(merger/|(test_)?(area_check|catalog_intake)\.py$)', ['tools']),
 ]
 # Engine fault / stop lines, Vulkan errors and visy's common smoke negatives (Session lost, boot stall),
 # as tools/smoke-coop.py (not the optional trace of a caught C++ exception, "C++ exception, thread N").
@@ -80,6 +94,20 @@ def parse_ctest(out):
     total, bad = int(m.group(2)), int(m.group(1) or 0)
     failed = re.findall(r'^\s*\d+ - (\S+) \(', out, re.M)
     return True, f'ctest {total - bad}/{total}' + (': ' + ', '.join(failed[:5]) if bad else '')
+
+
+def parse_pytest(out):
+    """(summary found, text) from pytest's last line: "3 failed, 150 passed, 19 skipped, 2 warnings, 16 errors in
+    33.62s" (with or without the ==== around it)."""
+    line = next((l for l in reversed(out.splitlines()) if re.search(r'\d+ (passed|failed|errors?|skipped)\b.* in [\d.]+s', l)
+                 or re.search(r'no tests ran in', l)), None)
+    if line is None:
+        return False, 'no pytest summary'
+    counts = {'errors' if kind == 'error' else kind: int(n)
+              for n, kind in re.findall(r'(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)\b', line)}
+    total = sum(counts.values())
+    parts = [f'{counts[k]} {k}' for k in ('passed', 'failed', 'errors', 'skipped', 'xfailed', 'xpassed') if counts.get(k)]
+    return True, f"{total} tests: {', '.join(parts) or 'none ran'}"
 
 
 def pick(out, pattern, limit=12):
@@ -231,18 +259,80 @@ class Run:
         if code != 0:
             err = next((l for l in out.splitlines() if 'error:' in l), 'see native.log')
             return self.done('native', False, f'test build failed: {err[:140]}', t, pick(out, r'error:'))
-        code, out = self.sh('native', f'cd {self.tree()}/engine/out/gpu && ctest -j8 --output-on-failure', shell_bash=True)
+        # The gpu-labelled tests (RUN_SERIAL, real Vulkan; motion-shader-test alone takes about 10 minutes) run at
+        # merge and release and with --only; a change runs the rest.
+        quick = self.args.level == 'change'
+        code, out = self.sh('native', f'cd {self.tree()}/engine/out/gpu && ctest -j8 --output-on-failure'
+                                      + (' -LE gpu' if quick else ''), shell_bash=True)
         found, summary = parse_ctest(out)
+        summary += ' (without the gpu label)' if quick else ''
         return self.done('native', code == 0 and found, summary, t,
                          pick(out, r'(?i)\*\*\*Failed|\(Failed\)|\(Timeout\)|assert|FAIL|error', 20))
 
-    def python(self):
+    def pytest(self, layer, paths, cwd, env=None):
+        """One pytest run over `paths` (-rfE: a FAILED / ERROR line per failing test, for the note)."""
         t = time.monotonic()
-        code, out = self.sh('python', [str(PYTHON), '-m', 'unittest', 'discover', '-s', 'tests'], cwd=REPO / 'engine')
-        ran = re.search(r'Ran (\d+) tests?', out)
-        verdict = re.findall(r'^(OK.*|FAILED.*)$', out, re.M)
-        return self.done('python', code == 0, f'{ran.group(1) if ran else "?"} tests, {verdict[-1] if verdict else "no verdict"}', t,
-                         pick(out, r'^(FAIL|ERROR): |^\w*(Error|Exception): ', 20))
+        code, out = self.sh(layer, [str(PYTHON), '-m', 'pytest', *paths, '-q', '-rfE', '-p', 'no:cacheprovider'],
+                            cwd=cwd, env=env)
+        found, summary = parse_pytest(out)
+        return self.done(layer, code == 0 and found, summary, t,
+                         pick(out, r'^(FAILED|ERROR) |No module named|^E\s+\w*(Error|Exception)', 20))
+
+    def python(self):
+        # pytest, not unittest discover: a dozen files hold plain `def test_` functions that unittest never collected
+        # (166 tests until Dec 2026); pytest runs those and the unittest classes. tests/conftest.py leaves out visy's
+        # native runner (test_native_tests.py: ctest runs those exes here).
+        # Some tests run the test exes ninja built (savecommit-test, name-filter-test): they need the MSYS2 DLLs.
+        return self.pytest('python', ['tests'], REPO / 'engine', env={'PATH': self.game_env()['PATH']})
+
+    def tools(self):
+        return self.pytest('tools', TOOLS_TESTS, REPO, env={'BB_QA_GAME': self.args.game})
+
+    def npm_test(self, layer, folder, summary_of):
+        """`npm test` in tools/<folder>: (passed, summary, note). REPO is the tree's real path (Path.resolve()
+        follows a subst drive): the Worker's vitest pool fails from a subst drive."""
+        npm = shutil.which('npm')
+        if not npm:
+            return False, 'no npm on PATH', []
+        base, extra = REPO / 'tools' / folder, ''
+        if (base / 'package-lock.json').exists() and not (base / 'node_modules').is_dir():
+            code, out = self.sh(layer, [npm, 'ci'], cwd=base, timeout=900)
+            if code != 0:
+                return False, f'npm ci exit {code}', pick(out, r'(?i)\berr', 10)
+            extra = ' (npm ci first)'
+        code, out = self.sh(layer, [npm, 'test'], cwd=base, env={'NO_COLOR': '1', 'FORCE_COLOR': '0', 'CI': '1'},
+                            timeout=1800)
+        return code == 0, summary_of(out) + extra, pick(out, r'(?i)\bFAIL\b|✖|×|^not ok|AssertionError|Error:', 20)
+
+    def worker(self):
+        t = time.monotonic()
+
+        def summary(out):
+            tests = re.search(r'^\s*Tests\s+(.+?)\s*$', out, re.M)
+            vectors = re.findall(r'^(\w+)\.json: (\d+) vectors, (\d+) failures', out, re.M)
+            return (f"vitest {tests.group(1) if tests else '?'}; vectors "
+                    + (', '.join(f'{name} {n} ({bad} failed)' for name, n, bad in vectors) or 'not checked'))
+
+        passed, text, note = self.npm_test('worker', 'online-worker', summary)
+        return self.done('worker', passed, text, t, note)
+
+    def relay(self):
+        t = time.monotonic()
+        try:
+            version = subprocess.run(['node', '--version'], capture_output=True, text=True).stdout.strip()
+        except OSError:
+            version = ''
+        major = re.match(r'v(\d+)', version)
+        if not major or int(major.group(1)) < 24:  # package.json engines: node --test with globs and its reporter
+            return self.done('relay', False, f"needs node >= 24, this PC has {version or 'no node'}", t)
+
+        def summary(out):
+            counts = dict(re.findall(r'^\S+ (tests|pass|fail|skipped|cancelled) (\d+)\s*$', out, re.M))
+            return (f"node --test {counts.get('pass', '?')}/{counts.get('tests', '?')} passed"
+                    + (f", {counts['fail']} failed" if counts.get('fail', '0') != '0' else ''))
+
+        passed, text, note = self.npm_test('relay', 'relay-server', summary)
+        return self.done('relay', passed, f'{text} ({version})', t, note)
 
     def generator(self):
         """The world generator's own tests. They read the game (BB_GAME) and the newest installed Nocturne; a case
@@ -451,14 +541,16 @@ class Run:
         started = time.monotonic()
         # The build comes first (smoke needs its exes); the checks that need no game run side by side;
         # games run one after another (a host and a guest already make two).
+        alone = ('python', 'tools', 'worker', 'relay', 'generator')
         if 'build' in layers and not self.build():
-            layers = [l for l in layers if l in ('python', 'launcher', 'generator')]
+            layers = [l for l in layers if l in alone + ('launcher',)]
         side = [l for l in layers if l in ('native', 'launcher')]
         with ThreadPoolExecutor(max_workers=4) as pool:
             ok = dict(zip(side, pool.map(lambda l: getattr(self, l)(), side)))
         # The Python tests hold timing tests (test_logdrain): beside native's test build (every core for
-        # minutes after a fresh configure) or the generator's tests they fail. Each runs alone.
-        for layer in [l for l in layers if l in ('python', 'generator')]:
+        # minutes after a fresh configure) or the generator's tests they fail. Each runs alone; so do the tools,
+        # Worker and relay suites (sockets and a workerd pool: kept off a busy CPU too).
+        for layer in [l for l in layers if l in alone]:
             getattr(self, layer)()
         for layer in [l for l in layers if l in ('smoke', 'coop', 'world', 'privacy')]:
             if layer in ('smoke', 'coop') and ok.get('native') is False:

@@ -13,8 +13,11 @@ change report says which layers ran and what stayed unproven.
 
 | Layer | Catches | Tool | When |
 |---|---|---|---|
-| `native` | logic in pure code: party rules, codes, NAT, lifts, menus, settings, shop gates (`*_rules.h`) | `ninja -C out/gpu seamless-tests` + `ctest -j8` (65 tests) | every engine change |
-| `python` | patch compiler, scripts, save tools, net_doctor, the test harness | `python -m unittest discover -s tests` in `engine/` (CLANG64 Python 3.12) | scripts or tools touched |
+| `native` | logic in pure code: party rules, codes, NAT, lifts, menus, settings, shop gates (`*_rules.h`); the `gpu`-labelled shader tests on the real GPU | `ninja -C out/gpu seamless-tests` + `ctest -j8`; change level `ctest -j8 -LE gpu` (the 13 `gpu` tests run one at a time, `motion-shader-test` alone ~10 min: merge and release run them) | every engine change |
+| `python` | patch compiler, scripts, save tools, save editor, name filter, net_doctor, the test harness | `python -m pytest tests` in `engine/` (CLANG64 Python 3.12; unittest classes and plain `def test_` functions alike; `tests/conftest.py` leaves out visy's `test_native_tests.py`, ctest runs those exes) | scripts or tools touched |
+| `tools` | the tools' own Python: the area check (`tools/area_check.py`), the catalog intake, the game-data merger (its game round trip reads the game, skips without it) | `python -m pytest tools/test_area_check.py tools/test_catalog_intake.py tools/merger/tests` | those tools touched; merge; release |
+| `worker` | the online Worker (friends, presence, mailboxes, lobby) and its protocol vectors | `npm test` in `tools/online-worker` (vitest in the Workers pool + `vectors.mjs --check`; `npm ci` first when `node_modules` is missing; never deploys or starts `wrangler dev`) | `tools/online-worker` touched; merge; release |
+| `relay` | the relay of last resort's server (tokens, sessions, forwarding) | `npm test` in `tools/relay-server` (`node --test`, node >= 24) | `tools/relay-server` touched; merge; release |
 | `launcher` | co-op settings, host/join validation, updates, every translated string, display options | `dotnet run --project SeamlessTests`, `tests/LocalizationChecks`, `tests/DisplayChecks` | launcher touched |
 | `build` | the release configuration: LTO, the party build ID re-hash | `cmake out/gpu` + `build.sh` | release, or hooks / start-up changed |
 | `smoke` | the game boots, reaches the world, ticks the party code, no fault line | `tools/smoke-game.py --new-game` (headless, muted, isolated save) | engine hooks, start-up, packaging |
@@ -25,12 +28,17 @@ change report says which layers ran and what stayed unproven.
 | visible | what a player sees (headless draws nothing) | one numbered checklist for the batch | only what no layer above covers |
 | playtest | everything the scripts never thought of | testers with logs, `net_doctor` | after a pre-release |
 
+**A test is in its suite or the build says so.** The configure fails (end of `engine/gpu/cmake/SeamlessTests.cmake`)
+when an executable named `*-test` is not built by `seamless-tests` or has no `add_test`, or when an
+`engine/tests/test_*.c` / `test_*.cpp` source is built by no target; the exceptions are a commented list there.
+The Python layers run through pytest, so a plain `def test_` function counts as much as a `unittest` class.
+
 `tools/qa.py` runs the layers for you and prints one table:
 
 ```
 python tools/qa.py plan --level change          # which layers the touched files need (vs fork/main)
 python tools/qa.py run  --level change          # ... and run them
-python tools/qa.py run  --level merge           # native + python + launcher + world (from the tree)
+python tools/qa.py run  --level merge           # native (all) + python + tools + worker + relay + launcher + world
 python tools/qa.py run  --level release --package <package dir>   # everything, every co-op row
 python tools/qa.py run  --only coop --scenario core
 ```
@@ -72,8 +80,9 @@ check is a new row in `tools/qa_scenarios.json`, run once with `--only coop --sc
 first wait (up to `--wait-games`, 30 min) for games already running on the PC (another session's test, the
 user's game): a `not run: other games still running` row is a busy PC, not a failure to triage. A failing
 row stops 5 s after a crash line, and at its deadline the harness stops every game at once, so the note's
-first line says how the run ended. The release rows are `core`, `deaths`, `boss` (~7 min); `join` is
-inside `core`.
+first line says how the run ended. The release rows are `join`, `bossregion`, `core`, `deaths`, `boss`,
+`guestrest`, `loadgap`, `invade`, `relay`, `relaykill` and `unreachable`: up to ~47 min of game time (2790 s
+of row deadlines; the relay rows and `unreachable` add 810 s). A change runs `join` unless `--scenario` names rows.
 
 ## 2. Co-op rows: the game plays itself
 
@@ -175,7 +184,7 @@ What visy has not run live is not claimed as tested here either: it goes on the 
 1. Freeze: everything planned is merged, or moved to the next version. Nothing half-merged.
 2. `cmake out/gpu` (re-hashes the party build ID), then `python tools/qa.py run --level release` on the
    final commit. Triage every failure: regression (fix, rerun), flake (rerun once, write it down), stale
-   check (fix the check). To keep the co-op rows (~8 min) off the critical path: once the release build
+   check (fix the check). To keep the co-op rows (up to ~47 min) off the critical path: once the release build
    and the `smoke` layer are done, start `python tools/qa.py run --only coop` in the background and do
    steps 3-5 meanwhile; the release waits only for its PASS (the rows run every release, never skipped).
 3. Package into a **fresh** folder (`tools/package-seamless.ps1 ... -Release`), never one a game ran from;

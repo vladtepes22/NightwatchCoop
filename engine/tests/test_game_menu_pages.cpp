@@ -30,6 +30,10 @@ namespace coop::invade {
 std::string InvaderName() { return {}; }
 void RequestBlock() {}
 }  // namespace coop::invade
+// The Party network row asks the relay of last resort for the host's relayed guests (party/online_relay.h): none here.
+namespace party::online::relay {
+int HostGuests() { return 0; }
+}  // namespace party::online::relay
 
 namespace P = BbGameMenu::Pages;
 
@@ -797,8 +801,7 @@ int main(int argc, char** argv) {
     setenv("BB_MENU_LANGUAGE", "en", 1);
 #endif
     BbSettings::Load();
-    BbSettings::ConfigureUpscalerSupport(true, true);
-    BbSettings::ConfigureDlssSupport(true, nullptr);
+    BbSettings::ConfigureUpscalerSupport(true, true, true); // Nightwatch: DLSS is the third argument (no ConfigureDlssSupport)
     party::status::ResetForTest(false);
     P::SetRestartHandler([] { ++restarts; });
     P::SetQuitHandler([] { ++quits; });
