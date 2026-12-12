@@ -1014,6 +1014,13 @@ export class Hub extends DurableObject {
     if (this.env.NW_TEST !== "1") throw new Error("test hooks off");
     if (op === "clock") this.clock = arg;
     else if (op === "sweep") this.sweep();
+    // An open call keeps the object from hibernating (and losing its memory) until "unpin" (test/helpers.js oneHubLife).
+    else if (op === "pin") return this.unpin ? false : new Promise((r) => (this.unpin = r));
+    else if (op === "pinned") return !!this.unpin;
+    else if (op === "unpin") {
+      this.unpin?.(true);
+      this.unpin = null;
+    }
     else if (op === "state")
       return { sockets: this.ctx.getWebSockets().length, keys: this.byKey.size, rows: this.rows.size, asks: this.asks.size, statuses: this.status.size, nonces: this.nonces.size };
     else if (op === "nonceCap") this.nonceCap = arg ?? L.NONCE_CAP;
