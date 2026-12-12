@@ -187,7 +187,6 @@ namespace BloodborneLauncher.Core
                 env[key] = value;
 
             // Off: the engine's earlier behaviour; on: its default (left unset).
-            if (!s.Bool("exp_vram_budget")) { env["BB_GC_PRESSURE_PERCENT"] = "0"; env["BB_GC_PRESSURE_SECONDS"] = "0"; }
             if (!s.Bool("exp_thread_priority")) env["BB_GPU_THREAD_PRIORITY"] = "0";
             if (!s.Bool("exp_sleep_spin")) env["BB_SLEEP_SPIN_US"] = "600";
             if (!s.Bool("exp_async_pipelines")) env["BB_ASYNC_PIPELINES"] = "0";
@@ -240,8 +239,6 @@ namespace BloodborneLauncher.Core
                     env.Remove(variable);
                 env["BB_PRECISE_PACING"] = "0";
                 env["BB_IMAGE_WRITEBACK_GC"] = "0";
-                env["BB_GC_PRESSURE_PERCENT"] = "0";
-                env["BB_GC_PRESSURE_SECONDS"] = "0";
                 env["BB_GPU_THREAD_PRIORITY"] = "0";
                 env["BB_NATIVE_SHADERS"] = "0";
                 env["BB_SLEEP_SPIN_US"] = "600";
