@@ -21,6 +21,7 @@
 #include "engine/graphics.h"
 #include "engine/texture_quality_rules.h"
 #include "engine/live_clock.h"
+#include "engine/loading.h"
 #include "imgui.h"
 #include "imgui_impl_vulkan.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -2494,9 +2495,14 @@ void MapNote(const char* text) {
     ImGui::End();
 }
 
-// A damaged game copy (runtime_file.c note_damaged, clinic NW-9c4f91d): the game waits for an empty or
-// cut-short file for ever behind its loading screen, so the note names the file and stays up until the game
-// ends. Upper middle, above the loading screen's own text.
+// A damaged game copy (runtime_file.c note_damaged, clinic NW-9c4f91d): the game keeps reopening an empty or
+// cut-short file behind a loading screen that never ends, so while that screen is up the note names the file and
+// what to do. Upper middle, above the loading screen's own text.
+const char* DamagedFileShown() {
+    const char* damaged = runtime_file_damaged();
+    return damaged && BbEngine::Loading::ScreenUp() ? damaged : nullptr;
+}
+
 void DamagedFileNote(const char* guest) {
     const char* shown = std::strncmp(guest, "/app0/", 6) ? guest : guest + 6;
     static bool logged = false;
@@ -2971,7 +2977,7 @@ bool Visible() {
     // the game runs turn the map on, no restart.
     BbMapPage::Poll();
     return initialized && (menu_open || map_open || prompt_active || BbSettings::Get().show_fps || CompileNoteActive() ||
-                           BbMapPage::NoteText() || runtime_file_damaged() ||
+                           BbMapPage::NoteText() || DamagedFileShown() ||
                            SeamlessOverlay::Visible());
 }
 
@@ -3035,7 +3041,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     if (prompt_active && !menu_open) {
         TextPrompt();
     }
-    if (const char* damaged = runtime_file_damaged(); damaged && !menu_open) {
+    if (const char* damaged = DamagedFileShown(); damaged && !menu_open) {
         DamagedFileNote(damaged);
     }
     if (!menu_open && !prompt_active) SeamlessOverlay::Draw(base_scale);

@@ -416,8 +416,8 @@ int Main(std::vector<std::wstring> arguments) {
             if (ext.size() < 4 || ext.compare(ext.size() - 3, 3, "bhd")) {
                 const bool data_half = ext.size() >= 4 && !ext.compare(ext.size() - 3, 3, "bdt");  // named beside its header below
                 if (!data_half && it->is_regular_file(none) && it->file_size(none) == 0 && ++lost <= 8)
-                    Log("Game check: %s is empty: the game copy is incomplete. Its area never finishes loading. Copy the game "
-                        "again from your dump (base game plus the 1.09 update).",
+                    Log("Game check: %s is empty: the game copy is incomplete. Its area loads without it or never "
+                        "finishes loading. Copy the game again from your dump (base game plus the 1.09 update).",
                         Utf8(it->path()).c_str());
                 continue;
             }

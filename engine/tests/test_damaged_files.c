@@ -1,6 +1,7 @@
-/* A damaged game copy (clinic NW-9c4f91d): an empty game file, or one read past its end, is named once
- * (runtime_file_damaged, the "Game files:" line); a whole file read to its end, a save or a file outside
- * dvdroot_ps4 is not. */
+/* A damaged game copy (clinic NW-9c4f91d): each empty game file, or one read past its end, is named once (the
+ * "Game files:" lines); the one the game keeps reopening (its load never ends) is kept for the overlay's note
+ * (runtime_file_damaged). A whole file read to its end, a file opened once or twice, or a file outside
+ * dvdroot_ps4 is not that one. */
 #include "../src/runtime_file.c"
 #include <assert.h>
 static int32_t guest_errno;
@@ -23,12 +24,23 @@ static void put(const char *path, size_t size) {
     for (size_t i=0;i<size;++i) assert(fputc((int)(i&0xff),f)!=EOF);
     assert(!fclose(f));
 }
-static void forget(void) { damaged_noted=0; damaged_path[0]=0; }
+static void forget(void) { damaged_count=0; memset(damaged,0,sizeof(damaged)); stuck_noted=0; stuck_path[0]=0; }
+static unsigned seen(const char *guest) {
+    for (unsigned i=0;i<damaged_count;++i) if (!strcmp(damaged[i].path,guest)) return damaged[i].seen;
+    return 0;
+}
 static void expect(const char *what, const char *path) {
     const char *got=runtime_file_damaged();
     printf("%s: %s\n",what,got ? got : "(none)");
     if (!path) assert(!got);
     else assert(got && !strcmp(got,path));
+}
+/* The game's retry: open, a read that brings nothing, close. */
+static void reopen(const char *guest, int64_t at) {
+    unsigned char b[64];
+    int fd=(int)do_open(guest,0,0); assert(fd>=3);
+    assert((at<0 ? do_read(fd,b,sizeof(b)) : do_pread(fd,b,sizeof(b),at))==0);
+    assert(!do_close(fd));
 }
 int main(void) {
     char temp_dir[MAX_PATH], root[512], game[600], user[600], dvd[700], map[800], path[900];
@@ -39,51 +51,61 @@ int main(void) {
     mkdir(root,0755); mkdir(game,0755); mkdir(dvd,0755); mkdir(map,0755); mkdir(user,0755);
     snprintf(path,sizeof(path),"%s/whole.bin",map); put(path,4096);
     snprintf(path,sizeof(path),"%s/empty.bin",map); put(path,0);
+    snprintf(path,sizeof(path),"%s/other.bin",map); put(path,0);
     snprintf(path,sizeof(path),"%s/empty.txt",game); put(path,0);
     runtime_file_configure(game,user);
     unsigned char b[8192];
+    const char *whole="/app0/dvdroot_ps4/map/whole.bin", *empty="/app0/dvdroot_ps4/map/empty.bin",
+               *other="/app0/dvdroot_ps4/map/other.bin";
 
-    /* a whole file read to its end, in chunks and in one read past the end: nothing to say */
-    int fd=(int)do_open("/app0/dvdroot_ps4/map/whole.bin",0,0); assert(fd>=3);
-    assert(do_read(fd,b,3000)==3000);
-    assert(do_read(fd,b,3000)==1096);
-    assert(do_read(fd,b,3000)==0);
-    assert(do_pread(fd,b,64,4096)==0);
-    assert(!do_close(fd));
+    /* a whole file read to its end, in chunks and once past the end: nothing to say, again and again */
+    for (int n=0;n<2*DAMAGED_STUCK;++n) {
+        int fd=(int)do_open(whole,0,0); assert(fd>=3);
+        assert(do_read(fd,b,3000)==3000);
+        assert(do_read(fd,b,3000)==1096);
+        assert(do_read(fd,b,3000)==0);
+        assert(do_pread(fd,b,64,4096)==0);
+        assert(!do_close(fd));
+    }
+    assert(!seen(whole));
     expect("whole file read to its end",NULL);
 
     /* an empty file outside dvdroot_ps4: not the game's data */
-    fd=(int)do_open("/app0/empty.txt",0,0); assert(fd>=3);
-    assert(do_read(fd,b,16)==0);
-    assert(!do_close(fd));
+    for (int n=0;n<2*DAMAGED_STUCK;++n) reopen("/app0/empty.txt",-1);
+    assert(!damaged_count);
     expect("empty file outside dvdroot_ps4",NULL);
 
-    /* an empty game file: named at its open */
-    fd=(int)do_open("/app0/dvdroot_ps4/map/empty.bin",0,0); assert(fd>=3);
-    expect("empty game file",  "/app0/dvdroot_ps4/map/empty.bin");
-    assert(do_read(fd,b,16)==0);
-    assert(!do_close(fd));
-    /* only the first one is kept */
-    fd=(int)do_open("/app0/dvdroot_ps4/map/whole.bin",0,0); assert(fd>=3);
-    assert(do_pread(fd,b,64,1<<20)==0);
-    assert(!do_close(fd));
-    expect("after a second damaged read","/app0/dvdroot_ps4/map/empty.bin");
+    /* an empty game file the game skips (opened twice): named in the log, not the stuck one */
+    reopen(other,-1); reopen(other,-1);
+    assert(seen(other)==2);
+    expect("empty game file opened twice",NULL);
 
-    /* a read past the end of a game file (an archive cut short): named, by pread and by lseek + read */
+    /* the empty game file the game reopens every frame: counted once per open (not again for its read) */
+    for (int n=1;n<DAMAGED_STUCK;++n) reopen(empty,-1);
+    assert(seen(empty)==DAMAGED_STUCK-1);
+    expect("empty game file opened 15 times",NULL);
+    reopen(empty,-1);
+    expect("empty game file opened 16 times",empty);
+    /* only the first stuck file is kept */
+    for (int n=0;n<DAMAGED_STUCK;++n) reopen(other,-1);
+    expect("another one reopened afterwards",empty);
+
+    /* a game file read past its end (an archive cut short), by pread and by lseek + read */
     forget();
-    fd=(int)do_open("/app0/dvdroot_ps4/map/whole.bin",0,0); assert(fd>=3);
-    assert(do_pread(fd,b,64,1<<20)==0);
-    assert(!do_close(fd));
-    expect("pread past the end","/app0/dvdroot_ps4/map/whole.bin");
+    for (int n=0;n<DAMAGED_STUCK;++n) reopen(whole,1<<20);
+    expect("pread past the end, 16 times",whole);
     forget();
-    fd=(int)do_open("/app0/dvdroot_ps4/map/whole.bin",0,0); assert(fd>=3);
-    assert(do_lseek(fd,8192,0)==8192);
-    assert(do_read(fd,b,64)==0);
-    assert(!do_close(fd));
-    expect("lseek + read past the end","/app0/dvdroot_ps4/map/whole.bin");
+    for (int n=0;n<DAMAGED_STUCK;++n) {
+        int fd=(int)do_open(whole,0,0); assert(fd>=3);
+        assert(do_lseek(fd,8192,0)==8192);
+        assert(do_read(fd,b,64)==0);
+        assert(!do_close(fd));
+    }
+    expect("lseek + read past the end, 16 times",whole);
 
     snprintf(path,sizeof(path),"%s/whole.bin",map); remove(path);
     snprintf(path,sizeof(path),"%s/empty.bin",map); remove(path);
+    snprintf(path,sizeof(path),"%s/other.bin",map); remove(path);
     snprintf(path,sizeof(path),"%s/empty.txt",game); remove(path);
     rmdir(map); rmdir(dvd); rmdir(user); rmdir(game); rmdir(root);
     puts("damaged files test passed");

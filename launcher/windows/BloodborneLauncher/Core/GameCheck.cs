@@ -106,7 +106,7 @@ namespace BloodborneLauncher.Core
             var (shown, total) = DamagedFiles(gameDir);
             if (total == 0) return null;
             var list = string.Join(", ", shown) + (total > shown.Count ? " " + L.F($"…and {total - shown.Count} more") : "");
-            return L.F($"The game copy is incomplete: {list} empty or missing. An area that needs one of them never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.");
+            return L.F($"The game copy is incomplete: {list} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.");
         }
 
         /// <summary>The update the engine lays over the game at start (engine/scripts/mods.py update_folder, the same rule):

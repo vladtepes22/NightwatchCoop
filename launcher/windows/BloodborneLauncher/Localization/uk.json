@@ -3129,5 +3129,5 @@
   "Players who paste this code in Join reach your party. The password still applies.": "Гравці, які вставлять цей код у «Приєднатися», потраплять у вашу групу. Пароль і далі діє.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} не отримав запрошення: його лаунчер зараз не під'єднаний. Спробуйте ще раз трохи згодом.",
   "The friends server didn't answer. Try the invite again in a moment.": "Сервер друзів не відповів. Надішліть запрошення ще раз трохи згодом.",
-  "The game copy is incomplete: {0} empty or missing. An area that needs one of them never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "Копія гри неповна: {0} — порожній або відсутній. Область, якій потрібен такий файл, ніколи не завантажиться (нескінченний екран завантаження). Скопіюйте гру заново з дампу: основну гру й оновлення."
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "Копія гри неповна: {0} — порожній або відсутній. Область, якій потрібен такий файл, завантажиться без нього або не завантажиться ніколи (нескінченний екран завантаження). Скопіюйте гру заново з дампу: основну гру й оновлення."
 }
