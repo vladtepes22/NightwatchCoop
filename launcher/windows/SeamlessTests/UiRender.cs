@@ -32,7 +32,9 @@ internal static class UiRender
                     surface.Measure(new Size(920, 760));
                     surface.Arrange(new Rect(0, 0, 920, 760));
                     surface.UpdateLayout();
-                    if (mode.Length > 0 && scroll.ExtentHeight <= scroll.ViewportHeight) throw new InvalidOperationException("Party settings did not lay out.");
+                    // Join's Party tab is the lobby and fits one screen; the header, game card and tab bar alone are about 440 high,
+                    // so a party section that did not lay out stays under 550 (host 798, join 679 when last measured).
+                    if (mode.Length > 0 && scroll.ExtentHeight < 550) throw new InvalidOperationException($"Party settings did not lay out ({mode}: extent {scroll.ExtentHeight:0}).");
                     foreach (var (label, fraction) in new[] { ("party", 0.0), ("rules", 0.5), ("saves", 1.0) })
                     {
                         scroll.ScrollToVerticalOffset(scroll.ScrollableHeight * fraction);
