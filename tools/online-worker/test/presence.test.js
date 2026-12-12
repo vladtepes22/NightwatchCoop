@@ -298,13 +298,20 @@ describe("online frame (PROTOCOL 3.2)", () => {
     };
     try {
       // bring the shown number up to the live one, so the rest is exact
+      // (a second identity first, so the shown number is 2 or 1 whatever earlier tests left, then back to 1:
+      // that opens a fresh minute window)
+      await tick(61_000);
+      const sz = await presence(await registered());
+      await sz.next("online");
+      sz.close();
+      for (let i = 0; i < 50 && (await keys()) > 1; i++) await new Promise((r) => setTimeout(r, 20));
       await tick(61_000);
       hide(sa);
-      let shown = first;
+      let shown = -1;
       const live0 = await keys();
-      if (live0 !== first) shown = (await sa.next("online")).n;
+      for (let i = 0; i < 3 && shown !== live0; i++) shown = (await sa.next("online")).n; // skips the 2 sz caused
       expect(shown).toBe(live0);
-      await sa2.next("online").catch(() => {});
+      for (let i = 0, v = -1; i < 3 && v !== live0; i++) v = (await sa2.next("online")).n;
       // a second identity within the minute changes nothing
       const sb = await presence(b);
       expect((await sb.next("online")).n).toBe(shown);
@@ -336,5 +343,25 @@ describe("online frame (PROTOCOL 3.2)", () => {
     }
     sa.close();
     sa2.close();
+  });
+
+  it("a socket that joins within the minute after the last one left is never told 0", async () => {
+    for (let i = 0; i < 100 && (await keys()) > 0; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(await keys()).toBe(0);
+    const a = await registered();
+    let clock = 5_000_000;
+    await hub().testHook("clock", clock);
+    try {
+      const sa = await presence(a);
+      expect((await sa.next("online")).n).toBe(1);
+      sa.close();
+      for (let i = 0; i < 100 && (await keys()) > 0; i++) await new Promise((r) => setTimeout(r, 20));
+      await hub().testHook("clock", (clock += 20_000));
+      const sa2 = await presence(a);
+      expect((await sa2.next("online")).n).toBe(1);
+      sa2.close();
+    } finally {
+      await hub().testHook("clock", 0);
+    }
   });
 });

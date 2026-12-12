@@ -163,7 +163,10 @@ export class Hub extends DurableObject {
   // run (no timer, no alarm), so a sleeping object is never woken for it. A new socket gets the shown value.
   onlineSync(now, newSid) {
     const n = this.byKey.size;
-    if (this.onlineShown === null || (n !== this.onlineShown && now - this.onlineAt >= L.ONLINE_MIN_MS)) {
+    // A socket that joins when nobody else is here (shown 0, or only its own identity open) is told the live count at
+    // once: the other sockets are at most its own identity's, so this is no broadcast to others, and it never sees 0.
+    const alone = newSid && n !== this.onlineShown && (this.onlineShown === 0 || n === 1);
+    if (this.onlineShown === null || alone || (n !== this.onlineShown && now - this.onlineAt >= L.ONLINE_MIN_MS)) {
       const changed = this.onlineShown !== null;
       this.onlineShown = n;
       this.onlineAt = now;
