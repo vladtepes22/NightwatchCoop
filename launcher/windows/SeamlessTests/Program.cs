@@ -903,6 +903,7 @@ HostCheckTests.Run();
 UpnpTests.Run();
 HostTypeTests.Run();
 UpscalerChoiceTests.Run();
+UpdaterDownloadCheckTests.Run();
 OnlineHostTests.Run();
 JoinOptionsTests.Run();
 ProfileNameTests.Run();
