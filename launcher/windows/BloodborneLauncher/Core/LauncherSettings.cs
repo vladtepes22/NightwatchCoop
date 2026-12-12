@@ -102,7 +102,6 @@ namespace BloodborneLauncher.Core
             ["exp_occlusion"] = false,
             ["exp_fast_draws"] = true,
             ["exp_compile_skip"] = true,
-            ["exp_vram_budget"] = true,
             // Still being tested: on in beta builds only.
             ["exp_sharp_ui"] = Updater.CurrentBeta > 0,
             ["audio_priority"] = false,
@@ -112,7 +111,6 @@ namespace BloodborneLauncher.Core
             ["load_trace"] = false,
             ["zstd_files"] = false,
             ["occlusion_default_on"] = true,
-            ["vram_budget_default_on"] = true,
             ["section_stats"] = false,
             ["shader_capture"] = false,
             ["heap_watch_log"] = false,
@@ -166,14 +164,6 @@ namespace BloodborneLauncher.Core
                 {
                     foreach (var (key, value) in saved)
                         _data[key] = value?.DeepClone();
-                    // Beta builds: textures kept up to 80% of the card (the 40% default evicted and
-                    // reloaded hundreds a second on 6-8 GB cards); switched on once for older files.
-                    // The marker is only ever written by a beta: "vram_budget_default_on" is in
-                    // Defaults(), so a stable launcher saved it beside its own default (off) and a
-                    // player moving from stable to a beta kept the 40% marks (RTX 4060 at 3.4-4.3
-                    // GB of 2486 MiB: evictions, re-uploads and tiled write-backs every frame).
-                    if (Updater.CurrentBeta > 0 && !saved.ContainsKey("vram_budget_beta_on"))
-                        _data["exp_vram_budget"] = true;
                     // 0.9.37 beta 8: beta builds write the frame statistics into the log, switched
                     // on once. Ebrietas' device losses were told apart only in the one log that had
                     // them (the game's GPU range allocator nearly empty); most reports came without.
@@ -223,7 +213,6 @@ namespace BloodborneLauncher.Core
             // Saved with the next change: from then on the player's own choice stays.
             if (Updater.CurrentBeta > 0)
             {
-                _data["vram_budget_beta_on"] = true;
                 _data["frame_stats_beta_on"] = true;
             }
             _data["legacy_shaders_default_98"] = true;

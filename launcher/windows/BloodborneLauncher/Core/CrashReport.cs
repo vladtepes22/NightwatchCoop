@@ -11,7 +11,7 @@ namespace BloodborneLauncher.Core
     public static class CrashReport
     {
         private static readonly string[] Experimental =
-            { "exp_vram_cleanup", "exp_vram_over_budget", "exp_keep_gpu_textures", "exp_frame_pacing", "exp_vram_budget", "exp_thread_priority", "exp_sleep_spin", "exp_async_pipelines", "exp_occlusion", "exp_fast_draws", "exp_compile_skip", "exp_fast_loading", "exp_hot_pages", "exp_sfx_workaround", "exp_camera_easing", "exp_sharp_ui" };
+            { "exp_vram_cleanup", "exp_vram_over_budget", "exp_keep_gpu_textures", "exp_frame_pacing", "exp_thread_priority", "exp_sleep_spin", "exp_async_pipelines", "exp_occlusion", "exp_fast_draws", "exp_compile_skip", "exp_fast_loading", "exp_hot_pages", "exp_sfx_workaround", "exp_camera_easing", "exp_sharp_ui" };
 
         /// <summary>What stopped the game, from the end of the session log (exit code 23 is the
         /// engine stopping itself, for several reasons).</summary>
@@ -107,8 +107,7 @@ namespace BloodborneLauncher.Core
             // Out of video memory first: a device lost often follows it in the same log.
             if (Has("ErrorOutOfDeviceMemory") || Has("ErrorOutOfHostMemory"))
                 return L.T("The graphics card ran out of video memory. A lower output resolution or upscaler preset (Graphics), ") +
-                       L.T("fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room; ") +
-                       L.T("keep \"Use more VRAM for textures\" off on cards with 4-6 GB.");
+                       L.T("fewer texture or model mods, and closing other programs (browsers, recorders) leave it more room.");
             if (tail.Any(DeviceLost))
                 return L.T("The graphics driver stopped responding: the GPU hung or lost the game's memory.");
             // The engine's own message: "GPU [Debug] <Critical> file:line Function: text", maybe

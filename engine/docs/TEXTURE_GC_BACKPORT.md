@@ -10,7 +10,7 @@ version lacks them: the GPU hang guard (`BB_GC_RECENT_FRAMES`: memo hits do not 
 the image graveyard (`BB_IMAGE_FREE_DELAY_FRAMES`), and Lantern's `StoreTiledImage` for
 GPU-written tiled images (used past the budget instead of visy's unwritten drop). No
 `VramShort()` exists in our tree, so visy's escalation on it is not ported. The launcher's
-"VRAM budget" switch (`exp_vram_budget`) still sets the two removed variables: they do nothing now.
+"Use more VRAM for textures" switch (`exp_vram_budget`) set the two removed variables and did nothing, so it was removed.
 
 This is a **temporary divergence** from Lantern Engine. If Lantern (Awakenchan) ships a texture
 cache collector that fixes the problems below, drop this patch and take theirs (see "Undoing").
