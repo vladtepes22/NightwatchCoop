@@ -49,7 +49,7 @@ namespace BloodborneLauncher.Core
         private static readonly string[] Kept = { "bbport.ini", "mods.json", "patches.json", "user", "mods", "logs", "network", "engine-assets" };
 
         public sealed record Release(Version Version, int Beta, string Tag, string Name, string Notes, string Page,
-            string? ZipUrl, string? PackageUrl, long ZipSize, DateTime Published = default)
+            string? ZipUrl, string? PackageUrl, long ZipSize, DateTime Published = default, string? ZipDigest = null)
         {
             public bool IsNewerThan(Version version, int beta) => Compare(Version, Beta, version, beta) > 0;
             public bool IsCurrent => Compare(Version, Beta, Current, CurrentBeta) == 0;
@@ -196,13 +196,15 @@ namespace BloodborneLauncher.Core
 
             string? zip = null, package = null;
             long zipSize = 0;
+            string? zipDigest = null;
             foreach (var asset in root.GetProperty("assets").EnumerateArray())
             {
                 var name = asset.GetProperty("name").GetString() ?? "";
                 var url = asset.GetProperty("browser_download_url").GetString();
                 var size = asset.GetProperty("size").GetInt64();
                 if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && zip == null)
-                    (zip, zipSize) = (url, size);
+                    (zip, zipSize, zipDigest) = (url, size,
+                        asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null);
                 else if (name.Equals(PackageFile, StringComparison.OrdinalIgnoreCase))
                     package = url;
             }
@@ -213,7 +215,8 @@ namespace BloodborneLauncher.Core
                 root.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String &&
                 DateTime.TryParse(p.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out var when)
                     ? when.ToLocalTime()
-                    : default);
+                    : default,
+                zipDigest);
         }
 
         /// <summary>Reads "v0.9.7", "0.9.7-beta.2" or "0.9.7-beta2+abc123"; <paramref name="beta"/> is 0 for a stable build.</summary>
@@ -280,6 +283,15 @@ namespace BloodborneLauncher.Core
                 throw new InvalidOperationException("Close the game first: the update replaces the engine.");
             var zip = Path.Combine(work, "package.zip");
             await DownloadAsync(release.ZipUrl!, zip, release.ZipSize, progress);
+            // Before anything is extracted or copied: a cut-short or damaged download stops here.
+            var length = new FileInfo(zip).Length;
+            var failure = CheckDownload(release.ZipSize, release.ZipDigest, length,
+                release.ZipDigest != null ? await Sha256Async(zip) : null);
+            if (failure != null)
+            {
+                TryDelete(zip);
+                throw new InvalidOperationException(failure);
+            }
             var unpacked = Path.Combine(work, "unpacked");
             var root = await Task.Run(() =>
             {
@@ -452,6 +464,29 @@ namespace BloodborneLauncher.Core
                 Retry(() => File.Move(aside, self)); // put the working one back
                 throw;
             }
+        }
+
+        /// <summary>The check on a downloaded package: null when it is fine, else the message to show.
+        /// <paramref name="digest"/> is GitHub's "sha256:&lt;hex&gt;" (null or any other form: only the size is checked);
+        /// <paramref name="actualHash"/> is the file's SHA-256 in hex (needed only when the digest is a sha256 one).</summary>
+        internal static string? CheckDownload(long expectedSize, string? digest, long actualLength, string? actualHash)
+        {
+            const string Damaged = "The download was damaged or incomplete. Please try the update again.";
+            if (expectedSize > 0 && actualLength != expectedSize)
+                return Damaged;
+            if (digest != null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            {
+                var wanted = digest["sha256:".Length..].Trim();
+                if (!string.Equals(wanted, actualHash, StringComparison.OrdinalIgnoreCase))
+                    return Damaged;
+            }
+            return null;
+        }
+
+        private static async Task<string> Sha256Async(string path)
+        {
+            await using var stream = File.OpenRead(path);
+            return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream));
         }
 
         private static async Task DownloadAsync(string url, string path, long expected, IProgress<double>? progress)
