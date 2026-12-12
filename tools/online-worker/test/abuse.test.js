@@ -7,7 +7,7 @@ import worker from "../src/index.js";
 import { addrKeys, parseV6, isLoopback } from "../src/ip.js";
 import {
   hub, mboxStub, raw, post, call, register, registered, newIdentity, presence, mboxSocket, ownerBody, lobbyRow, note, blob,
-  Sock, freshIp, b64uEncode, b64uExact, randomBytes, makeFriends, statusFrame, C,
+  Sock, freshIp, b64uEncode, b64uExact, randomBytes, makeFriends, statusFrame, C, oneHubLife,
 } from "./helpers.js";
 
 const MIN = 60_000;
@@ -23,18 +23,18 @@ const v6net = () => {
   return (sub56, sub64 = 0, host = 1) => `2001:db8:${net.toString(16)}:${((sub56 << 8) | sub64).toString(16)}::${host.toString(16)}`;
 };
 
-// The hub answers each guest frame with exactly one of two things: the guest's own ask_end (refused) or the frame
-// passed on to the host (accepted). Wait for whichever comes, not for a fixed time in which a refusal might be late.
-// Returns the refusing ask_end, or null once the host's frame (type `passed`) has arrived and been taken.
-const verdict = async (guestSock, hostSock, passed, ms = 5000) => {
+// The hub answers each guest frame of an ask with exactly one of two things: the guest's own ask_end (refused, with
+// its code) or the frame passed on to the host (accepted). Waits for whichever comes for this ask id, not for a fixed
+// time in which a refusal might be late. Returns "passed" or the refusal's code, so a test names every outcome.
+const verdict = async (guestSock, hostSock, passed, ask, ms = 5000) => {
   const end = Date.now() + ms;
   for (;;) {
-    const i = guestSock.queue.findIndex((m) => m.type === "ask_end");
-    if (i >= 0) return guestSock.queue.splice(i, 1)[0];
-    const j = hostSock.queue.findIndex((m) => m.type === passed);
+    const i = guestSock.queue.findIndex((m) => m.type === "ask_end" && m.ask === ask);
+    if (i >= 0) return guestSock.queue.splice(i, 1)[0].code;
+    const j = hostSock.queue.findIndex((m) => m.type === passed && m.ask === ask);
     if (j >= 0) {
       hostSock.queue.splice(j, 1);
-      return null;
+      return "passed";
     }
     if (Date.now() >= end) throw new Error("no verdict from the hub");
     await guestSock.wait(end);
@@ -341,30 +341,31 @@ describe("cheap lockouts", () => {
     hs.send({ type: "lobby_set", row: await lobbyRow(host) });
     const rowId = (await hs.next("lobby_ok")).row_id;
     const ip = freshIp();
-    let ok = 0;
-    let limited = 0;
-    for (let g = 0; g < 5; g++) {
-      const guest = await registered(ip);
-      const gs = await presence(guest);
-      for (let i = 0; i < 2; i++) {
-        const ask = b64uEncode(randomBytes(16));
-        gs.send({ type: "ask", ask, row: rowId, blob: blob(100) });
-        const end = await verdict(gs, hs, "ask");
-        if (end?.code === "ask_limit") limited++;
-        else ok++;
+    const ask = async (gs) => {
+      const id = b64uEncode(randomBytes(16));
+      gs.send({ type: "ask", ask: id, row: rowId, blob: blob(100) });
+      return verdict(gs, hs, "ask", id);
+    };
+    // Five identities on one address, two asks each: every outcome by name (a refusal for another reason, such as a
+    // missing row, is not counted as accepted).
+    const outcomes = await oneHubLife(async () => {
+      const seen = [];
+      for (let g = 0; g < 5; g++) {
+        const gs = await presence(await registered(ip));
+        for (let i = 0; i < 2; i++) seen.push(`g${g}: ${await ask(gs)}`);
+        gs.close();
       }
-      gs.close();
-    }
-    expect(ok).toBe(4);
-    expect(limited).toBe(6);
-    // a guest from another address still gets through
-    const fresh = await registered();
-    const fs = await presence(fresh);
-    fs.send({ type: "ask", ask: b64uEncode(randomBytes(16)), row: rowId, blob: blob(100) });
-    let from = null;
-    for (let i = 0; i < 6 && from !== fresh.key; i++) from = (await hs.next("ask")).from;
-    expect(from).toBe(fresh.key);
-    fs.close();
+      // a guest from another address still gets through
+      const fs = await presence(await registered());
+      seen.push(`other address: ${await ask(fs)}`);
+      fs.close();
+      return seen;
+    });
+    expect(outcomes).toEqual([
+      "g0: passed", "g0: passed", "g1: passed", "g1: passed",
+      "g2: ask_limit", "g2: ask_limit", "g3: ask_limit", "g3: ask_limit", "g4: ask_limit", "g4: ask_limit",
+      "other address: passed",
+    ]);
     hs.close();
   });
 
@@ -374,27 +375,30 @@ describe("cheap lockouts", () => {
     hs.send({ type: "lobby_set", row: await lobbyRow(host, { pw: true, salt: b64uEncode(randomBytes(16)) }) });
     const rowId = (await hs.next("lobby_ok")).row_id;
     const ip = freshIp();
-    let passed = 0;
-    let closed = 0;
-    for (let g = 0; g < 3; g++) {
-      const guest = await registered(ip);
-      const gs = await presence(guest);
-      const ask = b64uEncode(randomBytes(16));
-      gs.send({ type: "ask", ask, row: rowId, blob: blob(100) });
-      await hs.next("ask");
-      for (let i = 0; i < 2; i++) {
-        gs.send({ type: "ask_msg", ask, blob: blob(80) });
-        const end = await verdict(gs, hs, "ask_msg");
-        if (end?.code === "gate_limit") {
-          closed++;
-          break;
+    // Three identities on one address, each opening an ask and sending two gate messages; a refused message ends its
+    // ask (gate_limit), so the guest stops there. Every outcome by name.
+    const outcomes = await oneHubLife(async () => {
+      const seen = [];
+      for (let g = 0; g < 3; g++) {
+        const gs = await presence(await registered(ip));
+        const ask = b64uEncode(randomBytes(16));
+        gs.send({ type: "ask", ask, row: rowId, blob: blob(100) });
+        seen.push(`g${g} ask: ${await verdict(gs, hs, "ask", ask)}`);
+        for (let i = 0; i < 2; i++) {
+          gs.send({ type: "ask_msg", ask, blob: blob(80) });
+          const v = await verdict(gs, hs, "ask_msg", ask);
+          seen.push(`g${g} msg: ${v}`);
+          if (v !== "passed") break;
         }
-        passed++;
+        gs.close();
       }
-      gs.close();
-    }
-    expect(passed).toBe(4);
-    expect(closed).toBe(1);
+      return seen;
+    });
+    expect(outcomes).toEqual([
+      "g0 ask: passed", "g0 msg: passed", "g0 msg: passed",
+      "g1 ask: passed", "g1 msg: passed", "g1 msg: passed",
+      "g2 ask: passed", "g2 msg: gate_limit",
+    ]);
     hs.close();
   });
 });

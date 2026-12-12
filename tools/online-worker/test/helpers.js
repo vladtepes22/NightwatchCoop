@@ -10,6 +10,24 @@ let ipSeq = 0;
 export const freshIp = () => `test-client-${++ipSeq}-${Math.random().toString(36).slice(2, 8)}`;
 
 export const hub = () => env.HUB.get(env.HUB.idFromName("hub"));
+
+// The Hub's rate windows live in its memory (PROTOCOL.md 4, "Soft and hard limits") and start again when it
+// hibernates: after 10 s without an event, and in the tests' workerd under machine load also mid-test (seen after
+// 150 ms). A test that counts against them runs in one object life: an open call (test hook "pin") keeps the Hub
+// in memory, and the test fails if it restarted all the same.
+export async function oneHubLife(fn) {
+  const h = hub();
+  const pin = h.testHook("pin");
+  if (!(await h.testHook("pinned"))) throw new Error("the Hub is not pinned");
+  try {
+    const out = await fn();
+    if (!(await h.testHook("pinned"))) throw new Error("the Hub restarted during the test");
+    return out;
+  } finally {
+    await h.testHook("unpin");
+    await pin.catch(() => {});
+  }
+}
 export const mboxStub = (mbox) => env.MAILBOX.get(env.MAILBOX.idFromName(b64uEncode(mbox)));
 
 export async function newIdentity(ip = freshIp()) {
