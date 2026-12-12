@@ -838,12 +838,12 @@ export class Hub extends DurableObject {
     if (!this.windows.hit(`inv:${a.k}`, now, 600_000, L.INVITES_PER_10MIN)) {
       return send(ws, { type: "error", code: "invite_limit", ref: "invite" });
     }
-    // Only between mutual friends (a block removes the edge); a hidden or offline recipient gets nothing,
-    // and the sender is not told which.
-    if (!this.friends(a.k).has(to) || !this.friends(to).has(a.k)) return;
+    // Only between mutual friends (a block removes the edge); a hidden or offline recipient gets nothing. The sender
+    // learns whether it was handed on (invite_ack), never why not: a hidden friend already looks offline to it.
     const st = this.status.get(to);
-    if (!st || st.hidden || !this.byKey.has(to)) return;
-    this.sendKey(to, { type: "invite", from: a.k, blob: b64uEncode(f.blob) });
+    const delivered = this.friends(a.k).has(to) && this.friends(to).has(a.k) && !!st && !st.hidden && this.byKey.has(to);
+    if (delivered) this.sendKey(to, { type: "invite", from: a.k, blob: b64uEncode(f.blob) });
+    send(ws, { type: "invite_ack", delivered });
   }
 
   deleteRow(id) {

@@ -94,6 +94,7 @@ public sealed class FriendsService : IDisposable
         transport.StatusReceived += (from, status) => Post(() => OnStatus(from, status));
         transport.FriendOffline += from => Post(() => OnOffline(from));
         transport.InviteReceived += (from, invite) => Post(() => OnInvite(from, invite));
+        transport.InviteUnreadable += (from, why) => Post(() => InviteDropped?.Invoke(_friends.TryGetValue(from, out var f) ? f.Name : "", why));
         transport.FriendsChanged += () => Post(() => _ = RefreshAsync());
         transport.ConnectionChanged += up => Post(() => OnConnection(up));
         transport.OnlinePlayersChanged += n => Post(() =>
@@ -237,6 +238,8 @@ public sealed class FriendsService : IDisposable
 
     private void OnConnection(bool up)
     {
+        // For the activity log: an invite to or from this launcher is lost while this socket is down (user, 12 Dec 2026).
+        Note?.Invoke(up ? "Friends server: connected" : "Friends server: connection lost, reconnecting");
         if (up) _ = RefreshAsync();
         else
         {
@@ -421,6 +424,12 @@ public sealed class FriendsService : IDisposable
 
     // ---------------------------------------------------------------- invites
 
+    /// <summary>A dropped invite is sent once more after this long (the friend's launcher may be reconnecting).</summary>
+    public static TimeSpan InviteRetryDelay { get; set; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>Lines for the activity log: the friends server's connection, each invite's short id and what became of it.</summary>
+    public event Action<string>? Note;
+
     /// <summary>Invite a friend to my party (I am hosting) or, as a guest, to my host's party: the invite carries the party's
     /// hosting status with the code and the password (<see cref="OwnStatus.BuildInvite"/>, <see cref="GuestInvites.Build"/>:
     /// the latter with the host's key id), so the friend joins without typing it.</summary>
@@ -428,9 +437,32 @@ public sealed class FriendsService : IDisposable
     {
         if (hosting is not { State: FriendState.Hosting, Code.Length: > 0 }) return L.T("Host a party first.");
         if (!_friends.TryGetValue(keyId, out var friend) || !friend.Online) return L.T("This friend is offline.");
-        try { await _transport.SendInviteAsync(keyId, Invite.Create(hosting, _clock().ToUnixTimeMilliseconds())); }
-        catch (FriendsException e) { return e.Code == "invite_limit" ? L.T("Too many invites for now. Try again in a few minutes.") : FriendErrors.Text(e.Code); }
-        return null;
+        // One invite (one id), sent at most twice: the friend's launcher drops the second copy if both arrive ("seen before").
+        var invite = Invite.Create(hosting, _clock().ToUnixTimeMilliseconds());
+        var tag = invite.Id.Length > 8 ? invite.Id[..8] : invite.Id;
+        for (var attempt = 1; ; attempt++)
+        {
+            InviteSend result;
+            try { result = await _transport.SendInviteAsync(keyId, invite); }
+            catch (FriendsException e)
+            {
+                Note?.Invoke($"Invite {tag} to {friend.Name}: {e.Code}");
+                return e.Code == "invite_limit" ? L.T("Too many invites for now. Try again in a few minutes.") : FriendErrors.Text(e.Code);
+            }
+            var what = result switch
+            {
+                InviteSend.Delivered => "handed to the friend's launcher",
+                InviteSend.NotDelivered => "dropped by the server (the friend is offline or reconnecting)",
+                _ => "no answer from the server",
+            };
+            Note?.Invoke($"Invite {tag} to {friend.Name} (try {attempt}): {what}");
+            if (result == InviteSend.Delivered) return null;
+            if (attempt == 2)
+                return result == InviteSend.NotDelivered
+                    ? string.Format(L.T("{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment."), friend.Name)
+                    : L.T("The friends server didn't answer. Try the invite again in a moment.");
+            await Task.Delay(InviteRetryDelay);
+        }
     }
 
     /// <summary>An invite came and was not shown (the sender's name, why): for the activity log, never a prompt.</summary>

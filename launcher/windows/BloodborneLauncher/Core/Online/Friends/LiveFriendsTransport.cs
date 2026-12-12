@@ -186,8 +186,8 @@ public sealed class OnlineFriendsLink : IFriendsLink
 public sealed class LiveFriendsTransport : IFriendsTransport
 {
     public const int ListAnswerMax = 1 << 20;
-    /// <summary>How long an invite waits for the Worker's "invite_limit" (it answers nothing when the invite went through).</summary>
-    public static TimeSpan InviteErrorWait { get; set; } = TimeSpan.FromSeconds(1);
+    /// <summary>How long an invite waits for the Worker's answer ("invite_ack", or the error "invite_limit").</summary>
+    public static TimeSpan InviteErrorWait { get; set; } = TimeSpan.FromSeconds(3);
     /// <summary>Kept statuses are raised again this long after a list returned (after the service applied it).</summary>
     public static TimeSpan ReplayDelay { get; set; } = TimeSpan.FromMilliseconds(150);
     private const int MaxWaiting = FriendLimits.MaxFriends;
@@ -217,6 +217,7 @@ public sealed class LiveFriendsTransport : IFriendsTransport
     public event Action<string, FriendStatus>? StatusReceived;
     public event Action<string>? FriendOffline;
     public event Action<string, Invite>? InviteReceived;
+    public event Action<string, string>? InviteUnreadable;
     public event Action? FriendsChanged;
     public event Action<bool>? ConnectionChanged;
     public event Action<int>? SocketsChanged;
@@ -330,9 +331,14 @@ public sealed class LiveFriendsTransport : IFriendsTransport
                     var hex = FriendCrypto.Hex(inviter);
                     FriendKeys? keys;
                     lock (_lock) keys = _friends.GetValueOrDefault(hex);
-                    if (keys != null && _identity != null && FriendCrypto.OpenInvite(_identity, keys, blob) is { } invite)
-                        InviteReceived?.Invoke(hex, invite);
+                    if (keys == null) InviteUnreadable?.Invoke(hex, "from a key this launcher has no friend for (its friends list not loaded yet?)");
+                    else if (_identity == null) InviteUnreadable?.Invoke(hex, "this launcher's identity is not loaded yet");
+                    else if (FriendCrypto.OpenInvite(_identity, keys, blob) is { } invite) InviteReceived?.Invoke(hex, invite);
+                    else InviteUnreadable?.Invoke(hex, "it could not be opened (the friend's keys here do not match)");
                 }
+                break;
+            case "invite_ack":
+                _inviteError?.TrySetResult(frame.Json.Bool("delivered") == true ? "delivered" : "not_delivered");
                 break;
             case "online":
                 if (_connected && frame.Json.Int("n") is { } n and >= 0 and <= int.MaxValue && OnlinePlayers != (int)n)
@@ -624,7 +630,7 @@ public sealed class LiveFriendsTransport : IFriendsTransport
     public Task PublishHiddenAsync(CancellationToken ct = default) =>
         SendFramesAsync(new[] { new JsonObject { ["type"] = "status", ["hidden"] = true } });
 
-    public async Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default)
+    public async Task<InviteSend> SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default)
     {
         FriendKeys keys;
         lock (_lock) keys = _friends.GetValueOrDefault(keyId) ?? throw new FriendsException("offline");
@@ -643,8 +649,14 @@ public sealed class LiveFriendsTransport : IFriendsTransport
         try { sent = await _link.SendAsync(new JsonObject { ["type"] = "invite", ["to"] = B64u.Encode(keys.KeyId), ["blob"] = B64u.Encode(blob) }).ConfigureAwait(false); }
         catch (ArgumentException) { throw new FriendsException("too_large"); }
         if (!sent) throw new FriendsException("offline");
-        // The Worker answers only a refusal; silence means it went on (or was dropped for a hidden friend, PROTOCOL 3.2).
+        // The Worker answers "invite_ack" (handed on or dropped, PROTOCOL 3.2) or the error "invite_limit".
         var done = await Task.WhenAny(error.Task, Task.Delay(InviteErrorWait, ct)).ConfigureAwait(false);
-        if (done == error.Task) throw new FriendsException(error.Task.Result);
+        if (done != error.Task) return InviteSend.NoAnswer;
+        return error.Task.Result switch
+        {
+            "delivered" => InviteSend.Delivered,
+            "not_delivered" => InviteSend.NotDelivered,
+            var code => throw new FriendsException(code),
+        };
     }
 }

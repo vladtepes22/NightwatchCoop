@@ -275,6 +275,7 @@ internal static class FriendsTests
         public event Action<string, FriendStatus>? StatusReceived;
         public event Action<string>? FriendOffline;
         public event Action<string, Invite>? InviteReceived;
+        public event Action<string, string>? InviteUnreadable;
         public event Action? FriendsChanged;
         public event Action<bool>? ConnectionChanged;
         public event Action<int>? SocketsChanged;
@@ -316,7 +317,15 @@ internal static class FriendsTests
         public Task PublishStatusAsync(FriendStatus status, CancellationToken ct = default) { Published.Add(status); return Task.CompletedTask; }
         public Task PublishHiddenAsync(CancellationToken ct = default) { Hidden++; return Task.CompletedTask; }
         public Invite? LastInvite;
-        public Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default) { Calls.Add("invite"); LastInvite = invite; return Task.CompletedTask; }
+        /// <summary>The Worker's answers to the next invites, in order (Delivered once they run out).</summary>
+        public readonly Queue<InviteSend> InviteAnswers = new();
+        public Task<InviteSend> SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default)
+        {
+            Calls.Add("invite");
+            LastInvite = invite;
+            return Task.FromResult(InviteAnswers.TryDequeue(out var answer) ? answer : InviteSend.Delivered);
+        }
+        public void Unreadable(string from, string why) => InviteUnreadable?.Invoke(from, why);
     }
 
     /// <summary>Appear offline = invisible host (user, 10 Dec): saved across restarts, nothing but the hidden state goes out,
@@ -447,6 +456,29 @@ internal static class FriendsTests
         Check(await s.InviteAsync(sefa.KeyId, new FriendStatus { State = FriendState.Launcher }) != null, "invite only while hosting");
         t.Status(sefa.KeyId, new FriendStatus { State = FriendState.Launcher, Seq = 1, T = 1 });
         Check(await s.InviteAsync(sefa.KeyId, Hosting()) == null && t.Calls.Contains("invite"), "invite an online friend");
+        // A dropped invite goes once more, the same invite (one id); dropped twice: the player is told.
+        FriendsService.InviteRetryDelay = TimeSpan.Zero;
+        var notes = new List<string>();
+        s.Note += notes.Add;
+        t.Calls.Clear();
+        t.InviteAnswers.Enqueue(InviteSend.NotDelivered);
+        var firstId = "";
+        Check(await s.InviteAsync(sefa.KeyId, Hosting()) == null && t.Calls.Count(c => c == "invite") == 2 && notes.Count == 2 &&
+              notes[0].Contains("(try 1): dropped") && notes[1].Contains("(try 2): handed"), "a dropped invite is sent again and arrives");
+        firstId = t.LastInvite!.Id;
+        t.Calls.Clear();
+        t.InviteAnswers.Enqueue(InviteSend.NotDelivered);
+        t.InviteAnswers.Enqueue(InviteSend.NotDelivered);
+        Check(await s.InviteAsync(sefa.KeyId, Hosting()) is { } lost && lost.Contains("didn't get the invite") && t.Calls.Count(c => c == "invite") == 2,
+            "dropped twice: the player is told");
+        t.InviteAnswers.Enqueue(InviteSend.NoAnswer);
+        t.InviteAnswers.Enqueue(InviteSend.NoAnswer);
+        Check(await s.InviteAsync(sefa.KeyId, Hosting()) is { } silent && silent.Contains("didn't answer") && t.LastInvite!.Id != firstId,
+            "no answer twice: the player is told; each invite has its own id");
+        var dropped = new List<string>();
+        s.InviteDropped += (name, why) => dropped.Add(name + ": " + why);
+        t.Unreadable(sefa.KeyId, "it could not be opened");
+        Check(dropped.Count == 1 && dropped[0].EndsWith("it could not be opened"), "an invite that can't be opened is logged, not lost silently");
         // Remove / block renew the party secret.
         var renewals = 0;
         s.SecretRenewalNeeded += () => renewals++;

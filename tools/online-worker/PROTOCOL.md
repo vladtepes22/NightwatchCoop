@@ -445,7 +445,7 @@ status yet reads as offline; so does "appear offline".
 | `status` | `body` (kind 5, 28-2048 B), `wraps` (optional: 0-100 entries, packed) | replaces your status; each online friend with an entry gets it |
 | `status` | `hidden: true` (no other field) | appear offline: friends get `offline`; nothing is forwarded; invites to you are dropped |
 | `status_more` | `wraps` (1-100 entries) | adds entries to your current status (above 100 friends; 200 in all) |
-| `invite` | `to`, `blob` (kind 8, 28-2048 B) | forwarded only between mutual friends to a recipient who is online and not hidden; otherwise dropped, with no answer either way |
+| `invite` | `to`, `blob` (kind 8, 28-2048 B) | forwarded only between mutual friends to a recipient who is online and not hidden; otherwise dropped. Answered with `invite_ack` either way (12 Dec 2026), which says only whether it was handed on |
 | `lobby_set` | `row` (3.4) | posts or replaces your lobby row; answer `lobby_ok {"row_id"}` |
 | `lobby_clear` | - | removes your row; answer `lobby_ok {"row_id":null}` |
 | `ask`, `ask_msg`, `ask_reply`, `ask_end` | 3.4 | lobby code release and password gate |
@@ -459,6 +459,7 @@ friend has no wrap until you send one). A status of more than 100 friends goes a
 | `status` | `from`, `body`, `wrap` | a friend's status with your wrap (also sent right after `ready`, from the cache, for each online friend whose status has a wrap for you) |
 | `offline` | `from` | that friend closed its last socket, went hidden, or the friendship ended |
 | `invite` | `from`, `blob` | an invite |
+| `invite_ack` | `delivered` | your `invite` was handed to the friend's socket (`true`) or dropped (`false`: offline, hidden, not mutual friends; which is not said). The launcher sends a dropped one once more, then tells the player |
 | `friends_changed` | - | your friend list or requests changed: call `friends/list` |
 | `online` | `n` | players online: the stats' `online_now` (identities with an authenticated presence socket, one per identity, "appear offline" included), as the Worker last published it. Sent right after `ready`, then to every socket when the number changed, at most once a minute, and only while the object handles some event anyway (no timer: it never wakes a sleeping object; a launcher may see a number up to a minute old, or older after a quiet spell) |
 | `resync` | - | 3.1 |

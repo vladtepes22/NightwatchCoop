@@ -193,10 +193,13 @@ internal static class FriendsLiveTests
         var invite = Invite.Create(hosting, OnlineEnvelope.NowMs());
         link.Push(new JsonObject { ["type"] = "invite", ["from"] = B64u.Encode(ash.KeyId), ["blob"] = B64u.Encode(FriendCrypto.SealInvite(ash, KeysOf(ash, me), invite)) });
         Check(invites.Count == 1 && invites[0].From == ashHex && invites[0].Invite.Party.Code == hosting.Code && invites[0].Invite.Id == invite.Id, "invite in, opened");
+        var unreadable = new List<string>();
+        t.InviteUnreadable += (from, why) => unreadable.Add(from);
         link.Push(new JsonObject { ["type"] = "invite", ["from"] = B64u.Encode(bree.KeyId), ["blob"] = B64u.Encode(FriendCrypto.SealInvite(bree, KeysOf(bree, me), invite)) });
-        Check(invites.Count == 1, "an invite from a key that is not a friend is dropped");
+        Check(invites.Count == 1 && unreadable.Count == 1 && unreadable[0] == FriendCrypto.Hex(bree.KeyId),
+            "an invite from a key that is not a friend is dropped, and said so");
         var outInvite = Invite.Create(mine, OnlineEnvelope.NowMs());
-        await t.SendInviteAsync(ashHex, outInvite);
+        Check(await t.SendInviteAsync(ashHex, outInvite) == InviteSend.NoAnswer, "no invite_ack in time: NoAnswer");
         var sentInvite = link.Sent[^1];
         Check((string?)sentInvite["type"] == "invite" && (string?)sentInvite["to"] == B64u.Encode(ash.KeyId) &&
               FriendCrypto.OpenInvite(ash, KeysOf(ash, me), B64u.Decode((string?)sentInvite["blob"])!) is { } back && back.Party.Code == mine.Code,
@@ -206,6 +209,11 @@ internal static class FriendsLiveTests
         try { await t.SendInviteAsync(ashHex, outInvite); }
         catch (FriendsException e) { code = e.Code; }
         Check(code == "invite_limit", "the Worker's invite_limit error frame becomes FriendsException(invite_limit)");
+        foreach (var (delivered, want) in new[] { (true, InviteSend.Delivered), (false, InviteSend.NotDelivered) })
+        {
+            link.OnSend = f => { if ((string?)f["type"] == "invite") link.Push(new JsonObject { ["type"] = "invite_ack", ["delivered"] = delivered }); };
+            Check(await t.SendInviteAsync(ashHex, outInvite) == want, $"invite_ack delivered={delivered}: {want}");
+        }
         link.OnSend = null;
 
         // offline, friends_changed.

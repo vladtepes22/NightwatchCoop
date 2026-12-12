@@ -3126,5 +3126,7 @@
   "What's stored →": "저장되는 내용 →",
   "Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.": "비밀번호가 없으면 로비가 공개되어 누구나 참가할 수 있습니다. 비밀번호가 있으면 파티에 자물쇠가 표시되고 친구를 포함한 모두가 입력해야 합니다. 초대한 플레이어는 입력 없이 참가합니다.\n대부분의 P2P 게임처럼 파티의 플레이어는 내 IP 주소를 볼 수 있습니다.",
   "Copy party code": "파티 코드 복사",
-  "Players who paste this code in Join reach your party. The password still applies.": "이 코드를 참가에 붙여넣은 플레이어는 파티에 들어올 수 있습니다. 비밀번호는 여전히 적용됩니다."
+  "Players who paste this code in Join reach your party. The password still applies.": "이 코드를 참가에 붙여넣은 플레이어는 파티에 들어올 수 있습니다. 비밀번호는 여전히 적용됩니다.",
+  "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0}님이 초대를 받지 못했습니다: 상대의 런처가 지금 연결되어 있지 않습니다. 잠시 후 다시 시도하세요.",
+  "The friends server didn't answer. Try the invite again in a moment.": "친구 서버가 응답하지 않았습니다. 잠시 후 다시 초대하세요."
 }

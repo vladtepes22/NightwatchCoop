@@ -3127,5 +3127,7 @@
   "What's stored →": "保存了什么 →",
   "Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.": "没有密码时，你的大厅是公开的，任何人都可以加入。设置密码后，你的队伍会显示一把锁，所有人（包括好友）都必须输入密码。你邀请的玩家无需密码即可加入。\n和大多数 P2P 游戏一样，你队伍中的玩家可以看到你的 IP 地址。",
   "Copy party code": "复制队伍代码",
-  "Players who paste this code in Join reach your party. The password still applies.": "在“加入”中粘贴此代码的玩家可以进入你的队伍。密码仍然有效。"
+  "Players who paste this code in Join reach your party. The password still applies.": "在“加入”中粘贴此代码的玩家可以进入你的队伍。密码仍然有效。",
+  "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} 没有收到邀请：对方的启动器目前未连接。请稍后再试。",
+  "The friends server didn't answer. Try the invite again in a moment.": "好友服务器没有响应。请稍后再发送邀请。"
 }

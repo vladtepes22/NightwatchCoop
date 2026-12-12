@@ -75,9 +75,10 @@ public interface IFriendsTransport : IDisposable
     /// <summary>"Appear offline": the status frame {"hidden":true}. Friends see me offline; invites to me are dropped.</summary>
     Task PublishHiddenAsync(CancellationToken ct = default);
 
-    /// <summary>An invite frame to one friend (kind 8 under our channel key). Fire and forget: the Worker answers nothing
-    /// either way (an offline or hidden friend just never gets it); "invite_limit" comes back as an error frame.</summary>
-    Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default);
+    /// <summary>An invite frame to one friend (kind 8 under our channel key). The Worker answers "invite_ack": whether it
+    /// handed the invite to the friend's socket (an offline or hidden friend never gets it, and which is not said);
+    /// "invite_limit" comes back as an error frame (<see cref="FriendsException"/>).</summary>
+    Task<InviteSend> SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default);
 
     /// <summary>A friend's status, opened and parsed (the freshness rule is the service's).</summary>
     event Action<string, FriendStatus>? StatusReceived;
@@ -85,6 +86,8 @@ public interface IFriendsTransport : IDisposable
     event Action<string>? FriendOffline;
     /// <summary>An invite from a friend, opened and parsed.</summary>
     event Action<string, Invite>? InviteReceived;
+    /// <summary>An invite frame that came and could not be used (the sender's key id, why): for the activity log.</summary>
+    event Action<string, string>? InviteUnreadable;
     /// <summary>"friends_changed": call <see cref="ListAsync"/>.</summary>
     event Action? FriendsChanged;
     /// <summary>The socket opened (true, after "ready") or closed (false).</summary>
@@ -98,4 +101,15 @@ public interface IFriendsTransport : IDisposable
     event Action<Broadcast?>? BroadcastReceived;
     /// <summary>"ready" said sockets &gt; 1: the identity is open elsewhere too (the small "also open elsewhere" note).</summary>
     event Action<int>? SocketsChanged;
+}
+
+/// <summary>What became of a sent invite (the Worker's "invite_ack", PROTOCOL 3.2).</summary>
+public enum InviteSend
+{
+    /// <summary>The Worker handed it to the friend's socket.</summary>
+    Delivered,
+    /// <summary>The Worker dropped it: the friend is offline, hidden, reconnecting or no longer a friend.</summary>
+    NotDelivered,
+    /// <summary>No answer in time: our socket may be down (or a Worker from before invite_ack).</summary>
+    NoAnswer,
 }

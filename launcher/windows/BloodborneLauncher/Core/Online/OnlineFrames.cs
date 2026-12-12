@@ -93,6 +93,8 @@ public static partial class ServerFrames
         // 12: the owner's broadcast ("msg": the signed object, checked by Broadcasts.Open) or null (cleared)
         "broadcast" => f.Raw("msg") is { ValueKind: JsonValueKind.Null or JsonValueKind.Object },
         "invite" => Id(f, "from") && Blob(f, "blob"),
+        // 3.2: whether your invite was handed on (12 Dec 2026; a launcher before it ignored it as an unknown type)
+        "invite_ack" => f.Bool("delivered") != null,
         "lobby_ok" => f.Raw("row_id") is { ValueKind: JsonValueKind.Null } || Id(f, "row_id"),
         "ask" => Id(f, "ask") && Id(f, "row") && Id(f, "from") && f.Bytes("sign_pub", P256.PublicLength) != null && Blob(f, "blob"),
         "ask_reply" => Id(f, "ask") && Blob(f, "blob") && (!f.Has("end") || f.Bool("end") != null),

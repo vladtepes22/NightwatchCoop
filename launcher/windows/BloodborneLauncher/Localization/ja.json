@@ -3126,5 +3126,7 @@
   "What's stored →": "保存される内容 →",
   "Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.": "パスワードなしでは、ロビーは公開され誰でも参加できます。パスワードありでは、パーティーに鍵が表示され、フレンドを含む全員が入力する必要があります。招待したプレイヤーは入力なしで参加できます。\n多くのP2Pゲームと同様、パーティーのプレイヤーはあなたのIPアドレスを見ることができます。",
   "Copy party code": "パーティーコードをコピー",
-  "Players who paste this code in Join reach your party. The password still applies.": "このコードを「参加」に貼り付けたプレイヤーはあなたのパーティーに参加できます。パスワードは引き続き必要です。"
+  "Players who paste this code in Join reach your party. The password still applies.": "このコードを「参加」に貼り付けたプレイヤーはあなたのパーティーに参加できます。パスワードは引き続き必要です。",
+  "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} に招待が届きませんでした：相手のランチャーが今は接続されていません。少ししてからもう一度お試しください。",
+  "The friends server didn't answer. Try the invite again in a moment.": "フレンドサーバーが応答しませんでした。少ししてからもう一度招待してください。"
 }

@@ -3126,5 +3126,7 @@
   "What's stored →": "Что хранится →",
   "Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.": "Без пароля ваше лобби открыто, и присоединиться может любой. С паролем у группы отображается замок, и все должны его ввести, включая друзей. Приглашённые вами игроки присоединяются без него.\nКак и в большинстве P2P-игр, игроки в вашей группе могут видеть ваш IP-адрес.",
   "Copy party code": "Копировать код группы",
-  "Players who paste this code in Join reach your party. The password still applies.": "Игроки, вставившие этот код в «Присоединиться», попадут в вашу группу. Пароль по-прежнему действует."
+  "Players who paste this code in Join reach your party. The password still applies.": "Игроки, вставившие этот код в «Присоединиться», попадут в вашу группу. Пароль по-прежнему действует.",
+  "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} не получил приглашение: его лаунчер сейчас не подключён. Попробуйте ещё раз чуть позже.",
+  "The friends server didn't answer. Try the invite again in a moment.": "Сервер друзей не ответил. Отправьте приглашение ещё раз чуть позже."
 }

@@ -3126,5 +3126,7 @@
   "What's stored →": "Neler saklanır →",
   "Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.": "Şifre olmadan lobin herkese açıktır ve herkes katılabilir. Şifreyle grubunda bir kilit görünür ve arkadaşlar dahil herkes şifreyi girmelidir. Davet ettiğin oyuncular şifresiz katılır.\nÇoğu P2P oyununda olduğu gibi, gruptaki oyuncular IP adresini görebilir.",
   "Copy party code": "Grup kodunu kopyala",
-  "Players who paste this code in Join reach your party. The password still applies.": "Bu kodu Katıl'a yapıştıran oyuncular grubuna ulaşır. Şifre yine geçerlidir."
+  "Players who paste this code in Join reach your party. The password still applies.": "Bu kodu Katıl'a yapıştıran oyuncular grubuna ulaşır. Şifre yine geçerlidir.",
+  "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} daveti almadı: başlatıcısı şu anda bağlı değil. Birazdan tekrar dene.",
+  "The friends server didn't answer. Try the invite again in a moment.": "Arkadaş sunucusu yanıt vermedi. Daveti birazdan tekrar gönder."
 }

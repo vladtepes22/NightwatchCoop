@@ -3126,5 +3126,7 @@
   "What's stored →": "Qué se guarda →",
   "Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.": "Sin contraseña, tu sala es pública y cualquiera puede unirse. Con una, tu grupo muestra un candado y todos deben introducirla, incluidos los amigos. Los jugadores que invites se unen sin ella.\nComo en la mayoría de juegos P2P, los jugadores de tu grupo pueden ver tu dirección IP.",
   "Copy party code": "Copiar código del grupo",
-  "Players who paste this code in Join reach your party. The password still applies.": "Los jugadores que peguen este código en Unirse llegan a tu grupo. La contraseña sigue aplicándose."
+  "Players who paste this code in Join reach your party. The password still applies.": "Los jugadores que peguen este código en Unirse llegan a tu grupo. La contraseña sigue aplicándose.",
+  "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} no recibió la invitación: su launcher no está conectado ahora mismo. Inténtalo de nuevo en un momento.",
+  "The friends server didn't answer. Try the invite again in a moment.": "El servidor de amigos no respondió. Vuelve a enviar la invitación en un momento."
 }

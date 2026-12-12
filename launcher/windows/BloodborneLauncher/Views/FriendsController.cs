@@ -79,6 +79,7 @@ public sealed class FriendsController : IFriendsColumnHost
         Service.InviteArrived += Arrived;
         Service.InviteDropped += (name, why) => Ws.Log($"Invite{(name.Length > 0 ? " from " + name : "")} not shown: {why}", LogLevel.Warn);
         Service.InviteGone += Gone;
+        Service.Note += note => Ws.Log(note, LogLevel.Info);
         Service.SecretRenewalNeeded += RenewPartyCode;
         // a guest's invite joins its host's party: that host's key and name (PendingInvite.HostKeyId / HostName)
         Popup.JoinClicked += (invite, verdict) => { Service.Take(invite); _ = JoinAsync(invite.HostKeyId, invite.HostName, invite.Invite.Party, verdict, confirmed: false); };
@@ -353,7 +354,7 @@ public sealed class FriendsController : IFriendsColumnHost
 
     private void Arrived(PendingInvite invite)
     {
-        Ws.Log($"Invite from {invite.FromName} arrived: shown {(invite.Route == InviteRoute.InGame && _bridge != null ? "in the game" : invite.Route == InviteRoute.Notification ? "as a notification (no party game to ask in)" : "in the launcher (no party game to ask in)")}", LogLevel.Step);
+        Ws.Log($"Invite {(invite.Invite.Id.Length > 8 ? invite.Invite.Id[..8] : invite.Invite.Id)} from {invite.FromName} arrived: shown {(invite.Route == InviteRoute.InGame && _bridge != null ? "in the game" : invite.Route == InviteRoute.Notification ? "as a notification (no party game to ask in)" : "in the launcher (no party game to ask in)")}", LogLevel.Step);
         switch (invite.Route)
         {
             case InviteRoute.InGame when _bridge != null:

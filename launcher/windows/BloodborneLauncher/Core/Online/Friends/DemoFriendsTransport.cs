@@ -42,6 +42,9 @@ public sealed class DemoFriendsTransport : IFriendsTransport
     public event Action<string, FriendStatus>? StatusReceived;
     public event Action<string>? FriendOffline;
     public event Action<string, Invite>? InviteReceived;
+#pragma warning disable CS0067 // the demo opens every invite it makes
+    public event Action<string, string>? InviteUnreadable;
+#pragma warning restore CS0067
     public event Action? FriendsChanged;
     public event Action<bool>? ConnectionChanged;
     public event Action<int>? SocketsChanged;
@@ -240,5 +243,5 @@ public sealed class DemoFriendsTransport : IFriendsTransport
 
     public Task PublishStatusAsync(FriendStatus status, CancellationToken ct = default) => Task.CompletedTask;
     public Task PublishHiddenAsync(CancellationToken ct = default) => Task.CompletedTask;
-    public Task SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default) => Task.CompletedTask;
+    public Task<InviteSend> SendInviteAsync(string keyId, Invite invite, CancellationToken ct = default) => Task.FromResult(InviteSend.Delivered);
 }

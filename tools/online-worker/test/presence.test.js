@@ -183,6 +183,7 @@ describe("status and invites", () => {
     expect(await sb2.none("status")).toBe(true);
     // invites to a hidden identity are dropped
     sb.send({ type: "invite", to: a.key, blob: blob() });
+    expect(await sb.next("invite_ack")).toEqual({ type: "invite_ack", delivered: false });
     expect(await sa.none("invite")).toBe(true);
     for (const s of [sa, sb, sb2]) s.close();
   });
@@ -216,11 +217,14 @@ describe("status and invites", () => {
     sa.send({ type: "invite", to: b.key, blob: inv });
     const got = await sb.next("invite");
     expect(got).toEqual({ type: "invite", from: a.key, blob: inv });
+    expect(await sa.next("invite_ack")).toEqual({ type: "invite_ack", delivered: true });
     sa.send({ type: "invite", to: x.key, blob: blob() });
+    expect(await sa.next("invite_ack")).toEqual({ type: "invite_ack", delivered: false });
     expect(await sx.none("invite")).toBe(true);
     await call(b, "/v1/friends/block", { key_id: a.key });
     expect((await sa.next("offline")).from).toBe(b.key);
     sa.send({ type: "invite", to: b.key, blob: blob() });
+    expect(await sa.next("invite_ack")).toEqual({ type: "invite_ack", delivered: false });
     expect(await sb.none("invite")).toBe(true);
     for (const s of [sa, sb, sx]) s.close();
   });
