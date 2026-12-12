@@ -1,0 +1,66 @@
+# Tests that need no game files and no secrets: the launcher's test projects, the online Worker and the
+# relay server tests, and the Python tool tests. NOT covered here: the engine build and its native tests
+# (they need game-derived files that must never be published), game runs, and the merger's game
+# round-trip test (it skips itself when the game is absent).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launcher:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: launcher/windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.x
+      - name: Launcher tests
+        run: dotnet run --project SeamlessTests
+      - name: Localization checks
+        run: dotnet run --project tests/LocalizationChecks
+      - name: Display checks
+        run: dotnet run --project tests/DisplayChecks
+
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/online-worker/package-lock.json
+      - name: Online Worker
+        working-directory: tools/online-worker
+        run: |
+          npm ci
+          npm test
+      - name: Relay server
+        working-directory: tools/relay-server
+        run: npm test
+
+  tools-python:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Area check and catalog intake
+        run: |
+          python -I -B -m unittest discover -s tools -p "test_area_check.py"
+          python -I -B -m unittest discover -s tools -p "test_catalog_intake.py"
+      - name: Merger
+        run: python -I -B -m unittest discover -s tools/merger/tests
