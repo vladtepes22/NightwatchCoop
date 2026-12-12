@@ -48,12 +48,65 @@ namespace BloodborneLauncher.Core
                     L.F($"Update 1.09 is needed: put the dumped 1.09 update beside the game as {Path.GetFileName(Path.TrimEndingDirectorySeparator(gameDir))}-UPDATE, or copy it into the game folder (found {version})"), title, version);
             if (title == "?")
                 return new GameStatus(Health.Warning, L.T("sce_sys/param.sfo is missing or unreadable; the game may not start"), title, version);
+            if (DamagedFilesText(gameDir) is { } damaged)
+                return new GameStatus(Health.Warning, damaged, title, version);
             if (PatchedEboot(gameDir))
                 return new GameStatus(Health.Warning, PatchedEbootText, title, version);
 
             return new GameStatus(Health.Good, update != null
                 ? L.F($"Bloodborne {title}, version {version} (update from {Path.GetFileName(update)})")
                 : L.F($"Bloodborne {title}, version {version}"), title, version);
+        }
+
+        /// <summary>Game files a copy that stopped half way leaves behind (clinic NW-9c4f91d): an empty file anywhere in
+        /// dvdroot_ps4 (a complete dump has none; the game reopens one every frame behind an endless loading screen) and a
+        /// map archive's header (.tpfbhd and the like) without its data half (.tpfbdt). A file the update beside the game
+        /// holds instead is fine: the engine lays the update over the game. Up to <paramref name="max"/> paths relative to
+        /// the game folder, and how many in all. bb-start logs the map folder's at every start (start/main.cpp).</summary>
+        public static (List<string> Shown, int Total) DamagedFiles(string gameDir, int max = 5)
+        {
+            var shown = new List<string>();
+            var total = 0;
+            try
+            {
+                var root = Path.Combine(gameDir, "dvdroot_ps4");
+                if (!Directory.Exists(root)) return (shown, 0);
+                var update = UpdateFolder(gameDir);
+                bool Replaced(string relative) =>
+                    update != null && new FileInfo(Path.Combine(update, relative)) is { Exists: true, Length: > 0 };
+                void Note(string full)
+                {
+                    var relative = Path.GetRelativePath(gameDir, full);
+                    if (Replaced(relative)) return;
+                    if (shown.Count < max) shown.Add(relative);
+                    ++total;
+                }
+                var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+                foreach (var file in new DirectoryInfo(root).EnumerateFiles("*", options))
+                {
+                    var ext = file.Extension;
+                    if (file.Length == 0 && !ext.EndsWith("bdt", StringComparison.OrdinalIgnoreCase)) Note(file.FullName);
+                    else if (ext.EndsWith("bhd", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var data = new FileInfo(Path.ChangeExtension(file.FullName, ext[..^3] + "bdt"));
+                        if (!data.Exists || data.Length == 0) Note(data.FullName);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // Unreadable folder: the other checks say so.
+            }
+            return (shown, total);
+        }
+
+        /// <summary>The words for <see cref="DamagedFiles"/>' answer, or null when there is nothing to say.</summary>
+        public static string? DamagedFilesText(string gameDir)
+        {
+            var (shown, total) = DamagedFiles(gameDir);
+            if (total == 0) return null;
+            var list = string.Join(", ", shown) + (total > shown.Count ? " " + L.F($"…and {total - shown.Count} more") : "");
+            return L.F($"The game copy is incomplete: {list} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.");
         }
 
         /// <summary>The update the engine lays over the game at start (engine/scripts/mods.py update_folder, the same rule):

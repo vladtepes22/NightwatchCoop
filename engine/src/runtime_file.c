@@ -335,6 +335,52 @@ static int game_path(const char *p) {
     return (!strncmp(p,"/app0",5) && (!p[5] || p[5]=='/')) ||
            (!strncmp(p,"/hostapp",8) && (!p[8] || p[8]=='/'));
 }
+/* bbport (clinic NW-9c4f91d): a damaged game copy. A complete dump has no empty file, and a game file read past
+ * its end was cut short by a copy that stopped half way. Each such file the game touches is named once. Some the
+ * game only skips (an empty texture archive of another area), but one it needs it opens again every frame behind
+ * a loading screen that never ends, nothing logged: a file reopened DAMAGED_STUCK times is that one, named again
+ * and kept for the overlay's note (runtime_file_damaged). Only the game's data (/app0/dvdroot_ps4, mods laid over
+ * it included): never a save. */
+#define DAMAGED_MAX 16
+#define DAMAGED_STUCK 16
+static struct { char path[256]; unsigned seen; } damaged[DAMAGED_MAX];
+static unsigned damaged_count;
+static char stuck_path[256];
+static int stuck_noted;
+static void note_damaged(const char *guest,int64_t size,int64_t offset) {
+    if (!guest || strncmp(guest,"/app0/dvdroot_ps4/",18) || __atomic_load_n(&stuck_noted,__ATOMIC_RELAXED)) return;
+    unsigned seen=0;
+    int stuck=0;
+    host_lock(&lock);
+    unsigned i=0;
+    while (i<damaged_count && strncmp(damaged[i].path,guest,sizeof(damaged[0].path)-1)) ++i;
+    if (i==damaged_count && damaged_count<DAMAGED_MAX) snprintf(damaged[damaged_count++].path,sizeof(damaged[0].path),"%s",guest);
+    if (i<damaged_count) {
+        seen=++damaged[i].seen;
+        if (seen==DAMAGED_STUCK && !stuck_noted) {
+            snprintf(stuck_path,sizeof(stuck_path),"%s",guest);
+            __atomic_store_n(&stuck_noted,1,__ATOMIC_RELEASE);
+            stuck=1;
+        }
+    }
+    host_unlock(&lock);
+    if (seen==1) {
+        if (size==0)
+            printf("Game files: %s is empty (0 bytes): the game copy is incomplete. An area that needs this file loads "
+                   "without it or never finishes loading. Copy the game again from your dump (base game plus the 1.09 "
+                   "update).\n",guest);
+        else
+            printf("Game files: %s is cut short (%lld bytes, read at %lld): the game copy is incomplete. An area that "
+                   "needs this file loads without it or never finishes loading. Copy the game again from your dump (base "
+                   "game plus the 1.09 update).\n",guest,(long long)size,(long long)offset);
+    }
+    if (stuck)
+        printf("Game files: the game keeps reopening %s (%s, %u times): this load never finishes (an endless loading "
+               "screen). Copy the game again from your dump (base game plus the 1.09 update).\n",
+               guest,size==0 ? "empty" : "cut short",seen);
+}
+/* The damaged game file the game keeps reopening (guest path; its load never finishes), or NULL. Any thread. */
+const char *runtime_file_damaged(void) { return __atomic_load_n(&stuck_noted,__ATOMIC_ACQUIRE) ? stuck_path : NULL; }
 static int save_trace(void) { const char *v=getenv("BB_SAVE_TRACE"); return v && v[0]=='1'; }
 /* Save-file steps that block the calling (game) thread: logged when one takes over BB_SLOW_IO_MS (default
  * 100 ms; 0 = never). Slow disks, sync clients and low memory show here as a frozen guest. */
@@ -749,7 +795,10 @@ static int64_t do_open(const char *guest,int flags,int mode) {
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
         return -e;
     }
-    if (!host_fstat(host,&s) && S_ISDIR(s.st_mode)) dir=list_directory(path);
+    if (!host_fstat(host,&s)) {
+        if (S_ISDIR(s.st_mode)) dir=list_directory(path);
+        else if (game_read && s.st_size==0) note_damaged(guest,0,0);
+    }
     }
     if (loader && !dir) {
         __atomic_add_fetch(&st_opens,1,__ATOMIC_RELAXED);
@@ -892,6 +941,16 @@ static void note_read_failure(int fd,uint64_t size,int64_t offset,int error) {
     printf("Runtime: reading %s (%llu bytes at %lld) failed: %s\n",f ? f->path : "?",
            (unsigned long long)size,(long long)offset,strerror(error));
 }
+/* A read that returned nothing at an offset past the end of a non-empty game file (note_damaged). Called with
+ * the descriptor's offset lock held, so `offset` -1 (a plain read) is the descriptor's own offset. */
+static void note_read_past_end(int fd,int h,int64_t offset) {
+    if (__atomic_load_n(&stuck_noted,__ATOMIC_RELAXED)) return;
+    File *f=get(fd);
+    HostStat st;
+    if (!f || f->dir || host_fstat(h,&st) || st.st_size==0) return;  /* an empty file: counted at its open */
+    if (offset<0) offset=lseek(h,0,SEEK_CUR);
+    if (offset>(int64_t)st.st_size) note_damaged(f->path,(int64_t)st.st_size,offset);
+}
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return get(fd) ? -EISDIR : -EBADF;
@@ -903,6 +962,7 @@ static int64_t do_read(int fd,void *buffer,uint64_t size) {
     const int held=offset_lock(fd);
     ssize_t n=read(h,buffer,size);
     if (n<0 && size && runtime_memory_guest_writable((uintptr_t)buffer,size)) n=read_bounced(h,buffer,size,-1);
+    if (n==0 && size) note_read_past_end(fd,h,-1);
     { const int e=errno; offset_unlock(fd,held); errno=e; }
     stream_read_end(loader,start,n);
     __atomic_add_fetch(&read_ns,host_monotonic_ns()-t0,__ATOMIC_RELAXED);
@@ -922,6 +982,7 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     const int held=offset_lock(fd);
     ssize_t n=pread(h,buffer,size,offset);
     if (n<0 && size && offset>=0 && runtime_memory_guest_writable((uintptr_t)buffer,size)) n=read_bounced(h,buffer,size,offset);
+    if (n==0 && size) note_read_past_end(fd,h,offset);
     { const int e=errno; offset_unlock(fd,held); errno=e; }
     stream_read_end(loader,start,n);
     __atomic_add_fetch(&read_ns,host_monotonic_ns()-t0,__ATOMIC_RELAXED);

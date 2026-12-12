@@ -883,6 +883,7 @@ WorldRejoinTests.Run();
 WorldSavesTests.Run();
 PartyCodeTests.Run();
 MapInputTests.Run();
+DamagedFilesTests.Run();
 SaveEditorTests.Run();
 CoopSetupTests.Run();
 CuratedModTests.Run();

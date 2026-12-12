@@ -3130,5 +3130,6 @@
   "Copy party code": "Grup kodunu kopyala",
   "Players who paste this code in Join reach your party. The password still applies.": "Bu kodu Katıl'a yapıştıran oyuncular grubuna ulaşır. Şifre yine geçerlidir.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} daveti almadı: başlatıcısı şu anda bağlı değil. Birazdan tekrar dene.",
-  "The friends server didn't answer. Try the invite again in a moment.": "Arkadaş sunucusu yanıt vermedi. Daveti birazdan tekrar gönder."
+  "The friends server didn't answer. Try the invite again in a moment.": "Arkadaş sunucusu yanıt vermedi. Daveti birazdan tekrar gönder.",
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "Oyun kopyası eksik: {0} boş ya da yok. Bunlardan birine ihtiyaç duyan bir bölge onsuz yüklenir ya da yüklenmeyi asla bitirmez (sonsuz yükleme ekranı). Oyunu dökümünüzden yeniden kopyalayın, ana oyun ve güncelleme."
 }
