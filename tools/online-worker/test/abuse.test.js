@@ -23,6 +23,24 @@ const v6net = () => {
   return (sub56, sub64 = 0, host = 1) => `2001:db8:${net.toString(16)}:${((sub56 << 8) | sub64).toString(16)}::${host.toString(16)}`;
 };
 
+// The hub answers each guest frame with exactly one of two things: the guest's own ask_end (refused) or the frame
+// passed on to the host (accepted). Wait for whichever comes, not for a fixed time in which a refusal might be late.
+// Returns the refusing ask_end, or null once the host's frame (type `passed`) has arrived and been taken.
+const verdict = async (guestSock, hostSock, passed, ms = 5000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const i = guestSock.queue.findIndex((m) => m.type === "ask_end");
+    if (i >= 0) return guestSock.queue.splice(i, 1)[0];
+    const j = hostSock.queue.findIndex((m) => m.type === passed);
+    if (j >= 0) {
+      hostSock.queue.splice(j, 1);
+      return null;
+    }
+    if (Date.now() >= end) throw new Error("no verdict from the hub");
+    await guestSock.wait(end);
+  }
+};
+
 describe("address keys (S5)", () => {
   it("groups IPv6 by /64 for rates and /56 for sources; IPv4 by the address", () => {
     expect(addrKeys("203.0.113.7")).toEqual({ rate: "203.0.113.7", src: "203.0.113.7" });
@@ -331,7 +349,7 @@ describe("cheap lockouts", () => {
       for (let i = 0; i < 2; i++) {
         const ask = b64uEncode(randomBytes(16));
         gs.send({ type: "ask", ask, row: rowId, blob: blob(100) });
-        const end = await gs.next("ask_end", 300).catch(() => null);
+        const end = await verdict(gs, hs, "ask");
         if (end?.code === "ask_limit") limited++;
         else ok++;
       }
@@ -366,13 +384,12 @@ describe("cheap lockouts", () => {
       await hs.next("ask");
       for (let i = 0; i < 2; i++) {
         gs.send({ type: "ask_msg", ask, blob: blob(80) });
-        const end = await gs.next("ask_end", 300).catch(() => null);
+        const end = await verdict(gs, hs, "ask_msg");
         if (end?.code === "gate_limit") {
           closed++;
           break;
         }
         passed++;
-        await hs.next("ask_msg");
       }
       gs.close();
     }
