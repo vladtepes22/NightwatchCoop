@@ -198,7 +198,7 @@ if __name__ == '__main__':
 class Bbhost(unittest.TestCase):
     def test_places_from_rules(self):
         ps = ac.load_places()
-        self.assertEqual(len(ps), 15)
+        self.assertEqual(len(ps), 16)  # 15 + save-spot (e54b74e0c)
         by = {p['id']: p for p in ps}
         self.assertEqual(ac.place_block(by['central-yharnam']), '18010000')
         self.assertEqual(ac.place_block(by['hunters-dream']), '15000000')
