@@ -250,11 +250,15 @@ namespace BloodborneLauncher.Core
                 Add(Health.Bad, L.F($"The game folder is incomplete: {string.Join(", ", missing)} missing. Copy the game again from your dump, base game and update."));
 
             var (count, bytes) = Size(Path.Combine(game, "dvdroot_ps4"));
+            // Empty files and map archives without their data half (clinic NW-9c4f91d: endless loading screens).
+            var damaged = count == 0 ? null : GameCheck.DamagedFilesText(game);
             if (count == 0)
                 Add(Health.Bad, L.T("dvdroot_ps4 is missing or empty: it holds the whole game world. Copy the game again from your dump."));
             else if (bytes < 10L << 30)
                 Add(Health.Warning, L.F($"dvdroot_ps4 holds only {bytes / (double)(1L << 30):0.0} GB in {count:N0} files: a full Bloodborne is much larger. The copy may have stopped early; copy it again if the game fails to load."));
-            else if (missing.Count == 0 && ebootOk)
+            if (damaged != null)
+                Add(Health.Warning, damaged);
+            else if (count > 0 && bytes >= 10L << 30 && missing.Count == 0 && ebootOk)
                 Add(Health.Good, L.F($"All the files the engine needs are here (dvdroot_ps4: {count:N0} files, {bytes / (double)(1L << 30):0.0} GB)."));
 
             var place = Place(game);

@@ -3128,5 +3128,6 @@
   "Copy party code": "Копировать код группы",
   "Players who paste this code in Join reach your party. The password still applies.": "Игроки, вставившие этот код в «Присоединиться», попадут в вашу группу. Пароль по-прежнему действует.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} не получил приглашение: его лаунчер сейчас не подключён. Попробуйте ещё раз чуть позже.",
-  "The friends server didn't answer. Try the invite again in a moment.": "Сервер друзей не ответил. Отправьте приглашение ещё раз чуть позже."
+  "The friends server didn't answer. Try the invite again in a moment.": "Сервер друзей не ответил. Отправьте приглашение ещё раз чуть позже.",
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "Копия игры неполная: {0} — пустой или отсутствует. Область, которой нужен такой файл, никогда не загрузится (бесконечный экран загрузки). Скопируйте игру заново из дампа: основную игру и обновление."
 }

@@ -3129,5 +3129,6 @@
   "Copy party code": "复制队伍代码",
   "Players who paste this code in Join reach your party. The password still applies.": "在“加入”中粘贴此代码的玩家可以进入你的队伍。密码仍然有效。",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} 没有收到邀请：对方的启动器目前未连接。请稍后再试。",
-  "The friends server didn't answer. Try the invite again in a moment.": "好友服务器没有响应。请稍后再发送邀请。"
+  "The friends server didn't answer. Try the invite again in a moment.": "好友服务器没有响应。请稍后再发送邀请。",
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "游戏副本不完整：{0} 为空或缺失。需要这些文件的区域永远无法加载完成（无尽的加载画面）。请从你的转储重新复制游戏本体和更新。"
 }

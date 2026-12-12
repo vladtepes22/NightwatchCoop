@@ -3128,5 +3128,6 @@
   "Copy party code": "파티 코드 복사",
   "Players who paste this code in Join reach your party. The password still applies.": "이 코드를 참가에 붙여넣은 플레이어는 파티에 들어올 수 있습니다. 비밀번호는 여전히 적용됩니다.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0}님이 초대를 받지 못했습니다: 상대의 런처가 지금 연결되어 있지 않습니다. 잠시 후 다시 시도하세요.",
-  "The friends server didn't answer. Try the invite again in a moment.": "친구 서버가 응답하지 않았습니다. 잠시 후 다시 초대하세요."
+  "The friends server didn't answer. Try the invite again in a moment.": "친구 서버가 응답하지 않았습니다. 잠시 후 다시 초대하세요.",
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "게임 사본이 불완전합니다: {0} 파일이 비어 있거나 없습니다. 이 파일이 필요한 지역은 로딩이 끝나지 않습니다(끝없는 로딩 화면). 덤프에서 본편과 업데이트를 다시 복사하세요."
 }

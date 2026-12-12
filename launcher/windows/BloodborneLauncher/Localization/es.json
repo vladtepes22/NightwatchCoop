@@ -3128,5 +3128,6 @@
   "Copy party code": "Copiar código del grupo",
   "Players who paste this code in Join reach your party. The password still applies.": "Los jugadores que peguen este código en Unirse llegan a tu grupo. La contraseña sigue aplicándose.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} no recibió la invitación: su launcher no está conectado ahora mismo. Inténtalo de nuevo en un momento.",
-  "The friends server didn't answer. Try the invite again in a moment.": "El servidor de amigos no respondió. Vuelve a enviar la invitación en un momento."
+  "The friends server didn't answer. Try the invite again in a moment.": "El servidor de amigos no respondió. Vuelve a enviar la invitación en un momento.",
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "La copia del juego está incompleta: {0} vacío o ausente. Una zona que necesite alguno de ellos nunca termina de cargar (pantalla de carga infinita). Copia de nuevo el juego desde tu volcado, juego base y actualización."
 }
