@@ -795,10 +795,6 @@ target_include_directories(game-menu-pages-test PRIVATE .. shim)
 set_target_properties(game-menu-pages-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME game-menu-pages-test COMMAND game-menu-pages-test)
 add_dependencies(seamless-tests game-menu-pages-test)
-# Built, not run yet (Dec 2026): four of our rows break the menu's text limits (the Community Chalice glyphs name,
-# 39 > 24 units; three helps over 110), and the test's "every setting has a row" lists are visy's (upscaler,
-# effect_*, ... have no row it finds in our pages). Enable once the texts are cut and the lists match our pages.
-set_tests_properties(game-menu-pages-test PROPERTIES DISABLED TRUE)
 
 # The on-screen keyboards' layouts and d-pad moves (the glyph browser's search, the Contract screen's name).
 add_executable(osk-test EXCLUDE_FROM_ALL ../tests/test_osk.cpp shim/bbport_osk.cpp)

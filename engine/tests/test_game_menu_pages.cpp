@@ -2,7 +2,7 @@
 // The port's pages in the game's System menu (gpu/shim/bbport_game_menu_pages.h): the game's
 // limits (rows per page, the pop-up list last, text lengths, both languages), every overlay
 // setting reachable and saved to bbport.ini, the party page's buttons (rejoin, leave and kick
-// with a second press), the restart button and the run-time texts.
+// with a second press) and the run-time texts.
 // cmake --build out/gpu --target game-menu-pages-test && out/gpu/game-menu-pages-test
 #include <algorithm>
 #include <cassert>
@@ -38,8 +38,6 @@ int HostGuests() { return 0; }
 namespace P = BbGameMenu::Pages;
 
 static std::filesystem::path ini;
-static int restarts = 0;
-static int quits = 0;
 static int extension_runs = 0;
 static std::int64_t now = 1000000;
 
@@ -164,26 +162,67 @@ static void EverySettingSaved() {
         }
     }
     assert(changed.count("party_guest_insight") && changed.count("party_guest_lamps") && changed.count("party_rot"));
-    // Everything the overlay menu sets (bbport_overlay.cpp tabs).
-    const char* overlay[] = {
+    // Nightwatch: these pages carry the party's settings (and its Chalice switches) only. visy's System pages for
+    // the overlay's settings (graphics, upscaler, HUD, mouse and keyboard, effects; his 09a5985dd) were never taken,
+    // so his list of overlay keys does not apply here. Instead every key bbport.ini holds after the sweep is either
+    // changed by a row above or named below with the screen that sets it: a new setting has to pick one, and a named
+    // key that gains a row or leaves the file fails as well.
+    std::set<std::string> elsewhere = {
+        // The game's own Options screens: the PC pages (engine/option_menu.cpp, BindSettings; the lighting pages'
+        // toggles are BbSettings::Effects, added below) and Auto-Hide HUD on Environment (game-menu-rows-test).
+        "change_appearance", "rebirth", "manual_ng_plus", "camera_controls", "output_res", "graphics_ao_strength",
+        "graphics_shadow_scale", "graphics_fog", "graphics_vignette", "graphics_bloom", "graphics_controls",
+        "graphics_brightness", "graphics_contrast", "graphics_saturation", "graphics_hue", "graphics_ao_quality",
+        "graphics_gi_strength", "graphics_point_fog_falloff", "graphics_point_fog_glow_size",
+        "graphics_point_fog_intensity", "graphics_smooth_normals", "graphics_ssr_intensity",
+        "graphics_volumetric_intensity", "mouse_camera", "mouse_sensitivity", "mouse_invert_x", "mouse_invert_y",
+        "mouse_menu", "mouse_auto_rotation", "button_prompts", "pad_icons", "camera_fov_scale",
+        "camera_distance_scale", "camera_height_scale", "auto_hide_hud",
+        // Picture, upscalers, frame rate, window and the FPS counter: the launcher's Graphics and Display pages and
+        // the overlay menu.
         "upscaler", "preset", "sharpen", "sharpness", "jitter", "object_motion", "reactive", "reactive_scale",
-        "reactive_threshold", "reactive_max", "debug_view", "show_fps", "show_hud", "hud_position", "hud_opacity",
-        "hud_scale", "hud_graph", "hud_vram", "hud_gpu", "hud_cpu", "hud_ram", "mk_enabled", "mk_sens_x",
-        "mk_sens_y", "mk_invert_x", "mk_invert_y", "mk_deadzone", "mk_smoothing", "mk_wheel", "async_pipelines", "gpl", "nan_guard",
-        "compile_indicator", "party_toasts", "party_hud", "fsr4_auto_exposure", "fsr4_invert_jitter", "model_lod",
-        "output_res", "live_resolution", "menu_language", "volumetric_res", "key_ramp", "texture_quality"};
-    for (const char* key : overlay) {
-        if (!changed.count(key)) {
-            std::fprintf(stderr, "no game menu row changes %s\n", key);
-            assert(false);
+        "reactive_threshold", "reactive_max", "fsr4_auto_exposure", "fsr4_invert_jitter", "render_scale", "mip_bias",
+        "model_lod", "texture_quality", "graphics_shadow_resolution", "graphics_local_shadow_resolution",
+        "graphics_motion_blur_quality", "live_resolution", "live_fps", "target_fps", "ll_pacing", "reflex", "vrr",
+        "fullscreen", "widescreen", "pc_menus", "settings_screen", "show_fps", "show_fps_cpu", "show_fps_frame_time",
+        "show_fps_gpu", "show_fps_rate", "show_fps_upscaler", "compile_note",
+        // Controls and language: the launcher's Controls page and its own language.
+        "pc_controls", "menu_move", "hide_cursor", "menu_language",
+        // Gameplay patches and loading: the launcher's Mods & Patches and Engine pages.
+        "skip_intro", "debug_camera", "debug_menu", "isz_chalice_fix", "fast_fades", "load_workers",
+        // Advanced, bbport.ini or env only: no page anywhere.
+        "pad_fresh", "max_dt_hz",
+        // Party switches the launcher owns: it always sets BB_PARTY_SERVER_RELAY, which wins over the file, and it
+        // decides the lobby listing (see the Party access page's note).
+        "party_server_relay", "party_vpn_lobby",
+        // Bookkeeping: the one-time setting changes done so far.
+        "settings_rev"};
+    // Families set only in the launcher (cheats, map, HDR, frame generation, upscaler tuning) or the overlay (the FPS
+    // counter's look); key.* are the launcher's key binds (the test file starts with key.cross).
+    const char* elsewhere_families[] = {"cheat_", "map_", "hdr", "frame_gen", "fsr3_", "dlss_", "optiscaler_", "fps_",
+                                        "key."};
+    for (int e = 0; e < BbSettings::EffectCount; ++e) elsewhere.insert(BbSettings::Effects[e].key);
+    const auto ini_keys = ReadIni();
+    bool all_placed = true;
+    for (const auto& [key, value] : ini_keys) {
+        bool named = elsewhere.count(key) != 0;
+        for (const char* family : elsewhere_families) named |= key.rfind(family, 0) == 0;
+        if (changed.count(key) && named) {
+            std::fprintf(stderr, "%s has a game menu row but is named as set elsewhere\n", key.c_str());
+            all_placed = false;
+        } else if (!changed.count(key) && !named) {
+            std::fprintf(stderr, "no game menu row changes %s (add a row, or name the screen that sets it)\n",
+                         key.c_str());
+            all_placed = false;
         }
     }
-    for (int e = 0; e < BbSettings::EffectCount; ++e) {
-        if (!changed.count(BbSettings::Effects[e].key)) {
-            std::fprintf(stderr, "no game menu row changes %s\n", BbSettings::Effects[e].key);
-            assert(false);
+    for (const std::string& key : elsewhere) {
+        if (!ini_keys.count(key)) {
+            std::fprintf(stderr, "%s is named as set elsewhere but bbport.ini does not hold it\n", key.c_str());
+            all_placed = false;
         }
     }
+    assert(all_placed);
 }
 
 static const P::Page& PageNamed(const char16_t* english) {
@@ -256,19 +295,17 @@ static void LiveValues() {
     s.party_enemy_poise = 0;
     Advance(16);
 
-    // A toggle (rot on death), a pop-up list (above companions) and a steps row (model detail).
+    // A toggle (rot on death) and a pop-up list (above companions). Nightwatch: visy's steps row (Model detail on his
+    // Display page) is not in our pages, and no page of ours has a steps row.
     const P::Page& rules = PageNamed(u"Party rules: Rot");
     const P::Row& rot = RowNamed(rules, u"Rot on death");
     const P::Row& above = RowNamed(PageNamed(u"My party: Display"), u"Above companions");
-    const P::Row& detail = RowNamed(PageNamed(u"Display"), u"Model detail");
     const bool rot_was = s.party_rot;
     s.party_rot = !rot_was;
     s.party_overhead = (s.party_overhead + 1) % 5;
-    s.model_lod = s.model_lod == 1 ? 0 : 1;
     Advance(16);
     assert(*P::Byte(rot.field) == P::u8(!rot_was));
     assert(*P::Value(above.field) == s.party_overhead);
-    assert(P::ChoiceFromPosition(*P::Byte(detail.field), 2) == (s.model_lod == 1 ? 1 : 0));
     // The page's own change wins over an outside one made in the same frame.
     *P::Byte(rot.field) = P::u8(rot_was);
     Advance(16);
@@ -535,15 +572,19 @@ static void RulesPages() {
                       u"Guests can gather", u"Cutscenes live with host"};
     const V look = {u"No companion glow", u"Ping in the party list", u"Join/leave notices", u"Share NPC dialogue",
                     u"NPC dialogue range", u"Party discovery"};
-    const V save = {u"Share story progress", u"Share NPC quests", u"Share cutscenes, endings", u"Room for rejoin guest", u"Absolution"};
+    // Nightwatch: Gestures and chalices (party_member_gifts) is ours.
+    const V save = {u"Share story progress", u"Share NPC quests", u"Share cutscenes, endings", u"Gestures and chalices",
+                    u"Room for rejoin guest", u"Absolution"};
     const V shared = {u"Enemies stay dead", u"Host can gather", u"NPCs as in host's world", u"Covenants per player",
                       u"Party votes on travel", u"NPC hunters fight all"};
     const V rewards = {u"Full rewards for guests", u"Boss drops for guests", u"Insight for bosses"};
     const V items = {u"Host's item rewards", u"Give the bells", u"Own key items as guest", u"Key items at once",
                   u"Shared item notices"};
     const V giving = {u"Give items to the party", u"Give weapons and armor"};
+    // Nightwatch: our layout: Bloodstain marker on Display and Coloured name tags on Chat & names (visy's pages swap
+    // them and call the page Chat & markers; the cheat watch's Log odd vitals is on Party access here).
     const V display = {u"Party HUD", u"Party name tags", u"Pings",
-                       u"Show party through walls", u"Coloured name tags", u"Above companions"};
+                       u"Show party through walls", u"Bloodstain marker", u"Above companions"};
     for (const ps::Role role : {ps::Role::Host, ps::Role::Guest}) {
         ps::ResetForTest(true);
         ps::SetRole(role);
@@ -584,7 +625,8 @@ static void RulesPages() {
         assert(names(u"My party: Giving") == giving);
         assert(names(u"Party rules: Rewards") == rewards);
         assert(names(u"My party: Display") == display);
-        assert(names(u"My party: Chat & markers") == (V{u"Party chat", u"Show others' chat", u"Bloodstain marker", u"Shared map markers", u"Log odd vitals (host)"}));
+        assert(names(u"My party: Chat & names") == (V{u"Hide offensive names", u"Party chat", u"Show others' chat",
+                                                         u"Coloured name tags", u"Share look changes", u"Shared map markers"}));
         assert(names(u"My party: Look & notices") == look);
         assert(names(u"My party: Splitscreen") == (V{u"Splitscreen mode", u"Party messages"}));
         assert(kinds(u"My party: Splitscreen").back() == P::Kind::List);
@@ -618,7 +660,7 @@ static void RulesPages() {
                                      u"Party rules: Rot", u"Party rules: Travel"})
             for (const P::Kind kind : kinds(page)) assert(kind == host_kind);
         for (const char16_t* page : {u"My party: Your save", u"My party: Your items", u"My party: Giving", u"My party: Display",
-                                     u"My party: Chat & markers", u"My party: Look & notices"})
+                                     u"My party: Chat & names", u"My party: Look & notices"})
             for (const P::Kind kind : kinds(page)) assert(kind != P::Kind::Button);
         for (const P::Kind kind : kinds(u"Party rules: Rewards")) assert(kind == host_kind || kind == P::Kind::List);
         assert(kinds(u"Party rules: Rewards").back() == (guest ? P::Kind::Button : P::Kind::List) &&
@@ -633,8 +675,9 @@ static void RulesPages() {
                                        u"Party rules: Travel", u"Party rules: Rewards", u"Party rules: Rot",
                                        u"Party rules: Enemies", u"My party: Bosses", u"Party rules: Phantoms",
                                        u"My party: Your save",
-                                       u"My party: Your items", u"My party: Giving", u"My party: Display", u"My party: Chat & markers",
-                                       u"My party: Look & notices", u"My party: Splitscreen", u"My party: Chalice"};
+                                       u"My party: Your items", u"My party: Giving", u"My party: Display",
+                                       u"My party: Look & notices", u"My party: Splitscreen", u"My party: Chalice",
+                                       u"My party: Chat & names", u"My party: Loading"};
             for (std::size_t i = 0; i < std::size(group); ++i) assert(at(group[i]) == first + long(i));
         }
         const std::string shared_line = P::ShownSummary(PageNamed(u"Party rules: World"));
@@ -749,24 +792,9 @@ static void RulesPages() {
     P::Load();
 }
 
-static void Restart() {
-    P::Load();
-    const P::Row& row = RowNamed(PageNamed(u"Game patches"), u"Restart the game");
-    Press(row);
-    assert(restarts == 0);
-    Press(row);
-    assert(restarts == 1);
-}
-
-// Upstream 0.51 (#74, #116): "Quit the game" asks for a second press, as Restart does.
-static void Quit() {
-    P::Load();
-    const P::Row& row = RowNamed(PageNamed(u"Game patches"), u"Quit the game");
-    Press(row);
-    assert(quits == 0);
-    Press(row);
-    assert(quits == 1);
-}
+// Nightwatch: visy's Restart() and Quit() pressed "Restart the game" and "Quit the game" on his Game patches page,
+// which our pages do not have (the patches are set in the launcher; Quit to Desktop is the PC menus' row on the
+// game's own System list, bbport_game_menu.cpp).
 
 /// --labels FILE: the English page / row names and help lines, for test drivers that read the
 /// focused item off the screen (tools: the QA menu driver matches OCR text against them).
@@ -803,8 +831,6 @@ int main(int argc, char** argv) {
     BbSettings::Load();
     BbSettings::ConfigureUpscalerSupport(true, true, true); // Nightwatch: DLSS is the third argument (no ConfigureDlssSupport)
     party::status::ResetForTest(false);
-    P::SetRestartHandler([] { ++restarts; });
-    P::SetQuitHandler([] { ++quits; });
     // An extension row (party flow): hidden unless party mode is off, a confirmed action.
     {
         P::PartyRow row;
@@ -829,8 +855,6 @@ int main(int argc, char** argv) {
     assert(ReadIni()["key.cross"] == "X, Space"); // the launcher's keys stay
     Party();
     RulesPages();
-    Restart();
-    Quit();
     std::filesystem::remove(ini);
     std::printf("game menu pages: %zu pages, %d fields, %zu texts: ok\n", P::All().size(), P::FieldCount(),
                 P::TextCount());
