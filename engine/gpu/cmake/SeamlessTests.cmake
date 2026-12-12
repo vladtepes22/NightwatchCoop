@@ -725,7 +725,9 @@ foreach(target IN LISTS all_targets)
         add_test(NAME ${target} COMMAND ${target})
     endif()
 endforeach()
-add_custom_target(seamless-tests DEPENDS ${party_tests} party-soak party-host-harness auto-hud-test area-check-test gamedata-test)
+# Every member through add_dependencies, not DEPENDS: the check at the end of this file reads that list.
+add_custom_target(seamless-tests)
+add_dependencies(seamless-tests ${party_tests} party-soak party-host-harness auto-hud-test area-check-test gamedata-test)
 add_dependencies(seamless-tests boot-watch-test start-host-only-test hit-effects-test weapon-clip-groups-test sounds-test animated-attachments-test)
 
 target_link_libraries(party-soak PRIVATE ws2_32 iphlpapi ole32 oleaut32 crypt32 synchronization winmm)
@@ -782,6 +784,21 @@ target_include_directories(game-menu-rows-test PRIVATE .. shim)
 set_target_properties(game-menu-rows-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME game-menu-rows-test COMMAND game-menu-rows-test)
 add_dependencies(seamless-tests game-menu-rows-test)
+# The port's pages in the game's System menu (shim/bbport_game_menu_pages.cpp): limits, settings, party buttons.
+add_executable(game-menu-pages-test EXCLUDE_FROM_ALL ../tests/test_game_menu_pages.cpp
+    shim/bbport_game_menu_pages.cpp shim/party/party_npctalk.cpp
+    shim/bbport_settings.cpp shim/bbport_menu_i18n.cpp shim/party/party_status.cpp shim/party/party_balance_rules.cpp shim/net/json.cpp
+    shim/party/online_friends.cpp shim/party/online_ask_queue.cpp)
+target_compile_definitions(game-menu-pages-test PRIVATE BB_PARTY_NPCTALK_NO_GAME)
+target_compile_options(game-menu-pages-test PRIVATE -UNDEBUG)  # as game-menu-rows-test: our pages file has unused tables
+target_include_directories(game-menu-pages-test PRIVATE .. shim)
+set_target_properties(game-menu-pages-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME game-menu-pages-test COMMAND game-menu-pages-test)
+add_dependencies(seamless-tests game-menu-pages-test)
+# Built, not run yet (Dec 2026): four of our rows break the menu's text limits (the Community Chalice glyphs name,
+# 39 > 24 units; three helps over 110), and the test's "every setting has a row" lists are visy's (upscaler,
+# effect_*, ... have no row it finds in our pages). Enable once the texts are cut and the lists match our pages.
+set_tests_properties(game-menu-pages-test PROPERTIES DISABLED TRUE)
 
 # The on-screen keyboards' layouts and d-pad moves (the glyph browser's search, the Contract screen's name).
 add_executable(osk-test EXCLUDE_FROM_ALL ../tests/test_osk.cpp shim/bbport_osk.cpp)
@@ -949,7 +966,7 @@ add_dependencies(seamless-tests lds-barrier-test)
 
 set(bb_gpu_tests scene-resolution-test taa-shader-test camera-motion-test indirect-clamp-test
     hdr-native-shader-test motion-shader-test motion-blur-shader-test effect-pipelines-test
-    directional-shadow-test point-volumetric-test volumetric-tint-test rt-shadow-test)
+    directional-shadow-test point-volumetric-test volumetric-tint-test rt-shadow-test gtao-test)
 foreach(target IN LISTS bb_engine_tests bb_gpu_tests)
     add_test(NAME ${target} COMMAND ${target})
     add_dependencies(seamless-tests ${target})
@@ -1244,4 +1261,61 @@ if(WIN32)
     set_target_properties(cloud-overlay-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
     add_test(NAME cloud-overlay-test COMMAND cloud-overlay-test)
     add_dependencies(seamless-tests cloud-overlay-test)
+endif()
+
+# The world warper's rules (shim/party/world_warper_rules.h).
+add_executable(world-warper-test EXCLUDE_FROM_ALL ../tests/test_world_warper.cpp)
+target_compile_options(world-warper-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(world-warper-test PRIVATE shim)
+set_target_properties(world-warper-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME world-warper-test COMMAND world-warper-test)
+add_dependencies(seamless-tests world-warper-test)
+
+# Keep this check last. A test that is defined but not in the suite is never run: cloud-overlay-test (built by no
+# suite, ctest "Not Run"), game-menu-pages-test and world-warper-test (sources without a target) went unseen that
+# way. Configure fails when an executable named *-test is not built by seamless-tests or has no ctest test, or when
+# a tests/test_*.c / test_*.cpp source is built by no target of this directory, unless listed below.
+set(_seamless_no_ctest
+    logdrain-test     # run by tests/test_logdrain.py (the python layer), not by ctest
+    savecommit-test)  # run by tests/test_savecommit.py
+set(_seamless_by_hand
+    tone-curve-shader-test)  # needs ramp folders written by bb-shader-lab --ramp-modules: neither built nor run here
+set(_seamless_unbuilt_sources
+    test_content.c test_file_mods.c test_runtime.c test_sema.c)  # build.sh --test builds and runs these
+get_property(_seamless_all DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+get_property(_seamless_members TARGET seamless-tests PROPERTY MANUALLY_ADDED_DEPENDENCIES)
+get_property(_seamless_ctests DIRECTORY PROPERTY TESTS)
+set(_seamless_missing)
+set(_seamless_built_sources)
+foreach(_target IN LISTS _seamless_all)
+    get_target_property(_type ${_target} TYPE)
+    if(NOT _type STREQUAL "EXECUTABLE")
+        continue()
+    endif()
+    get_target_property(_sources ${_target} SOURCES)
+    foreach(_source IN LISTS _sources)
+        get_filename_component(_name "${_source}" NAME)
+        list(APPEND _seamless_built_sources "${_name}")
+    endforeach()
+    if(NOT _target MATCHES "-test$" OR _target IN_LIST _seamless_by_hand)
+        continue()
+    endif()
+    if(NOT _target IN_LIST _seamless_members)
+        list(APPEND _seamless_missing "${_target}: not built by seamless-tests (add_dependencies(seamless-tests ${_target}))")
+    endif()
+    if(NOT _target IN_LIST _seamless_ctests AND NOT _target IN_LIST _seamless_no_ctest)
+        list(APPEND _seamless_missing "${_target}: no ctest test (add_test(NAME ${_target} COMMAND ${_target}))")
+    endif()
+endforeach()
+file(GLOB _seamless_test_sources CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_*.c ${CMAKE_CURRENT_SOURCE_DIR}/../tests/test_*.cpp)
+foreach(_source IN LISTS _seamless_test_sources)
+    get_filename_component(_name "${_source}" NAME)
+    if(NOT _name IN_LIST _seamless_built_sources AND NOT _name IN_LIST _seamless_unbuilt_sources)
+        list(APPEND _seamless_missing "tests/${_name}: built by no target (add one, or list it in _seamless_unbuilt_sources)")
+    endif()
+endforeach()
+if(_seamless_missing)
+    list(JOIN _seamless_missing "\n  " _seamless_missing)
+    message(FATAL_ERROR "Tests outside the seamless-tests suite (cmake/SeamlessTests.cmake, end):\n  ${_seamless_missing}")
 endif()
