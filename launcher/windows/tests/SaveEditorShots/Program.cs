@@ -18,7 +18,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 1 && !(args.Length == 2 && args[1] is "--coop" or "--randomizer" or "--visy083" or "--merge" or "--host-tab" or "--friends" or "--lobby" or "--profile" or "--who-joins" or "--package2" or "--areas")) { Console.Error.WriteLine("Usage: SaveEditorShots <output-folder> [--coop | --randomizer | --merge | --host-tab | --friends | --lobby | --profile | --who-joins]"); return 2; }
+        if (args.Length != 1 && !(args.Length == 2 && args[1] is "--coop" or "--upscaler" or "--randomizer" or "--visy083" or "--merge" or "--host-tab" or "--friends" or "--lobby" or "--profile" or "--who-joins" or "--package2" or "--areas")) { Console.Error.WriteLine("Usage: SaveEditorShots <output-folder> [--coop | --randomizer | --merge | --host-tab | --friends | --lobby | --profile | --who-joins]"); return 2; }
         try
         {
             Directory.CreateDirectory(args[0]);
@@ -28,6 +28,7 @@ internal static class Program
             app.Resources.MergedDictionaries.Add(new ControlsDictionary());
             foreach (var file in new[] { "Charcoal", "Styles", "ScrollBar" })
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/Nightwatch Co-op;component/Themes/{file}.xaml") });
+            if (args.Length == 2 && args[1] == "--upscaler") { UpscalerShots.Run(args[0]); app.Shutdown(); return 0; }
             if (args.Length == 2 && args[1] == "--friends") { FriendsShots.Run(args[0]); app.Shutdown(); return 0; }  // friends.md D
             if (args.Length == 2 && args[1] == "--host-tab") { HostTabShots.Run(args[0]); app.Shutdown(); return 0; }  // the Host tab's party types (real page)
             if (args.Length == 2 && args[1] == "--who-joins") { WhoJoinsShots.Run(args[0]); app.Shutdown(); return 0; }  // the real Host tab: Online (with / without password), Local

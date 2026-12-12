@@ -12,6 +12,7 @@
             ? new Choice[]
             {
                 new("FSR", "fsr"),
+                new("FSR 3.1", "fsr3"),
                 new(L.T("FSR 4.1.1 (fsr4vk, experimental)"), "fsr411"),
                 new("DLSS (NVIDIA RTX)", "dlss"),
                 new(L.T("TAA (native anti-aliasing)"), "taa"),
@@ -26,6 +27,11 @@
                 new(L.T("TAA (native anti-aliasing)"), "taa"),
                 new(L.T("Off"), "off"),
             };
+
+        /// <summary>The upscaler value the Graphics page keeps: "fsr3" stays (FSR 3.1 is a choice on every GPU);
+        /// our own FSR 4 entry is gone ("fsr4" becomes "fsr"), and "fsr411" falls back to "fsr" where fsr4vk is not offered.</summary>
+        public static string? MigrateUpscaler(string? value, bool fsr411Offered) =>
+            value == "fsr4" || (!fsr411Offered && value == "fsr411") ? "fsr" : value;
 
         /// <summary>frame_gen in bbport.ini: generated frames between the game's own (the engine's
         /// vk_frame_generation.h; DLSS through NVIDIA Streamline, vk_streamline.h). Off by default.</summary>

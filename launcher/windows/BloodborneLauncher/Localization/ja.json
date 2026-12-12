@@ -2457,6 +2457,7 @@
   "Every enemy can appear.": "すべての敵が出現する可能性があります。",
   "Every shop item changes except Blood Vials and Quicksilver Bullets. Weapons and armor swap places with one-of-a-kind items found in the world, so a shop weapon can become a pickup and a world-only weapon can be bought; the rest are shuffled within their shop. Consumables are shuffled between the shops. Prices fit the new item. Keys and boss drops stay where they are.": "輸血液と水銀弾以外の店の商品はすべて変わります。武器と防具は、ワールドで見つかる唯一無二のアイテムと入れ替わるため、店の武器が拾得物になったり、ワールドにしかない武器が買えるようになったりします。それ以外は店の中で入れ替えられます。消耗品は店同士で入れ替えられます。価格は新しいアイテムに合わせて変わります。鍵とボスのドロップはそのままです。",
   "FSR 4.1.1 (fsr4vk, experimental)": "FSR 4.1.1 (fsr4vk, 試験的)",
+  "The older FSR (3.1.6), built into the engine: works on every GPU and is lighter than FSR 4 on Radeon RX 6000 and 7000": "従来の FSR (3.1.6)。エンジンに内蔵され、どの GPU でも動作し、Radeon RX 6000 / 7000 では FSR 4 より軽くなります",
   "Features: {0}": "機能: {0}",
   "Fights": "戦闘",
   "Fights as its strongest chalice dungeon version, in its own arena or wherever it ends up.": "最も強い聖杯ダンジョン版として戦います。専用の舞台でも、配置された先でも。",

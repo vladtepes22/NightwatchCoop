@@ -2457,6 +2457,7 @@
   "Every enemy can appear.": "Jeder Gegner kann erscheinen.",
   "Every shop item changes except Blood Vials and Quicksilver Bullets. Weapons and armor swap places with one-of-a-kind items found in the world, so a shop weapon can become a pickup and a world-only weapon can be bought; the rest are shuffled within their shop. Consumables are shuffled between the shops. Prices fit the new item. Keys and boss drops stay where they are.": "Jeder Laden-Gegenstand ändert sich außer Blutfläschchen und Quecksilberkugeln. Waffen und Rüstungen tauschen die Plätze mit einmaligen Gegenständen aus der Welt, sodass eine Ladenwaffe zum Fund werden kann und eine nur in der Welt vorkommende Waffe gekauft werden kann; der Rest wird innerhalb seines Ladens gemischt. Verbrauchsgüter werden zwischen den Läden gemischt. Die Preise passen zum neuen Gegenstand. Schlüssel und Boss-Beute bleiben, wo sie sind.",
   "FSR 4.1.1 (fsr4vk, experimental)": "FSR 4.1.1 (fsr4vk, experimentell)",
+  "The older FSR (3.1.6), built into the engine: works on every GPU and is lighter than FSR 4 on Radeon RX 6000 and 7000": "Das ältere FSR (3.1.6), in die Engine eingebaut: läuft auf jeder GPU und ist auf Radeon RX 6000 und 7000 leichter als FSR 4",
   "Features: {0}": "Funktionen: {0}",
   "Fights": "Kämpfe",
   "Fights as its strongest chalice dungeon version, in its own arena or wherever it ends up.": "Kämpft in seiner stärksten Kelchverlies-Version, in seiner eigenen Arena oder wo immer er landet.",

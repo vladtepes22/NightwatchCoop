@@ -2457,6 +2457,7 @@
   "Every enemy can appear.": "Her düşman görünebilir.",
   "Every shop item changes except Blood Vials and Quicksilver Bullets. Weapons and armor swap places with one-of-a-kind items found in the world, so a shop weapon can become a pickup and a world-only weapon can be bought; the rest are shuffled within their shop. Consumables are shuffled between the shops. Prices fit the new item. Keys and boss drops stay where they are.": "Blood Vials ve Quicksilver Bullets dışında her mağaza eşyası değişir. Silahlar ve zırhlar, dünyada bulunan eşsiz eşyalarla yer değiştirir; böylece bir mağaza silahı toplanabilir olabilir ve yalnızca dünyada bulunan bir silah satın alınabilir. Geri kalanlar kendi mağazaları içinde karıştırılır. Sarf malzemeleri mağazalar arasında karıştırılır. Fiyatlar yeni eşyaya uyar. Anahtarlar ve patron düşürdükleri yerlerinde kalır.",
   "FSR 4.1.1 (fsr4vk, experimental)": "FSR 4.1.1 (fsr4vk, deneysel)",
+  "The older FSR (3.1.6), built into the engine: works on every GPU and is lighter than FSR 4 on Radeon RX 6000 and 7000": "Motora gömülü eski FSR (3.1.6): her GPU'da çalışır ve Radeon RX 6000 ile 7000'de FSR 4'ten daha hafiftir",
   "Features: {0}": "Özellikler: {0}",
   "Fights": "Dövüşler",
   "Fights as its strongest chalice dungeon version, in its own arena or wherever it ends up.": "En güçlü kadeh zindanı versiyonu olarak dövüşür; kendi arenasında veya nerede sonuçlanırsa orada.",
