@@ -1071,6 +1071,14 @@ target_compile_definitions(file-offsets-test PRIVATE _WIN32_WINNT=0x0A00)
 target_link_libraries(file-offsets-test PRIVATE winpthread ws2_32)
 add_test(NAME file-offsets-test COMMAND file-offsets-test)
 add_dependencies(seamless-tests file-offsets-test)
+# Clinic NW-9c4f91d: an empty game file, or one read past its end, is named once (runtime_file.c note_damaged).
+add_executable(damaged-files-test EXCLUDE_FROM_ALL ../tests/test_damaged_files.c ../src/win32_compat.c ../src/runtime_savecommit.c)
+target_include_directories(damaged-files-test PRIVATE ../src ..)
+target_compile_options(damaged-files-test PRIVATE -UNDEBUG -w)
+target_compile_definitions(damaged-files-test PRIVATE _WIN32_WINNT=0x0A00)
+target_link_libraries(damaged-files-test PRIVATE winpthread ws2_32)
+add_test(NAME damaged-files-test COMMAND damaged-files-test)
+add_dependencies(seamless-tests damaged-files-test)
 
 # The display refresh watch (gpu/shim/lantern_vblank_watch.h): a burst of irregular wakes must not switch the
 # vblank lock off for the whole session. LANTERN_VBLANK_WATCH_MUTANTS runs the suite against deliberately broken

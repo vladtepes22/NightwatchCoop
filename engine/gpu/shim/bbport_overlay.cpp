@@ -75,6 +75,8 @@ extern "C" const unsigned char bb_font_cjk_end[];
 #endif
 
 extern "C" void runtime_restart(void);
+// The first empty or cut-short game file the game read (runtime_file.c note_damaged), or null.
+extern "C" const char* runtime_file_damaged(void);
 
 namespace Vulkan {
 extern std::atomic<u64> g_bb_compile_ns_total;
@@ -2492,6 +2494,39 @@ void MapNote(const char* text) {
     ImGui::End();
 }
 
+// A damaged game copy (runtime_file.c note_damaged, clinic NW-9c4f91d): the game waits for an empty or
+// cut-short file for ever behind its loading screen, so the note names the file and stays up until the game
+// ends. Upper middle, above the loading screen's own text.
+void DamagedFileNote(const char* guest) {
+    const char* shown = std::strncmp(guest, "/app0/", 6) ? guest : guest + 6;
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        std::printf("Overlay: the incomplete game copy note is up (%s)\n", shown);
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.18f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.85f);
+    ImGui::Begin("##damaged_file", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "%s",
+                       BbSettings::MenuText("The game copy is incomplete", "Копия игры неполная"));
+    ImGui::Separator();
+    ImGui::TextUnformatted(BbSettings::MenuText(
+        "This game file is empty or cut short, so the area that needs it can never finish loading:",
+        "Этот файл игры пуст или обрезан, поэтому область, которой он нужен, никогда не загрузится:"));
+    ImGui::TextUnformatted(shown);
+    ImGui::TextUnformatted(BbSettings::MenuText(
+        "Quit the game and copy the game folder again from your dump (base game plus the 1.09 update).",
+        "Выйдите из игры и скопируйте папку игры заново из дампа (игра и обновление 1.09)."));
+    ImGui::PopTextWrapPos();
+    ImGui::End();
+}
+
 void CompileNote() {
     u32 burst;
     {
@@ -2936,7 +2971,7 @@ bool Visible() {
     // the game runs turn the map on, no restart.
     BbMapPage::Poll();
     return initialized && (menu_open || map_open || prompt_active || BbSettings::Get().show_fps || CompileNoteActive() ||
-                           BbMapPage::NoteText() ||
+                           BbMapPage::NoteText() || runtime_file_damaged() ||
                            SeamlessOverlay::Visible());
 }
 
@@ -2999,6 +3034,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
     if (prompt_active && !menu_open) {
         TextPrompt();
+    }
+    if (const char* damaged = runtime_file_damaged(); damaged && !menu_open) {
+        DamagedFileNote(damaged);
     }
     if (!menu_open && !prompt_active) SeamlessOverlay::Draw(base_scale);
     ImGui::Render();
