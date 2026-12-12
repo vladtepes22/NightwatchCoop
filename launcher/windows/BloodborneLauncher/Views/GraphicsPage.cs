@@ -26,7 +26,8 @@ namespace BloodborneLauncher.Views
 
             Group(L.T("Upscaler"));
             var fsr411 = Fsr4VkFound() && !Amd();
-            if (Ini.Get("upscaler") is "fsr3" or "fsr4" || (!fsr411 && Ini.Get("upscaler") == "fsr411")) Ini.Set("upscaler", "fsr");
+            var saved = Ini.Get("upscaler");
+            if (Choices.MigrateUpscaler(saved, fsr411) is { } migrated && migrated != saved) Ini.Set("upscaler", migrated);
             IniCombo(SymbolRegular.Sparkle24, L.T("Method"), null,
                 fsr411 ? Choices.Upscalers : Choices.Upscalers.Where(c => c.Value != "fsr411").ToArray(), "upscaler", changed: UpdateUpscaler);
             _upscalerHint = (TextBlock)((SettingRow)Body.Children[^1]).Tag;
@@ -164,6 +165,8 @@ namespace BloodborneLauncher.Views
                     L.T("AMD FSR SDK 2.4: FSR 4.1.2 on Radeon RX 6000 and newer and on supported Ryzen APUs, FSR 3.1.6 on older Radeons. The SDK picks the model"),
                 "fsr" =>
                     L.T("AMD FSR SDK 2.4: FSR 3.1.6 on this GPU (AMD's FSR 4 runs on Radeon only). FSR 4.1.1 (fsr4vk, experimental) is the other choice here"),
+                "fsr3" =>
+                    L.T("The older FSR (3.1.6), built into the engine: works on every GPU and is lighter than FSR 4 on Radeon RX 6000 and 7000"),
                 "fsr411" =>
                     L.T("Through fsr4vk (included, experimental): FSR 4.1.1 on NVIDIA and Intel GPUs with the needed Vulkan features. Choose FSR if it looks wrong"),
                 "dlss" => DlssFound()

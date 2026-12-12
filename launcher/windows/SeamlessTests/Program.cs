@@ -901,6 +901,7 @@ OnlineFuzzTests.Run();
 HostCheckTests.Run();
 UpnpTests.Run();
 HostTypeTests.Run();
+UpscalerChoiceTests.Run();
 OnlineHostTests.Run();
 JoinOptionsTests.Run();
 ProfileNameTests.Run();
