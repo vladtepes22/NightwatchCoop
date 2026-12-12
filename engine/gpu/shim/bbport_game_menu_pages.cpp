@@ -1552,13 +1552,13 @@ void DefineAll() {
     own(&Values::party_glyph_list, "Chalice glyph list", "Список глифов чаши",
         "The Ritual Altar's glyph search lists the party's glyphs to pick from first. On by default",
         "Поиск глифа у Алтаря ритуалов сначала показывает глифы группы. По умолчанию вкл.");
-    own(&Values::chalice_glyphdb, "Community Chalice glyphs (Noxde's list)", "Глифы чаш сообщества (список Noxde)",
-        "The Ritual Altar's glyph search offers Noxde's community glyph list (fetched by the launcher). Solo or as host. On by default",
-        "Поиск глифа у Алтаря предлагает список глифов сообщества от Noxde (его загружает лаунчер). Соло или хост. По умолчанию вкл.");
+    own(&Values::chalice_glyphdb, "Community glyphs (Noxde)", "Глифы сообщества (Noxde)",
+        "Altar glyph search offers Noxde's community list (launcher fetches it). Solo or as host. On by default",
+        "Поиск глифа у Алтаря предлагает список сообщества Noxde (грузит лаунчер). Соло или хост. По умолчанию вкл.");
     // Nightwatch: the Chalice Glyph Browser (bbport_glyph_screen.h), after the list it shows.
     own(&Values::chalice_glyph_browser, "Chalice Glyph Browser", "Браузер глифов чаш",
-        "The glyph search shows the community glyphs as cards with tabs, a search bar and a controller keyboard. Needs community glyphs. On by default",
-        "Поиск глифа показывает глифы сообщества карточками с вкладками, строкой поиска и клавиатурой для геймпада. Нужны глифы сообщества. По умолчанию вкл.");
+        "Glyph search as cards with tabs, a search bar and a pad keyboard. Needs community glyphs. On by default",
+        "Поиск глифа карточками: вкладки, строка поиска, клавиатура геймпада. Нужны глифы сообщества. По умолчанию вкл.");
     own(&Values::party_guest_altar, "Ritual Altar as a guest", "Алтарь ритуалов гостем",
         "As a guest you can use the Ritual Altar in the host's Dream, with your own chalice. On by default",
         "Гость в Сне охотника может пользоваться Алтарём ритуалов: ритуал с вашей чашей. По умолчанию вкл.");
@@ -1573,8 +1573,8 @@ void DefineAll() {
         "Вкл.: оскорбительное имя показано как Hunter и код (только на вашем экране)");
     // Party text chat (party_chat.h), on by default.
     own(&Values::party_chat, "Party chat", "Чат группы",
-        "On by default. T (keyboard) or touchpad + L1 (pad: a list of short lines) writes to the party; lines show in your colour",
-        "Вкл. по умолчанию. T (клавиатура) или тачпад + L1 (геймпад: список коротких фраз) пишет группе; строки цветом отправителя");
+        "On by default. T (keyboard) or touchpad + L1 (pad: a list of short lines) writes to the party, in your colour",
+        "Вкл. по умолчанию. T (клавиатура) или тачпад + L1 (геймпад: список фраз) пишет группе, вашим цветом");
     own(&Values::party_chat_receive, "Show others' chat", "Чат других игроков",
         "With party chat on: show the lines the other hunters write (off = mute them)",
         "При включённом чате: показывать строки других охотников (выкл. = скрыть)");
