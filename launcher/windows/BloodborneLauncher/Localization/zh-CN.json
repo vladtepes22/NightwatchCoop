@@ -3126,7 +3126,6 @@
   "Relay server": "中继服务器",
   "If you can't connect to the host directly or through another player, route your connection through our relay server (Frankfurt). This may add some delay for you only.\nOff: the join fails instead.\nPrivacy: the server sees which IP addresses connect and how much data they send. Game traffic stays encrypted between players.\nRequires Online features.": "如果你无法直接或通过其他玩家连接到主机，你的连接将经由我们的中继服务器（法兰克福）转发。这可能只会为你增加一些延迟。\n关闭：加入将直接失败。\n隐私：服务器能看到哪些 IP 地址在连接以及它们发送了多少数据。游戏流量在玩家之间始终加密。\n需要开启在线功能。",
   "Connects to the Nightwatch server (hosted by Cloudflare) so guests can join without pasting codes.\nOff: no contact with the server; pasted codes and Local parties still work.\nThe server sees your IP address and stores your friend code, friends list and when you were last online. It never stores names.": "连接到 Nightwatch 服务器（由 Cloudflare 托管），让客人无需粘贴代码即可加入。\n关闭：不与服务器有任何联系；粘贴的代码和本地队伍仍可使用。\n服务器能看到你的 IP 地址，并保存你的好友代码、好友列表和你最后在线的时间。它从不保存名字。",
-  "What's stored →": "保存了什么 →",
   "Without a password, your lobby is public and anyone can join. With one, your party shows a lock and everyone must enter it, including friends. Players you invite join without it.\nAs in most P2P games, players in your party can see your IP address.": "没有密码时，你的大厅是公开的，任何人都可以加入。设置密码后，你的队伍会显示一把锁，所有人（包括好友）都必须输入密码。你邀请的玩家无需密码即可加入。\n和大多数 P2P 游戏一样，你队伍中的玩家可以看到你的 IP 地址。",
   "Copy party code": "复制队伍代码",
   "Players who paste this code in Join reach your party. The password still applies.": "在“加入”中粘贴此代码的玩家可以进入你的队伍。密码仍然有效。",

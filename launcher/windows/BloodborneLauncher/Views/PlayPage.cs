@@ -514,12 +514,9 @@ public sealed partial class PlayPage : LauncherPage
     /// <summary>The line under the Online features switch (Host tab and Join).</summary>
     internal static string AppearOfflineHint => L.T("Appear offline: click your name at the top right.");
 
-    /// <summary>The Online features switch's tooltip (user, 12 Dec 2026); the full list is the privacy page
-    /// (<see cref="PrivacyPage"/>, the row's "What's stored" link: a tooltip cannot hold a link).</summary>
+    /// <summary>The Online features switch's tooltip (user, 12 Dec 2026); the full list is docs/online-privacy.md
+    /// (no link in the launcher, user 12 Dec: players who care look for it).</summary>
     internal static string OnlineInfo => L.T("Connects to the Nightwatch server (hosted by Cloudflare) so guests can join without pasting codes.\nOff: no contact with the server; pasted codes and Local parties still work.\nThe server sees your IP address and stores your friend code, friends list and when you were last online. It never stores names.");
-
-    /// <summary>What the Nightwatch server stores, in full (docs/online-privacy.md, on the release line).</summary>
-    internal static string PrivacyPage => $"https://github.com/{Updater.Repository}/blob/main/docs/online-privacy.md";
 
     private ToggleSwitch _onlineHost = null!, _onlineJoin = null!, _relay = null!;
 
@@ -533,14 +530,6 @@ public sealed partial class PlayPage : LauncherPage
         {
             // where "Appear offline" is, before a first join (promised to visy, 11 Dec)
             SetHint(row.Hint, AppearOfflineHint);
-            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(L.T("What's stored →"))) { NavigateUri = new Uri(PrivacyPage) };
-            link.RequestNavigate += (_, e) =>
-            {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-                e.Handled = true;
-            };
-            row.TitleLine.Children.Add(new TextBlock { Inlines = { link }, FontSize = 11.5, Margin = new Thickness(10, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         }
         return toggle;
     }
