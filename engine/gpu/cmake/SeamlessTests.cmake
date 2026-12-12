@@ -1220,3 +1220,19 @@ target_compile_options(main-core-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werr
 set_target_properties(main-core-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME main-core-rules-test COMMAND main-core-rules-test)
 add_dependencies(seamless-tests main-core-rules-test)
+
+# The mod overlay on a OneDrive-style cloud-files game folder: a placeholder is copied (downloaded) when the provider runs
+# and stops Start with a clear message when it does not (start/mods.cpp Link, NW-84654ec). Windows only.
+# ninja -C out/gpu cloud-overlay-test
+if(WIN32)
+    file(GLOB CLOUD_OVERLAY_START_SOURCES CONFIGURE_DEPENDS ../start/*.cpp)
+    list(FILTER CLOUD_OVERLAY_START_SOURCES EXCLUDE REGEX "/main\\.cpp$")
+    add_executable(cloud-overlay-test EXCLUDE_FROM_ALL ../tests/test_cloud_overlay.cpp ${CLOUD_OVERLAY_START_SOURCES})
+    target_compile_options(cloud-overlay-test PRIVATE -UNDEBUG -Wall -Wextra -Wno-deprecated-declarations
+        -Wno-missing-field-initializers -Wno-unused-const-variable)
+    target_compile_definitions(cloud-overlay-test PRIVATE NW_VERSION="0.0" UNICODE _UNICODE)
+    target_include_directories(cloud-overlay-test PRIVATE ..)
+    target_link_libraries(cloud-overlay-test PRIVATE z expat bcrypt)
+    set_target_properties(cloud-overlay-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+    add_test(NAME cloud-overlay-test COMMAND cloud-overlay-test)
+endif()

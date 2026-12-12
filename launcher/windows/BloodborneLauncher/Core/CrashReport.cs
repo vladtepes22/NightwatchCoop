@@ -76,6 +76,12 @@ namespace BloodborneLauncher.Core
                        L.T("(Details) or restart the PC. Otherwise set the page file to System managed size (Windows Settings › System › About › ") +
                        L.T("Advanced system settings › Performance Settings › Advanced › Virtual memory › Change), close other ") +
                        L.T("programs, or turn Live resolution On (Display) or choose a lower upscaler preset: a scene up to 1080p needs about 4 GB less.");
+            // Start stopped before the game: a game file is a OneDrive online-only placeholder that Windows could not
+            // download (bb-start's mod overlay, NW-84654ec).
+            if (Has("cloud-only file (OneDrive)"))
+                return L.T("A game file is a cloud-only (OneDrive) file that Windows could not download, so the game could not start. " +
+                           "Start OneDrive and let it finish syncing, or right-click the game folder in Explorer and choose \"Always keep on this device\", " +
+                           "then start again. A game folder outside OneDrive needs neither.");
             // The game's first files missing from /app0: an incomplete game folder or a mod's.
             if (Has("gxshader.shaderbnd.dcx) -> not found") || Has("systex.tpf.dcx) -> not found"))
                 return L.T("The game's own files are missing (dvdroot_ps4\\shader, dvdroot_ps4\\other): the game folder is incomplete. ") +
