@@ -166,6 +166,21 @@ UPDATE_MARK = "event/m34_00_00_00.emevd.dcx"  # the first Old Hunters area's eve
 # game's base lacks them; its 1.09 update brings them with every map's new event files)
 
 
+WORLD_MARK = "randomizer_manifest.json"  # in the top folder of every world the generator writes
+
+
+def is_world_folder(folder):
+    return os.path.isfile(os.path.join(folder, WORLD_MARK))
+
+
+def without_worlds(mods):
+    """(mods that are not worlds, the worlds). A world this generator wrote is never an input to a new one (NW-bbc8683: a
+    world folder the launcher did not know by its name was read as a mod; its arena edits already stood, so the next edit
+    missed its lines: 'event 12424790 has no 2004[17]'). Worlds are told by content, whatever the folder is called."""
+    mods = list(mods)
+    return [m for m in mods if not is_world_folder(m)], [m for m in mods if is_world_folder(m)]
+
+
 class OldGame(RuntimeError):
     """The game's files are from before the 1.09 update (randomizer.py: exit 7)."""
 

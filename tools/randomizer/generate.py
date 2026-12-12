@@ -12,7 +12,7 @@ from containers import Layout, Param, bnd4_find, bnd4_read, bnd4_write, dcx_read
 from arenas import ARENA_ONLY, BY_KEY, ESCORTS
 import arenas
 from emevd import Emevd
-from gamedata import (BOSS_ENTITIES, CANCEL_ANIMATION, Census, ESCORT_ARENA, FORCED_ANIM, GameFiles, STEMS,
+from gamedata import (BOSS_ENTITIES, CANCEL_ANIMATION, Census, ESCORT_ARENA, FORCED_ANIM, GameFiles, STEMS, without_worlds,
                       SUMMON_MESSAGE, SUMMONS, map_variants)
 from msb import Msb
 from neighbours import group_limits, load_groups
@@ -668,6 +668,7 @@ def generate(game, mods, out_root, code, label=None, base_label=None, progress=N
     code = encode(seed, options)  # the one spelling: case and look-alikes never make two folders for one world
     if base_label is not None and not BASE_LABEL.fullmatch(base_label):
         raise ValueError("base label: 1-180 characters of a-z 0-9 @ . _ : + -")
+    mods, _ = without_worlds(mods)
     files = GameFiles(game, mods, update)  # update: the game's update folder when beside the game (GameFiles)
     files.check_updated()  # OldGame: a game without its 1.09 files, said before any edit misses its line
     step("read")
