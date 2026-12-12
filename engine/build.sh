@@ -63,19 +63,10 @@ if [[ -z $pgo ]]; then
         pgo=off
     fi
 fi
-# Submodules (git clone --recursive, or: git submodule update --init) and this port's changes
-# to FSR-Vulkan (gpu/patches/fsr-vulkan), applied to its working tree once.
+# Submodules (git clone --recursive, or: git submodule update --init). The FSR-Vulkan fork carries
+# this port's changes in its pinned commit.
 if [[ ! -f gpu/third_party/fsr-vulkan/CMakeLists.txt || ! -f gpu/third_party/imgui/imgui.h ]]; then
     git submodule update --init --recursive
-fi
-# A plain source copy (no submodule checkout) already has them applied. --ignore-whitespace: 0001 is
-# CRLF, 0002 is LF, and a submodule checkout is CRLF or LF depending on core.autocrlf.
-if [[ -e gpu/third_party/fsr-vulkan/.git ]]; then
-    for patch in gpu/patches/fsr-vulkan/*.patch; do
-        if ! git -C gpu/third_party/fsr-vulkan apply --ignore-whitespace --reverse --check "$PWD/$patch" 2>/dev/null; then
-            git -C gpu/third_party/fsr-vulkan apply --ignore-whitespace "$PWD/$patch"
-        fi
-    done
 fi
 # Line tables only (not full debug info): crash offsets still resolve to function and
 # file:line with llvm-symbolizer, and compiling and linking take much less time.

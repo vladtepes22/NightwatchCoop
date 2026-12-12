@@ -239,7 +239,7 @@ The previous frame's matrices are not there; the port keeps them itself.
 ## 2026-10-01: FSR 4 быстрее — проход post (2.9 → 0.8 мс в 4K)
 
 Замеры: `BB_FSR4_PROFILE=1` (время каждого прохода FSR 4, патч провайдера в субмодуле,
-см. `gpu/patches/fsr-vulkan`), бенчмарк вне игры `out/gpu/fsr4-bench` (`ninja -C out/gpu
+см. форк FSR-Vulkan), бенчмарк вне игры `out/gpu/fsr4-bench` (`ninja -C out/gpu
 fsr4-bench`; `--stats` — регистры и инструкции от RADV). 4K Balanced (2260x1272 → 3840x2160),
 RX 7800 XT: весь FSR 4 — 5.8 мс, из них **post 2.5–2.9 мс** (не нейросеть: последние слои,
 pixel shuffle 2x2 и смешивание с историей), 12 проходов модели — 2.4 мс, pre 0.55.
