@@ -207,6 +207,7 @@
   "The game could not load one of its files and stopped itself (FileTransferTask). A damaged or incomplete game ": "游戏无法读取某个文件，因此自行停止运行（FileTransferTask）。游戏文件夹损坏或不完整时会出现此问题：",
   "folder does this: dump or extract the game again (base game plus the 1.09 update), keep it out of OneDrive, and ": "请重新转储或解压游戏（基础游戏加 1.09 更新），不要将游戏放在 OneDrive 中，并",
   "turn Mods off to rule them out. A \"Runtime: reading ... failed\" line in the log names the file.": "关闭模组以排除模组影响。日志中的“Runtime: reading ... failed”行会指出出错文件。",
+  "A game file is a cloud-only (OneDrive) file that Windows could not download, so the game could not start. Start OneDrive and let it finish syncing, or right-click the game folder in Explorer and choose \"Always keep on this device\", then start again. A game folder outside OneDrive needs neither.": "游戏的一个文件是仅存于云端 (OneDrive) 的文件,Windows 无法下载,所以游戏无法启动。请启动 OneDrive 并等它同步完成,或在资源管理器中右键点击游戏文件夹并选择\"始终保留在此设备上\",然后重新启动。OneDrive 之外的游戏文件夹不需要这两步。",
   "A frame reached the screen out of order (a timing race in the engine; Precise frame pacing makes it likelier).": "画面帧未按顺序显示（引擎发生时序竞争；开启“精确帧节奏”后更容易出现）。",
   "The game ran out of its memory pool: a patch from Mods → Third-party patches enlarges the game's memory ": "游戏内存池已耗尽：模组 → 第三方补丁中的某个补丁扩大了游戏的内存占用",
   "(a resolution patch above 1080p, for example). Turn it off and choose the resolution in Display → Resolution instead.": "（例如将分辨率提高到 1080p 以上的补丁）。请关闭该补丁，改在显示 → 分辨率中设置分辨率。",

@@ -296,18 +296,53 @@ bool JunctionsWork(const fs::path& folder) {
     return works;
 }
 
+// A OneDrive (cloud files) placeholder: the file's data is not on this PC until something reads it. It cannot be hard
+// linked (Windows error 396), so it is copied instead, which makes OneDrive download it first.
+bool IsCloudPlaceholder(const fs::path& p) {
+    const DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES &&
+           (a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE));
+}
+
+// ERROR_CLOUD_FILE_* (358 .. 399): the sync provider is not running, has no network, or refused the download.
+bool IsCloudError(DWORD error) {
+    return error >= 358 && error <= 399;
+}
+
+std::size_t g_cloud_copies = 0;  // placeholders copied (downloaded) into the overlay by Link
+
 void Link(const fs::path& path, const fs::path& target) {
     if (IsDir(target)) {
         CreateJunction(target, path);
     } else if (!CreateHardLinkW(path.c_str(), target.c_str(), nullptr)) {
         const DWORD link_error = GetLastError();
-        if (!CopyFileW(target.c_str(), path.c_str(), TRUE)) {
-            const DWORD copy_error = GetLastError();
-            throw Error("cannot link " + Utf8(path) + " to " + Utf8(target) + " (Windows error " +
-                        std::to_string(link_error) + ", and " + std::to_string(copy_error) + " for the copy" +
-                        (copy_error == ERROR_DISK_FULL || copy_error == ERROR_HANDLE_DISK_FULL ? ": the drive is full" : "") +
-                        ")");
+        const bool cloud = IsCloudPlaceholder(target);
+        DWORD copy_error = 0;
+        // A cloud file is downloaded by the copy; the provider may be starting or briefly offline, so try a few times.
+        for (int attempt = 0; attempt < (cloud ? 4 : 1); ++attempt) {
+            if (attempt) Sleep(3000);
+            if (CopyFileW(target.c_str(), path.c_str(), TRUE)) {
+                copy_error = 0;
+                break;
+            }
+            copy_error = GetLastError();
+            if (copy_error == ERROR_FILE_EXISTS || copy_error == ERROR_ALREADY_EXISTS) break;
+            if (!cloud && !IsCloudError(copy_error)) break;
+            DeleteFileW(path.c_str());
         }
+        if (!copy_error) {
+            if (cloud) ++g_cloud_copies;
+            return;
+        }
+        if (cloud || IsCloudError(copy_error))
+            throw Error("cannot link " + Utf8(path) + " to " + Utf8(target) + ": it is a cloud-only file (OneDrive) that "
+                        "Windows could not download (Windows error " + std::to_string(copy_error) + "). Start OneDrive "
+                        "and let it finish syncing, or right-click the game folder in Explorer and choose Always keep on "
+                        "this device, then start again; a game folder outside OneDrive needs neither");
+        throw Error("cannot link " + Utf8(path) + " to " + Utf8(target) + " (Windows error " +
+                    std::to_string(link_error) + ", and " + std::to_string(copy_error) + " for the copy" +
+                    (copy_error == ERROR_DISK_FULL || copy_error == ERROR_HANDLE_DISK_FULL ? ": the drive is full" : "") +
+                    ")");
     }
 }
 
@@ -558,6 +593,9 @@ fs::path BuildOverlay(fs::path game, const fs::path& out_base, const std::vector
             Link(destination, source);
         }
         Log("Mods: %zu game files replaced, %zu added", replaced, added);
+        if (g_cloud_copies)
+            Log("Mods: %zu game files are cloud-only (OneDrive) files: downloaded and copied, since they cannot be linked",
+                g_cloud_copies);
         return overlay;
     } catch (...) {
         try {
