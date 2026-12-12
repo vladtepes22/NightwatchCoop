@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from gamedata import GameFiles, OldGame, UPDATE_MARK  # noqa: E402
+from gamedata import GameFiles, OldGame, UPDATE_MARK, without_worlds  # noqa: E402
 
 
 def _write(folder, rel, data):
@@ -62,6 +62,22 @@ class UpdateFolder(unittest.TestCase):
             GameFiles(base, [], update).check_updated()  # the update beside the game counts
             _write(base, UPDATE_MARK, b"1.09")
             GameFiles(base).check_updated()  # and copied in
+
+    def test_a_world_among_the_mods_is_skipped_by_content(self):
+        """NW-bbc8683: a world folder under any name, given as a mod, made the arena edits miss their lines."""
+        with tempfile.TemporaryDirectory() as tmp:
+            game, world, mod = (os.path.join(tmp, n) for n in ("CUSA03173", "renamed copy", "mod"))
+            _write(game, "event/m21.emevd.dcx", b"vanilla")
+            _write(world, "event/m21.emevd.dcx", b"already randomized")
+            with open(os.path.join(world, "randomizer_manifest.json"), "w") as f:
+                f.write("{}")
+            _write(mod, "event/m21.emevd.dcx", b"mod")
+            mods, skipped = without_worlds([world, mod])
+            self.assertEqual((mods, skipped), ([mod], [world]))
+            files = GameFiles(game, mods)
+            self.assertEqual(files.mod_names, ["mod"])
+            self.assertEqual(files.read("event/m21.emevd.dcx"), b"mod")
+            self.assertEqual(without_worlds([]), ([], []))
 
 
 if __name__ == "__main__":
