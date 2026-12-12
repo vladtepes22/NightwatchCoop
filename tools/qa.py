@@ -356,6 +356,13 @@ class Run:
                 note += [f'{project}:'] + pick(out, r'(?i)fail|error|missing|expected', 10)
             zh = re.search(r'zh-CN (\d+/\d+)', out)
             parts.append(f"{project.split('/')[-1]} {'ok' if code == 0 else f'exit {code}'}{f' (zh-CN {zh.group(1)})' if zh else ''}")
+        # The off-screen page renders (about 15 s, no display needed): every page must lay out and draw.
+        code, out = self.sh('launcher', ['dotnet', 'run', '--project', 'SeamlessTests', '--', '--render-ui',
+                                         str(self.dir / 'ui-render')], cwd=base)
+        ok &= code == 0
+        if code != 0:
+            note += ['render-ui:'] + pick(out, r'(?i)fail|error|did not|exception', 10)
+        parts.append(f"page renders {'ok' if code == 0 else f'exit {code}'}")
         fw_ok, fw = self.firewall(base)
         ok &= fw_ok
         parts.append(fw)
