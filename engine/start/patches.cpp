@@ -929,6 +929,29 @@ PatchResult CompilePatches(const PatchRequest& request) {
         if (!has(n)) names.push_back(n);
     if (Env("BB_INTEL_TONEMAP_FIX", "") == "1" && !has(kIntelTonemap)) names.push_back(kIntelTonemap);
     if (Env("BB_SFX_WORKAROUND", "") == "1" && !has(kSfxWorkaround)) names.push_back(kSfxWorkaround);
+    if (has("Restore Debug Menu (READ NOTES)")) {
+        const fs::path font = request.game / "dvdroot_ps4" / "font";
+        std::string missing;
+        std::error_code error;
+        for (const char* n : {"DbgFont14h.ccm", "DbgFont14h.tpf"})
+            if (!fs::is_regular_file(font / n, error) || fs::file_size(font / n, error) == 0)
+                missing += (missing.empty() ? "" : ", ") + std::string(n);
+        const bool unpacked = fs::is_directory(font / "DbgFont14h-tpf-dcx", error) ||
+                              fs::is_directory(font / "DbgFont14h-tpf", error);
+        // The menu draws with these fonts. Without them the patch is left out and the game starts without
+        // the menu (as the patch note and the launcher's hint say), never a refused start. In co-op the party patch hash
+        // then differs from players who have it, and the join refusal names the debug menu.
+        if (!missing.empty()) {
+            Log("Patches: debug menu left out: it needs the font files %s in dvdroot_ps4\\font, in the game folder "
+                "or in an enabled mod (Mods page).%s The fonts: https://www.nexusmods.com/bloodborne/mods/253",
+                missing.c_str(),
+                unpacked ? " The installed mod has the font unpacked (a DbgFont14h-tpf-dcx folder): repack it with "
+                           "WitchyBND, or use the packed files."
+                         : "");
+            names.erase(std::remove(names.begin(), names.end(), std::string("Restore Debug Menu (READ NOTES)")),
+                        names.end());
+        }
+    }
     if (PartyEnabled()) {
         // Party mode boots online through the party's own network layer, with the seamless patches.
         names.erase(std::remove_if(names.begin(), names.end(),
@@ -947,24 +970,6 @@ PatchResult CompilePatches(const PatchRequest& request) {
 
     if (has("Restore Debug Camera") && has("Enemy Control"))
         throw Error("Restore Debug Camera conflicts with Enemy Control; enable only one");
-    if (has("Restore Debug Menu (READ NOTES)")) {
-        const fs::path font = request.game / "dvdroot_ps4" / "font";
-        std::string missing;
-        std::error_code error;
-        for (const char* n : {"DbgFont14h.ccm", "DbgFont14h.tpf"})
-            if (!fs::is_regular_file(font / n, error) || fs::file_size(font / n, error) == 0)
-                missing += (missing.empty() ? "" : ", ") + std::string(n);
-        const bool unpacked = fs::is_directory(font / "DbgFont14h-tpf-dcx", error) ||
-                              fs::is_directory(font / "DbgFont14h-tpf", error);
-        if (!missing.empty())
-            throw Error("Debug menu needs the font files " + missing +
-                        " in dvdroot_ps4\\font, in the game folder or in an enabled mod (Mods page)." +
-                        (unpacked ? std::string(" The installed mod has the font unpacked (a DbgFont14h-tpf-dcx "
-                                                "folder): repack it with WitchyBND, or use the packed files")
-                                  : std::string()) +
-                        ". The fonts: https://www.nexusmods.com/bloodborne/mods/253; or turn the debug menu off "
-                        "(debug_menu in bbport.ini)");
-    }
 
     if (live) {
         const auto conflict = [](const std::string& n) { return kLiveConflicts.count(n) > 0; };

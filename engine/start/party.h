@@ -38,7 +38,9 @@ void WritePartyPatchFile(const fs::path& out, const std::vector<PartyPatch>& pat
 
 /// Keeps bb-start attached across the party flow's role changes (exit code 75 with
 /// <user>\party_relaunch.bat) and restarts a crashed party game (BB_PARTY_RESTART, at most
-/// BB_PARTY_RESTART_MAX in five minutes). `start` prepares and runs the game once.
-int RunPartyLoop(const std::function<int()>& start);
+/// BB_PARTY_RESTART_MAX in five minutes). `start` prepares and runs the game once and sets
+/// `game_ran` when it started the game: a start that stopped before (a setting it refused) is
+/// not restarted, since the next start stops the same way.
+int RunPartyLoop(const std::function<int(bool& game_ran)>& start);
 
 } // namespace start

@@ -128,21 +128,24 @@ class DebugPatchTests(unittest.TestCase):
                                               'Disable Motion Blur (perf increase)', 'Disable AA'])
         self.assertNotIn('Disable DoF', effect_patches({'effect_dof': '1'}))
 
-    def test_debug_menu_checks_both_fonts_but_camera_does_not_need_them(self):
-        names = effect_patches({'debug_menu': '1'})
+    def test_debug_menu_is_left_out_without_both_fonts_but_camera_does_not_need_them(self):
+        names = effect_patches({'debug_menu': '1'}) + ['Restore Debug Camera']
+        menu = 'Restore Debug Menu (READ NOTES)'
         with tempfile.TemporaryDirectory() as directory:
             game = Path(directory)
-            validate_patch_requirements(['Restore Debug Camera'], game)
-            with self.assertRaisesRegex(ValueError, 'DbgFont14h.ccm.*DbgFont14h.tpf'):
-                validate_patch_requirements(names, game)
+            with contextlib.redirect_stderr(io.StringIO()) as note:
+                self.assertEqual(validate_patch_requirements(names, game),
+                                 [n for n in names if n != menu])
+            self.assertRegex(note.getvalue(), 'debug menu left out.*DbgFont14h.ccm, DbgFont14h.tpf')
             font = game / 'dvdroot_ps4/font'
             font.mkdir(parents=True)
             (font / 'DbgFont14h.ccm').write_bytes(b'test')
             (font / 'DbgFont14h.tpf').touch()
-            with self.assertRaisesRegex(ValueError, 'DbgFont14h.tpf'):
-                validate_patch_requirements(names, game)
+            with contextlib.redirect_stderr(io.StringIO()) as note:
+                self.assertNotIn(menu, validate_patch_requirements(names, game))
+            self.assertIn('DbgFont14h.tpf', note.getvalue())
             (font / 'DbgFont14h.tpf').write_bytes(b'test')
-            validate_patch_requirements(names, game)
+            self.assertEqual(validate_patch_requirements(names, game), names)
 
     def test_conflicting_enemy_control_patch_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'conflicts with Enemy Control'):

@@ -151,12 +151,13 @@ void WritePartyPatchFile(const fs::path& out, const std::vector<PartyPatch>& pat
     WriteText(out / "party_patch_hash.txt", text);
 }
 
-int RunPartyLoop(const std::function<int()>& start) {
+int RunPartyLoop(const std::function<int(bool& game_ran)>& start) {
     SetEnv("BB_RELAUNCH_LOOP", "1");
     int attempts = 0;
     auto window = std::chrono::steady_clock::now();
     for (;;) {
-        const int status = start();
+        bool game_ran = false;
+        const int status = start(game_ran);
         // The game has exited (Main waits for it): its pool goes, the next start makes a new one.
         PoolRelease();
         if (status == 0 && PartyEnabled()) {
@@ -175,6 +176,10 @@ int RunPartyLoop(const std::function<int()>& start) {
             continue;
         }
         if (status == 0 || !PartyEnabled() || !PartySwitchOn("BB_PARTY_RESTART")) return status;
+        if (!game_ran) {
+            Log("Party: no restart: the start stopped before the game (exit %d)", status);
+            return status;
+        }
         if (status == 76) {
             // Windows refused the game memory for BB_POOL_COMMIT_WAIT seconds (win32_memory.c): a
             // restart now is refused the same way.
