@@ -38,17 +38,17 @@ namespace {
 // The book's own tabs keep their ids (0x24..0x27, the chalice picker's) and their name texts (40435..40438); the ones
 // after them get ids past the glyph browser's Custom tab (0x28) and menu text ids of ours (0xc8, not the game's), and
 // are added in this order (bbport_glyph_screen.cpp MakeTabs), so a tab's index is its place here.
-// Frames: the generated inventory.gfx's (tools/engine/menu_assets.cpp SettingsTabPictures: 63..66; the glyph
-// screen's grey System icon 61 and grey Status figure 62, GlyphTabPictures) and the game's weapon hand (4); without
-// that movie, game tab pictures stand in. Friends (user, 11 Dec 2026) has no picture of its own yet: the grey figure
-// (62, the glyph screen's Your Dungeons) stands in, and the picker's chalice frame no other tab here uses (0x3b).
+// Frames: the generated inventory.gfx's (tools/engine/menu_assets.cpp SettingsTabPictures: 63..66, FriendsTabPicture:
+// 67, the user's two figures; the glyph screen's grey System icon 61, GlyphTabPictures) and the game's weapon hand
+// (4); without that movie, game tab pictures stand in (Friends: the picker's chalice frame no other tab here uses,
+// 0x3b).
 constexpr Tab kTabs[] = {
     {0x24, 63, 2, 40435, u"Display"},
     {0x25, 64, 8, 40436, u"Sound"},
     {0x26, 65, 0x3c, 40437, u"Enhancements"},
     {0x27, 4, 4, 40438, u"Controls"},
     {0x29, 66, 0x39, 263193, u"Party"},
-    {0x2b, 62, 0x3b, 263195, u"Friends"},
+    {0x2b, 67, 0x3b, 263195, u"Friends"},
     {0x2a, 61, 0x3a, 263194, u"System"},
 };
 static_assert(std::size(kTabs) >= kBookTabs);
