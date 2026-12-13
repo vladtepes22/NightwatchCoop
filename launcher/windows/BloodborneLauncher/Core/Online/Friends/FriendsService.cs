@@ -239,7 +239,7 @@ public sealed class FriendsService : IDisposable
     private void OnConnection(bool up)
     {
         // For the activity log: an invite to or from this launcher is lost while this socket is down (user, 12 Dec 2026).
-        Note?.Invoke(up ? "Friends server: connected" : "Friends server: connection lost, reconnecting");
+        Note?.Invoke(up ? "Server: connected" : "Server: connection lost, reconnecting");
         if (up) _ = RefreshAsync();
         else
         {

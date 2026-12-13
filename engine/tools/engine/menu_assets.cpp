@@ -5,6 +5,7 @@
 #include "rebirth_script.h"
 #include "../../gpu/shim/engine/option_lighting.h"
 #include "bc7_decode.h"
+#include "friends_tab_weights.h"
 #include <zlib.h>
 #include <algorithm>
 #include <array>
@@ -2489,6 +2490,56 @@ std::array<Picture, 4> SettingsTabPictures(const Bytes& tpf) {
     return out;
 }
 
+// Nightwatch: the in-game Settings screen's Friends tab picture (user, 13 Dec 2026): the game's tab icons 24 and 25
+// (the menu sheet's figures at (0, 160) and (80, 160)) cut out side by side over the empty ornament cell (720, 160)
+// toned by Photoshop's Hue/Saturation (+139, -83), per pixel the weighted sum friends_tab_weights.h holds (made from
+// the user's Photoshop file by make_friends_tab.py, which says how). Within 1 level of the user's export but a few
+// pixels.
+// Python's colorsys HLS, as make_friends_tab.py's hue / saturation step.
+std::array<double, 3> HueSat(const std::uint8_t* rgb, double hue_turn, double sat_factor) {
+    const double r = rgb[0] / 255.0, g = rgb[1] / 255.0, b = rgb[2] / 255.0;
+    const double hi = std::max({r, g, b}), lo = std::min({r, g, b}), l = (hi + lo) / 2;
+    if (hi == lo) return {l * 255, l * 255, l * 255};
+    const double s0 = l <= 0.5 ? (hi - lo) / (hi + lo) : (hi - lo) / (2 - hi - lo);
+    const double rc = (hi - r) / (hi - lo), gc = (hi - g) / (hi - lo), bc = (hi - b) / (hi - lo);
+    double h = r == hi ? bc - gc : g == hi ? 2 + rc - bc : 4 + gc - rc;
+    h = std::fmod(h / 6 + 1 + hue_turn, 1.0);
+    const double s = s0 * sat_factor;
+    if (s == 0) return {l * 255, l * 255, l * 255};
+    const double m2 = l <= 0.5 ? l * (1 + s) : l + s - l * s, m1 = 2 * l - m2;
+    const auto v = [&](double hh) {
+        hh = std::fmod(hh + 1, 1.0);
+        if (hh < 1 / 6.0) return m1 + (m2 - m1) * hh * 6;
+        if (hh < 0.5) return m2;
+        if (hh < 2 / 3.0) return m1 + (m2 - m1) * (2 / 3.0 - hh) * 6;
+        return m1;
+    };
+    return {v(h + 1 / 3.0) * 255, v(h) * 255, v(h - 1 / 3.0) * 255};
+}
+
+Picture FriendsTabPicture(const Bytes& tpf) {
+    const std::string sheet = "MENU_Common_00100";
+    const Picture ground = SheetCell(tpf, sheet, 720, 160), a = SheetCell(tpf, sheet, 0, 160), b = SheetCell(tpf, sheet, 80, 160);
+    const auto at = [](const Picture& p, int x, int y, int c) {
+        return x < 0 || y < 0 || x >= kCell || y >= kCell ? 0.0 : double(p.at(x, y)[c]);
+    };
+    Picture out;
+    for (int y = 0; y < kCell; ++y)
+        for (int x = 0; x < kCell; ++x) {
+            const std::size_t i = std::size_t(y * kCell + x);
+            const std::array<double, 3> g = HueSat(ground.at(x, y), 139 / 360.0, 1 - 0.83);
+            for (int c = 0; c < 3; ++c) {
+                const double v = (kFriendsTabGround[i] * g[std::size_t(c)] +
+                                  kFriendsTabIcon24[i] * at(a, x - kFriendsTabIcon24At[0], y - kFriendsTabIcon24At[1], c) +
+                                  kFriendsTabIcon25[i] * at(b, x - kFriendsTabIcon25At[0], y - kFriendsTabIcon25At[1], c)) /
+                                 kFriendsTabScale;
+                out.at(x, y)[c] = std::uint8_t(std::clamp(std::floor(v + 0.5), 0.0, 255.0));
+            }
+            out.at(x, y)[3] = 255;
+        }
+    return out;
+}
+
 // DefineBitsLossless2 (tag 36): a 32-bit ARGB bitmap, premultiplied, zlib-packed; `rgba` w x h, row-major.
 Tag BitmapTag(std::uint16_t id, int w, int h, const std::uint8_t* rgba) {
     Bytes argb;
@@ -3257,12 +3308,13 @@ Bytes GlyphTabsMovie(const Bytes& gfx, const Bytes& common_tpf_dcx) {
             if (after + 1 < t.body.size() && t.body[after] == 1) fill_type = t.body[after + 1];
         }
     if (!fill_type || *fill_type < 0x40 || *fill_type > 0x43) throw Error("inventory.gfx's tab pictures are not 1.09's");
-    // Frames 61, 62: the glyph screen's Testing / Your Dungeons; 63..66: the Settings screen's Display, Sound,
-    // Enhancements and Party (bbport_settings_screen.cpp names them).
+    // Frames 61, 62: the glyph screen's Testing / Your Dungeons; 63..67: the Settings screen's Display, Sound,
+    // Enhancements, Party and Friends (bbport_settings_screen.cpp names them).
     const Bytes tpf = DcxRead(common_tpf_dcx).data;
     std::vector<Picture> pictures;
     for (const Picture& p : GlyphTabPictures(tpf)) pictures.push_back(p);
     for (const Picture& p : SettingsTabPictures(tpf)) pictures.push_back(p);
+    pictures.push_back(FriendsTabPicture(tpf));
     std::uint16_t next = HighestCharacter(m);
     std::vector<Tag> defs;
     std::vector<std::uint16_t> shapes;
