@@ -242,6 +242,9 @@ std::optional<Size> DisplaySize() {
     return Size{w - w % 2, h - h % 2};
 }
 
+// Set once RunProbe has started the game (RunPartyLoop restarts only a game that ran).
+static bool g_probe_started = false;
+
 int RunProbe(const fs::path& probe, const std::vector<std::wstring>& arguments, const fs::path& cwd) {
     HANDLE log = static_cast<HANDLE>(LogHandle());
     STARTUPINFOW startup{sizeof startup};
@@ -257,6 +260,7 @@ int RunProbe(const fs::path& probe, const std::vector<std::wstring>& arguments, 
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(probe.c_str(), line.data(), nullptr, nullptr, TRUE, 0, nullptr, cwd.c_str(), &startup, &process))
         throw Error("cannot start " + Utf8(probe));
+    g_probe_started = true;
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD code = 0;
     GetExitCodeProcess(process.hProcess, &code);
@@ -671,7 +675,12 @@ int wmain(int argc, wchar_t** argv) {
             start::SetEnv("BB_PARTY_HASH_ONLY", "1");
             return start::Main(arguments);
         }
-        return start::RunPartyLoop([&] { return start::Main(arguments); });
+        return start::RunPartyLoop([&](bool& game_ran) {
+            start::g_probe_started = false;
+            const int status = start::Main(arguments);
+            game_ran = start::g_probe_started;
+            return status;
+        });
     } catch (const std::exception& e) {
         start::Log("bb-start: %s", e.what());
         return 1;

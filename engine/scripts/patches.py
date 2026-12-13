@@ -308,6 +308,7 @@ MODEL_LOD_PATCHES=('Model LOD -2 (Highest)','Model LOD 1 (Lower)','Model LOD 2 (
 
 
 def validate_patch_requirements(names, game):
+    """The names to apply: the debug menu is left out (with a note) when its fonts are missing."""
     if 'Restore Debug Camera' in names and 'Enemy Control' in names:
         raise ValueError('Restore Debug Camera conflicts with Enemy Control; enable only one')
     if 'Restore Debug Menu (READ NOTES)' in names:
@@ -316,13 +317,14 @@ def validate_patch_requirements(names, game):
                    if not (font / name).is_file() or (font / name).stat().st_size == 0]
         if missing:
             unpacked = (font / 'DbgFont14h-tpf-dcx').is_dir() or (font / 'DbgFont14h-tpf').is_dir()
-            raise ValueError('Debug menu needs the font files '
-                             f'{", ".join(missing)} in dvdroot_ps4/font, in the game folder or in an '
-                             'enabled mod (Mods page).'
-                             + (' The installed mod has the font unpacked (a DbgFont14h-tpf-dcx folder): '
-                                'repack it with WitchyBND, or use the packed files' if unpacked else '')
-                             + '. The fonts: https://www.nexusmods.com/bloodborne/mods/253; or turn the '
-                             'debug menu off (debug_menu in bbport.ini)')
+            print('Patches: debug menu left out: it needs the font files '
+                  f'{", ".join(missing)} in dvdroot_ps4/font, in the game folder or in an '
+                  'enabled mod (Mods page).'
+                  + (' The installed mod has the font unpacked (a DbgFont14h-tpf-dcx folder): '
+                     'repack it with WitchyBND, or use the packed files.' if unpacked else '')
+                  + ' The fonts: https://www.nexusmods.com/bloodborne/mods/253', file=sys.stderr)
+            return [n for n in names if n != 'Restore Debug Menu (READ NOTES)']
+    return names
 
 
 DEFAULT_OFF=('effect_chromatic_aberration','effect_dof','effect_motion_blur','effect_game_aa')
@@ -876,7 +878,7 @@ def main():
         names += [n for n in party_patches() + [SKIP_NETWORK_CHOICE_ONLINE] if n not in names]
     if os.environ.get('BB_SFX_WORKAROUND')=='1' and SFX_WORKAROUND not in names:
         names.append(SFX_WORKAROUND)
-    validate_patch_requirements(names,a.game_dir)
+    names=validate_patch_requirements(names,a.game_dir)
     elf=(a.out/'eboot.elf').read_bytes()
     segments=eboot_segments(elf)
     names=checked_patches(a.xml,names,a.app_version,segments,elf,preset)
