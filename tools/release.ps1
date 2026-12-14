@@ -33,7 +33,7 @@ function Invoke-Native {
 }
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not $Release) { $Release = Join-Path $repo 'work\release' }
-$branch = (Invoke-Native git @('-C', $repo, 'rev-parse', '--abbrev-ref', 'HEAD'))[0].Trim()
+$branch = @(Invoke-Native git @('-C', $repo, 'rev-parse', '--abbrev-ref', 'HEAD'))[0].Trim()
 $remote = 'fork'
 $repoName = 'vladtepes22/NightwatchCoop'
 # gh from PATH first, then the MSYS2 copy.
@@ -53,7 +53,7 @@ $problems = New-Object System.Collections.Generic.List[string]
 foreach ($file in @($zip, $manifest, $Notes)) {
     if (-not (Test-Path -LiteralPath $file)) { $problems.Add("missing file: $file") }
 }
-$head = (Invoke-Native git @('-C', $repo, 'rev-parse', 'HEAD'))[0].Trim()
+$head = @(Invoke-Native git @('-C', $repo, 'rev-parse', 'HEAD'))[0].Trim()
 $packageManifest = Join-Path $Package 'package.json'
 if (-not (Test-Path -LiteralPath $packageManifest)) {
     $problems.Add("no package.json in $Package")
