@@ -75,6 +75,18 @@ describe("stats access", () => {
     }
   });
 
+  it("also opens with the clinic's own token STATS_TOKEN_IOSEFKA, alone or beside the owner's", async () => {
+    const ctx = { waitUntil() {}, passThroughOnException() {} };
+    const clinic = "iosefka-test-token-0123456789abcdefghij";
+    const get = (tok, e) => worker.fetch(new Request("https://api.test/v1/stats", { headers: { authorization: `Bearer ${tok}` } }), e, ctx);
+    expect((await get(clinic, { ...env, STATS_TOKEN_IOSEFKA: clinic })).status).toBe(200);
+    expect((await get(TOKEN, { ...env, STATS_TOKEN_IOSEFKA: clinic })).status).toBe(200);
+    expect((await get(clinic, { ...env, STATS_TOKEN: undefined, STATS_TOKEN_IOSEFKA: clinic })).status).toBe(200);
+    expect((await get(TOKEN, { ...env, STATS_TOKEN: undefined, STATS_TOKEN_IOSEFKA: clinic })).status).toBe(404);
+    expect((await get(clinic, env)).status).toBe(404); // not configured: the clinic's token opens nothing
+    expect((await get("short-token", { ...env, STATS_TOKEN_IOSEFKA: "short-token" })).status).toBe(404);
+  });
+
   it("is off (404) without the player-counting secret STATS_SALT_KEY, even with the right token", async () => {
     const ctx = { waitUntil() {}, passThroughOnException() {} };
     for (const salt of [undefined, "", "short-salt"]) {

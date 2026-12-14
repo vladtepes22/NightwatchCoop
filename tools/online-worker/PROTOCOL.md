@@ -341,7 +341,7 @@ at the next call after that minute, at a statistics read or on a new day: at mos
 whatever the call rate; a restart of the Hub loses at most the last minute's counts.
 
 **stats** (private; replaces the public `GET /v1/stats/joins` of 10 Dec, which now answers 404). Readable only with
-`Authorization: Bearer <token>`, where the token is the Worker secret `STATS_TOKEN` (`wrangler secret put
+`Authorization: Bearer <token>`, where the token is the Worker secret `STATS_TOKEN` (or `STATS_TOKEN_IOSEFKA`, the clinic bot's own, revoked alone by deleting it) (`wrangler secret put
 STATS_TOKEN`, at least 32 characters, e.g. `openssl rand -base64 33`; never in the repo; `.dev.vars` for `npm run
 dev`). Player counting needs a second secret, `STATS_SALT_KEY` (at least 32 characters, made the same way, never in
 the repo; never changed within a week, or that week's count mixes two keys and runs high). The Worker compares SHA-256

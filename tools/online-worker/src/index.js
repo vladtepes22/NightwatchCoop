@@ -261,19 +261,22 @@ async function handle(route, name, url, request, env, ctx) {
   return json(r.status, r.body);
 }
 
-// The statistics token: Worker secret STATS_TOKEN (wrangler secret put; at least 32 characters, else the route is
-// off; also off without the player-counting secret STATS_SALT_KEY). Both sides are hashed first, so the constant-time
-// compare also hides the token's length.
+// The statistics tokens: Worker secrets STATS_TOKEN (the owner's) and STATS_TOKEN_IOSEFKA (the clinic bot's daily
+// message; revoked on its own by deleting that secret). Each is used only when at least 32 characters; the route is
+// off without any, and also without the player-counting secret STATS_SALT_KEY. Both sides are hashed first, so the
+// constant-time compare also hides the token's length; every configured token is compared.
 async function statsAuthorized(request, env) {
-  const secret = env.STATS_TOKEN;
-  if (typeof secret !== "string" || secret.length < L.STATS_TOKEN_MIN || !statsSecretOk(env.STATS_SALT_KEY)) return false;
+  const secrets = [env.STATS_TOKEN, env.STATS_TOKEN_IOSEFKA].filter((t) => typeof t === "string" && t.length >= L.STATS_TOKEN_MIN);
+  if (secrets.length === 0 || !statsSecretOk(env.STATS_SALT_KEY)) return false;
   const m = /^Bearer ([\x21-\x7e]{1,512})$/.exec(request.headers.get("authorization") || "");
   if (!m) return false;
-  const [a, b] = await Promise.all([
-    crypto.subtle.digest("SHA-256", utf8(m[1])),
-    crypto.subtle.digest("SHA-256", utf8(secret)),
-  ]);
-  return crypto.subtle.timingSafeEqual(a, b);
+  const given = await crypto.subtle.digest("SHA-256", utf8(m[1]));
+  let ok = false;
+  for (const secret of secrets) {
+    const want = await crypto.subtle.digest("SHA-256", utf8(secret));
+    if (crypto.subtle.timingSafeEqual(given, want)) ok = true;
+  }
+  return ok;
 }
 
 async function readCapped(request, cap) {
