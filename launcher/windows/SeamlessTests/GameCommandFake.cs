@@ -92,6 +92,19 @@ internal sealed class GameCommandFake
         Ack(status);
         var path = Path.Combine(_dir, "party_status.json");
         File.WriteAllText(path + ".tmp", status.ToJsonString());
-        File.Move(path + ".tmp", path, true);
+        // As the game's write_text_file (party_runtime.cpp): a replace can fail while the launcher reads the old file
+        // (Windows sharing: "Access to the path is denied"), so it is tried again; the CommandQueueTests.Threads flake.
+        for (var attempt = 0; ; ++attempt)
+        {
+            try
+            {
+                File.Move(path + ".tmp", path, true);
+                return;
+            }
+            catch (Exception e) when (attempt < 50 && e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(2);
+            }
+        }
     }
 }
