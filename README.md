@@ -46,7 +46,7 @@ Free and open source. You need your own game dump (update 1.09); no game files a
 
 ## Install
 
-1. Download `NightwatchCoop-v0.3.4-beta.3-win64.zip` from
+1. Download `NightwatchCoop-v0.3.4-win64.zip` from
    [Releases](https://github.com/vladtepes22/NightwatchCoop/releases).
 2. Right-click the zip → **Extract All…** → choose a normal folder, for example `C:\Games`.
    Not `Program Files` or OneDrive.
