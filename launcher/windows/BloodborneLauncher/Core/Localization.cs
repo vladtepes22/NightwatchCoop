@@ -60,15 +60,8 @@ public static class Localization
     public static string F(FormattableString text) => string.Format(CultureInfo.CurrentCulture, T(text.Format), text.GetArguments());
 }
 
-#if AVALONIA
-public sealed class TrExtension(string text) : Avalonia.Markup.Xaml.MarkupExtension
-{
-    public override object ProvideValue(IServiceProvider serviceProvider) => Localization.T(text);
-}
-#else
 [MarkupExtensionReturnType(typeof(string))]
 public sealed class TrExtension(string text) : MarkupExtension
 {
     public override object ProvideValue(IServiceProvider serviceProvider) => Localization.T(text);
 }
-#endif

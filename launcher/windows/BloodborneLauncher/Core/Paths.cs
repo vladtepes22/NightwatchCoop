@@ -80,11 +80,7 @@ namespace BloodborneLauncher.Core
         /// <summary>An engine program's file name: name.exe, or name alone in the Linux package
         /// (the Avalonia launcher there).</summary>
         public static string Program(string name) =>
-#if AVALONIA
-            OperatingSystem.IsWindows() ? name + ".exe" : name;
-#else
             name + ".exe";
-#endif
 
         /// <summary>A package's engine folder: its engine\, or the package itself (older layout).</summary>
         public static string EngineDirOf(string dir) =>
@@ -222,16 +218,6 @@ namespace BloodborneLauncher.Core
             try
             {
                 Directory.CreateDirectory(path);
-#if AVALONIA
-                if (!OperatingSystem.IsWindows())
-                {
-                    // The desktop's file manager.
-                    var open = new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false };
-                    open.ArgumentList.Add(path);
-                    System.Diagnostics.Process.Start(open)?.Dispose();
-                    return;
-                }
-#endif
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"")
                     { UseShellExecute = true });
             }

@@ -1,11 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Threading;
-#if !AVALONIA
 using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using System.Windows.Interop;
-#endif
 
 namespace BloodborneLauncher.Core
 {
@@ -25,19 +23,9 @@ namespace BloodborneLauncher.Core
         public static bool Set(string text, out string? holder)
         {
             holder = null;
-#if AVALONIA
-            // Avalonia's clipboard belongs to a window and is asynchronous: the copy is started.
-            var lifetime = Avalonia.Application.Current?.ApplicationLifetime
-                as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
-            if (lifetime?.MainWindow?.Clipboard is not { } clipboard) return false;
-            _ = clipboard.SetTextAsync(text);
-            return true;
-#else
             var bytes = Encoding.Unicode.GetBytes(text + "\0");
             return Put(CfUnicodeText, bytes, out holder);
-#endif
         }
-#if !AVALONIA
 
         /// <summary>Files for Explorer's Paste (CF_HDROP), the same short wait as <see cref="Set(string)"/>.</summary>
         public static bool SetFiles(IReadOnlyCollection<string> files, out string? holder)
@@ -153,6 +141,5 @@ namespace BloodborneLauncher.Core
         [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalLock(IntPtr memory);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GlobalUnlock(IntPtr memory);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalFree(IntPtr memory);
-#endif
     }
 }

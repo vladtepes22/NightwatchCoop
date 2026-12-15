@@ -1,10 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
-#if AVALONIA
-using Avalonia.Input;
-#else
 using System.Windows.Input;
-#endif
 
 namespace BloodborneLauncher.Core
 {
@@ -280,9 +276,6 @@ namespace BloodborneLauncher.Core
 
         public static List<Pad> Detect()
         {
-#if AVALONIA
-            if (!OperatingSystem.IsWindows()) return DetectLinux();
-#endif
             var pads = new List<Pad>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in HidPaths())
@@ -304,31 +297,6 @@ namespace BloodborneLauncher.Core
             return pads;
         }
 
-#if AVALONIA
-        private static List<Pad> DetectLinux()
-        {
-            var pads = new List<Pad>();
-            try
-            {
-                var text = File.ReadAllText("/proc/bus/input/devices");
-                foreach (var block in text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (!Regex.IsMatch(block, @"^H: Handlers=.*\bjs\d+", RegexOptions.Multiline)) continue;
-                    var id = Regex.Match(block, @"^I: Bus=([0-9a-f]{4}) Vendor=([0-9a-f]{4}) Product=([0-9a-f]{4})", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-                    var own = Regex.Match(block, "^N: Name=\"(.*)\"", RegexOptions.Multiline).Groups[1].Value;
-                    var name = id.Success && Known.TryGetValue((Convert.ToInt32(id.Groups[2].Value, 16), Convert.ToInt32(id.Groups[3].Value, 16)), out var known)
-                        ? known
-                        : own.Length > 0 ? own : L.T("Game controller");
-                    pads.Add(new Pad(name, id.Success && id.Groups[1].Value == "0005"));
-                }
-            }
-            catch
-            {
-            }
-            return pads;
-        }
-
-#endif
 
         [StructLayout(LayoutKind.Sequential)]
         private struct HidCaps

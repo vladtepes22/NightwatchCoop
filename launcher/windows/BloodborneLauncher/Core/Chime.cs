@@ -13,74 +13,6 @@ namespace BloodborneLauncher.Core
 
         public static void Play(int volumePercent, string customFile = "")
         {
-#if AVALONIA
-            if (!OperatingSystem.IsWindows())
-            {
-                PlayLinux(volumePercent, customFile);
-                return;
-            }
-            PlayWindows(volumePercent, customFile);
-        }
-
-        /// <summary>Linux: the .wav through the desktop's sound server (PipeWire, PulseAudio) or ALSA.</summary>
-        private static void PlayLinux(int volumePercent, string customFile)
-        {
-            try
-            {
-                var volume = Math.Clamp(volumePercent, 0, 100);
-                var file = customFile.Length > 0 && File.Exists(customFile) ? customFile : null;
-                if (file != null && Scaled(file, volume / 100.0) is { } scaled)
-                {
-                    file = Path.Combine(Path.GetTempPath(), "lantern-chime-custom.wav");
-                    File.WriteAllBytes(file, scaled);
-                }
-                if (file == null)
-                {
-                    file = Path.Combine(Path.GetTempPath(), $"lantern-chime-{volume}.wav");
-                    if (!File.Exists(file)) File.WriteAllBytes(file, Wave(volume / 100.0));
-                }
-                // MP3, MP4/M4A: a media player that decodes them, at the volume; a .wav (ours, or
-                // the player's at the volume above) through the sound server.
-                var compressed = Scaled(file, 1.0) == null;
-                var players = compressed
-                    ? new[] { "ffplay", "mpv", "gst-play-1.0", "pw-play", "paplay" }
-                    : new[] { "pw-play", "paplay", "aplay" };
-                foreach (var player in players)
-                {
-                    try
-                    {
-                        var info = new System.Diagnostics.ProcessStartInfo(player) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
-                        if (player == "aplay") info.ArgumentList.Add("-q");
-                        if (compressed)
-                            foreach (var arg in player switch
-                            {
-                                "ffplay" => new[] { "-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", volume.ToString() },
-                                "mpv" => new[] { "--no-video", "--really-quiet", $"--volume={volume}" },
-                                "gst-play-1.0" => new[] { "--quiet", $"--volume={volume / 100.0:0.00}" },
-                                "pw-play" => new[] { $"--volume={volume / 100.0:0.00}" },
-                                _ => new[] { $"--volume={volume * 65536 / 100}" },
-                            })
-                                info.ArgumentList.Add(arg);
-                        info.ArgumentList.Add(file);
-                        System.Diagnostics.Process.Start(info)?.Dispose();
-                        return;
-                    }
-                    catch (System.ComponentModel.Win32Exception)
-                    {
-                        // Not installed: the next one.
-                    }
-                }
-            }
-            catch
-            {
-                // No audio: the notification still shows.
-            }
-        }
-
-        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-        private static void PlayWindows(int volumePercent, string customFile)
-        {
-#endif
             try
             {
                 if (customFile.Length > 0 && File.Exists(customFile))
@@ -88,14 +20,12 @@ namespace BloodborneLauncher.Core
                     // Read here, at the volume: the system player takes 16-bit PCM only (24-bit
                     // and float files stayed silent) and has no volume. Compressed ones as they are.
                     var scaled = Scaled(customFile, Math.Clamp(volumePercent, 0, 100) / 100.0);
-#if !AVALONIA
                     // MP3, MP4/M4A, WMA...: Windows' media player, which has a volume.
                     if (scaled == null)
                     {
                         PlayMedia(customFile, Math.Clamp(volumePercent, 0, 100) / 100.0);
                         return;
                     }
-#endif
                     (scaled != null ? new SoundPlayer(new MemoryStream(scaled)) : new SoundPlayer(customFile)).Play();
                     return;
                 }
@@ -108,7 +38,6 @@ namespace BloodborneLauncher.Core
             }
         }
 
-#if !AVALONIA
         // Kept until the sound ends: a collected player stops.
         private static System.Windows.Media.MediaPlayer? _media;
 
@@ -135,7 +64,6 @@ namespace BloodborneLauncher.Core
             if (dispatcher == null || dispatcher.CheckAccess()) Start();
             else dispatcher.BeginInvoke((Action)Start);
         }
-#endif
 
         /// <summary>A .wav of the player's as 16-bit PCM at `volume` (0 to 1): integer samples of 8
         /// to 32 bits or float ones, plain or WAVE_FORMAT_EXTENSIBLE, any rate, the first two
