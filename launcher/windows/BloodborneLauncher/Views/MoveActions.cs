@@ -34,7 +34,7 @@ internal sealed class MoveActions : IMoveActions
     {
         if (!Ws.Game.Running) return;
         // come along restarts the game: its window's place stays covered (RestartCoverRule)
-        var cover = RestartCover.Over(Paths.PortDir, L.T("Restarting the game…"), () => Ws.Game.Running, () => SeamlessSession.Read(Ws.Settings));
+        var cover = RestartCover.Over(Paths.PortDir, L.T("Restarting the game…"), () => Ws.Game.Running);
         try { PartyCommandWriter.Write(userDir, PartyAction.Quit); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var until = DateTime.UtcNow + PartyMoves.CloseWait;

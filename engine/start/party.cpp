@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "../gpu/party_env.h"
+#include "restart_cover.h"
 #include "xml.h"
 
 namespace start {
@@ -153,6 +154,7 @@ void WritePartyPatchFile(const fs::path& out, const std::vector<PartyPatch>& pat
 
 int RunPartyLoop(const std::function<int(bool& game_ran)>& start) {
     SetEnv("BB_RELAUNCH_LOOP", "1");
+    cover::Begin();  // the black window over a relaunch (exit code 75); a start the launcher covers keeps its BB_RESTART_COVER
     int attempts = 0;
     auto window = std::chrono::steady_clock::now();
     for (;;) {
@@ -170,11 +172,14 @@ int RunPartyLoop(const std::function<int(bool& game_ran)>& start) {
                 ApplyRelaunch(UserDir() / "party_relaunch.bat");
             } catch (const Error& e) {
                 Log("Party: %s", e.what());
+                cover::NextStart(false);
                 return 1;
             }
             UnsetEnv("BB_PARTY_RESTARTED");
+            cover::NextStart(true);  // the cover the old game asked for stays over this start
             continue;
         }
+        cover::NextStart(false);  // no cover past a crash, a quit or a refused start; a crash restart is never hidden
         if (status == 0 || !PartyEnabled() || !PartySwitchOn("BB_PARTY_RESTART")) return status;
         if (!game_ran) {
             Log("Party: no restart: the start stopped before the game (exit %d)", status);

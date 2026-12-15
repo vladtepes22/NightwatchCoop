@@ -62,28 +62,21 @@ internal static class MoveTests
             "in the host's world, or hosting in the world: loaded");
         Check(ComeAlongPlan.ContinueAfterJoin(Row("guest", false, "")) == null && ComeAlongPlan.ContinueAfterJoin((SeamlessSession.Status?)null) == null,
             "at the title (no area) or without a status: the title");
-        // the cover over that restart (RestartCoverRule): it stays until the character is in the world, and every doubt ends it
-        Check(RestartCoverRule.Decide(1, -1, true, "", true, false) == RestartCoverRule.Verdict.Keep &&
-              RestartCoverRule.Decide(20, -1, false, "", false, false) == RestartCoverRule.Verdict.Keep, "cover: kept while the old game closes and the new one starts");
-        Check(RestartCoverRule.Decide(30, 20, true, "connecting", false, false) == RestartCoverRule.Verdict.Keep &&
-              RestartCoverRule.Decide(50, 40, true, "joined", false, false) == RestartCoverRule.Verdict.Keep, "cover: kept through boot, link and load");
-        Check(RestartCoverRule.Decide(50, 40, true, "joined", true, false) == RestartCoverRule.Verdict.Done, "cover: done when the character is in the world");
-        Check(RestartCoverRule.Decide(5, -1, true, "", false, true) == RestartCoverRule.Verdict.GiveUp &&
-              RestartCoverRule.Decide(50, 40, true, "joined", true, true) == RestartCoverRule.Verdict.GiveUp, "cover: a launcher window in front ends it");
-        Check(RestartCoverRule.Decide(RestartCoverRule.StartWaitS + 1, -1, false, "", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the new game never started");
-        Check(RestartCoverRule.Decide(40, 30, false, "", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the new game ended");
-        Check(RestartCoverRule.Decide(40, 30, true, "error", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the join failed");
-        Check(RestartCoverRule.Decide(200, RestartCoverRule.JoinWaitS + 1, true, "connecting", false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the time limit");
-        Check(RestartCoverRule.Decide(10, 5, true, "", false, false, untilWorld: false, windowUpS: -1) == RestartCoverRule.Verdict.Keep &&
-              RestartCoverRule.Decide(10, 5, true, "", false, false, untilWorld: false, windowUpS: 1) == RestartCoverRule.Verdict.Keep &&
-              RestartCoverRule.Decide(10, 5, true, "", false, false, untilWorld: false, windowUpS: RestartCoverRule.WindowSettleS) == RestartCoverRule.Verdict.Done,
-            "cover: a restart to the title ends when the new window stands");
-        Check(RestartCoverRule.Decide(10, 5, true, "", true, false, untilWorld: false, windowUpS: -1) == RestartCoverRule.Verdict.Keep,
-            "cover: to the title, a stale 'in the world' does not end it before the window");
-        Check(RestartCoverRule.RelaunchContinues("@echo off\r\nset \"BB_PARTY=host\"\r\nset \"BB_PARTY_AUTOCONTINUE=1\"\r\n") &&
-              !RestartCoverRule.RelaunchContinues("set \"BB_PARTY=host\"\nset \"BB_PARTY_AUTOCONTINUE=0\"\n") &&
-              !RestartCoverRule.RelaunchContinues("set \"BB_PARTY=\"\nset \"BB_PARTY_AUTOCONTINUE=1\"\n") && !RestartCoverRule.RelaunchContinues(""),
-            "cover: the game's own restart waits for the world only when it continues a party character");
+        // the cover over that restart (RestartCoverRule): it stays until the new game shows its window (the game keeps it
+        // hidden until the character is in the world, or its title's first frame), and every doubt ends it
+        Check(RestartCoverRule.Decide(1, -1, true, false, false) == RestartCoverRule.Verdict.Keep &&
+              RestartCoverRule.Decide(20, -1, false, false, false) == RestartCoverRule.Verdict.Keep, "cover: kept while the old game closes and the new one starts");
+        Check(RestartCoverRule.Decide(30, 20, true, false, false) == RestartCoverRule.Verdict.Keep &&
+              RestartCoverRule.Decide(RestartCoverRule.ShowWaitS, RestartCoverRule.ShowWaitS - 1, true, false, false) == RestartCoverRule.Verdict.Keep,
+            "cover: kept through boot, link and load (the window hidden)");
+        Check(RestartCoverRule.Decide(50, 40, true, false, true) == RestartCoverRule.Verdict.Done, "cover: done when the new game shows its window");
+        Check(RestartCoverRule.Decide(5, -1, true, true, false) == RestartCoverRule.Verdict.GiveUp &&
+              RestartCoverRule.Decide(50, 40, true, true, true) == RestartCoverRule.Verdict.GiveUp, "cover: a launcher window in front ends it");
+        Check(RestartCoverRule.Decide(RestartCoverRule.StartWaitS + 1, -1, false, false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the new game never started");
+        Check(RestartCoverRule.Decide(40, 30, false, false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the new game ended");
+        Check(RestartCoverRule.Decide(200, RestartCoverRule.ShowWaitS + 1, true, false, false) == RestartCoverRule.Verdict.GiveUp, "cover: the time limit");
+        Check(RestartCoverRule.Token(4242, 3) == "4242.3" && RestartCoverRule.GoneEvent("4242.3") == @"Local\NightwatchCoverGone.4242.3" &&
+              RestartCoverRule.EnvName == "BB_RESTART_COVER", "cover: the token, event and variable the engine reads (gpu/restart_cover.h)");
         Check(!ComeAlongPlan.BringOnJoin("guest", 2, false, true) && !ComeAlongPlan.BringOnJoin(null, 2, false, true), "only a host brings guests");
     }
 

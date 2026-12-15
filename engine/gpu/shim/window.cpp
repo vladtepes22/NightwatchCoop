@@ -16,6 +16,7 @@
 #include "common/logging/log.h"
 #include "sdl_window.h"
 #include "bbport_overlay.h"
+#include "bbport_restart_cover.h"
 #include "bbport_glyph_screen.h"
 #include "bbport_name_entry.h"
 #include "bbport_settings.h"
@@ -179,6 +180,11 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN,
                            fullscreen ? fullscreen[0] == '1' : BbSettings::Get().fullscreen.load());
     base_title = title;
+    // A start under the restart cover (bbport_restart_cover.h): hidden until the character is playable; SDL applies the
+    // fullscreen setting when the window shows.
+    if (BbRestartCover::StartHidden()) {
+        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
+    }
     if (BbHeadless::On()) {
         SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN,"0");
         SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN,false);
@@ -617,7 +623,10 @@ bool WindowSDL::PollEvents() {
         // NW-eb8888d: the window counts as unfocused only when SDL and Windows agree. An overlay or popup that holds
         // Windows' foreground while SDL still has the keyboard focus (Steam, Discord, NVIDIA) used to keep the
         // background frame limit (30 FPS, 34.6 ms with its own flip time) on a window the player was playing in.
-        const bool unfocused = !sdl_focus && !foreground;
+        // hidden under the restart cover: the game loads at full speed (no background frame limit) and keeps its sound
+        const bool covered = BbRestartCover::Hidden();
+        if (covered) minimized = false;
+        const bool unfocused = !covered && !sdl_focus && !foreground;
         static int last_state = -1;
         const int state = (unfocused ? 1 : 0) | (minimized ? 2 : 0);
         if (state != last_state) {
@@ -642,6 +651,7 @@ bool WindowSDL::PollEvents() {
         else pad_repeat_button = -1;  // the key under the cursor no longer types (cannot happen: the cursor holds)
         UpdateTextTitle();
     }
+    BbRestartCover::Poll(window, text_active);
     BbInput::Pump(window,text_active);
     UpdateCursor();
     return is_open;

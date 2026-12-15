@@ -30,18 +30,8 @@ namespace BloodborneLauncher
             ws.Logged += OnLogged;
             ws.Saved += () => SavedText.Text = L.F($"Saved {DateTime.Now:HH:mm:ss}");
             ws.GameStateChanged += UpdatePlayButton;
-            // The game's own restart (host / join / rejoin from its menus: exit code 75, bb-start starts it again): its
-            // window's place stays covered. The line comes 0.6 s before the game ends (party_flow_game.cpp Relaunch).
-            ws.Game.Output += line =>
-            {
-                if (!line.Contains("relaunching (exit code 75", StringComparison.Ordinal)) return;
-                Dispatcher.BeginInvoke(() =>
-                {
-                    var untilWorld = RestartCoverRule.RelaunchContinues(ReadRelaunch(GameEnvironment.UserDir(ws.Settings)));
-                    Views.RestartCover.Over(Paths.PortDir, L.T("Restarting the game…"), () => ws.Game.Running, () => SeamlessSession.Read(ws.Settings), untilWorld)
-                        ?.OldGameGone();
-                });
-            };
+            // The game's own restarts (host / join / rejoin from its menus, Apply and restart: exit code 75) are bb-start's to
+            // cover (engine/start/restart_cover.cpp): it outlives the game too, also when this launcher is closed.
             ws.GameCrashed += OnGameCrashed;
             ws.Initialise();
             SyncOnlineFeatures();  // off: nothing contacts the online server
@@ -64,9 +54,11 @@ namespace BloodborneLauncher
                 var names = string.Join(", ", matched.Select(SeamlessSettings.StartupRuleLabel));
                 ws.Log(L.F($"Matched the host's start-up rules ({names}): restarting the game to join."), LogLevel.Step);
                 _restarting = true;
+                var cover = Views.RestartCover.Over(Paths.PortDir, L.T("Restarting the game…"), () => ws.Game.Running);
                 try
                 {
                     await PlayOrStopAsync();
+                    cover?.OldGameGone();
                     if (!ws.Game.Running) await PlayOrStopAsync();
                 }
                 finally { _restarting = false; }
@@ -1298,12 +1290,6 @@ namespace BloodborneLauncher
                 ws.Log(L.F($"Heads up: the map is still being made ({MapPrep.Percent}%). Play on: the game shows a note and turns the map on by itself when it is ready, no restart needed."), LogLevel.Warn);
             if (s.Bool("switch_to_output"))
                 Show("output");
-        }
-
-        private static string ReadRelaunch(string userDir)
-        {
-            try { return System.IO.File.ReadAllText(System.IO.Path.Combine(userDir, "party_relaunch.bat")); }
-            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return ""; }
         }
 
         private void UpdatePlayButton()

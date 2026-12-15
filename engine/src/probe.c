@@ -8,6 +8,7 @@
 #include "runtime.h"
 #include "runtime_logdrain.h"
 #include "../gpu/bbnet.h"
+#include "../gpu/restart_cover.h"
 #include "gpu/bbgpu.h"
 #include "respawn_patch.h"
 #include "havok_event_guard.h"
@@ -913,7 +914,32 @@ void runtime_restart(void) {
 #endif
 }
 
+#ifdef _WIN32
+/* The restart cover (gpu/restart_cover.h): bb-start puts a black window over this game's window before it goes, so the
+ * desktop never shows between the two games. The game holds the foreground now and lets bb-start take it. No bb-start
+ * loop (its events are missing), a headless run (bb-start makes none) or no answer in time: the game ends as before. */
+static void ask_restart_cover(void) {
+    const char *host = getenv(BB_COVER_HOST_ENV);
+    if (!bb_cover_pid_ok(host)) return;
+    char name[96];
+    snprintf(name, sizeof(name), "%s%s", BB_COVER_ASK_PREFIX, host);
+    HANDLE ask = OpenEventA(EVENT_MODIFY_STATE, FALSE, name);
+    snprintf(name, sizeof(name), "%s%s", BB_COVER_UP_PREFIX, host);
+    HANDLE up = OpenEventA(SYNCHRONIZE, FALSE, name);
+    if (ask && up) {
+        AllowSetForegroundWindow((DWORD)strtoul(host, NULL, 10));
+        if (SetEvent(ask) && WaitForSingleObject(up, BB_COVER_ASK_WAIT_MS) == WAIT_OBJECT_0)
+            puts("Restart cover: bb-start covers the window");
+    }
+    if (ask) CloseHandle(ask);
+    if (up) CloseHandle(up);
+}
+#endif
+
 void runtime_relaunch(int exit_code) {
+#ifdef _WIN32
+    ask_restart_cover();
+#endif
     bbnet_shutdown();
     runtime_restarting=1;
     fflush(NULL);

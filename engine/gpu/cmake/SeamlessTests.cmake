@@ -1253,7 +1253,7 @@ if(WIN32)
         -Wno-missing-field-initializers -Wno-unused-const-variable)
     target_compile_definitions(cloud-overlay-test PRIVATE NW_VERSION="0.0" UNICODE _UNICODE)
     target_include_directories(cloud-overlay-test PRIVATE ..)
-    target_link_libraries(cloud-overlay-test PRIVATE z expat bcrypt)
+    target_link_libraries(cloud-overlay-test PRIVATE z expat bcrypt gdi32)
     set_target_properties(cloud-overlay-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
     add_test(NAME cloud-overlay-test COMMAND cloud-overlay-test)
     add_dependencies(seamless-tests cloud-overlay-test)
@@ -1266,6 +1266,15 @@ target_include_directories(world-warper-test PRIVATE shim)
 set_target_properties(world-warper-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME world-warper-test COMMAND world-warper-test)
 add_dependencies(seamless-tests world-warper-test)
+
+# The restart cover's rules (restart_cover.h: bb-start's cover, the covered game's hidden window).
+# ninja -C out/gpu restart-cover-test
+add_executable(restart-cover-test EXCLUDE_FROM_ALL ../tests/test_restart_cover.cpp)
+target_compile_options(restart-cover-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(restart-cover-test PRIVATE .)
+set_target_properties(restart-cover-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME restart-cover-test COMMAND restart-cover-test)
+add_dependencies(seamless-tests restart-cover-test)
 
 # Keep this check last. A test that is defined but not in the suite is never run: cloud-overlay-test (built by no
 # suite, ctest "Not Run"), game-menu-pages-test and world-warper-test (sources without a target) went unseen that
