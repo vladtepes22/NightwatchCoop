@@ -58,6 +58,10 @@ void HostNetworkLine(const std::string& advice);
 // Before link->start_guest: the route hint, IPv6, the relay key, BB_PARTY_RELAY_VIA.
 void GuestStart(PartyLink* link, const LinkConfig& cfg, const PartyCode& code, std::uint32_t host_addr_nbo,
                 std::uint16_t host_port, bool loopback);
+// Nightwatch: a guest link made after the first one (Rejoin, an invader's retry: party_runtime's rejoin_main) gets the
+// same route hint, before its start_guest: without it the new link dials the host straight from a socket of its own,
+// which neither a member relay, IPv6 nor the relay of last resort carries.
+void AttachLink(PartyLink* link);
 // The guest link's state changes (party_runtime's on_state): attempts, connects, losses.
 void GuestLinkState(LinkState s);
 // "Join through a member": BBG1 guest codes / a.b.c.d:port (comma / newline separated); how many

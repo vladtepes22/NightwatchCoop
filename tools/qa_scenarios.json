@@ -614,6 +614,71 @@
       ]
     ]
   },
+  "relayinvaderetry": {
+    "about": "An invader's retry through the relay of last resort: as 'relayinvade', but the host's game reads as in a boss fight for its first 100 s in the world (BB_PARTY_INVADE_TEST view=boss), so the invader's first dial through the relay is refused for now and its quiet retries (a new link each, party_runtime.cpp rejoin_main) must reach the host through the relay too: a later refusal still names the boss fight, none says the host cannot be reached, and the invader is in the host's world once the fight is over. Before the fix every retry dialed the host straight from its own socket (seen on real networks, 15 Dec).",
+    "seconds": 360,
+    "relay": true,
+    "relay_invader": true,
+    "host": "",
+    "guest": "",
+    "host_env": {
+      "BB_NET_SIM": "nat=1,block=47913",
+      "BB_PARTY_PASSWORD": "qa-invade-secret",
+      "BB_PARTY_INVADERS": "1",
+      "BB_PARTY_INVADE_TEST": "view=boss@0,view=none@100"
+    },
+    "guest_env": {
+      "BB_NET_SIM": "nat=sym,block=47912"
+    },
+    "expect": [
+      [
+        "host",
+        "server relay: host: registered with the relay server"
+      ],
+      [
+        "guest",
+        "server relay: guest: the host is out of reach directly; trying the relay server"
+      ],
+      [
+        "guest",
+        "invasion refused for now \\(a boss fight is on in the host's world\\): asking again in \\d+ s \\(attempt 1\\)"
+      ],
+      [
+        "guest",
+        "Rejoin: connecting to "
+      ],
+      [
+        "guest",
+        "invasion refused for now \\(a boss fight is on in the host's world\\): asking again in \\d+ s \\(attempt [2-9]\\)"
+      ],
+      [
+        "guest",
+        "Rejoin: connecting to "
+      ],
+      [
+        "guest",
+        "network path: party link over UDP through the relay server"
+      ],
+      [
+        "host",
+        "Party: invade: an invader is admitted into slot \\d+"
+      ],
+      [
+        "host",
+        "Party: invade: invader slot \\d+: in the world"
+      ]
+    ],
+    "forbid": [
+      [
+        "guest",
+        "the host answers directly now"
+      ],
+      [
+        "guest",
+        "invasion refused for now \\(the host cannot be reached"
+      ]
+    ]
+  },
   "relaykill": {
     "about": "The relay of last resort dies mid-session: as 'relay', then 30 s into the joined session the harness kills the relay server (\"relay_kill_after_join\"). The guest hears nothing from its host through it for 10 s, tries to prove the key again and then to open again; the host notices nothing comes from the relay for 50 s and opens again; both give up with 'the relay server did not answer' (the guest's datagrams for the host go their usual, blocked, way again: no hang on a dead path) and the guest's link is lost; neither game crashes.",
     "seconds": 330,

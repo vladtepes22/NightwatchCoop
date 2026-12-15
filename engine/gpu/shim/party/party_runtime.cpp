@@ -3531,6 +3531,11 @@ void rejoin_main() {
     if (old) old->stop(true);  // a Rejected / Stopped link: only joins its threads
     bridge::OnRejoining();
     auto* link = new PartyLink(cfg, make_callbacks(host));
+    // Nightwatch: the new link sends from the party port and asks the route table, as the first one does (start_host /
+    // start_guest). Without these a Rejoin or an invader's retry dialed the host from its own socket: a host reached only
+    // by punch, IPv6, a member relay or the relay of last resort answered "the host cannot be reached" (15 Dec).
+    attach_udp_path(link);
+    if (!host) netroute::AttachLink(link);
     {
         std::lock_guard<std::mutex> lk(r.mu);
         r.link = link;

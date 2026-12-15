@@ -702,6 +702,13 @@ void HostNetworkLine(const std::string& advice) {
 
 // ---- guest ----
 
+void AttachLink(PartyLink* link) {
+    link->set_udp_route_hint([](std::uint32_t a, std::uint16_t p) {
+        if (const int h = online::relay::RouteHint(a, p)) return h;  // Nightwatch: the relay of last resort (UDP at once)
+        return key_of(a, p) == g_hint_key.load() ? g_hint.load() : 0;
+    });
+}
+
 void GuestStart(PartyLink* link, const LinkConfig& cfg, const PartyCode& code, std::uint32_t host_addr_nbo,
                 std::uint16_t host_port, bool loopback) {
     State& s = S();
@@ -754,10 +761,7 @@ void GuestStart(PartyLink* link, const LinkConfig& cfg, const PartyCode& code, s
     log(std::string("member relay: ") +
         (relay_on() ? "on (we relay for members that cannot reach the host, and use one when we cannot)"
                     : "off (BB_PARTY_MEMBER_RELAY=0 / System > Party network)"));
-    link->set_udp_route_hint([](std::uint32_t a, std::uint16_t p) {
-        if (const int h = online::relay::RouteHint(a, p)) return h;  // Nightwatch: the relay of last resort (UDP at once)
-        return key_of(a, p) == g_hint_key.load() ? g_hint.load() : 0;
-    });
+    AttachLink(link);
     std::thread([] {
         bool serving = false, net6_sent = false, dialed = false;
         std::size_t served = 0;
