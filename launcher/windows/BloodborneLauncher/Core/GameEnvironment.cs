@@ -289,6 +289,8 @@ namespace BloodborneLauncher.Core
                 env["BB_DUMP_DIR"] = artifacts;
             }
             SeamlessSettings.Apply(s, env, forStart);
+            // A start under the launcher's restart cover: the game keeps its window hidden until it is ready (RestartCoverRule).
+            if (forStart && RestartCoverRule.StartToken is { } cover) env[RestartCoverRule.EnvName] = cover;
             return env;
         }
 

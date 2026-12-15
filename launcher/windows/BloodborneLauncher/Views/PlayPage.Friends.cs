@@ -61,8 +61,8 @@ public sealed partial class PlayPage
                 catch (Exception e) when (e is System.IO.IOException or InvalidOperationException or ArgumentException or OperationCanceledException) { }
             }
             // The character goes on in the new party: its window's place stays covered over the restart (RestartCoverRule).
-            var cover = RestartCover.Over(Paths.PortDir, string.Format(L.T("Joining {0}'s party…"), name), () => Ws.Game.Running,
-                () => SeamlessSession.Read(S), untilWorld: keepPlaying != null);
+            // The new game shows its window when the character is in the world (keepPlaying) or at its title's first frame.
+            var cover = RestartCover.Over(Paths.PortDir, string.Format(L.T("Joining {0}'s party…"), name), () => Ws.Game.Running);
             await Ws.StopGameAsync();
             cover?.OldGameGone();
         }
@@ -109,8 +109,7 @@ public sealed partial class PlayPage
         {
             if (!restart) return true;
             Ws.Log("Invite: the game restarts as a host, the character continues", LogLevel.Step);
-            var cover = RestartCover.Over(Paths.PortDir, string.Format(L.T("Hosting a party for {0}…"), friendName), () => Ws.Game.Running,
-                () => SeamlessSession.Read(S));
+            var cover = RestartCover.Over(Paths.PortDir, string.Format(L.T("Hosting a party for {0}…"), friendName), () => Ws.Game.Running);
             await Ws.StopGameAsync();
             if (Ws.Game.Running)
             {

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -11,21 +12,24 @@ using BloodborneLauncher.Core;
 
 namespace BloodborneLauncher.Views;
 
-/// <summary>The black window that stands where the game's window was while a join restarts the game
-/// (<see cref="RestartCoverRule"/>). It is the launcher's, so it outlives the game; it stays on top of the new game's window
-/// until the character is in the world, then hands the keyboard to the game. A click, any key, a launcher window in front
-/// or a time limit ends it, so a question behind it is never out of reach.</summary>
+/// <summary>The black window that stands where the game's window was while the launcher restarts the game (a join, an
+/// accepted invite, come along: <see cref="RestartCoverRule"/>). It is the launcher's, so it outlives the game; the new game
+/// starts with its window hidden (BB_RESTART_COVER names this cover) and shows it when the character is playable, and the
+/// cover then hands the keyboard to the game. A click, any key, a launcher window in front or a time limit ends it, so a
+/// question behind it is never out of reach; its end also shows a game still hidden under it (the gone event).</summary>
 public sealed class RestartCover : Window
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly Stopwatch _shown = Stopwatch.StartNew();
     private readonly Func<bool> _gameRunning;
-    private readonly Func<SeamlessSession.Status?> _status;
     private readonly string _installDir;
     private readonly Rect _place;
     private readonly int _oldGame;   // the process whose window is covered
-    private Stopwatch? _started, _windowUp;
-    private bool _stoppedSeen, _untilWorld;
+    private readonly string _token;
+    private readonly EventWaitHandle? _gone;  // RestartCoverRule.GoneEvent(_token): set when the cover ends
+    private Stopwatch? _started;
+    private bool _stoppedSeen, _windowShown;
+    private static int s_serial;
 
     /// <summary>The one cover that is up, or null.</summary>
     public static RestartCover? Current { get; private set; }
@@ -33,17 +37,16 @@ public sealed class RestartCover : Window
     /// <summary>A cover is up: the start it covers shows no boot splash (the cover is that start's only screen).</summary>
     public static bool Showing { get; private set; }
 
-    /// <summary>Covers this install's game window; null when it has none to cover (no window, or it is minimized).</summary>
-    /// <param name="untilWorld">the restart continues the character (the cover waits for the world); false: it lands on the
-    /// title, and the cover goes when the new window stands.</param>
-    public static RestartCover? Over(string installDir, string text, Func<bool> gameRunning, Func<SeamlessSession.Status?> status, bool untilWorld = true)
+    /// <summary>Covers this install's game window; null when it has none to cover (no window, or it is minimized). The next
+    /// start while it stands is covered: its window stays hidden until the game shows it.</summary>
+    public static RestartCover? Over(string installDir, string text, Func<bool> gameRunning)
     {
         if (Current is { } up) return up;
         try
         {
             if (GameWindow(installDir, 0) is not var (pid, window) || IsIconic(window) || !GetWindowRect(window, out var r)) return null;
             if (r.Right - r.Left < 200 || r.Bottom - r.Top < 150) return null;
-            var cover = new RestartCover(installDir, text, new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), gameRunning, status, pid, untilWorld);
+            var cover = new RestartCover(installDir, text, new Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), gameRunning, pid);
             cover.Show();
             return cover;
         }
@@ -54,9 +57,14 @@ public sealed class RestartCover : Window
         }
     }
 
-    private RestartCover(string installDir, string text, Rect place, Func<bool> gameRunning, Func<SeamlessSession.Status?> status, int oldGame, bool untilWorld)
+    private RestartCover(string installDir, string text, Rect place, Func<bool> gameRunning, int oldGame)
     {
-        (_installDir, _place, _gameRunning, _status, _oldGame, _untilWorld) = (installDir, place, gameRunning, status, oldGame, untilWorld);
+        (_installDir, _place, _gameRunning, _oldGame) = (installDir, place, gameRunning, oldGame);
+        _token = RestartCoverRule.Token(Environment.ProcessId, Interlocked.Increment(ref s_serial));
+        try { _gone = new EventWaitHandle(false, EventResetMode.ManualReset, RestartCoverRule.GoneEvent(_token)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException) { _gone = null; }
+        // without its event the new game would not wait for it: it starts shown, as without a cover
+        if (_gone != null) RestartCoverRule.StartToken = _token;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -82,16 +90,21 @@ public sealed class RestartCover : Window
         MouseDown += (_, _) => End(false);
         KeyDown += (_, _) => End(false);
         _timer.Tick += (_, _) => Tick();
-        Closed += (_, _) => { _timer.Stop(); Showing = false; if (Current == this) Current = null; };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            Showing = false;
+            if (Current == this) Current = null;
+            if (RestartCoverRule.StartToken == _token) RestartCoverRule.StartToken = null;
+            _gone?.Set();  // a game still hidden under the cover shows now
+            _gone?.Dispose();
+        };
         Showing = true;
         Current = this;
     }
 
     /// <summary>The old game has closed: a game that runs from now on is the new one.</summary>
     public void OldGameGone() => _stoppedSeen = true;
-
-    /// <summary>The start under this cover stops at its title after all (a guest that waits there for its code).</summary>
-    public void TitleOnly() => _untilWorld = false;
 
     /// <summary>The restart under the cover failed or was called off.</summary>
     public static void EndAny() => Current?.End(false);
@@ -104,13 +117,12 @@ public sealed class RestartCover : Window
         var running = _gameRunning();
         if (!running) _stoppedSeen = true;
         else if (_stoppedSeen && _started == null) _started = Stopwatch.StartNew();  // the old game went, a new one runs
-        // the new game's window: another process than the covered one (the game's own restart keeps the launcher's "running")
-        if (_windowUp == null && GameWindow(_installDir, _oldGame) != null)
+        // the new game's visible window: another process than the covered one (hidden while the game loads under the cover)
+        if (!_windowShown && GameWindow(_installDir, _oldGame) != null)
         {
-            _windowUp = Stopwatch.StartNew();
+            _windowShown = true;
             _started ??= Stopwatch.StartNew();
         }
-        var status = _windowUp?.Elapsed.TotalSeconds >= RestartCoverRule.StatusTrustS ? _status() : null;
         var front = GetForegroundWindow();
         var mine = new WindowInteropHelper(this).Handle;
         var launcherInFront = false;
@@ -121,8 +133,7 @@ public sealed class RestartCover : Window
             GetWindowThreadProcessId(front, out var pid);
             launcherInFront = pid == (uint)Environment.ProcessId;
         }
-        var verdict = RestartCoverRule.Decide(_shown.Elapsed.TotalSeconds, _started?.Elapsed.TotalSeconds ?? -1, running, status?.state ?? "",
-            status?.members?.Any(m => m.local && m.in_world) == true, launcherInFront, _untilWorld, _windowUp?.Elapsed.TotalSeconds ?? -1);
+        var verdict = RestartCoverRule.Decide(_shown.Elapsed.TotalSeconds, _started?.Elapsed.TotalSeconds ?? -1, running, launcherInFront, _windowShown);
         if (verdict != RestartCoverRule.Verdict.Keep) End(verdict == RestartCoverRule.Verdict.Done);
     }
 
