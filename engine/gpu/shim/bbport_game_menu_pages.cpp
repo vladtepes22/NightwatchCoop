@@ -102,8 +102,6 @@ std::atomic<bool> loaded{false};
 /// overlay menu, bbport.ini): the glue moves the rows' widgets to them.
 std::atomic<std::uint64_t> value_changes{0};
 std::atomic<std::int64_t> last_refresh{-1000000};
-void (*restart_handler)() = nullptr;
-void (*quit_handler)() = nullptr;
 
 Values& DefaultSettings() {
     static Values* v = [] {
@@ -2180,14 +2178,6 @@ void AddPartyRow(PartyRow row) {
 
 int PartyRowCount() {
     return int(party_rows.size());
-}
-
-void SetRestartHandler(void (*restart)()) {
-    restart_handler = restart;
-}
-
-void SetQuitHandler(void (*quit)()) {
-    quit_handler = quit;
 }
 
 } // namespace BbGameMenu::Pages

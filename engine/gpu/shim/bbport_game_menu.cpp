@@ -64,8 +64,6 @@
 #include "engine/option_menu.h"
 
 extern "C" void* runtime_low_map(size_t size, int prot); // src/runtime_memory.c
-extern "C" void runtime_restart(void);                  // src/probe.c
-extern "C" void bbgpu_request_quit(void);              // bbgpu.cpp
 extern "C" std::uint32_t runtime_pad_cross_presses(void); // src/runtime_pad.c
 
 // The game's code is called, and calls the hooks below, with the System V ABI (the PS4's): the
@@ -1490,8 +1488,6 @@ void PatchImage(unsigned char* image, std::uint64_t size) {
     }
     party::flow::RegisterMenuRows(); // the party flow's rows on the Party page (party_flow_rows.cpp)
     P::Define();
-    P::SetRestartHandler(&runtime_restart);
-    P::SetQuitHandler(&bbgpu_request_quit);
     if (P::All().size() > MaxPages) {
         std::printf("Game menu: %zu pages, only %zu shown\n", P::All().size(), MaxPages);
     }

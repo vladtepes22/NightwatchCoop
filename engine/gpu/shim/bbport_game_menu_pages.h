@@ -216,11 +216,6 @@ std::vector<const Row*> ShownRows(const Page& page);
 /// BB_GAME_MENU_TRACE's page line, asserted by tools/mp/smoke_party.py "rules".
 std::string ShownSummary(const Page& page);
 
-/// The "Restart the game" button (runtime_restart in the game; tests count calls).
-void SetRestartHandler(void (*restart)());
-/// The "Quit the game" button (bbgpu_request_quit in the game; tests count calls).
-void SetQuitHandler(void (*quit)());
-
 // ---- helpers, exposed for the test ----
 int ChoiceFromPosition(u8 position, int count);
 u8 ChoicePosition(int choice, int count);
