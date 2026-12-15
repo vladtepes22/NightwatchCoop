@@ -75,7 +75,7 @@ Only the **host** needs a reachable port; guests never do. Try these in order:
 
 1. **Read the Network line** on the host's Play page while the game runs. It says whether the port is
    open, and why not.
-2. **Press Fix firewall issues** on the host's Play page if Windows Firewall is the cause.
+2. **Press Fix firewall** (Play page > Advanced networking and troubleshooting) on the host if Windows Firewall is the cause.
 3. **Let someone else host.** A player whose port is open can host for everyone.
 4. **Open the port yourself** (optional): in the host's router, allow UPnP for the host PC, or forward
    **9307, TCP and UDP**, to it. Then restart the game.

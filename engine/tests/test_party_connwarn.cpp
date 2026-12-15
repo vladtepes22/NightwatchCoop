@@ -97,7 +97,7 @@ static void test_firewall_notice() {
     miss.state = FwState::Missing;
     const std::string s = t.FirewallVerdict(miss, 9307, 10);
     assert(s.find("Windows Firewall may block your party") == 0 && s.find("9307") != std::string::npos);
-    assert(s.find("Fix firewall issues") != std::string::npos);  // points at the launcher's button
+    assert(s.find("Fix firewall") != std::string::npos);  // points at the launcher's button
     assert(t.FirewallVerdict(miss, 9307, 11).empty());  // once per session
     assert(t.FirewallVerdict(miss, 9307, 10 + 1799).empty());
     assert(!t.FirewallVerdict(miss, 9307, 10 + 1800).empty());  // still true after the long time
@@ -107,16 +107,16 @@ static void test_firewall_notice() {
     assert(t2.FirewallVerdict(blk, 9400, 0).find("blocks your party") != std::string::npos);
     const std::string bt = FirewallText(FwState::Blocked, 9400), mt = FirewallText(FwState::Missing, 9400);
     assert(bt.find("wf.msc") != std::string::npos && bt.find("block icon") != std::string::npos && bt.find("9400") != std::string::npos);
-    assert(bt.find("Fix firewall issues") != std::string::npos);
+    assert(bt.find("Fix firewall") != std::string::npos);
     assert(bt != mt && mt.find("wf.msc") == std::string::npos);
-    assert(mt.find("Fix firewall issues") != std::string::npos);  // Nightwatch: the Missing text points at the launcher's button
+    assert(mt.find("Fix firewall") != std::string::npos);  // Nightwatch: the Missing text points at the launcher's button
 }
 
 static void test_guest_udp() {
     Tracker t;
     assert(t.GuestUdpUnheard("Ann", 9307, 0).empty());  // the first failure: not yet
     const std::string s = t.GuestUdpUnheard("Ann", 9307, 5);
-    assert(s.find("Ann joined, but") == 0 && s.find("Fix firewall issues") != std::string::npos);
+    assert(s.find("Ann joined, but") == 0 && s.find("Fix firewall") != std::string::npos);
     assert(t.GuestUdpUnheard("Ann", 9307, 10).empty() && t.GuestUdpUnheard("Ann", 9307, 15).empty());  // once
     // Another guest has its own count and notice.
     assert(t.GuestUdpUnheard("Bob", 9307, 20).empty());

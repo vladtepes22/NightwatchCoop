@@ -136,27 +136,27 @@ std::string FirewallText(FwState s, int port) {
     const std::string p = std::to_string(port);
     if (s == FwState::Blocked)
         return "Windows Firewall blocks your party\nA firewall rule blocks the game (the Windows prompt was cancelled once): "
-               "press Fix firewall issues in the launcher, or open wf.msc > Inbound Rules, delete the game's entries with "
+               "press Fix firewall in the launcher (Play page > Advanced networking and troubleshooting), or open wf.msc > Inbound Rules, delete the game's entries with "
                "the red block icon, then allow the game (Private and Public, UDP and TCP " + p + ").";
     const char* why = "Windows Firewall may block your party";
     return std::string(why) +
-           "\nGuests cannot join until the game is allowed. In the launcher, open the Play page and press Fix firewall "
-           "issues (it opens UDP and TCP " + p + " and removes rules that block the game).";
+           "\nGuests cannot join until the game is allowed. In the launcher, open the Play page > Advanced networking and troubleshooting and press Fix "
+           "firewall (it opens UDP and TCP " + p + " and removes rules that block the game).";
 }
 std::string GuestUdpText(const std::string& guest, int port) {
     const std::string p = std::to_string(port);
     return (guest.empty() ? std::string("A guest") : guest) +
-           " joined, but their game can't reach yours\nOn both PCs, press Fix firewall issues on the launcher's Play "
-           "page (it opens port " + p + "). Playing over a VPN? Both of you pick that VPN on the Play page.";
+           " joined, but their game can't reach yours\nOn both PCs, press Fix firewall on the launcher's Play page "
+           "(Advanced networking and troubleshooting) (it opens port " + p + "). Playing over a VPN? Both of you pick that VPN on the Play page.";
 }
 std::string HostGoneText(const std::string& host_addr) {
     return "Cannot reach the host" + (host_addr.empty() ? std::string() : " at " + host_addr) +
            "\nCheck that the host's game is running and hosting, that you both use the same VPN if you play over one, "
-           "and that the host has pressed Fix firewall issues on the launcher's Play page.";
+           "and that the host has pressed Fix firewall on the launcher's Play page (Advanced networking and troubleshooting).";
 }
 std::string OwnSummonText(int port) {
     const std::string p = std::to_string(port);
-    return "The host cannot hear your game\nOn both PCs, press Fix firewall issues on the launcher's Play page (it "
+    return "The host cannot hear your game\nOn both PCs, press Fix firewall on the launcher's Play page (Advanced networking and troubleshooting) (it "
            "opens port " + p + "). Playing over a VPN? Both of you pick that VPN on the Play page.";
 }
 
