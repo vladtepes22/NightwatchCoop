@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Jump on L3 (Classic), a game setting (BB_JUMP_L3=1): the dash jump moves from the roll button to L3, pressed while
+// Jump on L3 (Classic), a game setting (jump_l3=1 in bbport.ini, or BB_JUMP_L3=1, which wins): the dash jump moves from the roll button to L3, pressed while
 // dashing, so a roll out of a sprint rolls; nothing else changes (no standing jump, no jump attack, ladders as
 // before). bb-start makes the changed player script from the player's own c0000.hks at every
 // start (mods.cpp JumpL3Layer): no game file ships with Nightwatch. Header only for tests/test_jump_l3.cpp.

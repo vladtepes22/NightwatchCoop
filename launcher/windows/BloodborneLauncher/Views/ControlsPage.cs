@@ -107,6 +107,7 @@ namespace BloodborneLauncher.Views
             IniToggle(SymbolRegular.ArrowSwap24, L.T("Swap sticks"), L.T("Move with the right stick and look with the left"), "pad_swap_sticks", changed: () => Rebuild());
             IniToggle(SymbolRegular.ArrowBidirectionalLeftRight24, L.T("Invert camera left / right"), L.T("The camera stick's horizontal direction"), "pad_invert_look_x");
             IniToggle(SymbolRegular.ArrowBidirectionalUpDown24, L.T("Invert camera up / down"), L.T("The camera stick's vertical direction"), "pad_invert_look_y");
+            IniToggle(SymbolRegular.ArrowUp24, L.T("Jump on L3"), L.T("Jump with L3 while sprinting. The roll button then only rolls."), "jump_l3");
             SliderRow(SymbolRegular.CircleSmall24, L.T("Stick dead zone"),
                 L.T("Ignores small stick movement, for sticks that drift. 0 = off (the game's own)"), 0, 30, 1,
                 () => double.TryParse(Ini.Get("pad_deadzone", "0"), out var v) ? v : 0,
