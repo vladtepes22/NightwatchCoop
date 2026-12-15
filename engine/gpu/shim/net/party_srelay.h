@@ -203,6 +203,7 @@ private:
         bool confirmed = false;
         bool left = false;  // the relay no longer knows this guest: nothing is sent for it, its key stays its own
         bool ticket = false;  // it came with an invader's ticket (tid)
+        bool direct_noted = false;  // "reached directly" was logged and the way back to the relay was not yet
         std::array<std::uint8_t, kTicketIdLen> tid{};
         RClock::time_point created{}, last{}, direct_until{};
         std::uint64_t up = 0, down = 0;

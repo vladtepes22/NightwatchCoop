@@ -476,8 +476,10 @@ ServerRelay::In ServerRelay::incoming(std::uint32_t fa, std::uint16_t fp, const 
             if (type == kProbeBoth) {
                 const bool was = s.direct_until > now;
                 s.direct_until = now + kDirectHold;
-                if (!was)
+                if (!was) {
+                    s.direct_noted = true;
                     note("host: the relayed guest at " + ep(fa, fp) + " is reached directly now (its probes go both ways)");
+                }
             }
             Wire w;
             w.addr = fa;
@@ -734,6 +736,15 @@ void ServerRelay::poll(RClock::time_point now, std::vector<Wire>* out) {
         }
         if (open_sent_ == RClock::time_point{} || now - open_sent_ >= kOpenRetry) send_open(now, out);
         return;
+    }
+    if (role_ == Role::Host) {
+        // The way back: a guest whose direct path went quiet is carried by the relay server again (one line per change).
+        for (auto& [peer, s] : sessions_) {
+            if (!s.direct_noted || s.direct_until > now) continue;
+            s.direct_noted = false;
+            note("host: the direct path to the relayed guest at " + ep(s.addr, s.port) +
+                 " stopped answering: back through the relay server");
+        }
     }
     // Ready (host) or Handshake / Ready (guest): keep the relay's session and our NAT mapping alive.
     if (now - relay_heard_ > kRelaySilent) {
