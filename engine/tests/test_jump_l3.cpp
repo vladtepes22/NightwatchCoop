@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Jump on L3 (start/jump_l3.h): the dash-jump test of the player script moves from the roll button to L3, in the
-// 1.09 bytecode and in a plain-text script; anything else is refused. No game file: a stand-in buffer holds the
+// Jump on L3 (start/jump_l3.h): the dash-jump test of the player script moves from the roll button to L3 while dashing,
+// in the 1.09 bytecode and in a plain-text script; anything else is refused. No game file: a stand-in buffer holds the
 // bytes the patch reads at their 1.09 offsets.
 #include "start/jump_l3.h"
 
@@ -17,6 +17,7 @@ std::string StandIn() {
     b.replace(0, 5, "\x1bLuaQ", 5);
     PutBe32(b, kJumpRead, kReadOld);
     PutBe32(b, kJumpSlot, kSlotOld);
+    PutBe32(b, kDashLoad, kLoadOld);
     PutBe32(b, kConstCount, kCountOld);
     PutBe32(b, kConstEnd, 1);
     return b;
@@ -28,7 +29,7 @@ void Bytecode() {
     const auto out = Patch(in, &why);
     assert(out && why.empty());
     assert(out->size() == in.size() + sizeof(kAdded));
-    assert(Be32(*out, kJumpRead) == kReadNew && Be32(*out, kJumpSlot) == kSlotNew);
+    assert(Be32(*out, kJumpRead) == kReadNew && Be32(*out, kJumpSlot) == kSlotNew && Be32(*out, kDashLoad) == kLoadNew);
     assert(Be32(*out, kConstCount) == kCountNew);
     // the new constants sit where the old table ended; the rest is the old file moved by 20 bytes
     assert(out->compare(kConstEnd, sizeof(kAdded), reinterpret_cast<const char*>(kAdded), sizeof(kAdded)) == 0);
@@ -36,10 +37,11 @@ void Bytecode() {
     // nothing else before the insert changed
     std::size_t diff = 0;
     for (std::size_t i = 0; i < kConstEnd; ++i) diff += (*out)[i] != in[i];
-    assert(diff == 3);  // one byte of each word and of the count
-    // the new read names constant 152 (Arm_L3), its slot 153; the roll's read is not touched
-    assert(((kReadNew >> 8) & 0x1ffff) == kCountOld && ((kSlotNew >> 8) & 0x1ff) == kCountOld + 1);
-    assert((kReadNew >> 25) == (kReadOld >> 25) && (kSlotNew >> 25) == (kSlotOld >> 25));
+    assert(diff == 7);  // the read pair (3 + 2 bytes), the SpEffect number and the count
+    // the read pair becomes LOADK R2, K152 (13.0) twice; the SpEffect load LOADK R2, K153 (391.0)
+    assert(kReadNew == kSlotNew && (kReadNew >> 25) == (kLoadOld >> 25) && ((kReadNew >> 8) & 0x1ffff) == kCountOld);
+    assert((kReadNew & 0xff) == (kReadOld & 0xff));  // the same register
+    assert((kLoadNew >> 25) == (kLoadOld >> 25) && ((kLoadNew >> 8) & 0x1ffff) == kCountOld + 1);
     // a changed script is refused (already changed: the words differ; another file: the size)
     assert(!Patch(*out, &why) && !why.empty());
     std::string other = in;
