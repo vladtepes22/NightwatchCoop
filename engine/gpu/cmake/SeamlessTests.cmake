@@ -524,6 +524,14 @@ target_include_directories(start-host-only-test PRIVATE ..)
 set_target_properties(start-host-only-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME start-host-only-test COMMAND start-host-only-test)
 
+# Jump on L3: the player script's dash-jump test moved to L3, bytecode and text (start/jump_l3.h, header only).
+# ninja -C out/gpu jump-l3-test
+add_executable(jump-l3-test EXCLUDE_FROM_ALL ../tests/test_jump_l3.cpp)
+target_compile_options(jump-l3-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(jump-l3-test PRIVATE ..)
+set_target_properties(jump-l3-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME jump-l3-test COMMAND jump-l3-test)
+
 # Nightwatch 0.3.0 mod manifests, feature tables and the hit_effects table (start/features.h,
 # shim/party/hit_effects_rules.h). ninja -C out/gpu hit-effects-test
 add_executable(hit-effects-test EXCLUDE_FROM_ALL ../tests/test_hit_effects.cpp)
@@ -728,7 +736,7 @@ endforeach()
 # Every member through add_dependencies, not DEPENDS: the check at the end of this file reads that list.
 add_custom_target(seamless-tests)
 add_dependencies(seamless-tests ${party_tests} party-soak party-host-harness auto-hud-test area-check-test gamedata-test)
-add_dependencies(seamless-tests boot-watch-test start-host-only-test hit-effects-test weapon-clip-groups-test sounds-test animated-attachments-test)
+add_dependencies(seamless-tests boot-watch-test start-host-only-test jump-l3-test hit-effects-test weapon-clip-groups-test sounds-test animated-attachments-test)
 
 target_link_libraries(party-soak PRIVATE ws2_32 iphlpapi ole32 oleaut32 crypt32 synchronization winmm)
 target_link_libraries(party-host-harness PRIVATE ws2_32 iphlpapi ole32 oleaut32 crypt32 synchronization winmm)
