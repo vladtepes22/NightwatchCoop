@@ -343,6 +343,9 @@ int Main(std::vector<std::wstring> arguments) {
     // without it (or with "auto") the CPU decides. The environment wins over the file.
     if (const auto legacy = Setting(settings, "legacy_cpu"); legacy && !Env("BB_LEGACY_CPU") && (*legacy == "0" || *legacy == "1"))
         SetEnv("BB_LEGACY_CPU", *legacy);
+    // Jump on L3 (mods.cpp JumpL3Layer): jump_l3=1 in bbport.ini, the environment wins over the file.
+    if (const auto jump = Setting(settings, "jump_l3"); jump && !Env("BB_JUMP_L3") && (*jump == "0" || *jump == "1"))
+        SetEnv("BB_JUMP_L3", *jump);
     try {
         Log(ConfigureOnline(settings, data) ? "Online: configured server profile and automatic game redirect"
                                             : "Online: offline mode");

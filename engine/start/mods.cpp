@@ -948,7 +948,7 @@ void WriteAnimatedAttachmentsFile(const fs::path& out, const std::vector<std::pa
     Log("Mods: %s: %zu rows from %zu mods", feature.c_str(), merged.rows.size(), merged.names.size());
 }
 
-// Jump on L3 (BB_JUMP_L3=1, start/jump_l3.h): the player script that would load (the last mod's, else the update's,
+// Jump on L3 (jump_l3=1 in bbport.ini, which main.cpp hands over as BB_JUMP_L3=1; start/jump_l3.h): the player script that would load (the last mod's, else the update's,
 // else the game's), changed, as one more layer after the mods in out/jump-l3. A layer like a mod's: the party check
 // hashes it (action/ changes gameplay), so a party needs the same setting, and the refusal names it with the mods.
 // Not changeable (an unknown script): one log line, no layer, the game's own jump.
