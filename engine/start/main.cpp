@@ -7,6 +7,7 @@
 #include "party.h"
 #include "patches.h"
 #include "prepare.h"
+#include "restart_cover.h"
 
 #include <windows.h>
 
@@ -261,7 +262,9 @@ int RunProbe(const fs::path& probe, const std::vector<std::wstring>& arguments, 
     if (!CreateProcessW(probe.c_str(), line.data(), nullptr, nullptr, TRUE, 0, nullptr, cwd.c_str(), &startup, &process))
         throw Error("cannot start " + Utf8(probe));
     g_probe_started = true;
+    cover::GameStarted(process.dwProcessId);
     WaitForSingleObject(process.hProcess, INFINITE);
+    cover::GameEnded();
     DWORD code = 0;
     GetExitCodeProcess(process.hProcess, &code);
     CloseHandle(process.hProcess);

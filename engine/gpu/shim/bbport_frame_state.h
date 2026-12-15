@@ -48,8 +48,11 @@ inline void NoteScenePass() {
     }
 }
 
+/// Game frames handed to the presenter so far (the restart cover shows a hidden window once it has one).
+inline std::atomic<std::uint64_t> game_frames{0};
 /// Presenter, once per presented frame.
 inline void OnPresent() {
+    game_frames.fetch_add(1, std::memory_order_relaxed);
     if (scene_this_frame.exchange(false, std::memory_order_relaxed)) {
         frames_without_scene.store(0, std::memory_order_relaxed);
         scene_active.store(true, std::memory_order_relaxed);
