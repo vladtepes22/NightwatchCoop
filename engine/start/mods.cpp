@@ -977,7 +977,7 @@ std::optional<fs::path> JumpL3Layer(const fs::path& game, const std::optional<fs
         const Bytes bytes = ReadFile(source);
         const std::string_view in(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         if (jumpl3::IsBytecode(in) && Sha256Hex(bytes) != jumpl3::kVanillaSha256) {
-            why = "the player script is not the game's 1.09 file";
+            changed = jumpl3::PatchByShape(in, &why);  // a mod's compiled script: the test found by its shape
         } else if ((changed = jumpl3::Patch(in, &why)) && jumpl3::IsBytecode(*changed) &&
                    Sha256Hex(changed->data(), changed->size()) != jumpl3::kPatchedSha256) {
             changed.reset();
