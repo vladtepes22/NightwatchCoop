@@ -781,6 +781,53 @@ static void test_remote_guest() {
     std::printf("remote guest seam: ok\n");
 }
 
+// The wait for the party link (BB_PARTY_LOGIN_WAIT, 1 s in this test). wait_ready blocks until the link is there, so
+// what a request reads after it is as new as the link (NW-d57380c: a second game on one PC takes the next party port;
+// its context_start, built before the port was open and sent after the wait, named the configured port). Once the
+// wait ran out a request fails at once, and a retry hold counts one retry per request.
+static void test_remote_guest_wait() {
+    using namespace std::chrono;
+    {
+        bbnet::party::RemoteGuest rg;
+        std::atomic<int> port{9307};  // the configured port, until the game opens its own
+        std::thread link([&] {
+            std::this_thread::sleep_for(milliseconds(150));
+            port = 9308;
+            rg.set_rpc([](const char*, const std::string&, std::string& out, std::string&, int) {
+                out = "{}";
+                return true;
+            });
+        });
+        std::string err;
+        CHECK(rg.wait_ready(err) && port == 9308);
+        json::Value reply;
+        CHECK(rg.rpc("heartbeat", obj({}), reply, err, 100));
+        link.join();
+    }
+    {
+        bbnet::party::RemoteGuest rg;
+        std::string err;
+        json::Value reply;
+        auto t0 = steady_clock::now();
+        CHECK(!rg.wait_ready(err) && err == "no party link");
+        CHECK(steady_clock::now() - t0 >= milliseconds(900));
+        CHECK(rg.link_wait_expired());
+        t0 = steady_clock::now();
+        err.clear();
+        CHECK(!rg.rpc("heartbeat", obj({}), reply, err, 100) && err == "no party link");
+        CHECK(steady_clock::now() - t0 < milliseconds(500));
+        rg.set_retry_holds(true);
+        std::thread off([&] {
+            std::this_thread::sleep_for(milliseconds(150));
+            rg.set_retry_holds(false);
+        });
+        CHECK(!rg.rpc("heartbeat", obj({}), reply, err, 100));
+        off.join();
+        CHECK(rg.retries_after_wait() == 1);
+    }
+    std::printf("remote guest link wait: ok\n");
+}
+
 // A guest whose party link reached the host on its LAN address (LAN code / LAN fallback): the
 // host's advertised public endpoint (STUN / UPnP) is replaced by the link's address in the room
 // records and in signaling_resolve, so game traffic never takes the router's hairpin (live 2-PC:
@@ -1384,6 +1431,7 @@ int main() {
     set_env("BB_PARTY_PORT", port_text);
     set_env("BB_PARTY_NAME", "HostHunter");
     set_env("BB_PARTY_LOCAL_IP", "127.0.0.1");
+    set_env("BB_PARTY_LOGIN_WAIT", "1");  // a guest request without a link waits 1 s here, not 30
     setvbuf(stdout, nullptr, _IONBF, 0);
 
     // A fake game image: the signaling gate and FrpgNetMan (area, level, position, N for ss.info).
@@ -1405,6 +1453,7 @@ int main() {
     } else {
     test_service();
     test_remote_guest();
+    test_remote_guest_wait();
     test_remote_guest_relay_member();
     test_remote_guest_lan();
     test_matching2_host();

@@ -301,29 +301,37 @@ void RemoteGuest::fix_host_addresses(json::Value& v) const {
     if (str_of(v, "Name") == "room_member_joined" && int_of(v, "MemberId", 0) == owner) fix_record(v, "Addr", "Port");
 }
 
+bool RemoteGuest::wait_ready(std::string& error) {
+    std::unique_lock<std::mutex> lk(st_->mu);
+    if (!st_->rpc && !st_->solo && !st_->waited_out && login_wait().count() > 0) {
+        if (st_->wait_until == std::chrono::steady_clock::time_point{})
+            st_->wait_until = std::chrono::steady_clock::now() + login_wait();
+        st_->rpc_cv.wait_until(lk, st_->wait_until, [&] { return st_->rpc || st_->solo; });
+        if (!st_->rpc && !st_->solo) st_->waited_out = true;
+    } else if (!st_->rpc && !st_->solo && st_->waited_out && st_->retry_holds) {
+        // The player answered the online question with YES (OK retries the login): wait for the link again, up to
+        // 5 minutes, while the launcher moves the party; the title shows "Connecting ..." meanwhile.
+        ++st_->retries;
+        st_->rpc_cv.wait_for(lk, std::chrono::minutes(5), [&] { return st_->rpc || st_->solo || !st_->retry_holds; });
+    }
+    if (st_->rpc || st_->solo) return true;
+    error = "no party link";
+    return false;
+}
+
 bool RemoteGuest::rpc(const char* kind, const json::Value& request, json::Value& reply, std::string& error,
                       int timeout_ms) {
+    if (!wait_ready(error)) return false;
     RpcFn fn;
     std::shared_ptr<LocalHost> solo;
     {
-        std::unique_lock<std::mutex> lk(st_->mu);
-        if (!st_->rpc && !st_->solo && !st_->waited_out && login_wait().count() > 0) {
-            if (st_->wait_until == std::chrono::steady_clock::time_point{})
-                st_->wait_until = std::chrono::steady_clock::now() + login_wait();
-            st_->rpc_cv.wait_until(lk, st_->wait_until, [&] { return st_->rpc || st_->solo; });
-            if (!st_->rpc && !st_->solo) st_->waited_out = true;
-        } else if (!st_->rpc && !st_->solo && st_->waited_out && st_->retry_holds) {
-            // The player answered the online question with YES (OK retries the login): wait for the link again, up to
-            // 5 minutes, while the launcher moves the party; the title shows "Connecting ..." meanwhile.
-            ++st_->retries;
-            st_->rpc_cv.wait_for(lk, std::chrono::minutes(5), [&] { return st_->rpc || st_->solo || !st_->retry_holds; });
-        }
+        std::lock_guard<std::mutex> lk(st_->mu);
         fn = st_->rpc;
         solo = st_->solo;
     }
     if (solo) return solo->rpc(kind, request, reply, error, timeout_ms);
     if (!fn) {
-        error = "no party link";  // TODO(A4): PartyLink::rpc_call
+        error = "no party link";  // the link went down between the wait and here
         return false;
     }
     std::string reply_json;

@@ -20,6 +20,36 @@
       ]
     ]
   },
+  "sameport": {
+    "about": "NW-d57380c: two games on one PC with the same party port (splitscreen; every install has the default), the guest joining by 127.0.0.1 with the party password. Not in the loopback test mode (\"lan\"): the games use the PC's LAN address, which is what hid the bug from the other rows. The guest's game finds the port taken and moves to the next one; the host must record the guest's game there, not at the configured port (0.3.4 sent the guest's sign-in, built before the port was open, after its wait for the party link).",
+    "seconds": 180,
+    "lan": true,
+    "guest_port_same": true,
+    "env": {
+      "BB_PARTY_PASSWORD": "sameport"
+    },
+    "guest_env": {
+      "BB_PARTY_CODE": "127.0.0.1:47912"
+    },
+    "host": "",
+    "guest": "",
+    "expect": [
+      [
+        "guest",
+        "party port \\d+ \\(BB_PARTY_PORT \\d+ was taken\\)"
+      ],
+      [
+        "host",
+        "cooperators 0 -> 1"
+      ]
+    ],
+    "forbid": [
+      [
+        "host",
+        "its UDP is not heard on the party port"
+      ]
+    ]
+  },
   "bossregion": {
     "about": "NW-dc104e5: a guest whose own world has the area boss of its play region killed (flag 2415, Cathedral Ward, where the test save stands) is still joined by the direct summon: the game's summon pickup no longer drops it. The guest's title join is off (it would join from the title, skipping its own world and the bell).",
     "seconds": 180,

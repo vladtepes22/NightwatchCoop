@@ -452,6 +452,10 @@ Peer peers_provisional(const std::string& id, std::uint32_t addr, std::uint16_t 
 party::PartyTransport& transport() { return party::transport(); }
 
 bool server_context_start(json::Value& reply, std::string& error) {
+    // A guest's first context_start comes before the party link is up and waits for it (the login wait). The endpoint
+    // is read after that wait, not before it: by then the party port is open (a second game on the PC took the next
+    // port, NW-d57380c) and the host's STUN is known (the mapped address).
+    if (!transport().wait_ready(error)) return false;
     mapped_refresh(true);
     json::Value body = json::Value::make_object();
     body.set("OnlineId", online_id());

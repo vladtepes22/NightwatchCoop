@@ -80,9 +80,12 @@ check is a new row in `tools/qa_scenarios.json`, run once with `--only coop --sc
 first wait (up to `--wait-games`, 30 min) for games already running on the PC (another session's test, the
 user's game): a `not run: other games still running` row is a busy PC, not a failure to triage. A failing
 row stops 5 s after a crash line, and at its deadline the harness stops every game at once, so the note's
-first line says how the run ended. The release rows are `join`, `bossregion`, `core`, `deaths`, `boss`,
-`guestrest`, `loadgap`, `invade`, `relay`, `relaykill` and `unreachable`: up to ~47 min of game time (2790 s
+first line says how the run ended. The release rows are `join`, `sameport`, `bossregion`, `core`, `deaths`, `boss`,
+`guestrest`, `loadgap`, `invade`, `relay`, `relaykill` and `unreachable`: up to ~50 min of game time (2970 s
 of row deadlines; the relay rows and `unreachable` add 810 s). A change runs `join` unless `--scenario` names rows.
+`sameport` is the one row outside the loopback test mode (`"lan": true`, smoke-game's `--lan`): two games on one PC
+with the same party port and the PC's LAN address, as a player's splitscreen setup (NW-d57380c); the loopback mode
+hides an endpoint the host records wrongly.
 
 ## 2. Co-op rows: the game plays itself
 

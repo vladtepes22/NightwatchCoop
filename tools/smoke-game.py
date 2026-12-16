@@ -28,6 +28,9 @@ def main():
     parser.add_argument('--probe', type=Path, help='Use a specific native binary for before/after comparisons.')
     parser.add_argument('--native-log', action='store_true', help='Exercise separate native output capture used by GUI launches.')
     parser.add_argument('--without-development-runtime', action='store_true')
+    parser.add_argument('--lan', action='store_true',
+                        help="Not the loopback test mode: the game uses the PC's own LAN address, as a player's games do "
+                             '(Windows Firewall may ask once about the test exe).')
     parser.add_argument('--max-party-tick-ms', type=float,
                         help='Require the last three in-world 5-second party tick p99 measurements below this limit.')
     parser.add_argument('--mods', type=Path,
@@ -62,6 +65,8 @@ def main():
                BB_PARTY_RESTART='0', BB_FULLSCREEN='0', BB_FPS=args.fps, BB_GPU_CACHE_DIR=str(user / 'gpu-cache'),
                BB_LOG_FILE=str(artifacts / 'session.log'), BB_CAPTURE_DIR=str(artifacts), BB_DUMP_DIR=str(artifacts),
                BB_FINAL_DUMP_TRIGGER=str(artifacts / 'capture.trigger'), BB_LOG_CXX_EXCEPTIONS='1', PYTHONUTF8='1')
+    if args.lan:
+        del env['BB_PARTY_LOOPBACK'], env['BB_PARTY_LOCAL_IP']
     if args.without_development_runtime:
         env['BB_MSYS2'] = str(data / 'no-development-runtime')
         env['PATH'] = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')

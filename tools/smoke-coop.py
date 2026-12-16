@@ -287,7 +287,11 @@ def main():
             worker, online = start_worker(args.port_base + 50, artifacts)
             helpers.append(worker)
             print(f'Local Worker for the online services: {online}', flush=True)
-        players = [('host', 'host', args.port_base)] + [('join', seed, args.port_base + 1 + i) for i, seed in enumerate(guests)]
+        # "guest_port_same": true: every guest asks for the host's party port, as a second game on a player's PC does
+        # (every install has the default port): its game finds the port taken and moves to the next one.
+        same_port = scenario.get('guest_port_same', False)
+        players = [('host', 'host', args.port_base)] + [('join', seed, args.port_base + (0 if same_port else 1 + i))
+                                                       for i, seed in enumerate(guests)]
         for role, seed, port in players:
             name = f'{run}-{seed}'
             user = REPO / 'work' / f'smoke-{name}' / 'user'
@@ -315,6 +319,8 @@ def main():
                        '--party-name', 'HostSmoke' if role == 'host' else 'GuestSmoke' + seed[len('guest'):]]
             if args.game:
                 command += ['--game', args.game]
+            if scenario.get('lan'):  # the PC's own LAN address, not the loopback test mode
+                command += ['--lan']
             mods = args.mods
             own = args.host_mods if role == 'host' else args.guest_mods
             if own is not None:

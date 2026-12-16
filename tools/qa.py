@@ -54,7 +54,7 @@ LEVELS = {
     'release': ['build', 'native', 'python', 'tools', 'worker', 'relay', 'launcher', 'generator', 'smoke', 'coop', 'world',
                 'privacy'],
 }
-RELEASE_SCENARIOS = ['join', 'bossregion', 'core', 'deaths', 'boss', 'guestrest', 'loadgap', 'invade',
+RELEASE_SCENARIOS = ['join', 'sameport', 'bossregion', 'core', 'deaths', 'boss', 'guestrest', 'loadgap', 'invade',
                      'relay', 'relaykill', 'unreachable']
 # The Python tests of tools/ (the generator's own tests are the generator layer).
 TOOLS_TESTS = ['tools/test_area_check.py', 'tools/test_catalog_intake.py', 'tools/merger/tests']

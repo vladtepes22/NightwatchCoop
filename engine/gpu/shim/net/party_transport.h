@@ -87,6 +87,14 @@ public:
     virtual void stop_events() = 0;
     // True when the host is this machine (loopback addresses in its records are real).
     virtual bool host_is_local() const = 0;
+    // Blocks until a request can go out, as rpc() itself does first (a guest: the wait for the party link). A request
+    // that carries this game's own state (its endpoint at context_start) calls it before it reads that state: a body
+    // built before the wait is as old as the wait when it is sent (NW-d57380c: the party port the game had not opened
+    // yet). False with `error`: nothing can be sent, as rpc() would answer.
+    virtual bool wait_ready(std::string& error) {
+        (void)error;
+        return true;
+    }
 
     // Typed helpers over rpc(); each returns false with `error` (ResKind != 0 included).
     bool ok_call(const char* kind, const json::Value& request, json::Value& reply, std::string& error,
@@ -171,6 +179,9 @@ public:
     void start_events(const std::string& online_id, EventHandler handler) override;
     void stop_events() override;
     bool host_is_local() const override;
+    // The wait for the party link (BB_PARTY_LOGIN_WAIT, then the retry hold); true at once when the link or the solo
+    // service is there.
+    bool wait_ready(std::string& error) override;
     // Solo (a guest the host refused: wrong password, old code, full, version): the game's calls
     // go to this process's own host service and FromApi, like a host with no guests, so the game
     // plays online alone in its own world instead of failing its server checks ("Failed to

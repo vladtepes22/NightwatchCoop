@@ -1135,6 +1135,10 @@ void on_state(LinkState s, const std::string& detail) {
             r.rpc_wired = true;
         }
         if (rg && wire) {
+            // set_rpc last: it wakes the requests that waited for the link, and they read the two below.
+            const bool lb = bbnet::party::ip_is_loopback(r.host_ip_nbo);
+            rg->set_host_endpoint(r.host_ip_nbo, r.host_port, lb);
+            bbnet::session::set_stun_server(bbnet::party::ip_text(r.host_ip_nbo), r.host_port);
             rg->set_rpc([link](const char* kind, const std::string& req, std::string& reply, std::string& error,
                                int timeout_ms) {
                 std::string out;
@@ -1145,9 +1149,6 @@ void on_state(LinkState s, const std::string& detail) {
                 reply = std::move(out);
                 return true;
             });
-            const bool lb = bbnet::party::ip_is_loopback(r.host_ip_nbo);
-            rg->set_host_endpoint(r.host_ip_nbo, r.host_port, lb);
-            bbnet::session::set_stun_server(bbnet::party::ip_text(r.host_ip_nbo), r.host_port);
             plog("transport: RPC and events over the party link; STUN at %s:%u",
                  bbnet::party::ip_text(r.host_ip_nbo).c_str(), r.host_port);
         } else if (!rg) {
