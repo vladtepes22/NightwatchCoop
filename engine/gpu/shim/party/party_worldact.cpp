@@ -2123,7 +2123,7 @@ void FixtureTick(double now) {
     if (static const bool watch = std::getenv("BB_PARTY_ANIM_WATCH") != nullptr; watch) {
         // Test aid: every new animation the local player's TimeAct ring ([[chr+0x3B0]+0x18]: 10 x
         // {anim id, ...} at +0x20, next write index at +0xC0) records, so an animation that the other
-        // players' actions start on this player shows in the log.
+        // players' actions start on this player shows in the log; the other player chrs' rings below.
         static std::int32_t last_idx = -1;
         std::uint64_t wcm = 0, player = 0, cm = 0, ta = 0;
         std::int32_t idx = -1;
@@ -2156,6 +2156,28 @@ void FixtureTick(double now) {
                 if (SafeGet(arr + std::uint64_t(i) * 0x38, &c) && c) {
                     SafeGet(c + 0x3b8, &no);
                     ids += " [" + std::to_string(i) + (c == player ? " local" : "") + " +0x3B8 " + std::to_string(no) + "]";
+                    // The other players' characters: every new animation of their rings too (the same ring as above),
+                    // so what a partner's game plays shows here (jump on L3 in co-op, 16 Dec 2026).
+                    static std::uint64_t ring_chr[8] = {};
+                    static std::int32_t ring_idx[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+                    static std::int32_t ring_anim[8] = {};
+                    std::uint64_t rcm = 0, rta = 0;
+                    std::int32_t ridx = -1;
+                    if (c != player && SafeGet(c + 0x3b0, &rcm) && rcm && SafeGet(rcm + 0x18, &rta) && rta &&
+                        SafeGet(rta + 0xc0, &ridx) && ridx >= 0 && ridx < 10) {
+                        if (ring_chr[i] != c) {
+                            ring_chr[i] = c;
+                            ring_idx[i] = -1;
+                        }
+                        if (ridx != ring_idx[i]) {
+                            std::int32_t anim = 0;
+                            SafeGet(rta + 0x20 + std::uint64_t((ridx + 9) % 10) * 0x10, &anim);
+                            if (ring_idx[i] >= 0 && anim != ring_anim[i])
+                                Log("test: anim watch: player chr %d (+0x3B8 %d) animation %d (t %.2f)", i, no, anim, now);
+                            ring_anim[i] = anim;
+                            ring_idx[i] = ridx;
+                        }
+                    }
                 }
             }
         }
