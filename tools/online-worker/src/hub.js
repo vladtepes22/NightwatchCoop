@@ -1,11 +1,13 @@
 // Hub: one Durable Object for identities, friend edges, blocks, requests, join counters and player statistics
 // (SQLite: the only things stored), and for presence sockets, status fan-out, invites, lobby rows and lobby asks
 // (memory only). Client addresses arrive as keys (src/ip.js): `ip` = an IPv4 address or IPv6 /64 (per-address caps),
-// `src` = an IPv4 address or IPv6 /56 (registrations, per-source shares); memory only, never stored.
+// `src` = an IPv4 address or IPv6 /56 (registrations, per-source shares); memory only, never stored. A presence
+// socket keeps only a keyed hash of its two (`addrTag`) in its attachment, so the per-address and per-source socket caps
+// hold after the Hub hibernates; it goes with the socket. The hash key is a random per-Hub key (table addrkey).
 
 import { DurableObject } from "cloudflare:workers";
-import { b64uEncode, b64uExact } from "./bytes.js";
-import { friendSymbols, formatFriendCode, parseFriendCode, verifySig, wsSigMessage, lobbySessMessage } from "./nwcrypto.js";
+import { b64uEncode, b64uExact, randomBytes } from "./bytes.js";
+import { hmacSha256, friendSymbols, formatFriendCode, parseFriendCode, verifySig, wsSigMessage, lobbySessMessage } from "./nwcrypto.js";
 import { T, opt, Invalid, parseChecked } from "./validate.js";
 import { cleanLabel } from "./text.js";
 import { CLOSE, newAttachment, frameBytes, takeToken, send, closeWs, Window } from "./sockets.js";
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS reqs (src TEXT NOT NULL, dst TEXT NOT NULL, t INTEGER
 CREATE INDEX IF NOT EXISTS reqs_dst ON reqs (dst);
 CREATE INDEX IF NOT EXISTS reqs_t ON reqs (t);
 CREATE TABLE IF NOT EXISTS blocks (owner TEXT NOT NULL, blocked TEXT NOT NULL, PRIMARY KEY (owner, blocked));
+CREATE TABLE IF NOT EXISTS addrkey (k BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS joinstats (day TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (day, outcome));
 `;
@@ -88,6 +91,12 @@ export class Hub extends DurableObject {
     }
     this.sql.exec("CREATE INDEX IF NOT EXISTS ids_day ON ids (day); CREATE INDEX IF NOT EXISTS ids_seen ON ids (seen);");
     this.sql.exec("UPDATE ids SET seen = ? WHERE seen = 0", month(Date.now()));
+    let key = this.sql.exec("SELECT k FROM addrkey LIMIT 1").toArray()[0]?.k;
+    if (!key) {
+      key = randomBytes(32);
+      this.sql.exec("INSERT INTO addrkey (k) VALUES (?)", key);
+    }
+    this.addrKey = new Uint8Array(key);
     this.clock = 0;
     this.hold = 0; // test hook: ms to wait after each signature check (NW_TEST only)
     this.nonces = new Map(); // "key.nonce" -> expiry, registered keys only (begin)
@@ -103,8 +112,8 @@ export class Hub extends DurableObject {
     this.windows = new Window(); // request, invite, ask and gate counters
     this.bans = new Map();
     this.ipSockets = new Map();
-    this.wsIp = new Map(); // sid -> ip (memory only, never in the attachment)
-    this.wsSrc = new Map(); // sid -> src (memory only, never in the attachment)
+    this.wsIp = new Map(); // sid -> addrTag(ip), also in the socket's attachment (a.i)
+    this.wsSrc = new Map(); // sid -> addrTag(src), also in the socket's attachment (a.p)
     this.bySid = new Map(); // sid -> ws
     this.byKey = new Map(); // key -> Set(sid)
     this.onlineShown = null; // the `online` count last handed to sockets (memory only), and when it last changed
@@ -128,10 +137,15 @@ export class Hub extends DurableObject {
       this.bySid.set(a.s, ws);
       if (a.k) this.index(a.k, a.s);
       else this.pending.set(a.s, a.o);
+      if (a.i !== undefined) {
+        this.wsIp.set(a.s, a.i);
+        this.wsSrc.set(a.s, a.p ?? a.i);
+        this.ipSockets.set(a.i, (this.ipSockets.get(a.i) ?? 0) + 1);
+      }
       // A lobby row rides on its host's socket attachment (runtime memory, never storage), so a Hub that went idle and
-      // lost its memory still lists it on the request that wakes it. The address is not kept (per-IP row counts restart).
+      // lost its memory still lists it on the request that wakes it, with its address tag for the per-IP row count.
       if (a.k && a.row) {
-        this.rows.set(a.row.row_id, { host: a.k, sid: a.s, ip: undefined, pub: a.row });
+        this.rows.set(a.row.row_id, { host: a.k, sid: a.s, ip: a.i, pub: a.row });
         this.rowByHost.set(a.k, a.row.row_id);
       }
     }
@@ -598,17 +612,20 @@ export class Hub extends DurableObject {
     this.wake();
     this.sweep();
     await this.players.tick();
-    const ip = request.headers.get("nw-ip") || "?";
+    const ip = await this.addrTag(request.headers.get("nw-ip") || "?");
+    const src = await this.addrTag(request.headers.get("nw-src") || request.headers.get("nw-ip") || "?");
     const now = this.now();
     if ((this.ipSockets.get(ip) ?? 0) >= L.SOCKETS_PER_IP) return new Response('{"error":"too_many_sockets"}', { status: 429 });
     const pair = new WebSocketPair();
     const server = pair[1];
     const a = newAttachment(now);
+    a.i = ip;
+    a.p = src;
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(a);
     this.bySid.set(a.s, server);
     this.wsIp.set(a.s, ip);
-    this.wsSrc.set(a.s, request.headers.get("nw-src") || ip);
+    this.wsSrc.set(a.s, src);
     this.ipSockets.set(ip, (this.ipSockets.get(ip) ?? 0) + 1);
     this.pending.set(a.s, now);
     send(server, { type: "challenge", nonce: a.n });
@@ -737,6 +754,11 @@ export class Hub extends DurableObject {
   drop(ws, a, code, reason) {
     closeWs(ws, code, reason);
     this.forget(a);
+  }
+
+  // A keyed hash of an address key: equal for equal addresses, not the address. 12 bytes.
+  async addrTag(v) {
+    return b64uEncode((await hmacSha256(this.addrKey, new TextEncoder().encode(v))).subarray(0, 12));
   }
 
   forget(a) {

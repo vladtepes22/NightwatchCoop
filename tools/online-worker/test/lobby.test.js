@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { exports } from "cloudflare:workers";
 import { evictDurableObject } from "cloudflare:test";
-import { registered, presence, lobbyRow, raw, hub, freshIp, blob, b64uEncode, b64uExact, randomBytes, utf8, C } from "./helpers.js";
-import { LOBBY_CACHE_KEY } from "../src/limits.js";
+import { registered, presence, lobbyRow, raw, hub, freshIp, blob, b64uEncode, b64uExact, randomBytes, utf8, C, Sock } from "./helpers.js";
+import { LOBBY_CACHE_KEY, SOCKETS_PER_IP } from "../src/limits.js";
 
 // The Hub's test clock only moves forward in this file (token buckets refill with it).
 let clock = 0;
@@ -73,6 +73,21 @@ describe("lobby rows", () => {
     sc.send({ type: "lobby_set", row: await lobbyRow(c) });
     expect((await sc.next("error")).code).toBe("lobby_ip_limit");
     for (const x of [a.s, b.s, sc]) x.close();
+  });
+
+  it("per-address caps hold after the Hub loses its memory: sockets and rows opened before still count", async () => {
+    const ip = freshIp();
+    const a = await host({}, ip);
+    const b = await host({}, ip);
+    const extra = [];
+    for (let i = 0; i < SOCKETS_PER_IP - 3; i++) extra.push(await Sock.open("/v1/ws/presence", ip));
+    await evictDurableObject(hub());
+    const c = await registered(ip);
+    const sc = await presence(c); // the 8th socket of this address
+    sc.send({ type: "lobby_set", row: await lobbyRow(c) });
+    expect((await sc.next("error")).code).toBe("lobby_ip_limit");
+    expect((await Sock.open("/v1/ws/presence", ip)).status).toBe(429);
+    for (const x of [a.s, b.s, sc, ...extra]) x.close();
   });
 
   it("strict row schema", async () => {

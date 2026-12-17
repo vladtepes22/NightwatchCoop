@@ -582,7 +582,10 @@ resolves the names itself), so a host cannot point an invader's game at another 
 address is not a limit. An **address** below is an IPv4 address or an IPv6 /64 (request rate limits and per-address
 caps); a **source** is an IPv4 address or an IPv6 /56 (new identities, and each source's share of one target: a
 mailbox, a host's asks, a party's gate, a friend's pending list). IPv4-mapped IPv6 counts as IPv4. Both are memory map
-keys and rate-limit keys only: never stored, never logged, never in a socket attachment. A loopback client (`wrangler dev` runs, where every launcher of a test sits on one PC; production never sees
+keys and rate-limit keys only: never stored, never logged. A Hub presence socket keeps a keyed hash of its two (an
+HMAC under a random per-Hub key, cut to 12 bytes) in its attachment, so the per-address and per-source caps count the
+sockets opened before a hibernation; the hash goes with the socket, and the key alone (table `addrkey`) holds no
+address. A loopback client (`wrangler dev` runs, where every launcher of a test sits on one PC; production never sees
 one) gets a fresh source per request, so local tests meet the per-target totals but not the per-source shares.
 
 | What | Limit | Where |
@@ -619,7 +622,9 @@ hibernates after a quiet spell (open sockets do not keep it in memory, 8), on an
 that covers
 asks per guest / address / host, gate messages, invites, friend-request rates, sockets per address, bans, new
 identities per source, statistics per address and the replay memory. These limits are **soft**: they slow a client
-down while the object lives and are not a guarantee over an hour or a day. What holds across restarts: the SQLite
+down while the object lives and are not a guarantee over an hour or a day. Sockets per address and lobby rows per address also hold across a hibernation or an eviction (each presence socket carries its
+address hash; a deploy closes the sockets), and the per-address hourly counters of a socket opened before keep its
+address instead of starting a count of their own. What holds across restarts: the SQLite
 caps (friends, pending requests, the day's 2000 new identities, re-counted from the table), the mailbox reservation,
 the rate-limit bindings (the platform's, approximate) and the registration work (1.13: computed, not counted). The
 host launcher's own gate and ask counters also hold while that launcher runs.
@@ -692,12 +697,14 @@ host launcher's own gate and ask counters also hold while that launcher runs.
   expire after 30 days), `blocks` (owner, blocked), `joinstats` (day, outcome, count), `daystats` (day, players, peak
   online), `weekstats` (week, players), `stats_meta` (the last day checked), and for the current day and week only
   `period_sketch` (period, 16 KiB of HyperLogLog registers; no key id, no salt, deleted when the period ends, 2.3
-  stats). Mailbox storage: the slot reservation `{h, until}` (2.3). Nothing else; no secret is stored
-  (`STATS_SALT_KEY` and `STATS_TOKEN` are Worker secrets). **Memory only**: sockets and their attachments (socket id,
-  key id, challenge, token bucket, a random per-object source label on mailbox sockets, the mailbox id, and the
-  host's public lobby row, so a Hub that went idle lists it again on the request that wakes it), statuses, lobby
+  stats), `addrkey` (one random 32-byte key for the presence sockets' address hashes). Mailbox storage: the slot
+  reservation `{h, until}` (2.3). Nothing else; no other secret is stored (`STATS_SALT_KEY` and `STATS_TOKEN` are
+  Worker secrets). **Memory only**: sockets and their attachments (socket id,
+  key id, challenge, token bucket, a random per-object source label on mailbox sockets, the keyed hashes of a Hub
+  presence socket's address and source, the mailbox id, and the host's public lobby row, so a Hub that went idle
+  lists it again on the request that wakes it), statuses, lobby
   rows, asks, mailbox blobs and hellos, nonces, join counts not yet written, and every per-address counter
-  (addresses are map keys only, never in an attachment, never stored, never logged).
+  (addresses are map keys only, never stored, never logged; in an attachment only as the keyed hash above).
 - **Logs**: invocation logs off (`observability.logs.invocation_logs = false`); the Worker writes one line
   `{"route","error":"internal"}` on an unexpected exception and nothing else.
 - **State loss**: after a restart the objects rebuild their socket index from attachments and send `resync` at

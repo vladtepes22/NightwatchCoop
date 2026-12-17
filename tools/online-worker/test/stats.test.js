@@ -225,7 +225,12 @@ describe("players", () => {
     const tables = (await sql("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"))
       .map((r) => r.name)
       .filter((n) => !n.startsWith("_cf") && !n.startsWith("sqlite"));
-    expect(tables).toEqual(["blocks", "broadcast", "daystats", "edges", "ids", "joinstats", "period_sketch", "reqs", "stats_meta", "weekstats"]);
+    expect(tables).toEqual(["addrkey", "blocks", "broadcast", "daystats", "edges", "ids", "joinstats", "period_sketch", "reqs", "stats_meta", "weekstats"]);
+    // addrkey: one random key for the sockets' address tags, no address
+    expect(await cols("addrkey")).toEqual(["k"]);
+    const keys = await sql("SELECT k FROM addrkey");
+    expect(keys.length).toBe(1);
+    expect(new Uint8Array(keys[0].k).length).toBe(32);
     expect(await cols("period_sketch")).toEqual(["period", "regs"]);
     for (const r of await sql("SELECT regs FROM period_sketch")) {
       const bytes = new Uint8Array(r.regs);
