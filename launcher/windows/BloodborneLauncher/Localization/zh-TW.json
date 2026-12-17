@@ -3132,9 +3132,5 @@
   "Discord status": "Discord 狀態",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "遊戲執行時，在你的 Discord 個人檔案上顯示你在遊戲裡做什麼。需要這台電腦上有 Discord 應用程式",
   "Show where you are": "顯示你在哪裡",
-  "The area, the Chalice Dungeon or the boss you're fighting": "所在區域、聖杯地城或正在對戰的頭目",
-  "Show your level and deaths": "顯示等級和死亡次數",
-  "And your New Game+ cycle": "以及 NG+ 周目",
-  "Show your party's size": "顯示隊伍人數",
-  "For example 2 of 4, while you host or are in a party": "例如 2/4，在你主持或加入隊伍時"
+  "The area, the Chalice Dungeon or the boss you're fighting": "所在區域、聖杯地城或正在對戰的頭目"
 }

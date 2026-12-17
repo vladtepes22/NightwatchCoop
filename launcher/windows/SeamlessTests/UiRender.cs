@@ -80,7 +80,7 @@ internal static class UiRender
                 // The Settings page with the Discord status on: its preview card and what it shows (the example game).
                 {
                     var s = BloodborneLauncher.Core.Workspace.Current.Settings;
-                    foreach (var key in new[] { "discord_status_on", "discord_show_place", "discord_show_stats", "discord_show_party" })
+                    foreach (var key in new[] { "discord_status_on", "discord_show_place" })
                         s.Set(key, true);
                     var page = new SettingsPage();
                     page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
@@ -97,7 +97,7 @@ internal static class UiRender
                     encoder.Frames.Add(BitmapFrame.Create(image));
                     using var output = File.Create(Path.Combine(directory, "SettingsPage-discord.png"));
                     encoder.Save(output);
-                    foreach (var key in new[] { "discord_status_on", "discord_show_place", "discord_show_stats", "discord_show_party" })
+                    foreach (var key in new[] { "discord_status_on", "discord_show_place" })
                         s.Set(key, false);
                 }
                 Console.WriteLine("PASS: the Discord status settings render with their preview");

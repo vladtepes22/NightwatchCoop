@@ -134,10 +134,6 @@ namespace BloodborneLauncher.Views
             Body.Children.Add(discordPreview);
             SettingToggle(SymbolRegular.Globe24, L.T("Show where you are"), L.T("The area, the Chalice Dungeon or the boss you're fighting"),
                 "discord_show_place", discordShows, DiscordChanged);
-            SettingToggle(SymbolRegular.Trophy24, L.T("Show your level and deaths"), L.T("And your New Game+ cycle"),
-                "discord_show_stats", discordShows, DiscordChanged);
-            SettingToggle(SymbolRegular.People24, L.T("Show your party's size"), L.T("For example 2 of 4, while you host or are in a party"),
-                "discord_show_party", discordShows, DiscordChanged);
             Body.Children.Add(discordShows);
             DiscordChanged();
 

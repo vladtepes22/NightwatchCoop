@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 
 namespace BloodborneLauncher.Core
 {
-    /// <summary>The game's own state as its status line gives it (engine shim/engine/game_status.cpp): map id (0xAABBCCDD), the
-    /// boss whose health bar is up (its NpcName id, -1 none), level, Blood Echoes, Insight, deaths and NG cycle (-1 unknown).</summary>
-    public sealed record LiveGameInfo(uint Map, int Boss, int Level, long Echoes, int Insight, int Deaths = -1, int Ng = -1)
+    /// <summary>Where the game is, as its status line gives it (engine shim/engine/game_status.cpp): map id (0xAABBCCDD) and the
+    /// boss whose health bar is up (its NpcName id, -1 none). The line's level, Blood Echoes and Insight are not used.</summary>
+    public sealed record LiveGameInfo(uint Map, int Boss)
     {
         public string BossName => Boss > 0 ? LiveGame.BossName(Boss) : "";
     }
@@ -26,10 +26,10 @@ namespace BloodborneLauncher.Core
         /// <summary>When the game last reported a character in a world (MinValue: not in this run).</summary>
         public static DateTime WorldSeenUtc { get { lock (Gate) return _worldSeenUtc; } }
 
-        /// <summary>The settings preview's example: Cathedral Ward, level 52, NG+1.</summary>
-        public static readonly LiveGameInfo Example = new(0x18000000, -1, 52, 12480, 9, 37, 1);
+        /// <summary>The settings preview's example: Cathedral Ward.</summary>
+        public static readonly LiveGameInfo Example = new(0x18000000, -1);
 
-        [GeneratedRegex(@"^Game status: map ([0-9a-f]{8}), boss (-?\d+), level (\d+), echoes (\d+), insight (\d+)(?:, deaths (-?\d+), ng (-?\d+))?$")]
+        [GeneratedRegex(@"^Game status: map ([0-9a-f]{8}), boss (-?\d+), level \d+, echoes \d+, insight \d+$")]
         private static partial Regex Line();
 
         /// <summary>True when the line was the game's status (then it is not logged).</summary>
@@ -50,10 +50,8 @@ namespace BloodborneLauncher.Core
         {
             var m = Line().Match(line);
             if (!m.Success) return null;
-            static int Int(Group g, int fallback) => g.Success ? int.Parse(g.Value, CultureInfo.InvariantCulture) : fallback;
             return new LiveGameInfo(uint.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture),
-                Int(m.Groups[2], -1), Int(m.Groups[3], 0), long.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture),
-                Int(m.Groups[5], 0), Int(m.Groups[6], -1), Int(m.Groups[7], -1));
+                int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
         }
 
         /// <summary>The game stopped.</summary>

@@ -3132,9 +3132,5 @@
   "Discord status": "Discord 상태",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "게임이 실행되는 동안 Discord 프로필에 게임에서 하고 있는 일을 표시합니다. 이 PC에 Discord 앱이 필요합니다",
   "Show where you are": "현재 위치 표시",
-  "The area, the Chalice Dungeon or the boss you're fighting": "지역, 성배 던전 또는 싸우고 있는 보스",
-  "Show your level and deaths": "레벨과 사망 횟수 표시",
-  "And your New Game+ cycle": "NG+ 회차도 함께",
-  "Show your party's size": "파티 인원 표시",
-  "For example 2 of 4, while you host or are in a party": "예: 파티를 호스트하거나 참가 중일 때 4명 중 2명"
+  "The area, the Chalice Dungeon or the boss you're fighting": "지역, 성배 던전 또는 싸우고 있는 보스"
 }

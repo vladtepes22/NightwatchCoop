@@ -149,14 +149,6 @@ void SetGuestCode(const std::string& code) {
     }
 }
 
-void SetMaxPlayers(int max_players) {
-    std::scoped_lock lock{mutex};
-    if (board.max_players != max_players) {
-        board.max_players = max_players;
-        ++board.version;
-    }
-}
-
 void SetState(State state, const std::string& detail) {
     std::scoped_lock lock{mutex};
     if (board.state != state || board.detail != detail) {

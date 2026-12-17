@@ -17,7 +17,7 @@ namespace BloodborneLauncher.Views
         private static readonly Brush Green = Frozen(Color.FromRgb(0x3B, 0xA5, 0x5C));
 
         private readonly Image _picture = new() { Width = 72, Height = 72, Stretch = Stretch.UniformToFill };
-        private readonly TextBlock _details = Line(Bright, 13), _state = Line(Bright, 13), _timer = Line(Green, 12);
+        private readonly TextBlock _details = Line(Bright, 13), _timer = Line(Green, 12);
 
         public DiscordPreview()
         {
@@ -35,7 +35,6 @@ namespace BloodborneLauncher.Views
             var text = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(new TextBlock { Text = DiscordPresence.AppName, Foreground = Bright, FontWeight = FontWeights.Bold, FontSize = 15 });
             text.Children.Add(_details);
-            text.Children.Add(_state);
             text.Children.Add(_timer);
             var row = new DockPanel();
             DockPanel.SetDock(picture, Dock.Left);
@@ -53,12 +52,10 @@ namespace BloodborneLauncher.Views
             if (look == null) return;
             _picture.Source ??= Icon();
             Set(_details, look.Details);
-            // Discord adds the party's size after the second line.
-            Set(_state, look.PartyMax >= 2 ? $"{look.State} ({look.PartySize} of {look.PartyMax})".TrimStart() : look.State);
             _timer.Text = "\u25b6 1:16:04";
         }
 
-        /// <summary>The launcher's icon at its largest (what the Nightwatcher app shows), from the icon file it carries.</summary>
+        /// <summary>The launcher's icon at its largest (what the Nightwatch app shows), from the icon file it carries.</summary>
         private static ImageSource? Icon()
         {
             if (AppIcon.Bytes("auto") is not { } bytes) return null;

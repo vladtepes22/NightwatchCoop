@@ -3132,9 +3132,5 @@
   "Discord status": "Discord durumu",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Oyun açıkken oyunda ne yaptığını Discord profilinde gösterir. Bu bilgisayarda Discord uygulaması gerekir",
   "Show where you are": "Nerede olduğunu göster",
-  "The area, the Chalice Dungeon or the boss you're fighting": "Bölge, Chalice Dungeon ya da savaştığın boss",
-  "Show your level and deaths": "Seviyeni ve ölümlerini göster",
-  "And your New Game+ cycle": "Ve NG+ döngünü",
-  "Show your party's size": "Grubunun boyutunu göster",
-  "For example 2 of 4, while you host or are in a party": "Örneğin bir grup kurarken ya da bir gruptayken 4 kişiden 2'si"
+  "The area, the Chalice Dungeon or the boss you're fighting": "Bölge, Chalice Dungeon ya da savaştığın boss"
 }

@@ -109,7 +109,6 @@ bool LogOn(Bridge& b) {
 
 // mu held: the board's state from the facts, published when it changed.
 void PublishLocked(Bridge& b) {
-    status::SetMaxPlayers(b.f.max_players);
     const Mapped m = MapState(b.f);
     if (b.have_published && m == b.published) return;
     b.have_published = true;

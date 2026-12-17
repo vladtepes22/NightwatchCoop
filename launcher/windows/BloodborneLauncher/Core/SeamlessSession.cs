@@ -14,9 +14,9 @@ public static class SeamlessSession
     /// (open / cone / hard / blocked, "" unknown); ng: the NG cycle of the world this player is in (0 = NG, 1..7 = NG+n, -1
     /// unknown; a guest in the host's world reads the host's). The relay of last resort (engine party/online_relay.h): path
     /// "relay" while it carries a guest's link; relay: a guest's outcome (off / unavailable / trying / worked / failed) or a
-    /// host's state (off / unavailable / registering / registered / failed); relay_guests: a host's relayed guests now. max: the party's size limit, host included (a guest's from the host; 0 unknown).</summary>
+    /// host's state (off / unavailable / registering / registered / failed); relay_guests: a host's relayed guests now.</summary>
     public sealed record Status(string role, string state, string detail, string network, string @event, string alert, string guest_code, Member[] members,
-        string reach = "", int ng = -1, string path = "", string relay = "", int relay_guests = 0, int invaders = 0, int max = 0);
+        string reach = "", int ng = -1, string path = "", string relay = "", int relay_guests = 0, int invaders = 0);
 
     public static Status? Read(LauncherSettings settings) => Read(GameEnvironment.UserDir(settings));
 

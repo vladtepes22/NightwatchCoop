@@ -3132,9 +3132,5 @@
   "Discord status": "Statut Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Affiche sur votre profil Discord ce que vous faites en jeu tant qu'il tourne. Nécessite l'application Discord sur ce PC",
   "Show where you are": "Montrer où vous êtes",
-  "The area, the Chalice Dungeon or the boss you're fighting": "La zone, le donjon de calice ou le boss que vous affrontez",
-  "Show your level and deaths": "Montrer votre niveau et vos morts",
-  "And your New Game+ cycle": "Et votre cycle de NG+",
-  "Show your party's size": "Montrer la taille de votre groupe",
-  "For example 2 of 4, while you host or are in a party": "Par exemple 2 sur 4, quand vous hébergez un groupe ou en faites partie"
+  "The area, the Chalice Dungeon or the boss you're fighting": "La zone, le donjon de calice ou le boss que vous affrontez"
 }

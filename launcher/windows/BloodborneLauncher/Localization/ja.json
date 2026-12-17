@@ -3132,9 +3132,5 @@
   "Discord status": "Discord ステータス",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "ゲーム中、Discord のプロフィールにゲーム内でしていることを表示します。この PC に Discord アプリが必要です",
   "Show where you are": "現在地を表示",
-  "The area, the Chalice Dungeon or the boss you're fighting": "エリア、聖杯ダンジョン、または戦っているボス",
-  "Show your level and deaths": "レベルと死亡回数を表示",
-  "And your New Game+ cycle": "NG+ の周回数も",
-  "Show your party's size": "パーティの人数を表示",
-  "For example 2 of 4, while you host or are in a party": "例: 2/4（パーティをホスト中または参加中）"
+  "The area, the Chalice Dungeon or the boss you're fighting": "エリア、聖杯ダンジョン、または戦っているボス"
 }
