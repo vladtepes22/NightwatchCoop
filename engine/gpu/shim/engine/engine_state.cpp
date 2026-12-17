@@ -171,6 +171,21 @@ bool player_stat_get(const char* name, std::int64_t* value) {
     return true;
 }
 
+bool game_counter_get(const char* name, std::int64_t* value) {
+    // Nightwatch: the save's own counters on GameDataMan (the cycle as NgCycleLive reads it; deaths at +0x88).
+    struct Counter { const char* name; std::uint32_t at; };
+    constexpr Counter kCounters[] = {{"ng_cycle", 0x68}, {"deaths", 0x88}};
+    const std::uint64_t man = Singleton(kGameDataMan);
+    for (const auto& c : kCounters) {
+        if (std::strcmp(c.name, name)) continue;
+        std::int32_t v = 0;
+        if (!man || !Peek(man + c.at, &v) || v < 0) return false;
+        *value = v;
+        return true;
+    }
+    return false;
+}
+
 bool player_stat_set(const char* name, std::int64_t value) {
     const Stat* s = StatNamed(name);
     const std::uint64_t record = s ? player_record() : 0;

@@ -20,6 +20,8 @@ bool params_records(const ParamTable& table, std::vector<ParamRecord>* out);
 std::uint64_t player_record();
 bool player_stat_get(const char* name, std::int64_t* value);
 bool player_stat_set(const char* name, std::int64_t value);
+/// GameDataMan's own counters: "ng_cycle" (0 = NG), "deaths". False before a save is loaded.
+bool game_counter_get(const char* name, std::int64_t* value);
 bool player_origin(int* origin);
 bool world_player_block(std::uint32_t* block);
 bool event_flag_get(std::uint32_t id, bool* value);

@@ -30,6 +30,7 @@ struct Status {
     std::uint32_t map = 0;
     std::int32_t boss = -1;
     std::int64_t level = 0, echoes = 0, insight = 0;
+    std::int64_t deaths = -1, ng = -1;  // Nightwatch: GameDataMan's counters, -1 unknown
     bool present = false;
     bool operator==(const Status&) const = default;
 };
@@ -64,6 +65,8 @@ Status Read() {
     s.present = true;
     s.map = map;
     s.boss = Boss();
+    if (!game_counter_get("deaths", &s.deaths)) s.deaths = -1;
+    if (!game_counter_get("ng_cycle", &s.ng)) s.ng = -1;
     return s;
 }
 
@@ -74,8 +77,9 @@ void Say(const Status& s, Clock::time_point now) {
         std::printf("Game status: none\n");
         return;
     }
-    std::printf("Game status: map %08x, boss %d, level %lld, echoes %lld, insight %lld\n", s.map, s.boss,
-                static_cast<long long>(s.level), static_cast<long long>(s.echoes), static_cast<long long>(s.insight));
+    std::printf("Game status: map %08x, boss %d, level %lld, echoes %lld, insight %lld, deaths %lld, ng %lld\n", s.map,
+                s.boss, static_cast<long long>(s.level), static_cast<long long>(s.echoes),
+                static_cast<long long>(s.insight), static_cast<long long>(s.deaths), static_cast<long long>(s.ng));
 }
 }
 
@@ -103,7 +107,7 @@ void Tick() {
     const Status s = Read();
     if (s == g_said) return;
     const bool place = s.present != g_said.present || s.map != g_said.map || s.boss != g_said.boss ||
-                       s.level != g_said.level;
+                       s.level != g_said.level || s.ng != g_said.ng;
     if (place || now - g_said_at >= kMinGap) Say(s, now);
 }
 }
