@@ -3127,5 +3127,10 @@
   "Players who paste this code in Join reach your party. The password still applies.": "Los jugadores que peguen este código en Unirse llegan a tu grupo. La contraseña sigue aplicándose.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} no recibió la invitación: su launcher no está conectado ahora mismo. Inténtalo de nuevo en un momento.",
   "The friends server didn't answer. Try the invite again in a moment.": "El servidor de amigos no respondió. Vuelve a enviar la invitación en un momento.",
-  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "La copia del juego está incompleta: {0} vacío o ausente. Una zona que necesite alguno de ellos carga sin él o nunca termina de cargar (pantalla de carga infinita). Copia de nuevo el juego desde tu volcado, juego base y actualización."
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "La copia del juego está incompleta: {0} vacío o ausente. Una zona que necesite alguno de ellos carga sin él o nunca termina de cargar (pantalla de carga infinita). Copia de nuevo el juego desde tu volcado, juego base y actualización.",
+  "Discord": "Discord",
+  "Discord status": "Estado de Discord",
+  "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Muestra en tu perfil de Discord lo que haces en el juego mientras está abierto. Necesita la app de Discord en este PC",
+  "Show where you are": "Mostrar dónde estás",
+  "The area, the Chalice Dungeon or the boss you're fighting": "La zona, la mazmorra del cáliz o el jefe contra el que luchas"
 }

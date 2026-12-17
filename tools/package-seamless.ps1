@@ -99,9 +99,10 @@ if (Test-Path -LiteralPath $shippedSettings) {
 }
 # A base that ships bbport.ini itself (our own zips) gets the same defaults as one that ships lantern.default.ini.
 if (Test-Path -LiteralPath (Join-Path $destinationRoot 'bbport.ini')) {
-    # The Dream mirror is on by default here (settings_rev 3); Rebirth at the Doll is off (settings_rev 7, 0.3.4 beta 4); Manual NG+ is off (0.3.4).
+    # The Dream mirror is on by default here (settings_rev 3); Rebirth at the Doll is off (settings_rev 7, 0.3.4 beta 4); Manual NG+ is off (0.3.4);
+    # no upscaler unless the player picks one (0.3.5; the base ships upscaler=fsr411).
     $ini = Join-Path $destinationRoot 'bbport.ini'
-    $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=1', 'rebirth=0' -replace '(?m)^manual_ng_plus=1', 'manual_ng_plus=0'
+    $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=1', 'rebirth=0' -replace '(?m)^manual_ng_plus=1', 'manual_ng_plus=0' -replace '(?m)^upscaler=[^\r\n]*', 'upscaler=off'
     [IO.File]::WriteAllText($ini, $text)
 }
 if (!$keepCatalog) { Remove-Item -LiteralPath (Join-Path $destinationRoot 'engine\shader-catalog') -Recurse -Force -ErrorAction SilentlyContinue }

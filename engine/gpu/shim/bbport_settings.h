@@ -454,7 +454,7 @@ struct Values {
     std::atomic<int> party_guest_insight{0};
 
     std::atomic<MenuLanguage> menu_language{MenuLanguage::English};
-    std::atomic<int> upscaler{UpscalerFsr3};
+    std::atomic<int> upscaler{UpscalerOff};  // Nightwatch: off unless chosen (bbport.ini upscaler=)
     std::atomic<int> preset{NativeAA};
     std::atomic<int> frame_gen{FrameGenOff};
     std::atomic<bool> frame_gen_cap{true};

@@ -77,6 +77,31 @@ internal static class UiRender
                 }
                 Console.WriteLine("PASS: every settings page renders");
 
+                // The Settings page with the Discord status on: its preview card and what it shows (the example game).
+                {
+                    var s = BloodborneLauncher.Core.Workspace.Current.Settings;
+                    foreach (var key in new[] { "discord_status_on", "discord_show_place" })
+                        s.Set(key, true);
+                    var page = new SettingsPage();
+                    page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                    var content = (UIElement)page.Content;
+                    page.Content = null;
+                    var surface = new Border { Background = new SolidColorBrush(Color.FromRgb(24, 24, 28)), Child = content };
+                    surface.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextFillColorPrimaryBrush");
+                    surface.Measure(new Size(920, 760));
+                    surface.Arrange(new Rect(0, 0, 920, 760));
+                    surface.UpdateLayout();
+                    var image = new RenderTargetBitmap(920, 760, 96, 96, PixelFormats.Pbgra32);
+                    image.Render(surface);
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(image));
+                    using var output = File.Create(Path.Combine(directory, "SettingsPage-discord.png"));
+                    encoder.Save(output);
+                    foreach (var key in new[] { "discord_status_on", "discord_show_place" })
+                        s.Set(key, false);
+                }
+                Console.WriteLine("PASS: the Discord status settings render with their preview");
+
                 // The Eldritch theme over the Modern layout's glass, with its art behind the Co-op page.
                 Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary
                 {

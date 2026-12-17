@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "game_status.h"
 #include "engine_state.h"
+#include "../gamedata/fmg.h"
+#include "../net/bbnet_internal.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <mutex>
 #include <span>
+#include <string>
+#include <thread>
+#include <unordered_map>
 
 namespace BbEngine::GameStatus {
 namespace {
@@ -30,6 +38,7 @@ struct Status {
     std::uint32_t map = 0;
     std::int32_t boss = -1;
     std::int64_t level = 0, echoes = 0, insight = 0;
+    std::string name;  // Nightwatch: the boss's English name as the game's own text has it ("" unknown)
     bool present = false;
     bool operator==(const Status&) const = default;
 };
@@ -41,6 +50,71 @@ template <typename T> bool Peek(std::uint64_t at, T* out) {
 
 bool Matches(const std::uint8_t* image, std::size_t size, std::size_t at, std::span<const std::uint8_t> bytes) {
     return at <= size && bytes.size() <= size - at && std::memcmp(image + at, bytes.data(), bytes.size()) == 0;
+}
+
+// Nightwatch: the names on boss health bars (NpcName ids) in English, from the "NPC名" FMG of msg/engus/item.msgbnd.dcx
+// as the game loads it: a mod's file first (bb-start's BB_MOD_FILES list where the drive takes no links, else the
+// merged /app0 folder that holds it), then the game's own. Read once, on a thread of its own, when a world is first up.
+std::mutex g_names_mu;
+std::unordered_map<std::int32_t, std::string> g_names;  // under g_names_mu
+bool g_names_started = false;
+
+std::string Fold(std::string s) {
+    for (char& c : s) c = c == '\\' ? '/' : (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    return s;
+}
+
+/// A mod's file for an /app0 path ("dvdroot_ps4/msg/..."), "" when the mods list does not name it.
+std::string ModFile(const std::string& rel) {
+    const char* list = std::getenv("BB_MOD_FILES");
+    if (!list || !*list) return {};
+    std::ifstream in(list, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto tab = line.find('\t');
+        if (tab != std::string::npos && Fold(line.substr(0, tab)) == rel) return line.substr(tab + 1);
+    }
+    return {};
+}
+
+/// The text as one clean line: control characters become spaces, the ends trimmed, at most 100 bytes.
+std::string OneLine(std::string s) {
+    for (char& c : s) if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+    const auto b = s.find_first_not_of(' '), e = s.find_last_not_of(' ');
+    s = b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
+    if (s.size() > 100) s.resize(100);
+    return s;
+}
+
+void LoadNames() {
+    try {
+        const std::string app0 = bbnet::settings().app0;
+        for (const char* lang : {"engus", "enggb"}) {
+            const std::string rel = std::string("dvdroot_ps4/msg/") + lang + "/item.msgbnd.dcx";
+            std::string path = ModFile(rel);
+            if (path.empty() && !app0.empty()) path = app0 + "/" + rel;
+            auto names = bbdata::ReadMsgbndFmg(path, "NPC名");
+            if (names.empty()) continue;
+            for (auto& [id, text] : names) text = OneLine(text);
+            const std::size_t n = names.size();
+            {
+                std::lock_guard lk(g_names_mu);
+                g_names = std::move(names);
+            }
+            host_log("Game status: %zu boss names (%s)", n, lang);
+            return;
+        }
+        host_log("Game status: no English boss names found (the launcher's list names the bosses)");
+    } catch (...) {
+        host_log("Game status: the boss names could not be read (the launcher's list names the bosses)");
+    }
+}
+
+std::string NameOf(std::int32_t id) {
+    if (id <= 0) return {};
+    std::lock_guard lk(g_names_mu);
+    const auto it = g_names.find(id);
+    return it == g_names.end() ? std::string() : it->second;
 }
 
 std::int32_t Boss() {
@@ -64,6 +138,7 @@ Status Read() {
     s.present = true;
     s.map = map;
     s.boss = Boss();
+    s.name = NameOf(s.boss);
     return s;
 }
 
@@ -74,8 +149,10 @@ void Say(const Status& s, Clock::time_point now) {
         std::printf("Game status: none\n");
         return;
     }
-    std::printf("Game status: map %08x, boss %d, level %lld, echoes %lld, insight %lld\n", s.map, s.boss,
-                static_cast<long long>(s.level), static_cast<long long>(s.echoes), static_cast<long long>(s.insight));
+    // Nightwatch: the boss's name last (", name <text>"), only when the game's text has one.
+    std::printf("Game status: map %08x, boss %d, level %lld, echoes %lld, insight %lld%s%s\n", s.map, s.boss,
+                static_cast<long long>(s.level), static_cast<long long>(s.echoes), static_cast<long long>(s.insight),
+                s.name.empty() ? "" : ", name ", s.name.c_str());
 }
 }
 
@@ -101,8 +178,12 @@ void Tick() {
     if (now < g_next) return;
     g_next = now + kPoll;
     const Status s = Read();
+    if (s.present && !g_names_started) {
+        g_names_started = true;
+        std::thread(LoadNames).detach();
+    }
     if (s == g_said) return;
-    const bool place = s.present != g_said.present || s.map != g_said.map || s.boss != g_said.boss ||
+    const bool place = s.present != g_said.present || s.map != g_said.map || s.boss != g_said.boss || s.name != g_said.name ||
                        s.level != g_said.level;
     if (place || now - g_said_at >= kMinGap) Say(s, now);
 }

@@ -128,13 +128,14 @@ namespace BloodborneLauncher.Core
                 OpenLog();
                 // The first line of every log, the Output page's export included: which build ran.
                 Emit($"Nightwatch Co-op {Updater.CurrentLabel}, engine {Updater.LocalEngine() ?? "unknown"}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-                process.OutputDataReceived += (_, e) => { if (e.Data != null) Emit(e.Data); };
+                process.OutputDataReceived += (_, e) => { if (e.Data != null && !LiveGame.Take(e.Data)) Emit(e.Data); };
                 process.ErrorDataReceived += (_, e) => { if (e.Data != null) Emit(e.Data); };
                 process.Exited += (_, _) =>
                 {
                     var code = -1;
                     try { process.WaitForExit(); code = process.ExitCode; } catch { /* gone */ }
                     if (!ReferenceEquals(_process, process)) return;
+                    LiveGame.Clear();
                     if (_partyUserDir is { } user)
                     {
                         // The party save checks after every party session, in the session log.

@@ -22,7 +22,7 @@ namespace BloodborneLauncher.Core
         {
             try
             {
-                using var source = Application.GetResourceStream(new Uri($"pack://application:,,,/{Resource(choice)}"))?.Stream;
+                using var source = Application.GetResourceStream(new Uri($"pack://application:,,,/Nightwatch Co-op;component/{Resource(choice)}"))?.Stream;
                 if (source == null) return null;
                 using var memory = new MemoryStream();
                 source.CopyTo(memory);
@@ -40,7 +40,7 @@ namespace BloodborneLauncher.Core
             if (window == null) return;
             try
             {
-                window.Icon = BitmapFrame.Create(new Uri($"pack://application:,,,/{Resource(choice)}"));
+                window.Icon = BitmapFrame.Create(new Uri($"pack://application:,,,/Nightwatch Co-op;component/{Resource(choice)}"));
             }
             catch (Exception)
             {

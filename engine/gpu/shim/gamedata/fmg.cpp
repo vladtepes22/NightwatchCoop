@@ -32,6 +32,21 @@ std::unordered_map<std::int32_t, std::string> ParseFmg(Span b) {
     return out;
 }
 
+std::unordered_map<std::int32_t, std::string> ReadMsgbndFmg(const std::string& path, const std::string& fmg_name) {
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::is_regular_file(path, ec)) return {};
+    try {
+        const Bytes file = ReadMaybeDcx(path);
+        for (const BndEntry& e : ParseBnd4(file)) {
+            if (e.name.size() >= 4 && e.name.compare(e.name.size() - 4, 4, ".fmg") == 0 && e.name.find(fmg_name) != std::string::npos) {
+                return ParseFmg(Span(file).Sub(static_cast<std::int64_t>(e.offset), e.size));
+            }
+        }
+    } catch (const FormatError&) {
+    }
+    return {};
+}
+
 std::unordered_map<std::int32_t, std::string> ReadGoodsNames(const std::string& game_root) {
     namespace fs = std::filesystem;
     std::vector<std::string> langs = {"engus", "enggb"};
@@ -43,17 +58,8 @@ std::unordered_map<std::int32_t, std::string> ReadGoodsNames(const std::string& 
         langs.insert(langs.end(), all.begin(), all.end());
     }
     for (const std::string& lang : langs) {
-        const fs::path p = fs::path(game_root) / "msg" / lang / "item.msgbnd.dcx";
-        if (!fs::is_regular_file(p, ec)) continue;
-        try {
-            const Bytes file = ReadMaybeDcx(p.string());
-            for (const BndEntry& e : ParseBnd4(file)) {
-                if (e.name.size() >= 4 && e.name.compare(e.name.size() - 4, 4, ".fmg") == 0 && e.name.find("アイテム名") != std::string::npos) {
-                    return ParseFmg(Span(file).Sub(static_cast<std::int64_t>(e.offset), e.size));
-                }
-            }
-        } catch (const FormatError&) {
-        }
+        auto names = ReadMsgbndFmg((fs::path(game_root) / "msg" / lang / "item.msgbnd.dcx").string(), "アイテム名");
+        if (!names.empty()) return names;
     }
     return {};
 }

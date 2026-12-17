@@ -3127,5 +3127,10 @@
   "Players who paste this code in Join reach your party. The password still applies.": "このコードを「参加」に貼り付けたプレイヤーはあなたのパーティーに参加できます。パスワードは引き続き必要です。",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} に招待が届きませんでした：相手のランチャーが今は接続されていません。少ししてからもう一度お試しください。",
   "The friends server didn't answer. Try the invite again in a moment.": "フレンドサーバーが応答しませんでした。少ししてからもう一度招待してください。",
-  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "ゲームのコピーが不完全です: {0} が空か見つかりません。これらを必要とするエリアは、それなしで読み込まれるか、読み込みが終わりません（ロード画面が終わらない）。ダンプからゲーム本体とアップデートをもう一度コピーしてください。"
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "ゲームのコピーが不完全です: {0} が空か見つかりません。これらを必要とするエリアは、それなしで読み込まれるか、読み込みが終わりません（ロード画面が終わらない）。ダンプからゲーム本体とアップデートをもう一度コピーしてください。",
+  "Discord": "Discord",
+  "Discord status": "Discord ステータス",
+  "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "ゲーム中、Discord のプロフィールにゲーム内でしていることを表示します。この PC に Discord アプリが必要です",
+  "Show where you are": "現在地を表示",
+  "The area, the Chalice Dungeon or the boss you're fighting": "エリア、聖杯ダンジョン、または戦っているボス"
 }

@@ -3128,5 +3128,10 @@
   "Players who paste this code in Join reach your party. The password still applies.": "在“加入”中粘贴此代码的玩家可以进入你的队伍。密码仍然有效。",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} 没有收到邀请：对方的启动器目前未连接。请稍后再试。",
   "The friends server didn't answer. Try the invite again in a moment.": "好友服务器没有响应。请稍后再发送邀请。",
-  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "游戏副本不完整：{0} 为空或缺失。需要这些文件的区域会缺少它们加载，或永远无法加载完成（无尽的加载画面）。请从你的转储重新复制游戏本体和更新。"
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "游戏副本不完整：{0} 为空或缺失。需要这些文件的区域会缺少它们加载，或永远无法加载完成（无尽的加载画面）。请从你的转储重新复制游戏本体和更新。",
+  "Discord": "Discord",
+  "Discord status": "Discord 状态",
+  "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "游戏运行时，在你的 Discord 个人资料上显示你在游戏里做什么。需要这台电脑上有 Discord 应用",
+  "Show where you are": "显示你在哪里",
+  "The area, the Chalice Dungeon or the boss you're fighting": "所在区域、圣杯地牢或正在对战的首领"
 }
