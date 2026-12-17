@@ -15,6 +15,10 @@ namespace bbdata {
 /// offsets, UTF-16 strings) as {id -> UTF-8 text}. Entries without a string are left out. Throws FormatError.
 std::unordered_map<std::int32_t, std::string> ParseFmg(Span b);
 
+/// One FMG of a msgbnd file (msg/<lang>/*.msgbnd.dcx at `path`): the first entry whose name holds `fmg_name` (e.g.
+/// "NPC名", the names on boss health bars). Empty when the file is missing, unreadable or has no such FMG.
+std::unordered_map<std::int32_t, std::string> ReadMsgbndFmg(const std::string& path, const std::string& fmg_name);
+
 /// The item names (the "アイテム名" FMG of msg/<lang>/item.msgbnd.dcx; goods ids) of the game under `game_root`
 /// (the dvdroot_ps4 folder). Tries the English folders first, then any language. Empty when no message file can be
 /// read.

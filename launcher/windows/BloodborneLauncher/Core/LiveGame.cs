@@ -3,11 +3,13 @@ using System.Text.RegularExpressions;
 
 namespace BloodborneLauncher.Core
 {
-    /// <summary>Where the game is, as its status line gives it (engine shim/engine/game_status.cpp): map id (0xAABBCCDD) and the
-    /// boss whose health bar is up (its NpcName id, -1 none). The line's level, Blood Echoes and Insight are not used.</summary>
-    public sealed record LiveGameInfo(uint Map, int Boss)
+    /// <summary>Where the game is, as its status line gives it (engine shim/engine/game_status.cpp): map id (0xAABBCCDD), the
+    /// boss whose health bar is up (its NpcName id, -1 none) and that boss's English name as the game's own text (a mod's
+    /// included) has it, "" when the game found none. The line's level, Blood Echoes and Insight are not used.</summary>
+    public sealed record LiveGameInfo(uint Map, int Boss, string Name = "")
     {
-        public string BossName => Boss > 0 ? LiveGame.BossName(Boss) : "";
+        /// <summary>The game's name for the boss, else the vanilla list's, else "a boss"; "" when no boss bar is up.</summary>
+        public string BossName => Boss <= 0 ? "" : Name.Length > 0 ? Name : LiveGame.BossName(Boss);
     }
 
     /// <summary>Reads the game's "Game status:" lines from its output (GameRunner): the line is taken out of the log. The game
@@ -29,7 +31,7 @@ namespace BloodborneLauncher.Core
         /// <summary>The settings preview's example: Cathedral Ward.</summary>
         public static readonly LiveGameInfo Example = new(0x18000000, -1);
 
-        [GeneratedRegex(@"^Game status: map ([0-9a-f]{8}), boss (-?\d+), level \d+, echoes \d+, insight \d+$")]
+        [GeneratedRegex(@"^Game status: map ([0-9a-f]{8}), boss (-?\d+), level \d+, echoes \d+, insight \d+(?:, name (.+))?$")]
         private static partial Regex Line();
 
         /// <summary>True when the line was the game's status (then it is not logged).</summary>
@@ -51,7 +53,7 @@ namespace BloodborneLauncher.Core
             var m = Line().Match(line);
             if (!m.Success) return null;
             return new LiveGameInfo(uint.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture),
-                int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
+                int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), m.Groups[3].Success ? m.Groups[3].Value.Trim() : "");
         }
 
         /// <summary>The game stopped.</summary>
@@ -64,7 +66,8 @@ namespace BloodborneLauncher.Core
             }
         }
 
-        /// <summary>A boss's name by the NpcName id its health bar shows; "a boss" for one not listed.</summary>
+        /// <summary>A boss's name by the NpcName id its health bar shows (the vanilla game's, for when the game's own text gave
+        /// none); "a boss" for one not listed.</summary>
         public static string BossName(int id) => Bosses.TryGetValue(id, out var name) ? name : "a boss";
 
         private static readonly Dictionary<int, string> Bosses = new()

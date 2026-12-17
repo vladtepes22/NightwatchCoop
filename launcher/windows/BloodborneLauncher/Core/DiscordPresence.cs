@@ -32,7 +32,8 @@ namespace BloodborneLauncher.Core
         /// <summary>No status line for this long after a world was seen (a loading screen): the last place stays.</summary>
         public static readonly TimeSpan LoadingGrace = TimeSpan.FromSeconds(45);
 
-        /// <summary>The line for a game state: "Fighting {boss}" while a boss's health bar is up, else "Hunting in {area}".
+        /// <summary>The line for a game state: "Fighting {boss}" while a boss's health bar is up, else "Resting in the Hunter's
+        /// Dream" or "Hunting in {area}".
         /// game null: no character in a world (title, loading). chalice: the goods id of the Chalice Dungeon the player is in
         /// (0 none / unknown). place false: where the player is stays hidden.</summary>
         public static Look Build(bool place, LiveGameInfo? game, uint chalice = 0)
@@ -40,6 +41,7 @@ namespace BloodborneLauncher.Core
             if (game == null) return new Look("In the menus");
             if (!place) return new Look("Hunting");
             if (game.BossName.Length > 0) return new Look($"Fighting {game.BossName}");
+            if (game.Map >> 24 == 21 && ((game.Map >> 16) & 0xff) == 0) return new Look("Resting in the Hunter's Dream");
             var area = game.Map >> 24 == 29 ? AreaNames.Name(AreaNames.ChaliceArea(chalice)) : AreaNames.Name(game.Map & 0xffff0000);
             return new Look(area.Length > 0 ? $"Hunting in {area}" : "Hunting");
         }

@@ -12,7 +12,7 @@ namespace BloodborneLauncher.Core
     {
         public static readonly (string Key, string Value)[] Defaults =
         {
-            ("upscaler", OperatingSystem.IsWindows() ? "fsr" : "fsr4"),
+            ("upscaler", "off"),  // off unless chosen, as the engine and a new package have it
             ("preset", "4"),
             ("sharpen", "1"),
             ("sharpness", "0.50"),

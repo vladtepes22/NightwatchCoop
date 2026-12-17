@@ -15,6 +15,10 @@ internal static class DiscordPresenceTests
         // The game's line.
         var g = LiveGame.Parse("Game status: map 18010000, boss 502000, level 62, echoes 300, insight 0");
         Check(g == new LiveGameInfo(0x18010000, 502000) && g.BossName == "Vicar Amelia", "line " + g);
+        var named = LiveGame.Parse("Game status: map 18000000, boss 502000, level 62, echoes 300, insight 0, name Vicar Amelia, the Renamed");
+        Check(named is { Boss: 502000, Name: "Vicar Amelia, the Renamed", BossName: "Vicar Amelia, the Renamed" }, "the game's own name " + named);
+        Check(new LiveGameInfo(0x18000000, 999999, "Mod Boss").BossName == "Mod Boss", "a mod's new boss by the game's name");
+        Check(new LiveGameInfo(0x18000000, -1, "stale").BossName == "", "no bar, no name");
         Check(LiveGame.Parse("Game status: none") == null && LiveGame.Parse("Game status: map zz") == null, "none / garbage");
         Check(!LiveGame.Take("Engine: Game status: area, boss") && LiveGame.Current == null, "a log line that only mentions it");
         Check(LiveGame.Take("Game status: none") && LiveGame.Current == null, "none is taken out of the log");
@@ -24,7 +28,8 @@ internal static class DiscordPresenceTests
 
         Check(Line(null) == "In the menus", "no world");
         Check(Line(At(0x18010000)) == "Hunting in Central Yharnam", "area");
-        Check(Line(At(0x15000000)) == "Hunting in Hunter's Dream", "dream");
+        Check(Line(At(0x15000000)) == "Resting in the Hunter's Dream", "dream");
+        Check(Line(At(0x15010000)) == "Hunting in Abandoned Old Workshop", "workshop");
         Check(Line(At(0x18000000, 502000)) == "Fighting Vicar Amelia", "boss");
         Check(Line(At(0x18000000, 999999)) == "Fighting a boss", "unknown boss");
         Check(Line(At(0x1d020100)) == "Hunting in Chalice Dungeons", "dungeon, chalice unknown");
