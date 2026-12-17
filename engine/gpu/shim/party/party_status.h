@@ -59,6 +59,7 @@ struct Board {
     std::string guest_code;  // guest: BBG1-... (its public UDP endpoint, for a host behind a NAT)
     std::string network;     // F2: NAT advice / the link's path ("Connected over UDP ...")
     std::string reach;       // host: open / cone / hard / blocked from the hosting check ("" unknown; online features)
+    int max_players = 0;     // the party's size limit, host included (a guest's from the host's link); 0 unknown
     std::vector<Member> members;
     // Display names (party_display_name.h) of members whose name is hateful, (real name, shown); filled by Snapshot().
     // The real name stays the identity (kick, matching): show ShownName(m.name).
@@ -87,6 +88,7 @@ void SetNetwork(const std::string& text);
 void SetReach(const std::string& word);
 void SetLanCode(const std::string& code);
 void SetState(State state, const std::string& detail = {});
+void SetMaxPlayers(int max_players);
 void SetMembers(const std::vector<Member>& members);
 /// The chalice goods id of the dungeon the local game is in (0: none / unknown); Snapshot() puts it on the local member.
 void SetLocalChalice(std::uint32_t goods);

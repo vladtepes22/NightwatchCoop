@@ -30,6 +30,7 @@ namespace BloodborneLauncher
             ws.Logged += OnLogged;
             ws.Saved += () => SavedText.Text = L.F($"Saved {DateTime.Now:HH:mm:ss}");
             ws.GameStateChanged += UpdatePlayButton;
+            ws.GameStateChanged += UpdateDiscord;
             // The game's own restarts (host / join / rejoin from its menus, Apply and restart: exit code 75) are bb-start's to
             // cover (engine/start/restart_cover.cpp): it outlives the game too, also when this launcher is closed.
             ws.GameCrashed += OnGameCrashed;
@@ -176,6 +177,7 @@ namespace BloodborneLauncher
                     _ = Dispatcher.BeginInvoke(() => OfferBestSettings(firstRun: true), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             };
             Closing += OnClosing;
+            Closed += (_, _) => DiscordPresence.Stop();  // Discord also clears it when the pipe closes with the launcher
             Closed += (_, _) => { MapPrep.Stop(); ZstdFiles.Stop(); };
         }
 
@@ -601,6 +603,9 @@ namespace BloodborneLauncher
             }
             if (text != null) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => Prompt.Tell(L.T("Settings"), text));
         }
+
+        /// <summary>The Discord status: on while the game runs (Core/DiscordPresence).</summary>
+        public void UpdateDiscord() => DiscordPresence.Update(Workspace.Current.Settings, Workspace.Current.Game.Running);
 
         private async void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
         {

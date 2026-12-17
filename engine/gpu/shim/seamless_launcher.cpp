@@ -121,6 +121,7 @@ void Poll() {
     value.set("alert", board.alert);
     value.set("guest_code", board.guest_code);
     value.set("reach", board.reach);
+    value.set("max", board.max_players);  // the party's size limit, host included (0 unknown; the Discord status)
     value.set("ng", party::online::NgCycle());  // 0 = NG, 1..7 = NG+n, -1 unknown (online features)
     // Nightwatch: the relay of last resort (party/online_relay.h). "path": "relay" while it carries a guest's link;
     // "relay": a guest's outcome ("", off, unavailable, trying, worked, failed) or a host's state ("", off, unavailable,

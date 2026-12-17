@@ -69,6 +69,11 @@ namespace BloodborneLauncher.Core
             ["safe_mode_next"] = false,
             ["memory_check_off"] = false,
             ["discord_hidden"] = false,
+            // The Discord status on the Nightwatcher app (Core/DiscordPresence) and what it shows.
+            ["discord_status_on"] = true,
+            ["discord_show_place"] = true,
+            ["discord_show_stats"] = true,
+            ["discord_show_party"] = true,
             ["hardware_offered"] = false,
             ["setup_shown"] = false, // the setup guide opened once (Views/SetupGuide.cs)
             ["cheat_vials_amount"] = 20,

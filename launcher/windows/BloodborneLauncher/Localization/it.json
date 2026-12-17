@@ -3127,5 +3127,14 @@
   "Players who paste this code in Join reach your party. The password still applies.": "I giocatori che incollano questo codice in Unisciti raggiungono il tuo gruppo. La password vale comunque.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0} non ha ricevuto l'invito: il suo launcher non è connesso in questo momento. Riprova tra poco.",
   "The friends server didn't answer. Try the invite again in a moment.": "Il server degli amici non ha risposto. Riprova l'invito tra poco.",
-  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "La copia del gioco è incompleta: {0} vuoto o mancante. Un'area che ne ha bisogno si carica senza o non finisce mai di caricare (schermata di caricamento infinita). Copia di nuovo il gioco dal tuo dump, gioco base e aggiornamento."
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "La copia del gioco è incompleta: {0} vuoto o mancante. Un'area che ne ha bisogno si carica senza o non finisce mai di caricare (schermata di caricamento infinita). Copia di nuovo il gioco dal tuo dump, gioco base e aggiornamento.",
+  "Discord": "Discord",
+  "Discord status": "Stato di Discord",
+  "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Mostra sul tuo profilo Discord cosa stai facendo nel gioco mentre è aperto. Serve l'app Discord su questo PC",
+  "Show where you are": "Mostra dove sei",
+  "The area, the Chalice Dungeon or the boss you're fighting": "L'area, il sotterraneo del Calice o il boss che stai affrontando",
+  "Show your level and deaths": "Mostra il tuo livello e le tue morti",
+  "And your New Game+ cycle": "E il tuo ciclo di NG+",
+  "Show your party's size": "Mostra le dimensioni del tuo gruppo",
+  "For example 2 of 4, while you host or are in a party": "Per esempio 2 su 4, mentre ospiti un gruppo o ne fai parte"
 }

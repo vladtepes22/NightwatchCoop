@@ -118,6 +118,29 @@ namespace BloodborneLauncher.Views
                 Row(_pictureButton, _blur, background), out _pictureHint));
             ShowAppearance();
 
+            Group(L.T("Discord"));
+            // The Discord status (Core/DiscordPresence): a preview of the card and what it shows.
+            var discordPreview = new DiscordPreview();
+            var discordShows = new StackPanel();
+            void DiscordChanged()
+            {
+                discordShows.Visibility = S.Bool("discord_status_on") ? Visibility.Visible : Visibility.Collapsed;
+                discordPreview.Show(DiscordPresence.PreviewOf(S));
+                MainWindow.Instance?.UpdateDiscord();
+            }
+            SettingToggle(SymbolRegular.PeopleCommunity24, L.T("Discord status"),
+                L.T("Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC"),
+                "discord_status_on", changed: DiscordChanged);
+            Body.Children.Add(discordPreview);
+            SettingToggle(SymbolRegular.Globe24, L.T("Show where you are"), L.T("The area, the Chalice Dungeon or the boss you're fighting"),
+                "discord_show_place", discordShows, DiscordChanged);
+            SettingToggle(SymbolRegular.Trophy24, L.T("Show your level and deaths"), L.T("And your New Game+ cycle"),
+                "discord_show_stats", discordShows, DiscordChanged);
+            SettingToggle(SymbolRegular.People24, L.T("Show your party's size"), L.T("For example 2 of 4, while you host or are in a party"),
+                "discord_show_party", discordShows, DiscordChanged);
+            Body.Children.Add(discordShows);
+            DiscordChanged();
+
             Group(L.T("Files"));
             Add(Card(SymbolRegular.DocumentSettings20, L.T("Launcher settings"), Paths.ConfigFile,
                 IconButton(SymbolRegular.Open24, L.T("Open in Explorer"), (_, _) => Paths.OpenFolder(Paths.ConfigDir)), out _));

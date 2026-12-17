@@ -909,6 +909,7 @@ JoinOptionsTests.Run();
 ProfileNameTests.Run();
 LobbyTests.Run();
 AreaNamesTests.Run();
+DiscordPresenceTests.Run();
 MoveTests.Run();
 CommandQueueTests.Run();
 RelayTests.Run();

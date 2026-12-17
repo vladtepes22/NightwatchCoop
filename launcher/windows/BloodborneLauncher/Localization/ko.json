@@ -3127,5 +3127,14 @@
   "Players who paste this code in Join reach your party. The password still applies.": "이 코드를 참가에 붙여넣은 플레이어는 파티에 들어올 수 있습니다. 비밀번호는 여전히 적용됩니다.",
   "{0} didn't get the invite: their launcher isn't connected right now. Try again in a moment.": "{0}님이 초대를 받지 못했습니다: 상대의 런처가 지금 연결되어 있지 않습니다. 잠시 후 다시 시도하세요.",
   "The friends server didn't answer. Try the invite again in a moment.": "친구 서버가 응답하지 않았습니다. 잠시 후 다시 초대하세요.",
-  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "게임 사본이 불완전합니다: {0} 파일이 비어 있거나 없습니다. 이 파일이 필요한 지역은 그것 없이 로드되거나 로딩이 끝나지 않습니다(끝없는 로딩 화면). 덤프에서 본편과 업데이트를 다시 복사하세요."
+  "The game copy is incomplete: {0} empty or missing. An area that needs one of them loads without it or never finishes loading (an endless loading screen). Copy the game again from your dump, base game and update.": "게임 사본이 불완전합니다: {0} 파일이 비어 있거나 없습니다. 이 파일이 필요한 지역은 그것 없이 로드되거나 로딩이 끝나지 않습니다(끝없는 로딩 화면). 덤프에서 본편과 업데이트를 다시 복사하세요.",
+  "Discord": "Discord",
+  "Discord status": "Discord 상태",
+  "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "게임이 실행되는 동안 Discord 프로필에 게임에서 하고 있는 일을 표시합니다. 이 PC에 Discord 앱이 필요합니다",
+  "Show where you are": "현재 위치 표시",
+  "The area, the Chalice Dungeon or the boss you're fighting": "지역, 성배 던전 또는 싸우고 있는 보스",
+  "Show your level and deaths": "레벨과 사망 횟수 표시",
+  "And your New Game+ cycle": "NG+ 회차도 함께",
+  "Show your party's size": "파티 인원 표시",
+  "For example 2 of 4, while you host or are in a party": "예: 파티를 호스트하거나 참가 중일 때 4명 중 2명"
 }
