@@ -822,6 +822,16 @@ if (WIN32)
     add_dependencies(seamless-tests win32-memory-test)
 endif()
 
+# The menu key the player picks (shim/input/menu_key.*, bbport.ini menu_key): which keys are refused, Insert as
+# the fallback, saved names, and the key events that open and close the menu. Built with the bindings it asks.
+add_executable(menu-key-test EXCLUDE_FROM_ALL ../tests/test_menu_key.cpp shim/input/menu_key.cpp shim/input/bindings.cpp)
+target_include_directories(menu-key-test PRIVATE shim)
+target_link_libraries(menu-key-test PRIVATE PkgConfig::SDL3)
+target_compile_options(menu-key-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(menu-key-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME menu-key-test COMMAND menu-key-test)
+add_dependencies(seamless-tests menu-key-test)
+
 # Controller input and remapping (src/runtime_pad.c, pad.<input>= in bbport.ini) through SDL's
 # virtual controller: every launcher button and input known, every PS4 button remapped at once.
 # build.sh --test builds the same file; this one runs on Windows too.

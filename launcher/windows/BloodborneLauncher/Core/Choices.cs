@@ -252,11 +252,21 @@
             new(L.T("The DLL's default"), "default", L.T("Whatever the included DLSS version picks for each quality mode")),
         };
 
+        /// <summary>The key that opens the port's in-game menu (bbport.ini menu_key, an SDL key name; Insert always works
+        /// too). Keys the game, the menu or the engine use are left out (engine: input/menu_key.h).</summary>
+        public static readonly Choice[] MenuKeys =
+        {
+            new("Insert", "Insert"), new("Home", "Home"), new("End", "End"), new("Page Up", "PageUp"),
+            new("Page Down", "PageDown"), new("Pause", "Pause"), new("Scroll Lock", "ScrollLock"),
+            new("F1", "F1"), new("F3", "F3"), new("F4", "F4"), new("F5", "F5"), new("F6", "F6"), new("F7", "F7"),
+            new("F8", "F8"), new("F9", "F9"), new("F10", "F10"), new("F12", "F12"),
+        };
+
         /// <summary>What opens the port's in-game settings menu (BB_OVERLAY_KEYS).</summary>
         public static readonly Choice[] OverlayKeys =
         {
-            new(L.T("Insert or L3 + R3"), "both", L.T("The keyboard's Insert key, or both sticks pressed on a controller")),
-            new(L.T("Insert only"), "insert", L.T("Pressing both sticks in a fight no longer opens it")),
+            new(L.T("Menu key or L3 + R3"), "both", L.T("The menu key (Insert unless you pick another), or both sticks pressed on a controller")),
+            new(L.T("Menu key only"), "insert", L.T("Pressing both sticks in a fight no longer opens it")),
             new(L.T("Off"), "off", L.T("The menu never opens; settings stay in the launcher and the game's PC menus")),
         };
 

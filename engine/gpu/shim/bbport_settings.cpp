@@ -10,6 +10,7 @@
 #include "dlss_rules.h"
 #include "engine/texture_quality_rules.h"
 #include "input/ini_bindings.h"
+#include "input/menu_key.h"
 
 #include <algorithm>
 #include <array>
@@ -170,10 +171,23 @@ int CheatChoice(const std::string& key, const std::string& value, const int (&ch
     return choices[0];
 }
 
+struct MenuKeyStore {
+    std::mutex mutex;
+    std::string name{BbMenuKey::kDefaultName};
+    std::atomic<std::uint32_t> serial{0};
+};
+
+MenuKeyStore& MenuKeyStored() {
+    static MenuKeyStore store;
+    return store;
+}
+
 void Set(Values& v, const std::string& key, const std::string& value) {
     const float f = float(std::atof(value.c_str()));
     const int i = std::atoi(value.c_str());
-    if (key == "menu_language") {
+    if (key == "menu_key") {
+        SetMenuKeyName(value);
+    } else if (key == "menu_language") {
         if (value == "zh" || value == "zh-CN" || value == "zh_CN") {
             v.menu_language = MenuLanguage::ChineseSimplified;
             return;
@@ -886,6 +900,27 @@ Values& Get() {
     return values;
 }
 
+std::string MenuKeyName() {
+    MenuKeyStore& store = MenuKeyStored();
+    const std::scoped_lock lock{store.mutex};
+    return store.name;
+}
+
+void SetMenuKeyName(std::string_view name) {
+    std::string text = BbMenuKey::Stored(name);
+    MenuKeyStore& store = MenuKeyStored();
+    {
+        const std::scoped_lock lock{store.mutex};
+        if (store.name == text) return;
+        store.name = std::move(text);
+    }
+    store.serial.fetch_add(1, std::memory_order_release);
+}
+
+std::uint32_t MenuKeySerial() {
+    return MenuKeyStored().serial.load(std::memory_order_acquire);
+}
+
 const char* MenuText(const char* english, const char* russian) {
     switch (const MenuLanguage language = Get().menu_language) {
     case MenuLanguage::English: return english;
@@ -1156,6 +1191,7 @@ void Save() {
     };
     const auto flag = [](bool value) { return std::string(value ? "1" : "0"); };
     put("menu_language", MenuLanguageCodes[int(v.menu_language.load())]);
+    put("menu_key", MenuKeyName());
     put("party_toasts", flag(v.party_toasts));
     put("party_hud", flag(v.party_hud));
     put("party_discovery", flag(v.party_discovery));
@@ -1422,7 +1458,7 @@ void Save() {
         std::fclose(file);
     }
     if (!had_lines) {
-        out = "# bbport settings (in-game menu: Insert / L3+R3)\n";
+        out = "# bbport settings (in-game menu: menu_key (Insert by default) / L3+R3)\n";
     }
     for (size_t k = 0; k < keys.size(); ++k) {
         if (!written[k]) {

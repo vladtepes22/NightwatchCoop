@@ -47,6 +47,9 @@ bool host_bindings_parse(const char* name, const char* value);
 
 std::string host_binding_ini_value(int action);
 
+/// True when a game action (not the debug menu) is bound to this scancode, alone or in a combination.
+bool host_bindings_use_key(int scancode);
+
 std::uint64_t host_bindings_serial();
 
 int host_binding_key(int action);
