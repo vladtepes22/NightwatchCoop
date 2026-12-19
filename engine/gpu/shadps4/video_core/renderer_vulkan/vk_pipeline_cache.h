@@ -156,6 +156,9 @@ public:
     bool LoadComputePipeline(Serialization::Archive& ar);
     bool LoadGraphicsPipeline(Serialization::Archive& ar, bool legacy);
     bool LoadPipelineStage(Serialization::Archive& ar, size_t stage, u64 expected_hash);
+    /// bbport (Supermedo 4c59e6304): WarmUp's last step: the cached permutations of loaded
+    /// programs that no cached pipeline uses. Returns how many were taken in.
+    u32 FillPermutations();
 
     const GraphicsPipeline* GetGraphicsPipeline(const DrawIndirectParams params = {},
                                                 const PreparedDraw* prepared = nullptr);
