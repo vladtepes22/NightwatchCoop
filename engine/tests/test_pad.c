@@ -223,6 +223,29 @@ int main(void) {
     SDL_UpdateGamepads();
     assert(pad_read_state(1,&data)==0 && data.buttons==0 && map_toggles==2);
     map_on=0;
+    /* The overlay closing with a button held (a toggled sprint): that button stays from the game until let go of
+     * or for OVERLAY_HOLD_MAX_US; a new press reaches the game at once (overlay_hold.h, Lantern a4b92fcc6). */
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_EAST,true));
+    SDL_UpdateJoysticks();
+    SDL_UpdateGamepads();
+    assert(pad_read_state(1,&data)==0 && data.buttons);
+    const uint32_t through_menu=data.buttons;
+    capture=1;
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    capture=0;
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_NORTH,true));
+    SDL_UpdateJoysticks();
+    SDL_UpdateGamepads();
+    assert(pad_read_state(1,&data)==0 && data.buttons && !(data.buttons & through_menu));
+    const uint32_t fresh_press=data.buttons;
+    usleep(OVERLAY_HOLD_MAX_US+20000);
+    assert(pad_read_state(1,&data)==0 && data.buttons==(through_menu|fresh_press));
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_EAST,false));
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_NORTH,false));
+    SDL_UpdateJoysticks();
+    SDL_UpdateGamepads();
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
 
     static const struct { const char *name; int button; } physical[]={
         {"a",SDL_GAMEPAD_BUTTON_SOUTH}, {"b",SDL_GAMEPAD_BUTTON_EAST}, {"x",SDL_GAMEPAD_BUTTON_WEST},

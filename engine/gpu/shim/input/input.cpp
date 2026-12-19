@@ -4,6 +4,7 @@
 #include "ini_bindings.h"
 #include "menu_pointer.h"
 #include "mouse_camera.h"
+#include "overlay_hold.h"
 #include "../bbport_overlay.h"
 #include "../bbport_settings.h"
 #include "../engine/change_appearance.h"
@@ -339,7 +340,9 @@ void Event(const SDL_Event& e, bool blocked) {
         break;
     default: break;
     }
-    if (blocked) return;
+    // A mouse button let go of over the overlay is let go of for the game too (Lantern a4b92fcc6): else it stays
+    // held after the menu or map closes.
+    if (blocked && e.type != SDL_EVENT_MOUSE_BUTTON_UP) return;
     switch (e.type) {
     case SDL_EVENT_KEY_DOWN:
         NoteDevice(InputDevice::KeyboardMouse);
@@ -362,20 +365,18 @@ void Event(const SDL_Event& e, bool blocked) {
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-        NoteDevice(InputDevice::KeyboardMouse);
         const int button = e.button.button;
         const std::uint32_t bit = button >= 1 && button <= 5 ? 1u << (button - 1) : 0;
         const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        if (!blocked) NoteDevice(InputDevice::KeyboardMouse);
         const bool rebound = down && host_bind_capture_mouse(button);
         std::scoped_lock lock(g_mouse_lock);
-        g_mouse.x = e.button.x;
-        g_mouse.y = e.button.y;
-        if (down) {
-            g_mouse.held |= bit;
-            if (!rebound) g_mouse.pressed |= bit;
-        } else {
-            g_mouse.held &= ~bit;
+        if (!blocked) {
+            g_mouse.x = e.button.x;
+            g_mouse.y = e.button.y;
         }
+        g_mouse.held = overlay_hold_mouse(g_mouse.held, blocked, down, bit);
+        if (down && !blocked && !rebound) g_mouse.pressed |= bit;
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL:
