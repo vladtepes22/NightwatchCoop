@@ -67,6 +67,7 @@ private:
     };
     bool EnsureImage(OwnImage& own, u32 width, u32 height, vk::Format format, const char* name);
     void RefreshGameLights(u32 width, u32 height);
+    void FollowGameLights();
 
     const Instance& instance;
     Scheduler& scheduler;
@@ -97,6 +98,7 @@ private:
         u32 first_light;
         u32 count;
         bool unknown = false;
+        bool from_list = false;
     };
     std::vector<Tile> tiles;
     void AddGameLights(std::vector<Tile>& batch, u32 width, u32 height);
@@ -110,6 +112,7 @@ private:
     bool merged = false;
     u32 kept_draws = 0;
     u32 lamp_pick = 1;
+    bool lamps_exact = false;
     bool lamp_reuse = true;
     OwnImage history[2];
     std::array<bool, 2> history_laid_out{};
@@ -157,6 +160,13 @@ private:
     u32 game_room_cut = 0;
     std::vector<std::array<s32, 3>> cones_seen;
     std::array<u64, 4> unknown_hashes{};
+    bool game_lights_switch = true;
+    bool respect_game_shadow = false;
+    bool list_every_tile = true;
+    u32 game_unshadowed = 0;
+    RtLamps::ListProof proof;
+    u32 proof_frames = 0;
+    u32 proof_frame = ~0u;
 };
 
 }

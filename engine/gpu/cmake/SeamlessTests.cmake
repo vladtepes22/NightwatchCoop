@@ -1198,6 +1198,19 @@ foreach(t rt-lamps-test rt-lamps-mutant-test)
     add_dependencies(seamless-tests ${t})
 endforeach()
 
+# The game's light list reader for ray traced lamps (gpu/shim/engine/light_feed.h, Lantern a4b92fcc6):
+# list range, entry decode, the published window, movers and the nearest lights over the feed's capacity.
+add_executable(light-feed-test EXCLUDE_FROM_ALL ../tests/test_light_feed.cpp)
+add_executable(light-feed-mutant-test EXCLUDE_FROM_ALL ../tests/test_light_feed.cpp)
+target_compile_definitions(light-feed-mutant-test PRIVATE LANTERN_LIGHT_FEED_MUTANTS)
+foreach(t light-feed-test light-feed-mutant-test)
+    target_compile_options(${t} PRIVATE -UNDEBUG -O1 -Wall -Wextra -Werror)
+    target_include_directories(${t} PRIVATE ..)
+    set_target_properties(${t} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+    add_test(NAME ${t} COMMAND ${t})
+    add_dependencies(seamless-tests ${t})
+endforeach()
+
 # Judder with a steady FPS counter (NW-b9564e8): the frame finish watch (gpu/shim/frame_done_watch.cpp)
 # behind the Pacing line's frames as shown.
 add_executable(gpu-pacing-test EXCLUDE_FROM_ALL ../tests/test_gpu_pacing.cpp shim/frame_done_watch.cpp)
