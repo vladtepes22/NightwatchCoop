@@ -6,6 +6,7 @@
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
 #include "core/emulator_settings.h"
+#include "engine/saved_meta_memo.h"
 #include "shader_recompiler/native/tone_curve.h"
 
 #include "video_core/cache_storage.h"
@@ -161,6 +162,7 @@ void DataBase::Close() {
     }
     io_worker.request_stop();
     io_worker.join();
+    BbEngine::SavedMetaMemo::Flush();
 
     if (EmulatorSettings.IsPipelineCacheArchived()) {
         if (ar_is_read_only) {
@@ -248,6 +250,7 @@ bool DataBase::Save(BlobType type, const std::string& name, std::vector<u8>&& da
     }
 
     Forget(type, name);
+    BbEngine::SavedMetaMemo::Hold(type == BlobType::ShaderMeta, name, data.data(), data.size());
     auto path = EmulatorSettings.IsPipelineCacheArchived() ? std::filesystem::path{name}
                                                            : cache_path / name;
     return WriteVector(type, std::move(path), std::move(data));
@@ -259,6 +262,7 @@ bool DataBase::Save(BlobType type, const std::string& name, std::vector<u32>&& d
     }
 
     Forget(type, name);
+    BbEngine::SavedMetaMemo::Hold(type == BlobType::ShaderMeta, name, reinterpret_cast<const u8*>(data.data()), data.size() * sizeof(u32));
     auto path = EmulatorSettings.IsPipelineCacheArchived() ? std::filesystem::path{name}
                                                            : cache_path / name;
     return WriteVector(type, std::move(path), std::move(data));
@@ -273,6 +277,7 @@ bool DataBase::SaveNow(BlobType type, const std::string& name, std::span<const u
         return false;
     }
     Forget(type, name);
+    BbEngine::SavedMetaMemo::Hold(type == BlobType::ShaderMeta, name, data.data(), data.size());
     auto path = cache_path / name;
     path.replace_extension(GetBlobFileExtension(type));
     return ReplaceCacheFile(path, data);
@@ -283,6 +288,7 @@ void DataBase::Remove(BlobType type, const std::string& name) {
         return;
     }
     Forget(type, name);
+    BbEngine::SavedMetaMemo::Drop(type == BlobType::ShaderMeta, name);
     auto path = cache_path / name;
     path.replace_extension(GetBlobFileExtension(type));
     std::error_code error;
@@ -296,9 +302,12 @@ void DataBase::Load(BlobType type, const std::string& name, std::vector<u8>& dat
     if (TakeAhead(type, name, data)) {
         return;
     }
+    // bbport: one line each, so the GPU cache identity (build.sh, lines naming SavedMetaMemo:: left out) stays.
+    if (BbEngine::SavedMetaMemo::Find(type == BlobType::ShaderMeta, name, data)) return;
 
     auto path = EmulatorSettings.IsPipelineCacheArchived() ? std::filesystem::path{name}
                                                            : cache_path / name;
+    const BbEngine::SavedMetaMemo::DiskTimer disk_timer{};
     return LoadVector(type, path, data);
 }
 
@@ -316,6 +325,7 @@ void DataBase::Load(BlobType type, const std::string& name, std::vector<u32>& da
 
     auto path = EmulatorSettings.IsPipelineCacheArchived() ? std::filesystem::path{name}
                                                            : cache_path / name;
+    const BbEngine::SavedMetaMemo::DiskTimer disk_timer{};
     return LoadVector(type, path, data);
 }
 
@@ -379,10 +389,12 @@ void DataBase::Clear() {
             ++removed;
         }
     }
+    BbEngine::SavedMetaMemo::Cleared();
     LOG_WARNING(Render, "Pipeline cache cleared ({} files): it is rebuilt for this build", removed);
 }
 
 void DataBase::FinishPreload() {
+    BbEngine::SavedMetaMemo::PlayStarts();
     {
         std::scoped_lock lock{ahead_mutex};
         ahead.clear();
@@ -486,6 +498,8 @@ void DataBase::ReadAhead() {
                 ++taken;
             }
         }
+        // bbport (Lantern a4b92fcc6): the .meta records stay in memory for later reads.
+        BbEngine::SavedMetaMemo::Seed(ahead, taken == files.size() && !error);
     }
     std::printf("GPU cache: %zu of %zu files read ahead in %.2f s on %u threads (%.1f MiB; "
                 "BB_CACHE_READ_AHEAD=0: one at a time, a number: at most that many threads)\n",

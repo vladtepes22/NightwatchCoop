@@ -103,8 +103,10 @@ gpu_cache_sources() {
 }
 # The shader capture (shader_recompiler/native/capture.*, BB_SHADER_CAPTURE) and the shader lab's
 # override (Info::lab_flat) store nothing in the caches: their files and one-line hooks are left out.
+# So does the saved shader record memo (shim/engine/saved_meta_memo.h, BB_META_MEMO): its one-line hooks
+# in cache_storage.cpp only answer reads from memory.
 gpu_cache_sources | grep -v -E 'vk_(graphics|compute)_pipeline\.cpp$|vk_pipeline_common\.(cpp|h)$|pipeline_compile_queue\.h$|native/capture\.(cpp|h)$' |
-    xargs cat | tr -d '\r' | grep -v -E 'Shader::Native::Capture|shader_recompiler/native/capture\.h|lab_flat|fetch_override' |
+    xargs cat | tr -d '\r' | grep -v -E 'Shader::Native::Capture|shader_recompiler/native/capture\.h|lab_flat|fetch_override|SavedMetaMemo::|engine/saved_meta_memo\.h' |
     sed -E 's#^[[:space:]]*//.*$##; s/[[:space:]]+$//' | grep -v '^$' |
     sha256sum | cut -c1-16 > out/gpu-cache.id
 # The identity as earlier engines computed it (whole files): a cache stamped with it for these same
