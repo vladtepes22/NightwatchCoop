@@ -1,0 +1,12 @@
+{
+  "name": "nightwatch-mods-cdn",
+  "version": "1.0.0",
+  "private": true,
+  "description": "R2-backed mod download worker.",
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  }
+}

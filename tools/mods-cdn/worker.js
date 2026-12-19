@@ -1,6 +1,6 @@
 // Nightwatch mod downloads: serves the R2 bucket's files read-only (GET / HEAD), nothing else.
 // The launcher reads <worker>/nocturne/manifest.json and downloads the zip it names (checked by SHA-256).
-// Deploy: cd tools/mods-cdn && npx wrangler deploy (the bucket is bound in wrangler.toml).
+// Deploy: cd tools/mods-cdn && npm ci && npm run deploy (wrangler is pinned in package.json) (the bucket is bound in wrangler.toml).
 export default {
   async fetch(request, env) {
     if (request.method !== "GET" && request.method !== "HEAD") {
