@@ -15,4 +15,6 @@ bool WorldShown();
 /// Fast loading holds this loading screen at 30 FPS (BB_FAST_LOADING=1, no cutscene): the Live FPS
 /// clock (live_clock.cpp), which sets the pacer's frame time every frame, keeps that pace too.
 bool FastPace();
+/// BB_LOADING_UNPACED=1 (default off): fast loading leaves the pacer no frame time target on a loading screen.
+bool Unpaced();
 }
