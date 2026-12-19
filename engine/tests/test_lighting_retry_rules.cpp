@@ -1,6 +1,6 @@
 #include <cassert>
 #include <cstdio>
-#include "shim/lighting_retry_rules.h"
+#include "gpu/shim/lighting_retry_rules.h"
 
 using namespace BbLightingRetry;
 
