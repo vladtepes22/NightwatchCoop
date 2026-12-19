@@ -1219,6 +1219,14 @@ target_compile_definitions(upscaler-skips-test PRIVATE LANTERN_UPSCALER_SKIPS_MU
 add_test(NAME upscaler-skips-test COMMAND upscaler-skips-test)
 add_dependencies(seamless-tests upscaler-skips-test)
 
+# AMD FSR Frame Generation (renderer_vulkan/vk_fsr_framegen_rules.h, header only; Lantern a4b92fcc6): the queue plan
+# for its queues, the frame ids, the debounce before it starts and the frames it is off for (menus, HDR, no inputs).
+add_executable(fsr-framegen-rules-test EXCLUDE_FROM_ALL ../tests/test_fsr_framegen_rules.cpp)
+target_include_directories(fsr-framegen-rules-test PRIVATE ..)
+target_compile_options(fsr-framegen-rules-test PRIVATE -UNDEBUG -Wall -Wextra)
+add_test(NAME fsr-framegen-rules-test COMMAND fsr-framegen-rules-test)
+add_dependencies(seamless-tests fsr-framegen-rules-test)
+
 # The game's graphics heaps (start/game_heaps.h, header only): GX range, sun shadow atlas room, enlarged heaps; the
 # game's own sun shadow writes the words the start wrote before. GAME_HEAPS_TRIALS runs the suite against wrong lines.
 add_executable(game-heaps-test EXCLUDE_FROM_ALL ../tests/test_game_heaps.cpp)

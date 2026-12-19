@@ -457,6 +457,15 @@ int main() {
     BbSettings::Load();
     assert(s.frame_gen == BbSettings::FrameGenFsr3 && s.reflex == BbSettings::ReflexOn &&
            s.render_scale == BbSettings::RenderScaleMax);
+    // AMD FSR Frame Generation (frame_gen=fsr, Lantern a4b92fcc6): read, and needs a restart to switch to or away from.
+    { std::ofstream file(path); file << "frame_gen=fsr\n"; }
+    BbSettings::Load();
+    assert(s.frame_gen == BbSettings::FrameGenFsr && s.startup_frame_gen == BbSettings::FrameGenFsr);
+    assert(std::string(BbSettings::FrameGenNames[BbSettings::FrameGenFsr]) == "fsr");
+    assert(BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr, BbSettings::FrameGenOff, false));
+    assert(!BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr3, BbSettings::FrameGenFsr, false));
+    assert(BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr3, BbSettings::FrameGenFsr, true));
+    assert(!BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr, BbSettings::FrameGenFsr, true));
     // Native+ (hdr_mode=nativeplus; the earlier psychov30 read and written back as nativeplus).
     { std::ofstream file(path); file << "hdr=1\nhdr_mode=psychov30\nhdr_tonemapper=4\n"
         "hdr_exposure=1.25\nhdr_scene_grading=75\nhdr_bloom=40\n"; }

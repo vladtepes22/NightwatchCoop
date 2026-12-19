@@ -160,6 +160,12 @@ if (Test-Path -LiteralPath (Join-Path $fsrSdk 'amd_fidelityfx_upscaler_vk.dll'))
     foreach ($file in 'amd_fidelityfx_loader_vk.dll', 'amd_fidelityfx_upscaler_vk.dll', 'LICENSE-AMD-FSR-SDK.md', 'SOURCE.txt') {
         Copy-Item -LiteralPath (Join-Path $fsrSdk $file) -Destination $fsrTarget -Force
     }
+    # AMD FSR Frame Generation (frame_gen = fsr; same tag, same AMD license). An older fsr_sdk folder lacks it:
+    # run fetch_fsr_sdk.sh again; without it the choice falls back to the built-in FSR 3.1.
+    $fsrFrameGen = Join-Path $fsrSdk 'amd_fidelityfx_framegeneration_vk.dll'
+    if (Test-Path -LiteralPath $fsrFrameGen) { Copy-Item -LiteralPath $fsrFrameGen -Destination $fsrTarget -Force }
+    elseif ($Release) { throw 'A release needs amd_fidelityfx_framegeneration_vk.dll: run engine/tools/fetch_fsr_sdk.sh again' }
+    else { Write-Warning 'engine\fsr_sdk has no amd_fidelityfx_framegeneration_vk.dll (fetch_fsr_sdk.sh): FSR Frame Generation (AMD) falls back to FSR 3.1 in this package.' }
 } elseif ($Release) { throw 'A release needs the AMD FSR SDK files: run engine/tools/fetch_fsr_sdk.sh' }
 else { Write-Warning 'engine\fsr_sdk is missing (engine/tools/fetch_fsr_sdk.sh): FSR stays on FSR 3.1 in this package.' }
 

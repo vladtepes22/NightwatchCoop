@@ -53,9 +53,15 @@ public:
     [[nodiscard]] bool Enabled() const;
     /// bbport: DLSS Frame Generation chosen, and Streamline runs it on this GPU (vk_streamline.h).
     [[nodiscard]] static bool DlssWanted();
-    /// The upscaler's captures are wanted: FSR 3.1 or DLSS Frame Generation.
+    /// bbport (Lantern a4b92fcc6): the setting this session runs (FrameGenFsr while AMD's swapchain
+    /// runs, whatever the menu says now); the built-in FSR 3.1 one is wanted (also as the fallback
+    /// of FrameGenFsr); AMD FSR Frame Generation (vk_fsr_framegen) runs.
+    [[nodiscard]] static int SessionSetting();
+    [[nodiscard]] static bool BuiltInWanted();
+    [[nodiscard]] static bool FsrSdkWanted();
+    /// The upscaler's captures are wanted: FSR 3.1, DLSS or AMD FSR Frame Generation.
     [[nodiscard]] bool Capturing() const {
-        return Enabled() || DlssWanted();
+        return Enabled() || DlssWanted() || FsrSdkWanted();
     }
     /// The swapchain should have one more image (Enabled, also while idle in menus).
     [[nodiscard]] bool WantsExtraImage() const {
@@ -95,6 +101,8 @@ public:
         /// bbport: a DLSS Frame Generation job (no FSR context; Record does nothing with it),
         /// with the camera of its frame for DLSS-G's constants.
         bool dlss = false;
+        /// bbport: with dlss, the job goes to AMD FSR Frame Generation (FsrFrameGen) instead of DLSS-G.
+        bool sdk = false;
         CameraMotion::Matrices camera{};
     };
     /// PrepareFrame (draw thread): a job when this frame can have a generated one; else the

@@ -41,6 +41,9 @@
             new("FSR 3.1 (2x)", "fsr3", L.T("Needs an upscaler. Not in menus, movies or with HDR output")),
             new("DLSS (NVIDIA RTX 40/50)", "dlss",
                 L.T("NVIDIA's frame generation with Reflex: 2x on RTX 40, up to 6x on RTX 50. Needs an upscaler and Hardware-accelerated GPU scheduling. Applied when the game starts")),
+            // AMD FSR Frame Generation through the AMD FSR SDK's DLLs in engine\fsr_sdk (vk_fsr_framegen.cpp; Lantern a4b92fcc6).
+            new("FSR Frame Generation (AMD)", "fsr",
+                L.T("AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart")),
         };
 
         /// <summary>frame_gen_frames: DLSS generated frames per real one (more than one: RTX 50).</summary>
