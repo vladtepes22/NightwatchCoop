@@ -3132,5 +3132,8 @@
   "Discord status": "Discord ステータス",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "ゲーム中、Discord のプロフィールにゲーム内でしていることを表示します。この PC に Discord アプリが必要です",
   "Show where you are": "現在地を表示",
-  "The area, the Chalice Dungeon or the boss you're fighting": "エリア、聖杯ダンジョン、または戦っているボス"
+  "The area, the Chalice Dungeon or the boss you're fighting": "エリア、聖杯ダンジョン、または戦っているボス",
+  "AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart": "AMD FSR SDK のフレーム生成（2 倍）。AMD のスワップチェーンがペースを制御します：Windows 11 の Radeon RX 9000 では FSR 4（ML）、その他の GPU では FSR 3.1。アップスケーラーが必要です。ゲーム起動時に適用されます（起動中なら再起動後）",
+  "Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Windows 11 の Radeon RX 9000：FSR 4（ML）フレーム生成。それ以前の Radeon：FSR 3.1。ゲーム起動時に適用されます（起動中なら再起動後）。メニュー、ムービー、ロード画面、HDR 出力時は無効",
+  "FSR 3.1 frame generation from the AMD FSR SDK on this GPU (FSR 4 frame generation needs a Radeon RX 9000). Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "この GPU では AMD FSR SDK の FSR 3.1 フレーム生成（FSR 4 のフレーム生成には Radeon RX 9000 が必要）。ゲーム起動時に適用されます（起動中なら再起動後）。メニュー、ムービー、ロード画面、HDR 出力時は無効"
 }

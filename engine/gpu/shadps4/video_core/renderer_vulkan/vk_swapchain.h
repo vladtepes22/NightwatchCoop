@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <memory>
 #include <mutex>
 #include <vector>
 #include "common/types.h"
@@ -16,6 +18,7 @@ namespace Vulkan {
 
 class Instance;
 class Scheduler;
+class FsrFrameGen;
 
 class Swapchain {
 public:
@@ -128,6 +131,15 @@ public:
     /// the display's peak, the brightest content (MaxCLL) and the frame average (MaxFALL).
     void SetHdrMetadata(float max_nits, float content_nits, float frame_average_nits);
 
+    /// bbport (Lantern a4b92fcc6): AMD FSR Frame Generation (frame_gen = fsr), made when the device has
+    /// its queues; the swapchain is AMD's while UsesFsrFrameGen.
+    FsrFrameGen* GetFsrFrameGen() const {
+        return fsr_fg.get();
+    }
+    bool UsesFsrFrameGen() const {
+        return fsr_fg_swapchain.load(std::memory_order_acquire);
+    }
+
 private:
     /// bbport: the surface's formats, queried with the full-screen-exclusive chain when enabled.
     std::vector<vk::SurfaceFormatKHR> QuerySurfaceFormats() const;
@@ -148,6 +160,9 @@ private:
     /// bbport: vkDeviceWaitIdle under Scheduler::submit_mutex (the callers must not hold it).
     void WaitIdle();
 
+    /// bbport: hands AMD's swapchain back (its images go; the next Create makes it again).
+    void EndFsrSwapchain();
+
     /// bbport: destroys the swapchain and the lost surface, and creates a new surface.
     void RecreateSurface();
 
@@ -164,6 +179,8 @@ private:
     const Instance& instance;
     const Frontend::WindowSDL& window;
     vk::SwapchainKHR swapchain{};
+    std::unique_ptr<FsrFrameGen> fsr_fg;
+    std::atomic<bool> fsr_fg_swapchain{false};
     vk::SurfaceKHR surface{};
     vk::SurfaceFormatKHR surface_format;
     vk::Format view_format;

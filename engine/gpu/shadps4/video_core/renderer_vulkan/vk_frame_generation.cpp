@@ -77,8 +77,7 @@ FrameGenerator::~FrameGenerator() {
 }
 
 bool FrameGenerator::Enabled() const {
-    if (failed || BbSettings::Get().frame_gen.load(std::memory_order_relaxed) !=
-                      BbSettings::FrameGenFsr3) {
+    if (failed || !BuiltInWanted()) {
         return false;
     }
     const s64 until = paused_until_ns.load(std::memory_order_relaxed);
@@ -87,9 +86,25 @@ bool FrameGenerator::Enabled() const {
                    .count() >= until;
 }
 
+int FrameGenerator::SessionSetting() {
+    const auto& s = BbSettings::Get();
+    return s.fsr_fg_running.load(std::memory_order_relaxed) ? int(BbSettings::FrameGenFsr)
+                                                             : s.frame_gen.load(std::memory_order_relaxed);
+}
+
+bool FrameGenerator::BuiltInWanted() {
+    const int setting = SessionSetting();
+    return !FsrSdkWanted() &&
+           (setting == BbSettings::FrameGenFsr3 || setting == BbSettings::FrameGenFsr);
+}
+
+bool FrameGenerator::FsrSdkWanted() {
+    return BbSettings::Get().fsr_fg_running.load(std::memory_order_relaxed);
+}
+
 bool FrameGenerator::DlssWanted() {
     const auto& s = BbSettings::Get();
-    return s.frame_gen.load(std::memory_order_relaxed) == BbSettings::FrameGenDlss &&
+    return SessionSetting() == BbSettings::FrameGenDlss &&
            s.dlss_fg_supported.load(std::memory_order_relaxed);
 }
 
@@ -192,16 +207,27 @@ void FrameGenerator::Idle(const char* reason) {
 std::optional<FrameGenerator::Job> FrameGenerator::Prepare(vk::Extent2D display,
                                                            vk::Format view_format, bool hdr,
                                                            bool other_scaler, u64 tick) {
-    const int setting = BbSettings::Get().frame_gen.load(std::memory_order_relaxed);
-    const bool dlss = setting == BbSettings::FrameGenDlss;
-    if (setting != last_setting) {
+    const int setting = SessionSetting();
+    const bool sdk = FsrSdkWanted();
+    const bool dlss = setting == BbSettings::FrameGenDlss || sdk;
+    const bool builtin = BuiltInWanted();
+    const int shown_setting = setting == BbSettings::FrameGenFsr && !sdk ? -2 : setting;
+    if (shown_setting != last_setting) {
         if (last_setting >= 0 || setting != BbSettings::FrameGenOff) {
-            std::printf("Frame generation: %s\n",
-                        setting == BbSettings::FrameGenFsr3 ? "FSR 3.1 selected"
-                        : dlss                              ? "DLSS selected"
-                                                            : "off");
+            const char* problem = BbSettings::Get().fsr_fg_problem.load(std::memory_order_relaxed);
+            if (setting == BbSettings::FrameGenFsr) {
+                std::printf("Frame generation: %s%s\n",
+                            sdk ? "AMD FSR Frame Generation (FSR SDK) selected"
+                                : "AMD FSR Frame Generation unavailable, built-in FSR 3.1 instead: ",
+                            sdk ? "" : problem ? problem : "restart the game with it selected");
+            } else {
+                std::printf("Frame generation: %s\n",
+                            setting == BbSettings::FrameGenFsr3 ? "FSR 3.1 selected"
+                            : dlss                              ? "DLSS selected"
+                                                                : "off");
+            }
         }
-        last_setting = setting;
+        last_setting = shown_setting;
         need_reset = true;
         if (setting == BbSettings::FrameGenOff) {
             running = false;
@@ -220,17 +246,19 @@ std::optional<FrameGenerator::Job> FrameGenerator::Prepare(vk::Extent2D display,
     last_prepare = now;
     const bool inputs = inputs_ready, hudless = hudless_ready;
     inputs_ready = hudless_ready = false;
-    if ((setting != BbSettings::FrameGenFsr3 && !dlss) || (!dlss && failed)) {
+    if ((!builtin && !dlss) || (!dlss && failed)) {
         need_reset = true;
         return std::nullopt;
     }
     const char* why = nullptr;
-    if (dlss && !DlssWanted()) {
+    if (dlss && !sdk && !DlssWanted()) {
         // bbport: Streamline not loaded at start, or DLSS-G not supported here (the menu says why).
         const char* problem = BbSettings::Get().dlss_fg_problem.load(std::memory_order_relaxed);
         why = problem ? problem : "DLSS Frame Generation is not loaded (restart with it selected)";
     } else if (!dlss && !Enabled()) {
         why = "paused (presenting could not keep up)";
+    } else if (hdr && sdk) {
+        why = "HDR output is on";
     } else if (hdr && dlss && !DlssFrameGenHdr()) {
         // FSR 3.1 interpolates the 8-bit frame before the HDR encode, which then encodes the
         // generated frame with the real one's gain map (Presenter::PresentHdr); a 10-bit frame
@@ -289,6 +317,7 @@ std::optional<FrameGenerator::Job> FrameGenerator::Prepare(vk::Extent2D display,
     job.frame_ms = frame_ms;
     job.view_format = view_format;
     job.dlss = dlss;
+    job.sdk = sdk;
     job.camera = input_camera;
     if (dlss) {
         job.present = false; // DLSS-G presents its own frames: no generated presentation frame
@@ -300,7 +329,7 @@ std::optional<FrameGenerator::Job> FrameGenerator::Prepare(vk::Extent2D display,
             started_logged = true;
             std::printf("Frame generation: %s, %ux%u interpolated from %ux%u motion and "
                         "depth, UI from the real frame (HUD-less copy), present mode %s\n",
-                        dlss ? "DLSS (Streamline)" : "FSR 3.1, 2x", width, height, render_width,
+                        sdk ? "AMD FSR SDK" : dlss ? "DLSS (Streamline)" : "FSR 3.1, 2x", width, height, render_width,
                         render_height, std::string(EmulatorSettings.GetPresentMode()).c_str());
         } else {
             std::printf("Frame generation: running again\n");

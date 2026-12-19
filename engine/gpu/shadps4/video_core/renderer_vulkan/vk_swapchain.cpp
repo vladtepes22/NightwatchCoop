@@ -12,6 +12,7 @@
 #include "core/emulator_settings.h"
 #include "imgui/renderer/imgui_core.h"
 #include "sdl_window.h"
+#include "video_core/renderer_vulkan/vk_fsr_framegen.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -53,6 +54,9 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
     }
     FindPresentFormat();
     FindPresentMode();
+    if (instance.GetFsrFgQueues().present) {
+        fsr_fg = std::make_unique<FsrFrameGen>(instance);
+    }
 
     Create(window.GetWidth(), window.GetHeight());
     ImGui::Core::Initialize(instance, window, image_count, surface_format.format);
@@ -60,6 +64,7 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
 
 Swapchain::~Swapchain() {
     Destroy();
+    fsr_fg.reset();
     instance.GetInstance().destroySurfaceKHR(surface);
 }
 
@@ -117,7 +122,8 @@ void Swapchain::Create(u32 width_, u32 height_) {
         .pNext = FullScreenExclusiveDisallowed(full_screen_exclusive),
         .latencyModeEnable = true,
     };
-    const bool boost = instance.IsLowLatencyBoostEnabled() &&
+    const bool fsr_fg_wanted = fsr_fg && fsr_fg->Usable();
+    const bool boost = instance.IsLowLatencyBoostEnabled() && !fsr_fg_wanted &&
                        BbSettings::Get().reflex.load() != BbSettings::ReflexOff;
     const vk::SwapchainCreateInfoKHR swapchain_info = {
         .pNext = boost ? static_cast<const void*>(&latency_info)
@@ -140,7 +146,15 @@ void Swapchain::Create(u32 width_, u32 height_) {
         .oldSwapchain = nullptr,
     };
 
-    auto [swapchain_result, chain] = instance.GetDevice().createSwapchainKHR(swapchain_info);
+    vk::Result swapchain_result = vk::Result::eSuccess;
+    vk::SwapchainKHR chain{};
+    if (fsr_fg_wanted && fsr_fg->CreateSwapchain(swapchain_info, chain)) {
+        fsr_fg_swapchain.store(true, std::memory_order_release);
+    } else {
+        auto created = instance.GetDevice().createSwapchainKHR(swapchain_info);
+        swapchain_result = created.result;
+        chain = created.value;
+    }
     if (swapchain_result != vk::Result::eSuccess) {
         // bbport: no swapchain now (IsPresentable is false): presents are skipped and the next
         // one tries again.
@@ -206,6 +220,10 @@ void Swapchain::ApplyHdrMetadata() {
         .maxContentLightLevel = hdr_content_nits > 0.0f ? hdr_content_nits : hdr_max_nits,
         .maxFrameAverageLightLevel = hdr_average_nits,
     };
+    if (fsr_fg_swapchain) {
+        fsr_fg->SetHdrMetadata(metadata);
+        return;
+    }
     instance.GetDevice().setHdrMetadataEXT(1, &swapchain, &metadata);
 }
 
@@ -264,8 +282,10 @@ bool Swapchain::AcquireNextImage() {
     }
     vk::Device device = instance.GetDevice();
     vk::Result result =
-        device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
-                                   image_acquired[frame_index], VK_NULL_HANDLE, &image_index);
+        fsr_fg_swapchain
+            ? fsr_fg->Acquire(std::numeric_limits<u64>::max(), image_acquired[frame_index], image_index)
+            : device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
+                                         image_acquired[frame_index], VK_NULL_HANDLE, &image_index);
 
     switch (result) {
     case vk::Result::eSuccess:
@@ -305,7 +325,13 @@ bool Swapchain::Present() {
         .pImageIndices = &image_index,
     };
 
-    auto result = instance.GetPresentQueue().presentKHR(present_info);
+    auto result = fsr_fg_swapchain ? fsr_fg->Present(instance.GetPresentQueue(), present_info)
+                                   : instance.GetPresentQueue().presentKHR(present_info);
+    if (fsr_fg_swapchain && result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR &&
+        result != vk::Result::eErrorOutOfDateKHR && result != vk::Result::eErrorSurfaceLostKHR &&
+        result != vk::Result::eErrorDeviceLost) {
+        fsr_fg->Fail("AMD's swapchain returned an error at present");
+    }
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
         needs_recreation = true;
     } else if (result != vk::Result::eSuccess && result != vk::Result::eErrorDeviceLost) {
@@ -323,6 +349,9 @@ bool Swapchain::Present() {
     }
 
     frame_index = (frame_index + 1) % image_count;
+    if (fsr_fg_swapchain && !fsr_fg->Usable()) {
+        needs_recreation = true;
+    }
 
     return !needs_recreation;
 }
@@ -490,7 +519,24 @@ bool Swapchain::SetSurfaceProperties() {
     return true;
 }
 
+void Swapchain::EndFsrSwapchain() {
+    if (!fsr_fg_swapchain) {
+        return;
+    }
+    const vk::Device device = instance.GetDevice();
+    for (auto& image_view : images_view) {
+        device.destroyImageView(image_view);
+    }
+    images_view.clear();
+    images.clear();
+    fsr_fg->EndSwapchain();
+    swapchain = nullptr;
+    fsr_fg_swapchain.store(false, std::memory_order_release);
+    needs_recreation = true;
+}
+
 void Swapchain::WaitIdle() {
+    EndFsrSwapchain();
     // bbport: vkDeviceWaitIdle needs every queue of the device externally synchronized: the
     // recording threads submit to the same queue under this lock (Scheduler::submit_mutex).
     std::scoped_lock submit_lock{Scheduler::submit_mutex};
@@ -572,7 +618,15 @@ void Swapchain::RefreshSemaphores() {
 
 void Swapchain::SetupImages() {
     vk::Device device = instance.GetDevice();
-    auto [images_result, imgs] = device.getSwapchainImagesKHR(swapchain);
+    std::vector<vk::Image> imgs;
+    vk::Result images_result = vk::Result::eSuccess;
+    if (fsr_fg_swapchain) {
+        images_result = fsr_fg->GetImages(imgs);
+    } else {
+        auto listed = device.getSwapchainImagesKHR(swapchain);
+        images_result = listed.result;
+        imgs = std::move(listed.value);
+    }
     ASSERT_MSG(images_result == vk::Result::eSuccess, "Failed to create swapchain images: {}",
                vk::to_string(images_result));
     images = std::move(imgs);

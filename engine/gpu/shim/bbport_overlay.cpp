@@ -1307,14 +1307,21 @@ void UpscalerSection() {
                 "когда отбросить прошлые кадры. Меняются сразу, без перезапуска."));
         }
     }
-    const char* frame_gens[] = {BbSettings::MenuText("Off", "Выкл"), "FSR 3.1", "DLSS (NVIDIA)"};
+    const char* frame_gens[] = {BbSettings::MenuText("Off", "Выкл"), "FSR 3.1", "DLSS (NVIDIA)",
+                                "FSR Frame Generation (AMD)"};
     static_assert(std::size(frame_gens) == BbSettings::FrameGenCount);
     const int frame_gen = std::clamp(s.frame_gen.load(), 0, BbSettings::FrameGenCount - 1);
     const bool dlss_loaded = s.streamline_loaded.load();
     const bool dlss_fg = s.dlss_fg_supported.load();
+    const bool fsr_running = s.fsr_fg_running.load();
     if (const char* label = Item("Frame generation", "Генерация кадров")) {
         if (ImGui::BeginCombo(label, frame_gens[frame_gen])) {
             for (int i = 0; i < BbSettings::FrameGenCount; ++i) {
+#ifndef _WIN32
+                if (i == BbSettings::FrameGenFsr && i != frame_gen) {
+                    continue;
+                }
+#endif
                 const bool unavailable = i == BbSettings::FrameGenDlss && dlss_loaded && !dlss_fg;
                 ImGui::BeginDisabled(unavailable);
                 if (ImGui::Selectable(frame_gens[i], i == frame_gen)) {
@@ -1325,9 +1332,23 @@ void UpscalerSection() {
                     ImGui::SameLine();
                     ImGui::TextDisabled("%s", BbSettings::MenuText("— not supported by this GPU",
                                                                    "— не поддерживается видеокартой"));
+                } else if (i != frame_gen &&
+                           BbSettings::FrameGenNeedsRestart(i, s.startup_frame_gen, fsr_running)) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", BbSettings::MenuText("— applies after a restart",
+                                                                   "— после перезапуска игры"));
                 }
             }
             ImGui::EndCombo();
+        }
+        if (fsr_running && frame_gen != BbSettings::FrameGenFsr) {
+            ImGui::PushTextWrapPos();
+            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
+                               BbSettings::MenuText("AMD FSR Frame Generation stays on until the game restarts; "
+                                                    "this choice applies at the next start.",
+                                                    "AMD FSR Frame Generation работает до перезапуска игры; "
+                                                    "этот выбор применится при следующем запуске."));
+            ImGui::PopTextWrapPos();
         }
         if (frame_gen == BbSettings::FrameGenDlss) {
             Hint(BbSettings::MenuText(
@@ -1339,6 +1360,35 @@ void UpscalerSection() {
                 "интерфейса игры, подачу ведёт драйвер, с NVIDIA Reflex. RTX 40 (один кадр) или RTX 50 "
                 "(до пяти); должно быть включено аппаратное планирование GPU. Загружается, если игра "
                 "запущена с этим выбором. Не работает в меню, роликах и с HDR."));
+        } else if (frame_gen == BbSettings::FrameGenFsr) {
+            Hint(BbSettings::MenuText(
+                "AMD FSR Frame Generation from the AMD FSR SDK: AMD's swapchain shows a generated frame "
+                "between the game's own and paces them. FSR 4 (ML) frame generation on RX 9000 with "
+                "Windows 11, FSR 3.1 frame generation on other GPUs. Loaded when the game starts: chosen "
+                "here, it applies after a restart. Off in menus, movies, loading screens and with HDR output.",
+                "AMD FSR Frame Generation из AMD FSR SDK: цепочка показа AMD выводит сгенерированный кадр "
+                "между кадрами игры и сама задаёт темп. FSR 4 (ML) на RX 9000 с Windows 11, FSR 3.1 на "
+                "других видеокартах. Загружается при запуске игры: выбранная здесь, применится после "
+                "перезапуска. Не работает в меню, роликах, на загрузках и с HDR."));
+            ImGui::PushTextWrapPos();
+            if (!fsr_running && s.startup_frame_gen != BbSettings::FrameGenFsr) {
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
+                                   BbSettings::MenuText("Applies after restarting the game; until then the built-in "
+                                                        "FSR 3.1 frame generation runs.",
+                                                        "Применится после перезапуска игры; до этого работает "
+                                                        "встроенная генерация кадров FSR 3.1."));
+            } else if (!fsr_running) {
+                const char* problem = s.fsr_fg_problem.load();
+                ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f),
+                                   BbSettings::MenuText("AMD FSR Frame Generation unavailable, built-in FSR 3.1 instead: %s",
+                                                        "AMD FSR Frame Generation недоступна, вместо неё встроенная FSR 3.1: %s"),
+                                   problem ? BbSettings::MenuText(problem)
+                                           : BbSettings::MenuText("restart the game to load it",
+                                                                  "перезапустите игру, чтобы загрузить её"));
+            } else if (const char* version = s.fsr_fg_version.load()) {
+                ImGui::TextDisabled("%s", version);
+            }
+            ImGui::PopTextWrapPos();
         } else {
             Hint(BbSettings::MenuText(
                 "Shows an extra frame between the game's own (2x smoother motion). Adds a little input "

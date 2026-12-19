@@ -29,10 +29,19 @@ inline bool IsFsr4(int upscaler) {
 inline bool IsFrameUpscaler(int upscaler) {
     return IsFsr4(upscaler) || upscaler == UpscalerDlss;
 }
-enum FrameGen : int { FrameGenOff = 0, FrameGenFsr3 = 1, FrameGenDlss = 2, FrameGenCount };
-inline constexpr const char* FrameGenNames[] = {"off", "fsr3", "dlss"};
+/// FrameGenFsr: AMD FSR Frame Generation through the AMD FSR SDK's DLLs (vk_fsr_framegen, Lantern a4b92fcc6);
+/// FrameGenFsr3 is the built-in FSR 3.1 one.
+enum FrameGen : int { FrameGenOff = 0, FrameGenFsr3 = 1, FrameGenDlss = 2, FrameGenFsr = 3, FrameGenCount };
+inline constexpr const char* FrameGenNames[] = {"off", "fsr3", "dlss", "fsr"};
 static_assert(sizeof(FrameGenNames) / sizeof(FrameGenNames[0]) == FrameGenCount);
 inline constexpr int FrameGenFramesMax = 5;
+/// AMD's swapchain and DLSS FG load at start: switching to them, or away from a running AMD one, needs a restart.
+inline bool FrameGenNeedsRestart(int chosen, int startup, bool fsr_running) {
+    if (fsr_running) {
+        return chosen != FrameGenFsr;
+    }
+    return (chosen == FrameGenFsr || chosen == FrameGenDlss) && chosen != startup;
+}
 /// The frame rate that stays inside a VRR window (the figure NVIDIA and Blur Busters give): refresh - refresh^2/3600
 /// (60 -> 59, 120 -> 116, 144 -> 138, 240 -> 224). 0 when the refresh rate is unknown or below 30.
 inline constexpr unsigned VrrCap(unsigned refresh_hz) {
@@ -487,6 +496,10 @@ struct Values {
     std::atomic<bool> streamline_loaded{false}, dlss_fg_supported{false};
     std::atomic<int> dlss_fg_max_frames{0};
     std::atomic<const char*> dlss_fg_problem{nullptr};
+    /// AMD FSR Frame Generation (FrameGenFsr): its swapchain runs; why it could not; the SDK's version text.
+    std::atomic<bool> fsr_fg_running{false};
+    std::atomic<const char*> fsr_fg_problem{nullptr};
+    std::atomic<const char*> fsr_fg_version{nullptr};
     std::atomic<bool> sharpen{true};
     std::atomic<float> sharpness{0.3f};
     std::atomic<bool> jitter{true};

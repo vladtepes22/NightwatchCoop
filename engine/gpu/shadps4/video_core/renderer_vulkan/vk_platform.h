@@ -36,6 +36,8 @@ bool IsInstanceExtensionEnabled(std::string_view name);
 /// bbport: VK_EXT_full_screen_exclusive on Windows (the swapchain stays a normal window
 /// swapchain: drivers otherwise switch a screen-covering window to exclusive fullscreen, which
 /// turned Windows HDR off); nullptr on the other platforms.
+bool QueueFamilyCanPresent(vk::Instance instance, vk::PhysicalDevice physical, u32 family);
+
 const char* FullScreenExclusiveExtensionName();
 
 /// bbport: a VkSurfaceFullScreenExclusiveInfoEXT {DISALLOWED} (its pNext null) for the pNext of

@@ -319,6 +319,7 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         }
     } else if (key == "frame_gen") {
         v.frame_gen = value == "dlss"                     ? FrameGenDlss
+                      : value == "fsr"                    ? FrameGenFsr
                       : (value == "fsr3" || value == "1") ? FrameGenFsr3
                                                           : FrameGenOff;
     } else if (key == "frame_gen_cap") {

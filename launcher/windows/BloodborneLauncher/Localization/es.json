@@ -3132,5 +3132,8 @@
   "Discord status": "Estado de Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Muestra en tu perfil de Discord lo que haces en el juego mientras está abierto. Necesita la app de Discord en este PC",
   "Show where you are": "Mostrar dónde estás",
-  "The area, the Chalice Dungeon or the boss you're fighting": "La zona, la mazmorra del cáliz o el jefe contra el que luchas"
+  "The area, the Chalice Dungeon or the boss you're fighting": "La zona, la mazmorra del cáliz o el jefe contra el que luchas",
+  "AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart": "Generación de fotogramas del AMD FSR SDK, 2x, al ritmo de la cadena de presentación de AMD: FSR 4 (ML) en Radeon RX 9000 con Windows 11, FSR 3.1 en otras GPU. Requiere un escalador. Se aplica al iniciar el juego: si ya está en marcha, tras reiniciarlo",
+  "Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Radeon RX 9000 con Windows 11: generación de fotogramas FSR 4 (ML); Radeon más antiguas: FSR 3.1. Se aplica al iniciar el juego (si ya está en marcha, tras reiniciarlo); no en menús, vídeos, pantallas de carga ni con salida HDR",
+  "FSR 3.1 frame generation from the AMD FSR SDK on this GPU (FSR 4 frame generation needs a Radeon RX 9000). Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Generación de fotogramas FSR 3.1 del AMD FSR SDK en esta GPU (la de FSR 4 requiere una Radeon RX 9000). Se aplica al iniciar el juego (si ya está en marcha, tras reiniciarlo); no en menús, vídeos, pantallas de carga ni con salida HDR"
 }

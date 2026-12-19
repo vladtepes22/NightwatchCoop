@@ -3132,5 +3132,8 @@
   "Discord status": "Status Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Pokazuje na twoim profilu Discord, co robisz w grze, gdy jest uruchomiona. Wymaga aplikacji Discord na tym PC",
   "Show where you are": "Pokazuj, gdzie jesteś",
-  "The area, the Chalice Dungeon or the boss you're fighting": "Obszar, Loch Kielicha albo boss, z którym walczysz"
+  "The area, the Chalice Dungeon or the boss you're fighting": "Obszar, Loch Kielicha albo boss, z którym walczysz",
+  "AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart": "Generacja klatek z AMD FSR SDK, 2x, w tempie łańcucha wyświetlania AMD: FSR 4 (ML) na Radeon RX 9000 z Windows 11, FSR 3.1 na innych kartach. Wymaga upscalera. Działa od uruchomienia gry: gdy gra już działa, po ponownym uruchomieniu",
+  "Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Radeon RX 9000 z Windows 11: generacja klatek FSR 4 (ML); starsze Radeony: FSR 3.1. Działa od uruchomienia gry (gdy gra już działa, po ponownym uruchomieniu); nie w menu, filmach, na ekranach wczytywania ani przy wyjściu HDR",
+  "FSR 3.1 frame generation from the AMD FSR SDK on this GPU (FSR 4 frame generation needs a Radeon RX 9000). Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Generacja klatek FSR 3.1 z AMD FSR SDK na tej karcie (generacja klatek FSR 4 wymaga Radeona RX 9000). Działa od uruchomienia gry (gdy gra już działa, po ponownym uruchomieniu); nie w menu, filmach, na ekranach wczytywania ani przy wyjściu HDR"
 }

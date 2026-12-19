@@ -3132,5 +3132,8 @@
   "Discord status": "Discord durumu",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Oyun açıkken oyunda ne yaptığını Discord profilinde gösterir. Bu bilgisayarda Discord uygulaması gerekir",
   "Show where you are": "Nerede olduğunu göster",
-  "The area, the Chalice Dungeon or the boss you're fighting": "Bölge, Chalice Dungeon ya da savaştığın boss"
+  "The area, the Chalice Dungeon or the boss you're fighting": "Bölge, Chalice Dungeon ya da savaştığın boss",
+  "AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart": "AMD FSR SDK kare üretimi, 2x, hızını AMD'nin swapchain'i ayarlar: Windows 11'li Radeon RX 9000'de FSR 4 (ML), diğer ekran kartlarında FSR 3.1. Bir ölçekleyici gerekir. Oyun başlarken uygulanır: oyun açıksa yeniden başlatınca",
+  "Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Windows 11'li Radeon RX 9000: FSR 4 (ML) kare üretimi; eski Radeon'lar: FSR 3.1. Oyun başlarken uygulanır (oyun açıksa yeniden başlatınca); menülerde, videolarda, yükleme ekranlarında ve HDR çıkışında çalışmaz",
+  "FSR 3.1 frame generation from the AMD FSR SDK on this GPU (FSR 4 frame generation needs a Radeon RX 9000). Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Bu ekran kartında AMD FSR SDK'nın FSR 3.1 kare üretimi (FSR 4 kare üretimi için Radeon RX 9000 gerekir). Oyun başlarken uygulanır (oyun açıksa yeniden başlatınca); menülerde, videolarda, yükleme ekranlarında ve HDR çıkışında çalışmaz"
 }

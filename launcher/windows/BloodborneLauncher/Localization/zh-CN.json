@@ -3133,5 +3133,8 @@
   "Discord status": "Discord 状态",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "游戏运行时，在你的 Discord 个人资料上显示你在游戏里做什么。需要这台电脑上有 Discord 应用",
   "Show where you are": "显示你在哪里",
-  "The area, the Chalice Dungeon or the boss you're fighting": "所在区域、圣杯地牢或正在对战的首领"
+  "The area, the Chalice Dungeon or the boss you're fighting": "所在区域、圣杯地牢或正在对战的首领",
+  "AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart": "AMD FSR SDK 帧生成，2 倍，由 AMD 交换链控制节奏：Windows 11 下的 Radeon RX 9000 使用 FSR 4（ML），其他显卡使用 FSR 3.1。需要启用超分辨率算法。游戏启动时生效：游戏运行中则需重启后生效",
+  "Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Windows 11 下的 Radeon RX 9000：FSR 4（ML）帧生成；较旧的 Radeon：FSR 3.1。游戏启动时生效（游戏运行中则需重启后生效）；菜单、过场影片、加载画面中及 HDR 输出时不生效",
+  "FSR 3.1 frame generation from the AMD FSR SDK on this GPU (FSR 4 frame generation needs a Radeon RX 9000). Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "此显卡使用 AMD FSR SDK 的 FSR 3.1 帧生成（FSR 4 帧生成需要 Radeon RX 9000）。游戏启动时生效（游戏运行中则需重启后生效）；菜单、过场影片、加载画面中及 HDR 输出时不生效"
 }
