@@ -61,6 +61,12 @@ constexpr auto HistoryFormat = vk::Format::eR16G16B16A16Sfloat;
 constexpr u32 HistoryRead = 1, HistoryWrite = 2;
 constexpr std::size_t GameLightsPerBatch = 64;
 constexpr u32 GameLightsPick = 2;
+constexpr u32 ProofEvery = 300;
+
+bool EnvOn(const char* name, bool fallback) {
+    const char* value = std::getenv(name);
+    return value && value[0] ? value[0] != '0' : fallback;
+}
 
 std::array<float, 16> Invert(const u32* words, bool& ok) {
     std::array<double, 32> t{};
@@ -134,17 +140,31 @@ PointShadow::PointShadow(const Instance& instance_, Scheduler& scheduler_,
       runtime{runtime_}, scene_targets{scene_targets_}, rt_shadow{rt_shadow_},
       camera_motion{camera_motion_} {
     fade_start_m = fade_end_m * 0.6f;
-    // bbport: the game's own light list as extra lamps (upstream's rt_game_lights, off by default
-    // there, fed by its shim/engine/light_list.cpp) is not ported.
-    game_lights = false;
-    if (game_lights) {
-        lamp_pick = GameLightsPick;
-    }
+    // bbport (Lantern 0.9.44 beta 1, a4b92fcc6): the game's own light list as extra lamps, fed by
+    // shim/engine/light_list.cpp. BB_RT_GAME_LIGHTS (on unless 0) and only while ray traced lighting
+    // runs (FollowGameLights); BB_RT_LIGHT_SHADOWS (off) and BB_RT_LIST_EVERY_TILE (on) are upstream's
+    // rt_light_shadows and rt_list_every_tile. Upstream's path traced direct light is not ported.
+    game_lights_switch = RtLamps::GameLightsSwitch(std::getenv("BB_RT_GAME_LIGHTS"));
     if (const char* env = std::getenv("BB_RT_LAMPS_EXACT"); env && env[0] == '1') {
         lamp_pick = 0;
+        lamps_exact = true;
     }
     if (const char* env = std::getenv("BB_RT_LAMP_REUSE"); env && env[0] == '0') {
         lamp_reuse = false;
+    }
+    respect_game_shadow = EnvOn("BB_RT_LIGHT_SHADOWS", false);
+    list_every_tile = EnvOn("BB_RT_LIST_EVERY_TILE", true);
+    if (game_lights_switch) {
+        std::printf("Ray traced lamps with the game's light list: %s\n",
+                    list_every_tile ? "the list fills every lamp tile and lights are weighted by the game's "
+                                      "falloff (BB_RT_LIST_EVERY_TILE=1)"
+                                    : "the list fills only tiles of unrecognised lamp shaders (BB_RT_LIST_EVERY_TILE=0)");
+        std::printf("Ray traced light shadows: %s\n",
+                    respect_game_shadow
+                        ? "the game's flag (BB_RT_LIGHT_SHADOWS=1): a light from the game's list casts a traced "
+                          "shadow only when the game marks it as shadowed (+0xb1 with +0x94 > 0)"
+                        : "every light (BB_RT_LIGHT_SHADOWS=0): every light from the game's list casts a traced "
+                          "shadow, whatever the game's flag says");
     }
 }
 
@@ -293,6 +313,16 @@ void PointShadow::OnFrameEnd() {
                         RtLamps::MaxCellsPerLight, game_room_cut, drawn.Truncated(), RtLamps::DrawnLights::Most,
                         double(game_ns_frame) / 1e6, double(std::max(game_ns_max, game_ns_frame)) / 1e6);
             game_ns_max = 0;
+            if (proof_frames != 0) {
+                std::printf("Game light list proof (%u sampled frames): %u of %u lamp-tile lights found in the game's "
+                            "list at the same view position, median offset %.1f cm, median colour of the tile over "
+                            "the list's %.3f (%zu compared); %u lamp-tile lights the game does not shadow lit without a ray\n",
+                            proof_frames, proof.found, proof.tile_lights, double(proof.MedianMetres()) * 100.0,
+                            double(proof.MedianColourRatio()), proof.colour_ratios.size(), game_unshadowed);
+                game_unshadowed = 0;
+                proof = {};
+                proof_frames = 0;
+            }
         }
     }
     if (frame_index % 1800 == 0 && (skipped_draws != skips_reported || mixed_flushes != mixed_reported)) {
@@ -305,6 +335,7 @@ void PointShadow::OnFrameEnd() {
     if (game_lights) {
         drawn.Roll();
     }
+    FollowGameLights();
     game_ns_max = std::max(game_ns_max, game_ns_frame);
     game_ns_frame = 0;
     game_rows = 0;
@@ -607,6 +638,20 @@ void PointShadow::OnLightDraw(VideoCore::ImageId color0, VideoCore::ImageId colo
     add_lights();
 }
 
+void PointShadow::FollowGameLights() {
+    // bbport: upstream's PathTrace::GameLights(rt_game_lights, path tracing) without path tracing.
+    const bool wanted = game_lights_switch && rt_shadow.Capturing();
+    if (wanted == game_lights) {
+        return;
+    }
+    game_lights = wanted;
+    frame_constants_valid = false;
+    if (!lamps_exact) {
+        lamp_pick = game_lights ? GameLightsPick : 1;
+    }
+    std::printf("Ray traced lamps from the game's light list: %s\n", game_lights ? "on" : "off");
+}
+
 void PointShadow::RefreshGameLights(u32 width, u32 height) {
     game_frame = frame_index;
     std::vector<RtLamps::WorldLight> read;
@@ -625,10 +670,13 @@ void PointShadow::RefreshGameLights(u32 width, u32 height) {
     const auto camera = camera_motion.PassMatrices();
     bool ok = false;
     const auto proj = Invert(data.data(), ok);
+    if (camera.valid) {
+        RtLamps::SharedCameraHint().Store({camera.inv_view[3], camera.inv_view[7], camera.inv_view[11]});
+    }
     if (!ok || !camera.valid || !RtLamps::Fresh(game_stamp, now)) {
         return;
     }
-    game_placed = RtLamps::FrameLights(game_world, camera.view, proj, width, height);
+    game_placed = RtLamps::FrameLights(game_world, camera.view, proj, width, height, respect_game_shadow);
     float nearest = 0.0f;
     for (const auto& light : game_placed) {
         const float x = RtLamps::Word(light.record, 0), y = RtLamps::Word(light.record, 1),
@@ -658,7 +706,7 @@ void PointShadow::AddGameLights(std::vector<Tile>& batch, u32 width, u32 height)
     std::vector<RtLamps::Drawn> tile_lights;
     for (const Tile& tile : batch) {
         const RtLamps::Rect rect{tile.rect[0], tile.rect[1], tile.rect[2], tile.rect[3]};
-        if (tile.unknown) {
+        if (tile.unknown || list_every_tile) {
             unknown.push_back(rect);
         }
         for (u32 k = 0; k < tile.count; ++k) {
@@ -670,10 +718,49 @@ void PointShadow::AddGameLights(std::vector<Tile>& batch, u32 width, u32 height)
             }
         }
     }
+    if (frame_index % ProofEvery == 0 && !game_placed.empty()) {
+        std::vector<RtLamps::Record> known;
+        for (const Tile& tile : batch) {
+            for (u32 k = 0; !tile.unknown && k < tile.count; ++k) {
+                const std::size_t at = std::size_t(tile.first_light) + std::size_t(k) * LightWords;
+                if (at + LightWords <= data.size()) {
+                    RtLamps::Record record{};
+                    std::copy_n(data.begin() + std::ptrdiff_t(at), LightWords, record.begin());
+                    known.push_back(record);
+                }
+            }
+        }
+        proof.Add(RtLamps::ProveList(known, game_placed));
+        if (proof_frame != frame_index) {
+            proof_frame = frame_index;
+            ++proof_frames;
+        }
+    }
     std::vector<RtLamps::Lamp> added;
     if (!game_placed.empty() && !unknown.empty()) {
         added = RtLamps::ForBatch(game_placed, tile_lights, drawn, camera.inv_view, unknown,
                                   GameLightsPerBatch, game_count);
+    }
+    if (respect_game_shadow) {
+        for (const RtLamps::Placed& light : game_placed) {
+            if (light.record[RtLamps::NoShadowAt] != RtLamps::NoShadowMark) {
+                continue;
+            }
+            for (const Tile& tile : batch) {
+                for (u32 k = 0; !tile.unknown && k < tile.count; ++k) {
+                    const std::size_t at = std::size_t(tile.first_light) + std::size_t(k) * LightWords;
+                    if (at + LightWords > data.size()) {
+                        continue;
+                    }
+                    RtLamps::Record record{};
+                    std::copy_n(data.begin() + std::ptrdiff_t(at), LightWords, record.begin());
+                    if (RtLamps::SameLight(light.record, record, light.tolerance)) {
+                        data[at + RtLamps::NoShadowAt] = RtLamps::NoShadowMark;
+                        ++game_unshadowed;
+                    }
+                }
+            }
+        }
     }
     for (const auto& tile_light : tile_lights) {
         drawn.Add(RtLamps::ViewToWorld(camera.inv_view, tile_light.record), tile_light.rect);
@@ -688,7 +775,7 @@ void PointShadow::AddGameLights(std::vector<Tile>& batch, u32 width, u32 height)
         const u32 first = u32(data.size());
         data.insert(data.end(), light.record.begin(), light.record.end());
         for (const auto& cell : light.cells) {
-            batch.push_back({{cell.x0, cell.y0, cell.x1, cell.y1}, first, 1, false});
+            batch.push_back({{cell.x0, cell.y0, cell.x1, cell.y1}, first, 1, false, true});
             ++game_rows;
         }
     }
@@ -789,7 +876,8 @@ void PointShadow::Flush(bool animate_noise) {
             covered = {std::min(covered[0], tile.rect[0]), std::min(covered[1], tile.rect[1]),
                        std::max(covered[2], tile.rect[2]), std::max(covered[3], tile.rect[3])};
             data.insert(data.end(), {u32(tile.rect[0]), u32(tile.rect[1]), u32(tile.rect[2]),
-                                     u32(tile.rect[3]), tile.first_light, tile.count, 0u, 0u});
+                                     u32(tile.rect[3]), tile.first_light, tile.count, tile.from_list ? 1u : 0u, 0u});
+            static_assert(RtLamps::TileFromListAt == 6);
         }
         if (data.size() > DataWords || covered[0] >= covered[2] || covered[1] >= covered[3]) {
             data.clear();
@@ -919,7 +1007,7 @@ void PointShadow::Flush(bool animate_noise) {
         .fade_start_m = use_rays ? 60.0f : fade_start_m,
         .fade_end_m = use_rays ? 100.0f : fade_end_m,
         .light_count = 0,
-        .steps = use_rays ? lamp_pick : steps,
+        .steps = use_rays ? lamp_pick | (game_lights && list_every_tile ? RtLamps::GameWeightBit : 0u) : steps,
         .bias_m = bias_m,
         .rect = {},
     };

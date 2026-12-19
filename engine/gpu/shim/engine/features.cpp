@@ -11,6 +11,7 @@
 #include "live_clock.h"
 #include "game_status.h"
 #include "job_slots.h"
+#include "light_list.h"
 #include "graphics.h"
 #include "loading.h"
 #include "menu_memory.h"
@@ -58,6 +59,7 @@ std::int64_t __attribute__((sysv_abi)) OnStep(std::uint64_t, const std::uint64_t
 std::int64_t __attribute__((sysv_abi)) OnFrame(std::uint64_t, const std::uint64_t* saved) {
     FrameRate::Tick();
     Loading::Tick(saved[5]);
+    LightList::Tick();  // bbport: the game's light list for ray traced lamps (Lantern a4b92fcc6)
     // Nightwatch: the co-op tick (or, without a party, direct lamp travel's) and the game menu's
     // poll run on the game's main thread here.
     if (coop::PartyRequested()) { SeamlessLauncher::Poll(); coop::CoopTick(); }
@@ -107,6 +109,7 @@ void Install(std::uint8_t* image, std::size_t size) {
         return;
     }
     Loading::Install(image);
+    LightList::Install(image);
     StateInitialize(reinterpret_cast<std::uint64_t>(image));
 
     std::error_code error;
