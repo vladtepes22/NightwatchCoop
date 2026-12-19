@@ -291,10 +291,13 @@ def write_table(out, rows, base_rows):
 
 def merge_tae(label, vanilla, mods, report):
     """`vanilla`: the game's TAE bytes; `mods`: [(mod, TAE bytes)]. Returns (TAE bytes, animations taken)."""
-    if vanilla is None:
-        raise MergeError("a TAE the game does not have")
+    # For a new table the later mod supplies the physical layout. The logical
+    # base is empty, so absence from either input never counts as a deletion.
+    new_table = vanilla is None
+    if new_table:
+        vanilla = mods[-1][1]
     sizes = arg_sizes(vanilla, [data for _, data in mods])
-    base = read_anims(vanilla, sizes)
+    base = {} if new_table else read_anims(vanilla, sizes)
     for mod, data in mods:
         check_tae(data)
         if data[0x10:0x54] != vanilla[0x10:0x54] or data[0x68:0x70] != vanilla[0x68:0x70]:
@@ -324,7 +327,8 @@ def merge_tae(label, vanilla, mods, report):
         if anim is None:
             rows.pop(anim_id, None)
             continue
-        rows[anim_id] = copy_anim(out, data, anim)
+        if data is not vanilla:
+            rows[anim_id] = copy_anim(out, data, anim)
         final_source[anim_id] = anim.signature
     write_table(out, sorted(rows.items()), base_rows)
     result = bytes(out)

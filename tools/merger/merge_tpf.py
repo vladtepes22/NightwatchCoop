@@ -84,6 +84,8 @@ def merge_tpf(label, vanilla, mods, report):
     parsed = [(mod, tpf_read(data)) for mod, data in mods]
     base = tpf_read(vanilla) if vanilla is not None else {"header": parsed[0][1]["header"], "entries": [],
                                                           "wide": parsed[0][1]["wide"]}
+    if any(t["header"][12] != base["header"][12] for _, t in parsed):
+        raise MergeError("the TPFs target different platforms")
     if any(t["wide"] != base["wide"] for _, t in parsed):
         raise MergeError("the TPFs use different name encodings")
     base_by = {_key(e): e for e in base["entries"]}
@@ -107,7 +109,7 @@ def merge_tpf(label, vanilla, mods, report):
     out = []
     for entry in base["entries"]:
         key = _key(entry)
-        final = _pick(label, key, versions.get(key), report)
+        final = _pick(label, key, versions.get(key), report, entry if base["header"][12] == 4 else None)
         if final is not False:
             entry = final
         if entry is not None:
@@ -124,7 +126,38 @@ def merge_tpf(label, vanilla, mods, report):
     return tpf_write(merged), len(versions)
 
 
-def _pick(label, key, values, report):
+def _blocks(label, base, values, report):
+    name, row, original = base
+    # Tiling permutes whole BC blocks. Comparing in storage order also covers
+    # the mip chain without deswizzling or re-encoding a single pixel.
+    width = {0: 8, 1: 8, 24: 8, 5: 16, 36: 16, 37: 16, 0x66: 16, 0x6a: 16}.get(row[8])
+    if not width or not original or len(original) % width:
+        return None
+    for _, entry in values:
+        if entry is None or entry[0] != name or len(entry[2]) != len(original):
+            return None
+        header = entry[1]
+        if header[4:24] != row[4:24] or header[28:] != row[28:]:
+            return None
+    result = bytearray(original)
+    conflicts = {}
+    for start in range(0, len(original), width):
+        end = start + width
+        old = original[start:end]
+        changes = [(mod, e[2][start:end]) for mod, e in values if e[2][start:end] != old]
+        if changes:
+            _, block = changes[-1]
+            result[start:end] = block
+            if any(other != block for _, other in changes):
+                sources = tuple(mod for mod, _ in changes)
+                conflicts[sources] = conflicts.get(sources, 0) + 1
+    for sources, count in conflicts.items():
+        report.conflict("%s texture %s (overlapping BC blocks = %d)" % (label, name, count),
+                        [(mod, "repaints") for mod in sources], sources[-1])
+    return [name, row, bytes(result)]
+
+
+def _pick(label, key, values, report, base=None):
     """The winning entry of a texture (None = deleted), or False when no mod changed it."""
     if not values:
         return False
@@ -133,6 +166,10 @@ def _pick(label, key, values, report):
         if not any(_same(entry, d) for d in distinct):
             distinct.append(entry)
     if len(distinct) > 1:
+        if base is not None:
+            merged = _blocks(label, base, values, report)
+            if merged is not None:
+                return merged
         shown = [(m, "deletes it" if e is None else "%d bytes" % len(e[2])) for m, e in values]
         report.conflict("%s texture %s" % (label, values[-1][1][0] if values[-1][1] else key), shown, values[-1][0])
     return values[-1][1]
