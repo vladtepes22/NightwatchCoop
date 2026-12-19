@@ -3,6 +3,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "lighting_retry_rules.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 #include "video_core/texture_cache/image.h"
 
@@ -83,6 +84,7 @@ private:
     float bias_m = 0.04f;
     bool tried = false;
     bool failed = false;
+    BbLightingRetry::State retry;
     u64 skipped_flushes = 0;
 };
 
