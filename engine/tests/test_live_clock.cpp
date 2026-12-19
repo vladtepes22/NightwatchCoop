@@ -97,6 +97,13 @@ int main() {
     assert(Near(ClothScale(1.0f / 60, 2.0f), 0.25f, 1e-5f) && Near(ClothScale(1.0f / 120, 2.0f), 0.0625f, 1e-5f));
     assert(Near(ClothScale(1.0f / 60, 1.0f), 0.5f, 1e-5f));
     assert(ClothScale(NAN, 2.0f) == 1.0f && ClothScale(0.0f, 2.0f) == 1.0f);
+    // The hitbox velocity (Lantern a4b92fcc6): movement x PerSecond is the same speed a second at every rate.
+    for (const int fps : {30, 60, 90, 120, 144, 240}) {
+        const float dt = 1.0f / float(fps);
+        assert(Near(dt * PerSecond(dt), 1.0f, 1e-5f));
+    }
+    assert(PerSecond(Frame30) == 30.0f && PerSecond(0.05f) == 30.0f && PerSecond(0.0f) == 30.0f);
+    assert(PerSecond(NAN) == 30.0f && PerSecond(-1.0f) == 30.0f && PerSecond(1e-6f) == 1000.0f);
     // The effects' step in whole 1/60 s, the rest carried (visy 0.8.3 #39, bbhost 6f735f4; his test_frame_rate.cpp).
     {
         auto pattern = [](float dt, int frames, float* out) {

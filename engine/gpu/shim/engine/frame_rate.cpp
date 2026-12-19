@@ -23,7 +23,7 @@ namespace BbEngine::FrameRate {
 namespace {
 enum class SiteKind {
     Step, ContextStep, TargetStep, HighStep, EffectStep, CountSixth, CountThird, Three, NegThree, EaseDistance,
-    EaseChase, FrameModeTime, WaitSleep, LimiterCap
+    EaseChase, FrameModeTime, WaitSleep, LimiterCap, PerSecond
 };
 
 struct Site {
@@ -47,6 +47,59 @@ constexpr Site kSites[] = {
 #include "frame_rate_lists.inc"
 
 enum List : std::uint8_t { Sixty, Ninety, Uncapped, Sprint };
+
+// Lantern 0.9.44 beta 1 (a4b92fcc6), its PerSecond sites: the attack hitbox velocity, this frame's movement (read at
+// 0x1860CC3 and 0x1861281) times these four lanes (the game's 30, the FPS++ lists' 60) is the hitbox's speed a second;
+// at 120 the speed was half. Data sites: they follow the frame rate (r) like the other data steps.
+constexpr Site kPerSecondSites[] = {
+    {0x4902f10, SiteKind::PerSecond, false, false, {}}, {0x4902f14, SiteKind::PerSecond, false, false, {}},
+    {0x4902f18, SiteKind::PerSecond, false, false, {}}, {0x4902f1c, SiteKind::PerSecond, false, false, {}},
+    {0x4902f70, SiteKind::PerSecond, false, false, {}}, {0x4902f74, SiteKind::PerSecond, false, false, {}},
+    {0x4902f78, SiteKind::PerSecond, false, false, {}}, {0x4902f7c, SiteKind::PerSecond, false, false, {}},
+};
+
+// Lantern 0.9.44 beta 1 (a4b92fcc6): two loads of a fixed 1/30 step read the frame time (0x535A908) instead. The
+// lock-on target bank's refresh accumulator (vaddss xmm0, [0x492577C] -> [0x535A908]) and the ragdoll/clip drive's
+// first path (count x [0x4926364] into xmm1, the step into xmm0 from 0x535A908; `add rsp, 8` becomes `pop rax`, the
+// freed byte for the reordered loads). The FPS++ lists leave both at 1/30 a frame (twice the pace at 60); its other two
+// paths (0x1515FAB, 0x1516030) the lists already point at 0x535A908. In live mode the Deltatime patch's caves do both.
+constexpr std::uint8_t kTargetBankBefore[] = {0xc5, 0xfa, 0x58, 0x05, 0x5e, 0x13, 0x68, 0x03};
+constexpr std::uint8_t kTargetBankAfter[] = {0xc5, 0xfa, 0x58, 0x05, 0xea, 0x64, 0x0b, 0x04};
+constexpr std::uint8_t kClipDriveABefore[] = {0xc5, 0xfa, 0x2a, 0xc9, 0xc5, 0xfa, 0x10, 0x05, 0xf3, 0x03, 0x41, 0x03,
+                                              0xc5, 0xf2, 0x59, 0xc8, 0x48, 0x8b, 0x7b, 0x20, 0x8b, 0x80, 0xe1, 0x01,
+                                              0x00, 0x00, 0xa8, 0x04, 0x0f, 0x94, 0xc0, 0x0f, 0xb6, 0xc8, 0x4c, 0x89,
+                                              0xf6, 0x4c, 0x89, 0xfa, 0x48, 0x83, 0xc4, 0x08};
+constexpr std::uint8_t kClipDriveAAfter[] = {0x48, 0x8b, 0x7b, 0x20, 0xc5, 0xfa, 0x2a, 0xc9, 0xc5, 0xf2, 0x59, 0x0d,
+                                             0xef, 0x03, 0x41, 0x03, 0xc5, 0xfa, 0x10, 0x05, 0x8b, 0x49, 0xe4, 0x03,
+                                             0x31, 0xc9, 0xf6, 0x80, 0xe1, 0x01, 0x00, 0x00, 0x04, 0x0f, 0x94, 0xc1,
+                                             0x4c, 0x89, 0xf6, 0x4c, 0x89, 0xfa, 0x58, 0x90};
+static_assert(sizeof kTargetBankBefore == sizeof kTargetBankAfter && sizeof kClipDriveABefore == sizeof kClipDriveAAfter);
+struct FrameTimeSite {
+    std::uint32_t offset;
+    const std::uint8_t* before;
+    const std::uint8_t* after;
+    std::size_t size;
+};
+constexpr FrameTimeSite kFrameTimeSites[] = {
+    {0x12a4416, kTargetBankBefore, kTargetBankAfter, sizeof kTargetBankBefore},
+    {0x1515f65, kClipDriveABefore, kClipDriveAAfter, sizeof kClipDriveABefore},
+};
+
+// Lantern 0.9.44 beta 1 (a4b92fcc6): the function at 0x18BDB20 accumulates a per-second stat change of the character
+// (rate x its frame time); the 90 FPS++ list (our frame_rate_lists.inc `{1, 0x18bdb42, 16, ...}`, Bloodborne.xml
+// 0x01CBDB42) loads a fixed 0.0125 there, 12.5 % fast at 90 and wrong at every other rate. The game's load comes back:
+// vmovss xmm0, [rbx + 0xe0]; vmovss [rbp - 0x84], xmm0.
+constexpr std::size_t kCharacterStep = 0x18bdb42;
+constexpr std::uint8_t kCharacterStepLoad[16] = {0xc5, 0xfa, 0x10, 0x83, 0xe0, 0x00, 0x00, 0x00,
+                                                 0xc5, 0xfa, 0x11, 0x85, 0x7c, 0xff, 0xff, 0xff};
+/// The list's fixed store: mov dword [rbp - 0x84], imm32, then six NOPs.
+bool ListCharacterStep(const std::uint8_t* at) {
+    constexpr std::uint8_t head[6] = {0xc7, 0x85, 0x7c, 0xff, 0xff, 0xff};
+    if (std::memcmp(at, head, sizeof head) != 0) return false;
+    for (int i = 10; i < 16; ++i)
+        if (at[i] != 0x90) return false;
+    return true;
+}
 
 constexpr std::size_t kFrameTime = 0x535a908;
 constexpr std::size_t kFrameTimeCave = 0x2018e3d;
@@ -106,6 +159,7 @@ std::uint32_t Value(SiteKind kind, float rate) {
     case SiteKind::EaseChase: f = float(1.0 - std::pow(1.0 - 1.0 / 30.0, 30.0 / rate)); break;
     case SiteKind::WaitSleep: i = std::int32_t(990000.0f / rate); integer = true; break;
     case SiteKind::LimiterCap: i = LimiterSleep(rate); integer = true; break;
+    case SiteKind::PerSecond: f = rate; break;
     }
     std::uint32_t bits;
     if (integer) std::memcpy(&bits, &i, 4);
@@ -133,6 +187,7 @@ bool Plausible(SiteKind kind, const std::uint8_t* at) {
     case SiteKind::EaseChase: return f > 0.0f && f < 0.07f;
     case SiteKind::WaitSleep:
     case SiteKind::LimiterCap: return i >= 500 && i <= 40000;
+    case SiteKind::PerSecond: return f >= 29.0f && f <= 1001.0f;
     }
     return false;
 }
@@ -186,6 +241,33 @@ void ApplyLists(std::uint8_t* image, std::size_t size) {
     host_log("Frame rate: the engine wrote the frame-rate code for %.0f FPS%s (%d writes, %d already in place, %d left "
              "to another patch)",
              double(g_target), g_uncapped ? " uncapped" : "", written, already, kept);
+}
+
+/// Lantern a4b92fcc6's ApplyFrameTimeSites: each site at its "before" bytes gets its "after" bytes; already written
+/// ones are counted; anything else (another patch) is left.
+void ApplyFrameTimeSites(std::uint8_t* image, std::size_t size) {
+    int written = 0, already = 0, left = 0;
+    for (const FrameTimeSite& s : kFrameTimeSites) {
+        std::uint8_t* at = image + s.offset;
+        if (s.offset + s.size > size) ++left;
+        else if (std::memcmp(at, s.after, s.size) == 0) ++already;
+        else if (std::memcmp(at, s.before, s.size) == 0 && Unlock(at, s.size)) {
+            std::memcpy(at, s.after, s.size);
+            ++written;
+        } else ++left;
+    }
+    host_log("Frame rate: the lock-on refresh and the ragdoll/clip drive's first path read the frame's time (%d written, "
+             "%d already, %d left as they were; LANTERN_FRAMERATE_FRAME_TIME_LOADS=0 leaves them)",
+             written, already, left);
+}
+
+/// The game's load at 0x18BDB42 again where the 90 FPS++ list put its fixed 0.0125 (Lantern a4b92fcc6).
+void RestoreCharacterStep(std::uint8_t* image, std::size_t size) {
+    if (size < kCharacterStep + sizeof kCharacterStepLoad || !ListCharacterStep(image + kCharacterStep)) return;
+    if (!Unlock(image + kCharacterStep, sizeof kCharacterStepLoad)) return;
+    std::memcpy(image + kCharacterStep, kCharacterStepLoad, sizeof kCharacterStepLoad);
+    host_log("Frame rate: the character's per-second stat change (0x18BDB42) takes the character's frame time again, "
+             "not the 90 list's fixed 0.0125 (12.5%% fast at 90)");
 }
 
 bool Store(std::uint8_t* at, std::uint32_t bits) {
@@ -336,13 +418,20 @@ bool Install(std::uint8_t* image, std::size_t size) {
         return false;
     }
     if (Switch("LANTERN_FRAMERATE_FROM_ENGINE", false)) ApplyLists(image, size);
+    RestoreCharacterStep(image, size);
     if (std::memcmp(image + kFrameTimeCave, kFrameTimeCaveCode, sizeof kFrameTimeCaveCode) != 0) {
         host_log("Frame rate: the frame-time code is not in place; the game runs at its own 30 FPS");
         return false;
     }
+    // Nightwatch: after the check above (Lantern writes them before it), so 0x535A908 is the live frame time.
+    if (Switch("LANTERN_FRAMERATE_FRAME_TIME_LOADS", true)) ApplyFrameTimeSites(image, size);
     g_follow = Switch("LANTERN_FRAMERATE_FOLLOW", true);
     int skipped = 0, held = 0, fixed = 0;
-    for (const Site& s : kSites) {
+    std::vector<const Site*> all;
+    for (const Site& s : kSites) all.push_back(&s);
+    for (const Site& s : kPerSecondSites) all.push_back(&s);
+    for (const Site* site : all) {
+        const Site& s = *site;
         if (s.offset + 4 > size) { ++skipped; continue; }
         std::uint8_t* at = image + s.offset;
         if ((s.checked && std::memcmp(at - 4, s.prefix, 4) != 0) || !Plausible(s.kind, at)) {
