@@ -141,6 +141,9 @@ constexpr u64 kSlopeGain = 0x5128370, kSlopeDecay = 0x5128374;
 std::uint32_t* g_slope = nullptr;
 float g_slope_game[2] = {1.0f, 0.65f};
 bool g_slope_ticked = true;
+// The attack hitbox velocity's two groups of four lanes (0x4902F10, 0x4902F70; PerSecond): null while off.
+constexpr u64 kHitboxRates[2] = {0x4902f10, 0x4902f70};
+std::uint32_t* g_hitbox[2] = {nullptr, nullptr};
 
 /// A page within rel32 reach of the image: the next block of the runtime's low area, as the game
 /// menu's stubs do (bbport_game_menu.cpp), else a free spot 16 MiB steps around the image.
@@ -287,6 +290,13 @@ __attribute__((sysv_abi)) void LiveClockTick(u8* pacer, float* out) {
             __atomic_store_n(g_slope + i, bits, __ATOMIC_RELAXED);
         }
     }
+    if (g_hitbox[0]) {
+        const float rate = PerSecond(dt);
+        std::uint32_t bits;
+        std::memcpy(&bits, &rate, 4);
+        for (std::uint32_t* group : g_hitbox)
+            for (int i = 0; i < 4; ++i) __atomic_store_n(group + i, bits, __ATOMIC_RELAXED);
+    }
     g_game_seconds.store(g_game_seconds.load(std::memory_order_relaxed) + dt, std::memory_order_relaxed);
     g_steps.fetch_add(1, std::memory_order_relaxed);
     LiveRefreshTick(target);
@@ -387,6 +397,36 @@ const char* InstallSlope() {
                           : "on: gain and decay by the step (BB_FRAMERATE_SLOPE_TICK=0)";
 }
 
+/// The attack hitbox velocity follows the step (Lantern 0.9.44 beta 1, a4b92fcc6, its PerSecond sites, on our clock):
+/// this frame's movement (0x1860CC3, 0x1861281) times the lanes is the hitbox's speed a second. The Deltatime patch
+/// sets the eight lanes to 60 (the game's are 30), right at 60 only: half the speed at 120. Each step writes
+/// PerSecond(dt). BB_FRAMERATE_HITBOX=0: the patch's 60.
+const char* InstallHitboxRate() {
+    if (SwitchOff("BB_FRAMERATE_HITBOX")) return "off (BB_FRAMERATE_HITBOX=0)";
+    if (g_size < kHitboxRates[1] + 16) return "NOT installed (image too small)";
+    for (const u64 site : kHitboxRates) {
+        float lanes[4];
+        std::memcpy(lanes, reinterpret_cast<const u8*>(g_base + site), sizeof lanes);
+        for (const float lane : lanes)
+            if (lane != 60.0f && lane != 30.0f) return "NOT installed (not the patch's 60 or the game's 30)";
+    }
+#ifdef _WIN32
+    for (const u64 site : kHitboxRates) {
+        void* at = reinterpret_cast<void*>(g_base + site);
+        MEMORY_BASIC_INFORMATION info{};
+        if (!VirtualQuery(at, &info, sizeof info)) return "NOT installed (page not mapped)";
+        const DWORD p = info.Protect & 0xff;
+        if (p != PAGE_READWRITE && p != PAGE_EXECUTE_READWRITE) {
+            DWORD unused = 0;
+            const DWORD now = (p & (PAGE_EXECUTE | PAGE_EXECUTE_READ)) ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
+            if (!VirtualProtect(at, 16, now, &unused)) return "NOT installed (page not writable)";
+        }
+    }
+#endif
+    for (int i = 0; i < 2; ++i) g_hitbox[i] = reinterpret_cast<std::uint32_t*>(g_base + kHitboxRates[i]);
+    return "on: the lanes at 1 / the step (BB_FRAMERATE_HITBOX=0 off)";
+}
+
 // visy 0.8.3 (#39): the effects' step. The Deltatime patch points SprjSfx::Update's load (0x1f77d4a) at the live
 // global step, so the effects ran at the frame's own length: above 60 FPS Ebrietas's water and rock effects went
 // erratic (the game's effects are tuned for steps of whole 1/60 s, bbhost 6f735f4). The load gets the global step
@@ -466,6 +506,18 @@ bool InstallLive() {
              WindPaceOn() ? "the game's 1/60" : "the authored 1/30", grass ? "on" : "NOT installed (other code or constant)",
              grass && WindPace() ? "on" : "off");
     host_log("Live clock: steep-ground slide %s", InstallSlope());
+    host_log("Live clock: attack hitbox speed a second %s", InstallHitboxRate());
+    // Lantern 0.9.44 beta 1 (a4b92fcc6) points the lock-on target bank's refresh (0x12A4416) and the clip drive's first
+    // path (0x1515F65) at the frame time; the Deltatime patch already jumps both to its caves (0x5090070, 0x5090040:
+    // min(the pacer's step, 1/30)), which the clock's step feeds. Checked only, for the log.
+    {
+        constexpr u8 bank_jump[] = {0xe9, 0x55, 0xbc, 0xde, 0x03, 0x90, 0x90, 0x90};  // jmp 0x5090070
+        constexpr u8 clip_jump[] = {0xe9, 0xca, 0xa0, 0xb7, 0x03, 0x90, 0x90, 0x90};  // jmp 0x5090040
+        const bool bank = g_size > 0x12a4420 && std::memcmp(image + 0x12a4416, bank_jump, sizeof bank_jump) == 0;
+        const bool clip = g_size > 0x1515f80 && std::memcmp(image + 0x1515f71, clip_jump, sizeof clip_jump) == 0;
+        host_log("Live clock: lock-on target bank refresh %s, clip drive's first path %s (the Deltatime patch's caves)",
+                 bank ? "on the step" : "NOT on the step (other code)", clip ? "on the step" : "NOT on the step (other code)");
+    }
     const char* quant = std::getenv("BB_SFX_QUANT");
     if (quant && quant[0] == '0') {
         host_log("Live clock: effects step from the patch's global step (BB_SFX_QUANT=0: no 1/60 s quantising)");

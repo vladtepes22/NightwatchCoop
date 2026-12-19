@@ -78,7 +78,6 @@
 {0x4929e74, SiteKind::Step, false, false, {0, 0, 0, 0}},
 {0x0b383ca, SiteKind::HighStep, true, true, {0xd4, 0x00, 0x00, 0x00}},
 {0x4929170, SiteKind::HighStep, false, false, {0, 0, 0, 0}},
-{0x18bdb48, SiteKind::EffectStep, true, true, {0x7c, 0xff, 0xff, 0xff}},
 {0x1529676, SiteKind::CountSixth, true, true, {0x45, 0xc8, 0x01, 0xba}},
 {0x152c405, SiteKind::CountThird, true, true, {0xf8, 0x00, 0x00, 0x00}},
 {0x48f6420, SiteKind::Three, false, false, {0, 0, 0, 0}},

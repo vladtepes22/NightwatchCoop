@@ -127,6 +127,15 @@ inline float SlopeDecay(float game_decay, float dt) {
     return std::pow(game_decay, dt / Frame30);
 }
 
+/// The attack hitbox velocity (Lantern 0.9.44 beta 1, a4b92fcc6, PerSecond): the game multiplies a hitbox's movement
+/// this frame by the four lanes at 0x4902F10 and 0x4902F70 (read at 0x1860CC3 and 0x1861281) to get its speed a
+/// second: 30 in the game, 60 in the Deltatime patch, so at 120 the speed was half and at 90 two thirds. The lanes take
+/// 1 / the frame's step; a step that is not a number, zero or longer than 1/30 gives the game's 30. At most 1000.
+inline float PerSecond(float dt) {
+    if (!(dt > 0.0f) || !std::isfinite(dt) || dt >= Frame30) return 30.0f;
+    return std::min(1.0f / dt, 1000.0f);
+}
+
 /// Cloth above 30 FPS (#37, visy 0.8.2 cloth082 `pow2`, measured with the Noble Dress): the scale on Havok's cloth
 /// constraint stiffness for a step of `dt` seconds, (30 x dt)^power, 1 at 30 FPS and slower. power 2 keeps the skirt's
 /// hem where it is at 30 FPS at every rate; 1 (`lin`) is the older hooks mode's 30 / FPS.

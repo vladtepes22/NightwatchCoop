@@ -25,6 +25,7 @@ EFFECT_SECOND_STEP = 0x4d27c4c
 HIGH_STEPS = (0xf383ca, 0x4d29170)
 EFFECT_STEP = 0x1cbdb42
 EFFECT_PREFIX = bytes.fromhex('c7857cffffff')
+CHARACTER_STEP_LOAD = bytes.fromhex('c5fa1083e0000000c5fa11857cffffff')
 COUNT_SIXTH = 0x1929676
 COUNT_THIRD = 0x192c405
 THREE_VECTOR = 0x4cf6420
@@ -115,10 +116,11 @@ def sites(eboot, found):
         if eboot.read(address, 4) != ONE_THIRTIETH or found['90 FPS++'].get(address) != f32(1 / 90):
             raise SystemExit(f'{address:#x}: not the high-rate step')
         out.append((address, 'HighStep'))
+    # Lantern 0.9.44 beta 1 (a4b92fcc6): no EffectStep site. The 90 list's store at 0x1cbdb42 is the character's
+    # per-second stat step; frame_rate.cpp (RestoreCharacterStep) puts the game's load back instead.
     effect = found['90 FPS++'].get(EFFECT_STEP)
-    if not effect or effect[:6] != EFFECT_PREFIX:
-        raise SystemExit(f'{EFFECT_STEP:#x}: not the effect step store')
-    out.append((EFFECT_STEP + 6, 'EffectStep'))
+    if not effect or effect[:6] != EFFECT_PREFIX or eboot.read(EFFECT_STEP, len(effect)) != CHARACTER_STEP_LOAD:
+        raise SystemExit(f'{EFFECT_STEP:#x}: not the character step store')
     for address, kind, sixty in ((COUNT_SIXTH, 'CountSixth', 10), (COUNT_THIRD, 'CountThird', 20)):
         if found['60 FPS++'].get(address) != struct.pack('<i', sixty):
             raise SystemExit(f'{address:#x}: not the frame count')

@@ -51,6 +51,12 @@ std::uint8_t* Image(std::size_t size) {
         const std::uint32_t bits = Value(s.kind, 60.0f);
         std::memcpy(image + s.offset, &bits, 4);
     }
+    // Lantern a4b92fcc6: the hitbox lanes at the 60 list's 60, the two frame-time loads and the 90 list's stat step.
+    for (const Site& s : kPerSecondSites) SetFloat(image, s.offset, 60.0f);
+    for (const FrameTimeSite& s : kFrameTimeSites) std::memcpy(image + s.offset, s.before, s.size);
+    constexpr std::uint8_t list_step[16] = {0xc7, 0x85, 0x7c, 0xff, 0xff, 0xff, 0xcd, 0xcc, 0x4c, 0x3c,
+                                            0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+    std::memcpy(image + kCharacterStep, list_step, sizeof list_step);
     return image;
 }
 
@@ -86,12 +92,21 @@ int main() {
     Check(std::fabs(FloatAt(image, data_step->offset) - 1.0f / 120) < 1e-7f, "data step at 1/120");
     Check(IntAt(image, sixth->offset) == 20, "a sixth of a second is 20 frames at 120");
     Check(std::fabs(FloatAt(image, ease->offset) - float(1.0 - std::pow(0.9, 0.25))) < 1e-6f, "distance ease for 120");
+    Check(std::fabs(FloatAt(image, kPerSecondSites[0].offset) - 120.0f) < 1e-3f &&
+              std::fabs(FloatAt(image, kPerSecondSites[7].offset) - 120.0f) < 1e-3f,
+          "hitbox lanes at 120 a second at 120");
+    bool loads = true;
+    for (const FrameTimeSite& s : kFrameTimeSites) loads = loads && std::memcmp(image + s.offset, s.after, s.size) == 0;
+    Check(loads, "the lock-on refresh and the clip drive's first path read the frame time");
+    Check(std::memcmp(image + kCharacterStep, kCharacterStepLoad, sizeof kCharacterStepLoad) == 0,
+          "the character's stat step loads its frame time again");
     if (kSites[0].checked)
         Check(std::fabs(FloatAt(image, kSites[0].offset) - 1.0f / 60) < 1e-7f, "a site whose code differs is left");
 
     SetFloat(image, kFrameTime, 1.0f / 60);
     BbEngine::FrameRate::Tick();
     Check(std::fabs(FloatAt(image, data_step->offset) - 1.0f / 60) < 1e-7f, "data step follows the frame time at once");
+    Check(std::fabs(FloatAt(image, kPerSecondSites[3].offset) - 60.0f) < 1e-3f, "hitbox lanes follow the frame time");
     Check(std::fabs(FloatAt(image, code_step->offset) - 1.0f / 120) < 1e-7f, "code step waits for a held rate");
     for (int i = 0; i < 400; ++i) BbEngine::FrameRate::Tick();
     Check(std::fabs(FloatAt(image, code_step->offset) - 1.0f / 60) < 1e-6f, "code step follows a held 60");
