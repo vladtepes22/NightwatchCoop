@@ -308,6 +308,33 @@ void MouseCameraTurn() {
     MouseTurn::Turn(0, -10000, s, pitch, yaw, -0.5f, 0.5f);
     assert(pitch == -0.5f);
 }
+
+// Dodge / Backstep / Sprint keys (bind.dodge, ...; none by default) and the controller's buttons for them
+// (host_bindings_pad_actions): both reach the pad as Circle through host_bindings_dodge (pad_actions_rules.h).
+void PadActionKeys() {
+    host_bindings_load_defaults();
+    g_in_menu = false;
+    for (int a : {kBindDodge, kBindBackstep, kBindSprint})
+        assert(host_binding_key(a) == 0 && host_binding_mouse(a) == 0 && host_binding_info(a).button == 0);
+    assert(std::string(host_binding_info(kBindBackstep).key) == "backstep");
+    assert(host_bindings_parse("dodge", "N") && host_binding_key(kBindDodge) == SDL_SCANCODE_N);
+    assert(host_bindings_parse("sprint", "Mouse4") && host_binding_mouse(kBindSprint) == 4);
+    Keyboard k;
+    k.Down(SDL_SCANCODE_N);
+    PadState p;
+    host_bindings_apply(k.held, false, p);
+    assert(p.buttons == 0);  // nothing at once: the tap is made below
+    assert(!host_bindings_dodge(1000, false, p) && (p.buttons & PadBits::kCircle));
+    PadState sprint;
+    host_bindings_pad_actions(4);
+    assert(host_bindings_dodge(1100, false, sprint) && (sprint.buttons & PadBits::kCircle));
+    PadState menu;
+    host_bindings_pad_actions(1);
+    assert(!host_bindings_dodge(1200, true, menu) && menu.buttons == 0);
+    k.Down(SDL_SCANCODE_N, false);
+    host_bindings_load_defaults();
+    g_in_menu = true;
+}
 }
 
 int main() {
@@ -322,6 +349,7 @@ int main() {
     Rebinding();
     MenuKeys();
     MouseCameraTurn();
+    PadActionKeys();
     std::puts("PC input: PASS (defaults, movement and walking, buttons and touchpad, bbport.ini values, modifiers, "
-              "rebinding, the menus' shoulder keys, the mouse camera's turn)");
+              "rebinding, the menus' shoulder keys, the mouse camera's turn, dodge/backstep/sprint keys and buttons)");
 }

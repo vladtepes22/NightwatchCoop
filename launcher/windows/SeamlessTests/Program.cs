@@ -287,6 +287,20 @@ Check(PadMap.First(padIni, "map") == "back" && PadMap.First(padIni, "triangle") 
 PadMap.Reset(padIni, "map");
 Check(padIni.Raw("pad.map") == null && PadMap.First(padIni, "map") == "start", "Restoring the map button left it off Start");
 Check(InputMap.Controls.Single(c => c.Name == "map").Default == "M", "The map's key is not M by default");
+// Dodge / Backstep / Sprint (Lantern 0.9.41 / 0.9.43): a key and a controller button of their own (bind.dodge,
+// pad.dodge; the engine's names), none by default; a button on one never reads as the map's shared game button.
+foreach (var name in new[] { "dodge", "backstep", "sprint" })
+{
+    var row = InputMap.Controls.Single(c => c.Name == name);
+    Check(row.Default == "" && PadMap.InputFor(row) == name && PadMap.IsSplit(name) && PadMap.First(padIni, name) == ""
+          && PadMap.IsDefault(padIni, name), $"The {name} row has no unbound key and controller input of its own");
+}
+Check(PadMap.InputFor(InputMap.Controls.Single(c => c.Name == "roll")) == "circle" && !PadMap.IsSplit("circle"), "Dodge / sprint is no longer Circle");
+var splitIni = new IniFile();
+PadMap.Assign(splitIni, "dodge", "paddle2");
+PadMap.Assign(splitIni, "map", "paddle2");
+Check(splitIni.Raw("pad.dodge") == "paddle2" && PadMap.First(splitIni, "circle") == "b" && !PadMap.MapButtonShared(splitIni),
+      "A Dodge button moved Circle, or reads as a game button shared with the map");
 var menuNames = new[] { "confirm", "back", "menu_l1", "menu_r1", "menu_l2", "menu_r2" };
 Check(InputMap.Controls.Where(InputMap.MenuOnly).Select(c => c.Name).Order().SequenceEqual(menuNames.Order()), "Menu-only actions changed");
 Check(new[] { "menu_l1", "menu_r1", "menu_l2", "menu_r2" }.All(n => InputMap.Controls.Any(c => c.Name == n)), "A menu shoulder action is missing");

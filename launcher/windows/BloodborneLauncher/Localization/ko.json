@@ -3132,5 +3132,15 @@
   "Discord status": "Discord 상태",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "게임이 실행되는 동안 Discord 프로필에 게임에서 하고 있는 일을 표시합니다. 이 PC에 Discord 앱이 필요합니다",
   "Show where you are": "현재 위치 표시",
-  "The area, the Chalice Dungeon or the boss you're fighting": "지역, 성배 던전 또는 싸우고 있는 보스"
+  "The area, the Chalice Dungeon or the boss you're fighting": "지역, 성배 던전 또는 싸우고 있는 보스",
+  "Dodge": "회피",
+  "Dodges even while the sprint key is held": "대시 키를 누르고 있어도 회피합니다",
+  "Backstep": "백스텝",
+  "Steps back at once, also while moving or sprinting": "이동하거나 대시하는 중에도 즉시 뒤로 물러납니다",
+  "Sprint": "대시",
+  "Sprints at once while held, and never dodges": "누르고 있는 동안 즉시 대시하며 회피하지 않습니다",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "회피 전용 컨트롤러 버튼입니다(키보드 키와 같음). 원형을 게임 프레임 하나 동안 누르며, 대시 중에도 작동합니다. 설정하지 않으면 원형(회피 / 대시)이 합니다. PC 조작이 켜져 있어야 합니다. 클릭한 뒤 컨트롤러 버튼을 누르세요.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "백스텝 전용 컨트롤러 버튼입니다(키보드 키와 같음). 왼쪽 스틱을 놓은 상태로 원형을 눌러 사냥꾼이 즉시 뒤로 물러납니다. 설정하지 않으면 원형(회피 / 대시)이 합니다. PC 조작이 켜져 있어야 합니다. 클릭한 뒤 컨트롤러 버튼을 누르세요.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "대시 전용 컨트롤러 버튼입니다(키보드 키와 같음). 누르고 있는 동안 게임의 0.4초 대기 없이 즉시 대시하며 회피하지 않습니다. 설정하지 않으면 원형(회피 / 대시)이 합니다. PC 조작이 켜져 있어야 합니다. 클릭한 뒤 컨트롤러 버튼을 누르세요.",
+  "Not bound (Circle does it)": "할당 안 됨(원형이 함)"
 }

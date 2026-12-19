@@ -3132,5 +3132,15 @@
   "Discord status": "Discord ステータス",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "ゲーム中、Discord のプロフィールにゲーム内でしていることを表示します。この PC に Discord アプリが必要です",
   "Show where you are": "現在地を表示",
-  "The area, the Chalice Dungeon or the boss you're fighting": "エリア、聖杯ダンジョン、または戦っているボス"
+  "The area, the Chalice Dungeon or the boss you're fighting": "エリア、聖杯ダンジョン、または戦っているボス",
+  "Dodge": "ステップ",
+  "Dodges even while the sprint key is held": "ダッシュキーを押したままでもステップします",
+  "Backstep": "バックステップ",
+  "Steps back at once, also while moving or sprinting": "移動中やダッシュ中でもすぐに後ろへ下がります",
+  "Sprint": "ダッシュ",
+  "Sprints at once while held, and never dodges": "押している間すぐにダッシュし、ステップはしません",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "ステップ専用のコントローラーボタン (キーボードのキーと同じ)：円を 1 ゲームフレームだけ押します。ダッシュ中でも使えます。未設定のときは円 (ステップ / ダッシュ) が行います。PC 操作をオンにする必要があります。クリックしてから、コントローラーのボタンを押してください。",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "バックステップ専用のコントローラーボタン (キーボードのキーと同じ)：左スティックを離した状態で円を押すので、狩人はすぐに後ろへ下がります。未設定のときは円 (ステップ / ダッシュ) が行います。PC 操作をオンにする必要があります。クリックしてから、コントローラーのボタンを押してください。",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "ダッシュ専用のコントローラーボタン (キーボードのキーと同じ)：押している間、ゲームの 0.4 秒の待ちなしですぐにダッシュし、ステップはしません。未設定のときは円 (ステップ / ダッシュ) が行います。PC 操作をオンにする必要があります。クリックしてから、コントローラーのボタンを押してください。",
+  "Not bound (Circle does it)": "未割り当て (円が行います)"
 }

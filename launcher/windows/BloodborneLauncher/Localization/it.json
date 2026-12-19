@@ -3132,5 +3132,15 @@
   "Discord status": "Stato di Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Mostra sul tuo profilo Discord cosa stai facendo nel gioco mentre è aperto. Serve l'app Discord su questo PC",
   "Show where you are": "Mostra dove sei",
-  "The area, the Chalice Dungeon or the boss you're fighting": "L'area, il sotterraneo del Calice o il boss che stai affrontando"
+  "The area, the Chalice Dungeon or the boss you're fighting": "L'area, il sotterraneo del Calice o il boss che stai affrontando",
+  "Dodge": "Schivata",
+  "Dodges even while the sprint key is held": "Schiva anche mentre il tasto dello scatto è premuto",
+  "Backstep": "Passo indietro",
+  "Steps back at once, also while moving or sprinting": "Arretra subito, anche camminando o scattando",
+  "Sprint": "Scatto",
+  "Sprints at once while held, and never dodges": "Scatta subito finché tenuto premuto e non schiva mai",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Un tasto del controller dedicato alla schivata, come il tasto della tastiera: preme Cerchio per un fotogramma di gioco, anche durante lo scatto. Non assegnato: lo fa Cerchio (Schivata / scatto). Richiede i comandi PC attivi. Fai clic, poi premi un tasto del controller.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Un tasto del controller dedicato al passo indietro, come il tasto della tastiera: preme Cerchio con la levetta sinistra rilasciata, così il cacciatore arretra subito. Non assegnato: lo fa Cerchio (Schivata / scatto). Richiede i comandi PC attivi. Fai clic, poi premi un tasto del controller.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Un tasto del controller dedicato allo scatto, come il tasto della tastiera: finché è premuto, scatta subito senza l'attesa di 0,4 s del gioco e non schiva mai. Non assegnato: lo fa Cerchio (Schivata / scatto). Richiede i comandi PC attivi. Fai clic, poi premi un tasto del controller.",
+  "Not bound (Circle does it)": "Non assegnato (lo fa Cerchio)"
 }

@@ -3132,5 +3132,15 @@
   "Discord status": "Discord-Status",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Zeigt auf deinem Discord-Profil, was du im Spiel machst, solange es läuft. Braucht die Discord-App auf diesem PC",
   "Show where you are": "Zeigen, wo du bist",
-  "The area, the Chalice Dungeon or the boss you're fighting": "Das Gebiet, das Kelchverlies oder der Boss, gegen den du kämpfst"
+  "The area, the Chalice Dungeon or the boss you're fighting": "Das Gebiet, das Kelchverlies oder der Boss, gegen den du kämpfst",
+  "Dodge": "Ausweichen",
+  "Dodges even while the sprint key is held": "Weicht aus, auch während die Sprinttaste gehalten wird",
+  "Backstep": "Rückschritt",
+  "Steps back at once, also while moving or sprinting": "Tritt sofort zurück, auch beim Gehen oder Sprinten",
+  "Sprint": "Sprinten",
+  "Sprints at once while held, and never dodges": "Sprintet sofort, solange gehalten, und weicht nie aus",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Eigene Controllertaste zum Ausweichen, wie die Tastaturtaste: Sie tippt Kreis für einen Spielframe an, auch aus einem Sprint heraus. Nicht gesetzt: Kreis (Ausweichen / Sprinten) übernimmt das. Braucht eingeschaltete PC-Steuerung. Klicken, dann eine Taste am Controller drücken.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Eigene Controllertaste für den Rückschritt, wie die Tastaturtaste: Sie tippt Kreis mit losgelassenem linken Stick an, sodass der Jäger sofort zurücktritt. Nicht gesetzt: Kreis (Ausweichen / Sprinten) übernimmt das. Braucht eingeschaltete PC-Steuerung. Klicken, dann eine Taste am Controller drücken.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Eigene Controllertaste zum Sprinten, wie die Tastaturtaste: Solange sie gehalten wird, sprintet der Jäger sofort ohne die 0,4 s Wartezeit des Spiels und weicht nie aus. Nicht gesetzt: Kreis (Ausweichen / Sprinten) übernimmt das. Braucht eingeschaltete PC-Steuerung. Klicken, dann eine Taste am Controller drücken.",
+  "Not bound (Circle does it)": "Nicht belegt (Kreis übernimmt das)"
 }

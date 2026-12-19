@@ -842,6 +842,13 @@ target_compile_options(overlay-hold-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_compile_definitions(overlay-hold-test PRIVATE LANTERN_OVERLAY_HOLD_MUTANTS)
 add_test(NAME overlay-hold-test COMMAND overlay-hold-test)
 add_dependencies(seamless-tests overlay-hold-test)
+# Dodge / Backstep / Sprint on keys and controller buttons of their own, made from Circle
+# (shim/input/pad_actions_rules.h; Lantern 0.9.41 / 0.9.43 host_bindings_dodge).
+add_executable(pad-actions-rules-test EXCLUDE_FROM_ALL ../tests/test_pad_actions_rules.cpp)
+target_include_directories(pad-actions-rules-test PRIVATE shim)
+target_compile_options(pad-actions-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME pad-actions-rules-test COMMAND pad-actions-rules-test)
+add_dependencies(seamless-tests pad-actions-rules-test)
 
 # visy builds everything with WIN32_LEAN_AND_MEAN: without it <windows.h> brings in winsock, whose
 # h_addr macro breaks shim/net/party_route.cpp (Router::Client::h_addr, 0.7.1). The test targets
