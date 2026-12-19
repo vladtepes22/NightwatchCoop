@@ -1,7 +1,7 @@
 """FMG merge: one unit per text id, against the game's FMG (a text id a mod lacks counts as deleted)."""
 import os
 
-from common import containers, show_text
+from common import MergeError, containers, show_text
 
 
 def shown_values(values):
@@ -40,4 +40,7 @@ def merge_fmg(label, vanilla, mods, report):
             texts[text_id] = final
     out = dict(base)
     out["texts"] = texts
-    return containers.fmg_write(out), len(changed)
+    result = containers.fmg_write(out)
+    if containers.fmg_read(result)["texts"] != texts:
+        raise MergeError("message IDs or text changed during FMG read-back")
+    return result, len(changed)

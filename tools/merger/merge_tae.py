@@ -132,6 +132,7 @@ class Anim:
         else:
             file_block = (_q(t, fo), 0)
         events = []
+        self.arguments = []
         for e in range(ec):
             h = eh + e * 24
             start_at, end_at, dat = _q(t, h), _q(t, h + 8), _q(t, h + 16)
@@ -141,6 +142,7 @@ class Anim:
             args_at = _q(t, dat + 8)
             room = layout.room(args_at)
             span(args_at, room)
+            self.arguments.append(t[args_at:args_at + room])
             pointers.extend(((h, start_at), (h + 8, end_at), (h + 16, dat),
                              (dat + 8, args_at if room else dat + 16)))
             size = min(sizes.get(_i(t, dat), room), room)
@@ -289,12 +291,65 @@ def write_table(out, rows, base_rows):
     struct.pack_into("<i", out, 0x0c, len(out))
 
 
+def _merge_events(out, vanilla, original, values, place, report):
+    """Combine stable event slots. Retain the source argument storage, including
+    padding that is intentionally left out of comparison signatures."""
+    file_block, events, groups, times, flags = original.signature
+    if len(events) < 2:
+        return None
+    for _, _, anim in values:
+        if anim is None:
+            return None
+        block, other, grouping, _, z = anim.signature
+        if (block, grouping, z) != (file_block, groups, flags) or [e[0] for e in events] != [e[0] for e in other]:
+            return None
+    edits = {}
+    for i, old in enumerate(events):
+        changed = [(m, a) for m, _, a in values if a.signature[1][i] != old]
+        if changed:
+            edits[i] = changed
+    if len(edits) < 2:
+        return None
+    selected = list(events)
+    for i, changes in edits.items():
+        if len({a.signature[1][i] for _, a in changes}) > 1:
+            report.conflict("%s event %d" % (place, i), [(m, "edits") for m, _ in changes], changes[-1][0])
+        selected[i] = changes[-1][1].signature[1][i]
+    # Keep existing time indices, including anim-file aliases. Add endpoints
+    # instead of overwriting times shared with another event.
+    indices = {times[j:j + 4]: j for j in range(0, len(times), 4)}
+    for _, start, stop, _ in selected:
+        for t in (start, stop):
+            if t not in indices:
+                indices[t] = len(times)
+                times += t
+    ao = copy_anim(out, vanilla, original)
+    headers = _q(out, ao)
+    time_at = _append(out, times)
+    struct.pack_into("<q", out, ao + 16, time_at)
+    struct.pack_into("<i", out, ao + 40, len(times) // 4)
+    if len(file_block) > 2 and isinstance(file_block[2], tuple):
+        struct.pack_into("<q", out, _q(out, ao + 24) + 16, time_at + file_block[2][1])
+    for i, (kind, start, stop, _) in enumerate(selected):
+        h = headers + 24 * i
+        struct.pack_into("<qq", out, h, time_at + indices[start], time_at + indices[stop])
+        if i in edits:
+            args = edits[i][-1][1].arguments[i]
+            dat = _append(out, kind + bytes(8) + args)
+            struct.pack_into("<q", out, dat + 8, dat + 16)
+            struct.pack_into("<q", out, h + 16, dat)
+    return ao, (file_block, tuple(selected), groups, times, flags)
+
+
 def merge_tae(label, vanilla, mods, report):
     """`vanilla`: the game's TAE bytes; `mods`: [(mod, TAE bytes)]. Returns (TAE bytes, animations taken)."""
-    if vanilla is None:
-        raise MergeError("a TAE the game does not have")
+    # For a new table the later mod supplies the physical layout. The logical
+    # base is empty, so absence from either input never counts as a deletion.
+    new_table = vanilla is None
+    if new_table:
+        vanilla = mods[-1][1]
     sizes = arg_sizes(vanilla, [data for _, data in mods])
-    base = read_anims(vanilla, sizes)
+    base = {} if new_table else read_anims(vanilla, sizes)
     for mod, data in mods:
         check_tae(data)
         if data[0x10:0x54] != vanilla[0x10:0x54] or data[0x68:0x70] != vanilla[0x68:0x70]:
@@ -317,6 +372,11 @@ def merge_tae(label, vanilla, mods, report):
             sig = anim.signature if anim else None
             if sig not in distinct:
                 distinct.append(sig)
+        if len(distinct) > 1 and anim_id in base:
+            merged = _merge_events(out, vanilla, base[anim_id], values, "%s animation %d" % (label, anim_id), report)
+            if merged is not None:
+                rows[anim_id], final_source[anim_id] = merged
+                continue
         if len(distinct) > 1:
             report.conflict("%s animation %d" % (label, anim_id),
                             [(m, a.summary() if a else "deletes it") for m, _, a in values], values[-1][0])
@@ -324,7 +384,8 @@ def merge_tae(label, vanilla, mods, report):
         if anim is None:
             rows.pop(anim_id, None)
             continue
-        rows[anim_id] = copy_anim(out, data, anim)
+        if data is not vanilla:
+            rows[anim_id] = copy_anim(out, data, anim)
         final_source[anim_id] = anim.signature
     write_table(out, sorted(rows.items()), base_rows)
     result = bytes(out)

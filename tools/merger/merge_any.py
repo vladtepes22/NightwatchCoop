@@ -6,7 +6,10 @@ import struct
 import zlib
 
 from common import MergeError, containers
+from merge_emevd import merge_emevd
+from merge_msb import merge_msb
 from merge_fmg import merge_fmg
+from merge_hkx import merge_hkx
 from merge_hks import merge_hks
 from merge_param import merge_param
 from merge_tae import merge_tae
@@ -14,7 +17,7 @@ from merge_tpf import merge_tpf
 
 # What each type counts in the MERGED line.
 UNIT = {"param": "rows", "fmg": "texts", "tpf": "textures", "tae": "animations", "hks": "functions",
-        "bnd": "inner files"}
+        "emevd": "events", "msb": "map records", "hkx": "Havok entries", "bnd": "inner files"}
 
 
 def is_dcx(data):
@@ -33,6 +36,10 @@ def unpack(data):
 
 def kind_of(name, payload):
     low = name.lower()
+    if payload[:4] == b"EVD\0":
+        return "emevd"
+    if payload[:4] == b"MSB " and len(payload) >= 32:
+        return "msb"
     if payload[:4] == b"BND4":
         return "bnd"
     if payload[:4] == b"TPF\0":
@@ -43,6 +50,8 @@ def kind_of(name, payload):
         return "fmg"
     if low.endswith(".param"):
         return "param"
+    if low.endswith(".hkx") and payload.startswith(bytes.fromhex("57e0e05710c0c010")):
+        return "hkx"
     if low.endswith(".hks"):
         return "hks"
     return None
@@ -50,7 +59,7 @@ def kind_of(name, payload):
 
 WHY = {
     ".msb": "map layouts are not merged", ".emevd": "event scripts are not merged",
-    ".hkx": "Havok files are not merged", ".flver": "models are not merged", ".fxr": "effects are not merged",
+    ".hkx": "unsupported Havok file", ".flver": "models are not merged", ".fxr": "effects are not merged",
     ".lua": "compiled AI scripts are not merged", ".gfx": "menu files are not merged",
 }
 
@@ -106,7 +115,13 @@ def merge_payload(report, place, name, vanilla, mods, ctx, counts):
         # A damaged or unusual file can fail deep in a reader with a plain Python error: that file falls back to the
         # later mod's whole file (MergeError), the rest of the merge goes on.
         try:
-            if kind == "tpf":
+            if kind == "emevd":
+                data, taken = merge_emevd(vanilla, mods, report)
+            elif kind == "msb":
+                data, taken = merge_msb(vanilla, mods, report)
+            elif kind == "hkx":
+                data, taken = merge_hkx(place or name, vanilla, mods, report)
+            elif kind == "tpf":
                 data, taken = merge_tpf(place, vanilla, mods, report)
             elif kind == "tae":
                 data, taken = merge_tae(place, vanilla, mods, report)
@@ -229,6 +244,8 @@ def _resolve(report, place, base_entry, values, ctx, counts):
     """The inner file of a BND4 after the mods that changed it (`values` [(mod, entry or None)])."""
     name = values[-1][1][2] if values[-1][1] is not None else base_entry[2]
     shown = _inner_name(base_entry[2] if base_entry else name)
+    if shown.lower().endswith(".hkx"):
+        shown = "\\".join(name.replace("/", "\\").split("\\")[-2:])
     if shown.lower().endswith(".param"):
         shown = shown[:-6]
     inner = (place + " " + shown).strip()
@@ -294,10 +311,11 @@ def describe(counts):
     if files:
         merged = counts.get("merged inner files", 0)
         parts.append("%d inner file%s changed (%d merged by content)" % (files, "" if files == 1 else "s", merged))
-    for unit in ("rows", "texts", "textures", "animations", "functions"):
+    for unit in ("rows", "texts", "textures", "animations", "functions", "Havok entries", "events", "map records"):
         n = counts.get(unit, 0)
         if n:
-            parts.append("%d %s merged" % (n, unit[:-1] if n == 1 else unit))
+            singular = "Havok entry" if unit == "Havok entries" else unit[:-1]
+            parts.append("%d %s merged" % (n, singular if n == 1 else unit))
     return ", ".join(parts) or "nothing changed"
 
 

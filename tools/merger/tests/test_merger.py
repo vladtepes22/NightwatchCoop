@@ -349,7 +349,8 @@ class BndTests(unittest.TestCase):
                          [("tex_a", b"a" * 32), ("tex_b", b"b" * 16), ("tex_c", b"C" * 8)])
         c = synth.tpf([("tex_a", b"z" * 32), ("tex_b", b"B" * 16)])
         out, _ = merge_tpf("", vanilla, [("A", a), ("C", c)], report)
-        self.assertEqual(report.lines, ["CONFLICT menu\\x.tpf.dcx texture tex_a: A 32 bytes, C 32 bytes -> C wins"])
+        self.assertEqual(report.lines, ["CONFLICT menu\\x.tpf.dcx texture tex_a (overlapping BC blocks = 2): "
+                                        "A repaints, C repaints -> C wins"])
 
 
 class TaeTests(unittest.TestCase):

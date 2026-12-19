@@ -230,6 +230,54 @@ def decode(mod, data):
         raise MergeError("%s's hks is not UTF-8 text" % mod)
 
 
+_CATEGORY = r"env\(GetWeaponMotionCategory, (?:Right|Left)\) == \d+\b"
+_EXPANSIONS = (
+    re.compile(r"\((" + _CATEGORY + r") or " + _CATEGORY + r"\)"),
+    re.compile(r"(?<=\()" + _CATEGORY + r"(?: and env\(GetSpEffectId, \d+\) == (?:TRUE|FALSE))? or "),
+)
+
+
+def _weapon_condition(original_hash, versions, names):
+    """Combine independent OR additions only if undoing each single expansion
+    recovers the very same base line, verified against the shipped line hash."""
+    original = None
+    edits = {}
+    for _, lines in versions:
+        if len(lines) != 1:
+            return None
+        text = lines[0][1]
+        if len(text.splitlines()) != 1 or "--" in text or '"' in text or "'" in text:
+            return None
+        for pattern in _EXPANSIONS:
+            for match in pattern.finditer(text):
+                old = match[1] if match.lastindex else ""
+                candidate = text[:match.start()] + old + text[match.end():]
+                if line_hash(norm(candidate, names)) != original_hash:
+                    continue
+                if original is not None and candidate != original:
+                    return None
+                original = candidate
+                start = match.start()
+                edit = start + len(old), match[0]
+                if start in edits and edits[start] != edit:
+                    return None
+                edits[start] = edit
+                break
+            else:
+                continue
+            break
+        else:
+            return None
+    right = len(original)
+    result = original
+    for start, (end, replacement) in sorted(edits.items(), reverse=True):
+        if end > right:
+            return None
+        result = result[:start] + replacement + result[end:]
+        right = start
+    return result
+
+
 def merge_lines(label, key, base, values, names, report):
     """One unit that several mods changed differently, merged line by line against `base` (its line hashes).
     `values`: [(mod, hash, text)] in merge order. A change only one mod makes is kept; where mods change the same or
@@ -270,6 +318,11 @@ def merge_lines(label, key, base, values, names, report):
         owners = sorted({h[2] for h in own})
         versions = [(side, version(side, start, end, [h for h in own if h[2] == side])) for side in owners]
         if len({tuple(h for h, _ in v) for _, v in versions}) > 1:
+            condition = _weapon_condition(base[start], versions, names) if end == start + 1 else None
+            if condition:
+                out.append((line_hash(norm(condition, names)), condition))
+                pos = end
+                continue
             line = sum(text.count("\n") for _, text in out) + 1
             report.conflict("%s %s, line %d" % (label, key, line),
                             [(sides[side][0], "%d line%s %s" % (len(v), "" if len(v) == 1 else "s",
