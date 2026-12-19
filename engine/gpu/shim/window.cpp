@@ -16,6 +16,7 @@
 #include "common/logging/log.h"
 #include "sdl_window.h"
 #include "bbport_overlay.h"
+#include "engine/fps_options.h"
 #include "bbport_restart_cover.h"
 #include "bbport_glyph_screen.h"
 #include "bbport_name_entry.h"
@@ -255,9 +256,7 @@ bool WindowInBackground() {
 u32 BackgroundFrameLimit() {
     static const u32 limit = [] {
         const char* online = std::getenv("BB_ONLINE");
-        if (online && online[0] == '1') return 0u;
-        const char* env = std::getenv("BB_BACKGROUND_FPS");
-        return env && env[0] ? u32(std::clamp(std::atoi(env), 0, 240)) : 30u;
+        return BbEngine::FpsOptions::BackgroundLimit(std::getenv("BB_BACKGROUND_FPS"), online && online[0] == '1');
     }();
     return limit;
 }

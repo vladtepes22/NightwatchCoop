@@ -399,6 +399,10 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.show_fps_cpu = i != 0;
     } else if (key == "show_fps_gpu") {
         v.show_fps_gpu = i != 0;
+    } else if (key == "show_fps_vram") {
+        v.show_fps_vram = i != 0;
+    } else if (key == "show_fps_clock") {
+        v.show_fps_clock = i != 0;
     } else if (key == "compile_note") {
         v.show_compile_note = i != 0;
     } else if (key == "fps_position") {
@@ -1251,6 +1255,8 @@ void Save() {
     put("show_fps_upscaler", flag(v.show_fps_upscaler));
     put("show_fps_cpu", flag(v.show_fps_cpu));
     put("show_fps_gpu", flag(v.show_fps_gpu));
+    put("show_fps_vram", flag(v.show_fps_vram));
+    put("show_fps_clock", flag(v.show_fps_clock));
     put("compile_note", flag(v.show_compile_note));
     const auto colour = [](unsigned rgb) {
         char text[8];

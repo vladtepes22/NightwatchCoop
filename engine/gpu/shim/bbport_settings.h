@@ -504,6 +504,8 @@ struct Values {
     std::atomic<bool> show_fps_upscaler{true};
     std::atomic<bool> show_fps_cpu{false};
     std::atomic<bool> show_fps_gpu{false};
+    std::atomic<bool> show_fps_vram{false};
+    std::atomic<bool> show_fps_clock{false};
     std::atomic<bool> show_compile_note{true};
     std::atomic<int> fps_position{0};
     std::atomic<float> fps_scale{1.0f};

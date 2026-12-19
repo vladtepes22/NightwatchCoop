@@ -41,6 +41,7 @@ namespace BloodborneLauncher.Core
             ["display_device"] = "",
             ["present_mode"] = "Mailbox",
             ["fps_mode"] = "60",
+            ["fps_custom"] = GameEnvironment.CustomFpsDefault,  // fps_mode "custom": the frame limit, 30 to 1000
             ["draw_pipe"] = "",
             ["readbacks"] = "",
             ["legacy_cpu"] = "",

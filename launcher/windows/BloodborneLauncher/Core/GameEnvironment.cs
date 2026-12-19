@@ -106,7 +106,35 @@ namespace BloodborneLauncher.Core
 
         /// <summary>30, 60 and 90 are the engine's fixed presets; 120 and uncapped use the uncapped
         /// patch (scripts\run_windows.py turns them into BB_FPS=uncap with a limit).</summary>
-        public static string Fps(LauncherSettings s) => s.Str("fps_mode") is "30" or "90" or "120" or "144" or "uncap" ? s.Str("fps_mode") : "60";
+        public static string Fps(LauncherSettings s)
+        {
+            var mode = s.Str("fps_mode");
+            if (mode == Choices.Custom)
+            {
+                // A custom number that is a preset runs that tested preset.
+                var custom = CustomFps(s).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return FpsPresets.Contains(custom) ? custom : Choices.Custom;
+            }
+            return FpsPresets.Contains(mode) || mode == "uncap" ? mode : "60";
+        }
+
+        /// <summary>The custom frame limit: whole FPS from 30 to 1000 (the engine's BB_FPS_LIMIT range, FpsOptions in
+        /// engine/gpu/shim/engine/fps_options.h). It only sets the cap: the timing is the uncapped one.</summary>
+        public const int CustomFpsMin = 30;
+        public const int CustomFpsMax = 1000;
+        public const int CustomFpsDefault = 45;
+        private static readonly string[] FpsPresets = { "30", "60", "90", "120", "144" };
+
+        public static bool ValidCustomFps(int fps) => fps >= CustomFpsMin && fps <= CustomFpsMax;
+
+        public static int? ParseCustomFps(string? text) =>
+            int.TryParse((text ?? "").Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var fps) &&
+            ValidCustomFps(fps) ? fps : null;
+
+        public static int CustomFps(LauncherSettings s) => s.Int("fps_custom") is var fps && ValidCustomFps(fps) ? fps : CustomFpsDefault;
+
+        public static string FpsLabel(LauncherSettings s) =>
+            Fps(s) == Choices.Custom ? $"{CustomFps(s)} FPS" : Choices.FpsModes.FirstOrDefault(c => c.Value == Fps(s))?.Label.Split(" (")[0] ?? Fps(s);
 
         /// <summary>This launch's answer about a region-changing patch while online ("keep" or
         /// "skip"; scripts/patches.py leaves it out unless "keep"), or null when none is on.</summary>
@@ -146,8 +174,8 @@ namespace BloodborneLauncher.Core
                 ["BB_PATCHES_DIR"] = PatchesDir(s),
                 ["BB_PATCHES_CONFIG"] = Path.Combine(Paths.DataDir, "patches.json"),
                 ["BB_LANGUAGE"] = s.Str("language"),
-                ["BB_FPS"] = fps,
-                ["BB_FPS_LIMIT"] = fps == "uncap" ? "0" : fps,
+                ["BB_FPS"] = fps == Choices.Custom ? "uncap" : fps,
+                ["BB_FPS_LIMIT"] = fps == Choices.Custom ? CustomFps(s).ToString(System.Globalization.CultureInfo.InvariantCulture) : fps == "uncap" ? "0" : fps,
                 ["BB_VBLANK_HZ"] = fps switch { "90" => "90", "30" or "60" => "60", _ => "0" },
                 ["PYTHONUNBUFFERED"] = "1",
             };

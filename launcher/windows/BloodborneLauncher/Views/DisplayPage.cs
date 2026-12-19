@@ -147,6 +147,57 @@ namespace BloodborneLauncher.Views
             customRow.Visibility = Named(Ini.Get("output_res", "1920x1080")) ? Visibility.Collapsed : Visibility.Visible;
         }
 
+        /// <summary>Frame rate: the presets and Custom, whose own row takes a frame limit from 30 to 1000.</summary>
+        private void FrameRateRows()
+        {
+            static string Number(int fps) => fps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var box = new Wpf.Ui.Controls.TextBox { Width = 72, PlaceholderText = Number(GameEnvironment.CustomFpsDefault), PlaceholderEnabled = true,
+                Text = Number(GameEnvironment.CustomFps(S)) };
+            SettingRow customRow = null!;
+            System.Windows.Controls.TextBlock customNote = null!;
+
+            void Keep(int fps)
+            {
+                S.Set("fps_custom", fps);
+                box.Text = Number(fps);
+                SetHint(customNote, null);
+                Ws.SaveSoon();
+                UpdateFrameGen();
+            }
+
+            void ApplyCustom()
+            {
+                if (GameEnvironment.ParseCustomFps(box.Text) is { } fps) Keep(fps);
+                else SetHint(customNote, L.F($"A whole number from {GameEnvironment.CustomFpsMin} to {GameEnvironment.CustomFpsMax}"));
+            }
+
+            Wpf.Ui.Controls.Button Step(string text, int by)
+            {
+                var button = new Wpf.Ui.Controls.Button { Content = text, Width = 40, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = by < 0 ? L.T("1 FPS lower") : L.T("1 FPS higher") };
+                button.Click += (_, _) => Keep(Math.Clamp((GameEnvironment.ParseCustomFps(box.Text) ?? GameEnvironment.CustomFps(S)) + by,
+                    GameEnvironment.CustomFpsMin, GameEnvironment.CustomFpsMax));
+                return button;
+            }
+
+            ComboRow(SymbolRegular.Gauge24, L.T("Frame rate"),
+                L.T("Nightwatch Co-op runs the game at the rate you pick and keeps its timing right there, also when a scene runs slower. 30 FPS is the game's own"),
+                Choices.FpsModes, () => S.Str("fps_mode"),
+                v =>
+                {
+                    S.Set("fps_mode", v);
+                    customRow.Visibility = v == Choices.Custom ? Visibility.Visible : Visibility.Collapsed;
+                    if (v == Choices.Custom) ApplyCustom();
+                }, changed: UpdateFrameGen);
+            box.LostFocus += (_, _) => ApplyCustom();
+            box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) ApplyCustom(); };
+            customRow = Add(Card(SymbolRegular.NumberSymbol24, L.T("Custom frame limit"),
+                L.F($"Frames per second, {GameEnvironment.CustomFpsMin} to {GameEnvironment.CustomFpsMax}. Type a number, or use - and +"),
+                Row(box, Step("-", -1), Step("+", 1)),
+                out customNote));
+            customRow.Visibility = S.Str("fps_mode") == Choices.Custom ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void IniSlider(SymbolRegular icon, string title, double min, double max, string key, Panel? into = null,
             double step = 0.05, double fallback = 1.0) =>
             SliderRow(icon, title, null, min, max, step, () => ParseDouble(Ini.Get(key, Fmt(fallback)), fallback), v => Ini.Set(key, Fmt(v)), into: into);
@@ -187,7 +238,7 @@ namespace BloodborneLauncher.Views
             ToggleRow(SymbolRegular.RatioOneToOne24, L.T("Widescreen"), L.T("Outputs that are not 16:9 (21:9, 32:9, 16:10, 5:4) with the right field of view and the UI kept in shape"),
                 () => Ini.Get("widescreen", "1") != "0", v => Ini.Set("widescreen", v ? "1" : "0"));
             // The frame rate (from the Graphics page, 5 Dec), with frame generation right under the Screen card.
-            SettingCombo(SymbolRegular.Gauge24, L.T("Frame rate"), L.T("Nightwatch Co-op runs the game at the rate you pick and keeps its timing right there, also when a scene runs slower. 30 FPS is the game's own"), Choices.FpsModes, "fps_mode", changed: UpdateFrameGen);
+            FrameRateRows();
             IniToggle(SymbolRegular.Clock24, L.T("Live FPS clock"),
                 L.T("The game steps by each frame's measured time (Mrsuss60's clock, from visy's 0.7.8) instead of the fixed frame-rate code: cloth, animation and moving platforms follow real time. On by default; not used at 30 FPS. The target can be changed in game (Insert menu, Live FPS)"), "live_fps");
             var screenMore = Advanced();
@@ -250,10 +301,12 @@ namespace BloodborneLauncher.Views
                          (SymbolRegular.ResizeLarge24, "show_fps_upscaler", L.T("Upscaler")),
                          (SymbolRegular.DeveloperBoard24, "show_fps_cpu", L.T("CPU usage")),
                          (SymbolRegular.Gauge24, "show_fps_gpu", L.T("GPU usage")),
+                         (SymbolRegular.DataUsage24, "show_fps_vram", L.T("Video memory")),
+                         (SymbolRegular.History24, "show_fps_clock", L.T("Clock")),
                      })
             {
-                // CPU and GPU use are off unless chosen (the engine's defaults, bbport_settings.h).
-                var fallback = key is "show_fps_cpu" or "show_fps_gpu" ? "0" : "1";
+                // CPU, GPU, video memory and clock are off unless chosen (the engine's defaults, bbport_settings.h).
+                var fallback = key is "show_fps_cpu" or "show_fps_gpu" or "show_fps_vram" or "show_fps_clock" ? "0" : "1";
                 ToggleRow(icon, title, L.T("Shown in the FPS counter"), () => Ini.Get(key, fallback) == "1", v => Ini.Set(key, v ? "1" : "0"), fpsParts);
                 ((System.Windows.FrameworkElement)fpsParts.Children[^1]).Margin = new System.Windows.Thickness(24, 0, 0, 0);
             }

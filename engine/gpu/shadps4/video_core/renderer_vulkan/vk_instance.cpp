@@ -1045,6 +1045,37 @@ void VmaDeviceUsage(u64& block_bytes, u64& allocation_bytes) {
     }
 }
 
+// bbport: the FPS counter's Video memory line (show_fps_vram): the driver's own count per heap when it reports one.
+bool VideoMemoryGlance(u64& vram, u64& cache, u64& shared) {
+    vram = cache = shared = 0;
+    if (!stats_instance) {
+        return false;
+    }
+    const vk::PhysicalDevice physical = stats_instance->GetPhysicalDevice();
+    vk::PhysicalDeviceMemoryBudgetPropertiesEXT driver{};
+    vk::PhysicalDeviceMemoryProperties2 props{};
+    const bool counted = stats_instance->CanReportMemoryUsage();
+    if (counted) {
+        props.pNext = &driver;
+    }
+    physical.getMemoryProperties2(&props);
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> ours{};
+    if (!counted) {
+        vmaGetHeapBudgets(stats_instance->GetAllocator(), ours.data());
+    }
+    const auto& heaps = props.memoryProperties;
+    for (u32 heap = 0; heap < heaps.memoryHeapCount; ++heap) {
+        const u64 used = counted ? driver.heapUsage[heap] : ours[heap].usage;
+        if (heaps.memoryHeaps[heap].flags & vk::MemoryHeapFlagBits::eDeviceLocal) {
+            vram += used;
+        } else {
+            shared += used;
+        }
+    }
+    cache = std::min(BbStats::live_image_bytes.load(std::memory_order_relaxed), vram);
+    return true;
+}
+
 void DriverDeviceUsage(u64& usage, u64& budget) {
     usage = budget = 0;
     if (stats_instance && stats_instance->CanReportMemoryUsage()) {
