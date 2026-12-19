@@ -833,6 +833,16 @@ set_target_properties(pad-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME pad-test COMMAND pad-test)
 add_dependencies(seamless-tests pad-test)
 
+# Input handed back when the settings menu or the map closes (gpu/shim/input/overlay_hold.h, header only, from
+# Lantern a4b92fcc6): only the buttons held at the close wait, for 500 ms at most; a mouse release over the overlay
+# counts. The _MUTANTS build runs the suite unmutated, then against broken copies of each rule.
+add_executable(overlay-hold-test EXCLUDE_FROM_ALL ../tests/test_overlay_hold.cpp)
+target_include_directories(overlay-hold-test PRIVATE ..)
+target_compile_options(overlay-hold-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_compile_definitions(overlay-hold-test PRIVATE LANTERN_OVERLAY_HOLD_MUTANTS)
+add_test(NAME overlay-hold-test COMMAND overlay-hold-test)
+add_dependencies(seamless-tests overlay-hold-test)
+
 # visy builds everything with WIN32_LEAN_AND_MEAN: without it <windows.h> brings in winsock, whose
 # h_addr macro breaks shim/net/party_route.cpp (Router::Client::h_addr, 0.7.1). The test targets
 # compiling it get the define here.

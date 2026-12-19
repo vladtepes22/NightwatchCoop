@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 #include "../gpu/shim/input/input.h"
 #include "pad_hold.h"
+#include "../gpu/shim/input/overlay_hold.h"
 #include <sys/stat.h>
 
 #define ERR_INVALID_ARG ((int32_t)0x80920001)
@@ -552,7 +553,7 @@ static int remap_step(SDL_Gamepad *g, const bool *k) {
     return 1;
 }
 
-static void sample_host(PadData *d) {
+static void sample_host(PadData *d, int captured) {
     report_guest_heap();
     memset(d,0,sizeof(*d));
     d->left_x=d->left_y=d->right_x=d->right_y=128;
@@ -564,7 +565,7 @@ static void sample_host(PadData *d) {
     if (headless) return;
     SDL_Gamepad *g=current_gamepad();
     if (!bindings_ready) { load_bindings(); bindings_ready=1; }
-    if (bbgpu_overlay_captures_input()) { map_hold_reset_due=1; return; } /* settings menu or map open: neutral input */
+    if (captured) { map_hold_reset_due=1; return; } /* settings menu or map open: neutral input */
     const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     touch_now=g ? touch_side(g) : -1;
     const int remap_hold=remap_step(g,k); /* a Controller Buttons capture: the game gets nothing */
@@ -794,7 +795,16 @@ static void touch_ids(PadData *d) {
     else if (!since) since=d->timestamp;
     d->touch_held_time=d->touch_count ? (uint32_t)(d->timestamp-since) : 0;
 }
-static int hold_after_capture;
+/* The buttons held when the settings menu or the map closes (overlay_hold.h, from Lantern a4b92fcc6): only
+ * those are kept from the game, each until let go of or for 500 ms; before, every button was zero until all
+ * were let go of, so a sprint held through the menu blocked the attack and the rest. */
+static OverlayHold overlay_hold;
+static void overlay_hold_note(OverlayHoldChange change) {
+    if (change==OVERLAY_HOLD_TAKEN) puts("Runtime: the overlay took the input, the game reads an idle pad until it closes");
+    if (change==OVERLAY_HOLD_RELEASED)
+        printf("Runtime: the overlay released the input; buttons held then (%#x) pass once let go of or after 500 ms\n",
+               (unsigned)overlay_hold.latched);
+}
 static uint32_t director_buttons, last_sample_buttons, cross_presses;
 static int director_axes[4]={-1,-1,-1,-1};
 void runtime_pad_director_press(uint32_t buttons) { __atomic_store_n(&director_buttons,buttons,__ATOMIC_RELAXED); }
@@ -890,18 +900,18 @@ static void fresh_pad_update(void) {
 
 static void sample(PadData *d) {
     fresh_pad_update();
-    sample_host(d);
-    if (bbgpu_overlay_captures_input()) { hold_after_capture=1; return; }
+    const int captured=bbgpu_overlay_captures_input();
+    sample_host(d,captured);
+    if (captured) { overlay_hold_note(overlay_hold_step(&overlay_hold,1,d->timestamp,&d->buttons)); return; }
     record_sample(d);
     read_inject();
     replay_sample(d);
     d->buttons&=~(__atomic_load_n(&director_mask,__ATOMIC_RELAXED) & ~(injected.buttons|__atomic_load_n(&director_buttons,__ATOMIC_RELAXED)));
     d->buttons|=injected.buttons;
     d->buttons|=__atomic_load_n(&director_buttons,__ATOMIC_RELAXED);
-    if (hold_after_capture) {
-        if (d->buttons) { d->buttons=0; d->l2=d->r2=0; }
-        else hold_after_capture=0;
-    }
+    overlay_hold_note(overlay_hold_step(&overlay_hold,0,now_us(),&d->buttons));
+    d->l2=overlay_hold_trigger(&overlay_hold,BTN_L2,d->l2);
+    d->r2=overlay_hold_trigger(&overlay_hold,BTN_R2,d->r2);
     if (injected.touch_side>=0) touch_click(d,injected.touch_side);
     else if ((d->buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d,0);
     if (injected.buttons & BTN_L2) d->l2=255;
