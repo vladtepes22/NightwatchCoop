@@ -3132,5 +3132,15 @@
   "Discord status": "Status Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Pokazuje na twoim profilu Discord, co robisz w grze, gdy jest uruchomiona. Wymaga aplikacji Discord na tym PC",
   "Show where you are": "Pokazuj, gdzie jesteś",
-  "The area, the Chalice Dungeon or the boss you're fighting": "Obszar, Loch Kielicha albo boss, z którym walczysz"
+  "The area, the Chalice Dungeon or the boss you're fighting": "Obszar, Loch Kielicha albo boss, z którym walczysz",
+  "Dodge": "Unik",
+  "Dodges even while the sprint key is held": "Wykonuje unik nawet przy wciśniętym klawiszu sprintu",
+  "Backstep": "Krok w tył",
+  "Steps back at once, also while moving or sprinting": "Od razu cofa się, także w ruchu lub w sprincie",
+  "Sprint": "Sprint",
+  "Sprints at once while held, and never dodges": "Sprintuje od razu, dopóki jest wciśnięty, i nigdy nie robi uniku",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Osobny przycisk kontrolera do uniku, jak klawisz na klawiaturze: wciska Okrąg na jedną klatkę gry, także w sprincie. Nieprzypisane: robi to Okrąg (Unik / sprint). Wymaga włączonego sterowania PC. Kliknij, a potem naciśnij przycisk na kontrolerze.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Osobny przycisk kontrolera do kroku w tył, jak klawisz na klawiaturze: wciska Okrąg przy puszczonej lewej gałce, więc łowca od razu się cofa. Nieprzypisane: robi to Okrąg (Unik / sprint). Wymaga włączonego sterowania PC. Kliknij, a potem naciśnij przycisk na kontrolerze.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Osobny przycisk kontrolera do sprintu, jak klawisz na klawiaturze: dopóki jest wciśnięty, łowca sprintuje od razu, bez 0,4 s oczekiwania gry, i nigdy nie robi uniku. Nieprzypisane: robi to Okrąg (Unik / sprint). Wymaga włączonego sterowania PC. Kliknij, a potem naciśnij przycisk na kontrolerze.",
+  "Not bound (Circle does it)": "Nieprzypisane (robi to Okrąg)"
 }

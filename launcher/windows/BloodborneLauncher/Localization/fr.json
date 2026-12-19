@@ -3132,5 +3132,15 @@
   "Discord status": "Statut Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Affiche sur votre profil Discord ce que vous faites en jeu tant qu'il tourne. Nécessite l'application Discord sur ce PC",
   "Show where you are": "Montrer où vous êtes",
-  "The area, the Chalice Dungeon or the boss you're fighting": "La zone, le donjon de calice ou le boss que vous affrontez"
+  "The area, the Chalice Dungeon or the boss you're fighting": "La zone, le donjon de calice ou le boss que vous affrontez",
+  "Dodge": "Esquive",
+  "Dodges even while the sprint key is held": "Esquive même quand la touche de course est maintenue",
+  "Backstep": "Pas en arrière",
+  "Steps back at once, also while moving or sprinting": "Recule aussitôt, même en marchant ou en courant",
+  "Sprint": "Course",
+  "Sprints at once while held, and never dodges": "Court aussitôt tant qu'elle est maintenue, sans jamais esquiver",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Un bouton de manette dédié à l'esquive, comme la touche du clavier : il appuie sur Cercle pendant une image du jeu, même en pleine course. Non affecté : Cercle (Esquive / course) s'en charge. Nécessite les commandes PC activées. Cliquez, puis appuyez sur un bouton de la manette.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Un bouton de manette dédié au pas en arrière, comme la touche du clavier : il appuie sur Cercle avec le stick gauche relâché, pour que le chasseur recule aussitôt. Non affecté : Cercle (Esquive / course) s'en charge. Nécessite les commandes PC activées. Cliquez, puis appuyez sur un bouton de la manette.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Un bouton de manette dédié à la course, comme la touche du clavier : tant qu'il est maintenu, le chasseur court aussitôt, sans l'attente de 0,4 s du jeu, et n'esquive jamais. Non affecté : Cercle (Esquive / course) s'en charge. Nécessite les commandes PC activées. Cliquez, puis appuyez sur un bouton de la manette.",
+  "Not bound (Circle does it)": "Non affecté (Cercle s'en charge)"
 }

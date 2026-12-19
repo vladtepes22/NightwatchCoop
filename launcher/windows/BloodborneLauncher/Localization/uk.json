@@ -3132,5 +3132,15 @@
   "Discord status": "Статус Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Показує у вашому профілі Discord, що ви робите в грі, поки вона запущена. Потрібен застосунок Discord на цьому ПК",
   "Show where you are": "Показувати, де ви",
-  "The area, the Chalice Dungeon or the boss you're fighting": "Область, Підземелля Чаші або бос, з яким ви б'єтеся"
+  "The area, the Chalice Dungeon or the boss you're fighting": "Область, Підземелля Чаші або бос, з яким ви б'єтеся",
+  "Dodge": "Ухилення",
+  "Dodges even while the sprint key is held": "Ухиляється, навіть поки затиснута клавіша бігу",
+  "Backstep": "Крок назад",
+  "Steps back at once, also while moving or sprinting": "Одразу відступає назад, навіть на ходу чи на бігу",
+  "Sprint": "Біг",
+  "Sprints at once while held, and never dodges": "Одразу біжить, поки затиснута, і ніколи не ухиляється",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Окрема кнопка контролера для ухилення, як клавіша на клавіатурі: натискає Коло на один кадр гри, навіть на бігу. Не призначено: це робить Коло (Ухилення / біг). Потрібне ввімкнене керування для ПК. Натисніть, потім кнопку на контролері.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Окрема кнопка контролера для кроку назад, як клавіша на клавіатурі: натискає Коло з відпущеним лівим стиком, і мисливець одразу відступає. Не призначено: це робить Коло (Ухилення / біг). Потрібне ввімкнене керування для ПК. Натисніть, потім кнопку на контролері.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Окрема кнопка контролера для бігу, як клавіша на клавіатурі: поки її затиснуто, мисливець одразу біжить без затримки гри в 0,4 с і ніколи не ухиляється. Не призначено: це робить Коло (Ухилення / біг). Потрібне ввімкнене керування для ПК. Натисніть, потім кнопку на контролері.",
+  "Not bound (Circle does it)": "Не призначено (це робить Коло)"
 }

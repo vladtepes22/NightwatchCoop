@@ -346,7 +346,7 @@ namespace BloodborneLauncher.Views
 
                     var keys = Cell(control, usage);
                     keys.IsEnabled = pcControls;
-                    _table.Children.Add(TableRow(name, keys, PadCell(control), reset));
+                    _table.Children.Add(TableRow(name, keys, PadCell(control, pcControls), reset));
                 }
             }
 
@@ -505,7 +505,7 @@ namespace BloodborneLauncher.Views
         // ---------------------------------------------------------------- storing
 
         /// <summary>The controller column: the button that does this action, changeable when it is a PS4 button.</summary>
-        private FrameworkElement PadCell(ControlDef control)
+        private FrameworkElement PadCell(ControlDef control, bool pcControls)
         {
             if (PadMap.InputFor(control) is not { } input)
             {
@@ -520,19 +520,22 @@ namespace BloodborneLauncher.Views
             // opened under the pointer and picked whatever the release landed on).
             var current = PadMap.First(Ini, input);
             var menu = PadMap.IsMenu(input);
+            var split = PadMap.IsSplit(input);
             // The map: "Hold ..." while its button is the game's too (a tap stays the game's).
             var shown = current.Length == 0 ? null
                 : PadMap.IsMap(input) && PadMap.MapButtonShared(Ini) ? L.F($"Hold {PadMap.Label(current)}")
                 : PadMap.Label(current);
             var chip = new Wpf.Ui.Controls.Button
             {
-                Content = shown ?? (input is "ping" or "gather" ? control.Pad : menu ? L.T("As in the world") : L.T("Not bound")),
+                Content = shown ?? (input is "ping" or "gather" ? control.Pad : menu ? L.T("As in the world")
+                    : split ? L.T("Not bound (Circle does it)") : L.T("Not bound")),
                 Icon = Icon(SymbolRegular.XboxController24),
                 Padding = new Thickness(8, 3, 10, 3),
                 FontSize = 12.5,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                ToolTip = input == "ping"
+                ToolTip = split ? PadMap.SplitTip(input)
+                    : input == "ping"
                     ? L.T("A controller button of its own for Ping (Touchpad + R3 always works too). Click, then press a button on the pad.")
                     : input == "gather"
                     ? L.T("A controller button of its own for Gather the party (Touchpad + L3 always works too). Click, then press a button on the pad.")
@@ -543,6 +546,11 @@ namespace BloodborneLauncher.Views
                     : L.F($"The controller button for this action (the game's {control.Pad}). Click, then press a button on the pad."),
             };
             if (!PadMap.IsDefault(Ini, input)) chip.FontWeight = FontWeights.SemiBold;
+            if (split && !pcControls)
+            {
+                chip.IsEnabled = false;
+                ToolTipService.SetShowOnDisabled(chip, true);
+            }
             chip.Click += (_, _) => BeginPadCapture(control, input);
             return chip;
         }

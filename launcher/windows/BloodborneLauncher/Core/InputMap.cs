@@ -16,6 +16,11 @@ namespace BloodborneLauncher.Core
             new("move_right", L.T("Move right"), L.T("Movement"), "", "D", "Left stick"),
             new("walk", L.T("Walk"), L.T("Movement"), L.T("Hold with the movement keys"), "Left Alt", null),
             new("roll", L.T("Dodge / sprint"), L.T("Movement"), L.T("Tap to dodge, hold to sprint"), "Space", "Circle"),
+            // Lantern 0.9.41: each of Circle's three moves on a key and a controller button of its own (bind.dodge,
+            // pad.dodge, ...; none by default: Circle does them). The engine makes each from Circle (pad_actions_rules.h).
+            new("dodge", L.T("Dodge"), L.T("Movement"), L.T("Dodges even while the sprint key is held"), "", "Circle"),
+            new("backstep", L.T("Backstep"), L.T("Movement"), L.T("Steps back at once, also while moving or sprinting"), "", "Circle"),
+            new("sprint", L.T("Sprint"), L.T("Movement"), L.T("Sprints at once while held, and never dodges"), "", "Circle"),
             new("l3", L.T("Left stick click"), L.T("Movement"), "", "Left Ctrl", "L3"),
             new("attack", L.T("Attack"), L.T("Combat"), L.T("With the strong modifier held: strong attack"), "Mouse1", "R1"),
             new("strong_attack", L.T("Strong attack"), L.T("Combat"), L.T("Hold to charge"), "V", "R2"),

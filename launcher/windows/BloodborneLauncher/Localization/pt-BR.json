@@ -3132,5 +3132,15 @@
   "Discord status": "Status do Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Mostra no seu perfil do Discord o que você está fazendo no jogo enquanto ele roda. Precisa do app do Discord neste PC",
   "Show where you are": "Mostrar onde você está",
-  "The area, the Chalice Dungeon or the boss you're fighting": "A área, a Masmorra do Cálice ou o chefe que você está enfrentando"
+  "The area, the Chalice Dungeon or the boss you're fighting": "A área, a Masmorra do Cálice ou o chefe que você está enfrentando",
+  "Dodge": "Esquivar",
+  "Dodges even while the sprint key is held": "Esquiva mesmo com a tecla de correr pressionada",
+  "Backstep": "Passo para trás",
+  "Steps back at once, also while moving or sprinting": "Recua na hora, também andando ou correndo",
+  "Sprint": "Correr",
+  "Sprints at once while held, and never dodges": "Corre na hora enquanto pressionado e nunca esquiva",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Um botão exclusivo do controle para esquivar, como a tecla do teclado: aperta Círculo por um quadro do jogo, também durante a corrida. Não mapeado: Círculo (Esquivar / correr) faz isso. Requer os controles de PC ativados. Clique e depois aperte um botão no controle.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Um botão exclusivo do controle para o passo para trás, como a tecla do teclado: aperta Círculo com o analógico esquerdo solto, então o caçador recua na hora. Não mapeado: Círculo (Esquivar / correr) faz isso. Requer os controles de PC ativados. Clique e depois aperte um botão no controle.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Um botão exclusivo do controle para correr, como a tecla do teclado: enquanto pressionado, corre na hora sem a espera de 0,4 s do jogo e nunca esquiva. Não mapeado: Círculo (Esquivar / correr) faz isso. Requer os controles de PC ativados. Clique e depois aperte um botão no controle.",
+  "Not bound (Circle does it)": "Não mapeado (Círculo faz isso)"
 }

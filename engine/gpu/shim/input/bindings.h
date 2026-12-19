@@ -17,6 +17,8 @@ enum BindAction : int {
     kBindLookU, kBindLookD, kBindLookL, kBindLookR, kBindMenu, kBindConfirm, kBindBack,
     // Other
     kBindL3, kBindPing, kBindGather,
+    // Dodge, Backstep and Sprint on keys of their own (Lantern 0.9.41; pad_actions_rules.h); unbound by default
+    kBindDodge, kBindBackstep, kBindSprint,
     // Nightwatch: the shoulder buttons in menus only (a tab back and on, a list's page), as Confirm / Back
     // (host_binding_menu_only)
     kBindMenuL1, kBindMenuR1, kBindMenuL2, kBindMenuR2,
@@ -60,6 +62,11 @@ void host_bindings_keys_held(const bool* keys, int count, bool held[kBindCount])
 void host_bindings_mouse_held(std::uint32_t inputs, bool held[kBindCount]);
 
 void host_bindings_apply(const bool held[kBindCount], bool strong, PadState& pad);
+/// Dodge / Backstep / Sprint (keys from host_bindings_apply, buttons from host_bindings_pad_actions) made from Circle
+/// on this read (pad_actions_rules.h). True: the game's sprint wait should be 0 (sprint at once).
+bool host_bindings_dodge(std::uint64_t now_ms, bool menu, PadState& pad);
+/// The controller's pad.dodge / pad.backstep / pad.sprint buttons held (PadActions::kDodge | kBackstep | kSprint).
+void host_bindings_pad_actions(std::uint8_t actions);
 
 void host_bind_capture_begin(int action);
 int host_bind_capturing();

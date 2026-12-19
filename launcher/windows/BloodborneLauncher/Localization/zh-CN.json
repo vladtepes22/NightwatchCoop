@@ -3133,5 +3133,15 @@
   "Discord status": "Discord 状态",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "游戏运行时，在你的 Discord 个人资料上显示你在游戏里做什么。需要这台电脑上有 Discord 应用",
   "Show where you are": "显示你在哪里",
-  "The area, the Chalice Dungeon or the boss you're fighting": "所在区域、圣杯地牢或正在对战的首领"
+  "The area, the Chalice Dungeon or the boss you're fighting": "所在区域、圣杯地牢或正在对战的首领",
+  "Dodge": "闪避",
+  "Dodges even while the sprint key is held": "按住冲刺键时也能闪避",
+  "Backstep": "后撤步",
+  "Steps back at once, also while moving or sprinting": "移动或冲刺时也会立即后撤",
+  "Sprint": "冲刺",
+  "Sprints at once while held, and never dodges": "按住时立即冲刺，且绝不闪避",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "闪避专用的手柄按钮，与键盘按键相同：按下圆形一个游戏帧，冲刺中也可用。未设置时：由圆形 (闪避 / 冲刺) 完成。需要开启 PC 操作。点击后，按下手柄上的按钮。",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "后撤步专用的手柄按钮，与键盘按键相同：在松开左摇杆的状态下按下圆形，让猎人立即后撤。未设置时：由圆形 (闪避 / 冲刺) 完成。需要开启 PC 操作。点击后，按下手柄上的按钮。",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "冲刺专用的手柄按钮，与键盘按键相同：按住期间立即冲刺，没有游戏的 0.4 秒等待，且绝不闪避。未设置时：由圆形 (闪避 / 冲刺) 完成。需要开启 PC 操作。点击后，按下手柄上的按钮。",
+  "Not bound (Circle does it)": "未绑定 (由圆形完成)"
 }

@@ -80,7 +80,7 @@ int main(void) {
     for (size_t i=0;i<sizeof launcher_buttons/sizeof *launcher_buttons;++i)
         assert(pad_button_from_name(launcher_buttons[i])>=0);
     static const char *const launcher_inputs[]={"cross","circle","square","triangle","l1","r1","l2","r2","l3","r3",
-        "options","touchpad","touchpad_right","up","down","left","right","ping","gather","menu_confirm","menu_back","map"};
+        "options","touchpad","touchpad_right","up","down","left","right","ping","gather","menu_confirm","menu_back","map","dodge","backstep","sprint"};
     for (size_t i=0;i<sizeof launcher_inputs/sizeof *launcher_inputs;++i) {
         int found=-1;
         for (int k=0;k<IN_COUNT;++k) if (!strcmp(launcher_inputs[i],input_names[k])) found=k;
@@ -90,7 +90,8 @@ int main(void) {
     char config[512];
     temp_file(config,sizeof config,"pad-config",
               "upscaler=fsr3\npad.cross=b\npad.circle=a\npad.r2=rightshoulder\n"
-              "pad.r1=righttrigger\nkey.cross=X, Space\npad.bogus=a\npad.menu_back=b\n");
+              "pad.r1=righttrigger\nkey.cross=X, Space\npad.bogus=a\npad.menu_back=b\npad.dodge=paddle2\n"
+              "pad.sprint=paddle3\nkey.dodge=N\n");
     setenv("BB_CONFIG",config,1);
     setenv("SDL_VIDEODRIVER","dummy",1);
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT,"0x1d50/0x6189");
@@ -223,6 +224,24 @@ int main(void) {
     SDL_UpdateGamepads();
     assert(pad_read_state(1,&data)==0 && data.buttons==0 && map_toggles==2);
     map_on=0;
+    /* Dodge / Backstep / Sprint on buttons of their own (pad.dodge=, pad.sprint=; a keyboard key for them is a
+     * bind.<action>= of the PC controls, so key.dodge= is unknown). With the PC controls off (this test's
+     * bbgpu_pc_input) each presses Circle, and nothing else. */
+    assert(bindings[IN_DODGE].pad_count==1 && bindings[IN_DODGE].pad[0]==SDL_GAMEPAD_BUTTON_LEFT_PADDLE1);
+    assert(bindings[IN_SPRINT].pad_count==1 && bindings[IN_BACKSTEP].pad_count==0 && bindings[IN_DODGE].key_count==0);
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_LEFT_PADDLE1,true));
+    SDL_UpdateJoysticks();
+    SDL_UpdateGamepads();
+    assert(pad_read_state(1,&data)==0 && data.buttons==BTN_CIRCLE && pad_actions==1);
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_LEFT_PADDLE1,false));
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2,true));
+    SDL_UpdateJoysticks();
+    SDL_UpdateGamepads();
+    assert(pad_read_state(1,&data)==0 && data.buttons==BTN_CIRCLE && pad_actions==4);
+    assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2,false));
+    SDL_UpdateJoysticks();
+    SDL_UpdateGamepads();
+    assert(pad_read_state(1,&data)==0 && data.buttons==0 && pad_actions==0);
 
     static const struct { const char *name; int button; } physical[]={
         {"a",SDL_GAMEPAD_BUTTON_SOUTH}, {"b",SDL_GAMEPAD_BUTTON_EAST}, {"x",SDL_GAMEPAD_BUTTON_WEST},
@@ -404,5 +423,5 @@ int main(void) {
     SDL_Quit();
     unlink(path);
     unlink(config);
-    puts("PASS: pad ABI, debug camera chord, left/right clicks, SDL touch coordinates, overlay capture, controls, menu buttons, every button remapped at once");
+    puts("PASS: pad ABI, debug camera chord, left/right clicks, SDL touch coordinates, overlay capture, controls, menu buttons, dodge/backstep/sprint buttons, every button remapped at once");
 }

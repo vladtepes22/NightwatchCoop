@@ -94,6 +94,11 @@ bool g_turning_hunter = false;
 
 constexpr float kDragStepPixels = 8, kDragStartPixels = 6;
 bool g_dragging_value = false, g_drag_moved = false;
+// Lantern 0.9.41: the game's sprint wait (a float of 0.4 s in the 1.09 eboot's data); 0 while the Sprint key or
+// button is held, so it sprints at once (pad_actions_rules.h). Null: another game file, the wait stays.
+constexpr std::size_t kSprintHoldAt = 0x5127b48;
+constexpr float kSprintHold = 0.4f;
+std::atomic<float*> g_sprint_hold{nullptr};
 float g_drag_anchor = 0;
 int g_drag_steps = 0;
 bool g_drag_released = true;
@@ -274,6 +279,8 @@ void AddKeyboardAndMouse(PadState& pad, const bool* keys, int nkeys, const Mouse
         pad.rx = StickFromUnit(fx);
         pad.ry = StickFromUnit(fy);
     }
+    const bool sprint_at_once = host_bindings_dodge(now, menu, pad);
+    if (float* hold = g_sprint_hold.load(std::memory_order_relaxed)) *hold = sprint_at_once ? 0.0f : kSprintHold;
     g_last_buttons = pad.buttons;
 }
 }
@@ -303,6 +310,12 @@ bool Install(std::uint8_t* image, std::size_t size) {
     });
     g_saved_serial = host_bindings_serial();
     const bool camera = MouseCamera::Install(image, size);
+    if (size >= kSprintHoldAt + sizeof(float)) {
+        float hold = 0;
+        std::memcpy(&hold, image + kSprintHoldAt, sizeof hold);
+        if (hold == kSprintHold) g_sprint_hold.store(reinterpret_cast<float*>(image + kSprintHoldAt), std::memory_order_relaxed);
+        else host_log("the Sprint key sprints after the game's own wait (not the 1.09 game code)");
+    }
     MenuPointer::Install(image, size);
     g_active.store(true, std::memory_order_relaxed);
     host_log("keyboard and mouse play on, the mouse camera %s", camera ? "ready" : "unavailable");
@@ -566,6 +579,10 @@ extern "C" int bbgpu_pc_input(BbPcPad* d, const bool* keys, int nkeys, int gamep
         pad = PadState{};
         g_wants_relative = false;
     } else {
+        // The controller's Dodge / Backstep / Sprint buttons (pad.dodge=...): made from Circle as their keys are; in a
+        // menu they are Circle (back), as on the game's own button.
+        host_bindings_pad_actions(d->actions);
+        if (menu && d->actions) pad.buttons |= PadBits::kCircle;
         AddKeyboardAndMouse(pad, keys, nkeys, mouse, menu, keys_move_hunter, camera);
         held_from_text &= pad.buttons;
         pad.buttons &= ~held_from_text;

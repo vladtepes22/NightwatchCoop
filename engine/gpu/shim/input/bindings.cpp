@@ -3,6 +3,7 @@
 #include "input.h"
 #include "menu_pointer.h"
 #include "pad.h"
+#include "pad_actions_rules.h"
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <chrono>
@@ -54,6 +55,10 @@ constexpr BindingInfo kActions[kBindCount] = {
     // Co-op: gathers the party (party_gather.h), as System > Party > Gather the party and the
     // touchpad + L3 on a pad (a guest too while the host lets guests gather). Not a pad press: input.cpp sends it on the press, outside menus.
     {"gather", "Gather the Party", "Co-op: bring the party to you (each is asked first; a guest when the host allows it).", 0, "H", 0},
+    // Lantern 0.9.41: Dodge, Backstep and Sprint each on a key of its own (none by default; pad_actions_rules.h).
+    {"dodge", "Dodge", "A tap of Circle, also while the sprint key is held.", 0, nullptr, 0},
+    {"backstep", "Backstep", "Steps back at once, also while moving or sprinting.", 0, nullptr, 0},
+    {"sprint", "Sprint", "Sprints at once while held, and never dodges.", 0, nullptr, 0},
     // Nightwatch: the shoulder buttons while a menu is open, for a keyboard whose Attack is a mouse button (the
     // pointer's click in menus) or whose world keys sit elsewhere. Unbound by default: the world actions' keys
     // (Transform, Attack, Firearm, Strong Attack) press the same buttons in menus as ever.
@@ -91,6 +96,7 @@ struct Binding {
 std::mutex g_lock;
 Binding g_bindings[kBindCount];
 std::atomic<std::uint64_t> g_serial{1};
+std::atomic<bool> g_dodge_down{false}, g_backstep_down{false}, g_sprint_down{false};
 
 void Changed() { g_serial.fetch_add(1, std::memory_order_relaxed); }
 
@@ -441,8 +447,24 @@ void host_bindings_mouse_held(std::uint32_t inputs, bool held[kBindCount]) {
     g_walk_on_mouse.store(held[kBindWalk], std::memory_order_relaxed);
 }
 
+bool host_bindings_dodge(std::uint64_t now_ms, bool menu, PadState& pad) {
+    static PadActions::State state;
+    return PadActions::Step(state, now_ms, menu, g_dodge_down.exchange(false, std::memory_order_relaxed),
+                            g_backstep_down.exchange(false, std::memory_order_relaxed),
+                            g_sprint_down.exchange(false, std::memory_order_relaxed), pad);
+}
+
+void host_bindings_pad_actions(std::uint8_t actions) {
+    if (actions & PadActions::kDodge) g_dodge_down.store(true, std::memory_order_relaxed);
+    if (actions & PadActions::kBackstep) g_backstep_down.store(true, std::memory_order_relaxed);
+    if (actions & PadActions::kSprint) g_sprint_down.store(true, std::memory_order_relaxed);
+}
+
 void host_bindings_apply(const bool held[kBindCount], bool strong, PadState& pad) {
     const bool menu = menu_pointer_in_menu();
+    if (held[kBindDodge]) g_dodge_down.store(true, std::memory_order_relaxed);
+    if (held[kBindBackstep]) g_backstep_down.store(true, std::memory_order_relaxed);
+    if (held[kBindSprint]) g_sprint_down.store(true, std::memory_order_relaxed);
     for (int a = 0; a < kBindCount; ++a) {
         if (!held[a]) continue;
         if (MenuOnly(a) && !menu) continue;

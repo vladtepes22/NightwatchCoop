@@ -3132,5 +3132,15 @@
   "Discord status": "Статус в Discord",
   "Shows what you're doing in the game on your Discord profile while it runs. Needs the Discord app on this PC": "Показывает в профиле Discord, чем вы заняты в игре, пока она запущена. Нужно приложение Discord на этом ПК",
   "Show where you are": "Показывать, где вы",
-  "The area, the Chalice Dungeon or the boss you're fighting": "Область, Подземелье Чаши или босс, с которым вы сражаетесь"
+  "The area, the Chalice Dungeon or the boss you're fighting": "Область, Подземелье Чаши или босс, с которым вы сражаетесь",
+  "Dodge": "Уклонение",
+  "Dodges even while the sprint key is held": "Уклоняется, даже пока зажата клавиша бега",
+  "Backstep": "Шаг назад",
+  "Steps back at once, also while moving or sprinting": "Сразу отступает назад, даже на ходу или на бегу",
+  "Sprint": "Бег",
+  "Sprints at once while held, and never dodges": "Сразу бежит, пока зажата, и никогда не уклоняется",
+  "A controller button of its own for Dodge, like the keyboard key: it taps Circle for one game frame, also out of a sprint. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Отдельная кнопка контроллера для уклонения, как клавиша на клавиатуре: нажимает Круг на один кадр игры, даже на бегу. Не назначено: это делает Круг (Уклонение / бег). Нужно включённое управление для ПК. Нажмите, затем кнопку на контроллере.",
+  "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Отдельная кнопка контроллера для шага назад, как клавиша на клавиатуре: нажимает Круг с отпущенным левым стиком, и охотник сразу отступает. Не назначено: это делает Круг (Уклонение / бег). Нужно включённое управление для ПК. Нажмите, затем кнопку на контроллере.",
+  "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "Отдельная кнопка контроллера для бега, как клавиша на клавиатуре: пока она зажата, охотник сразу бежит без задержки игры в 0,4 с и никогда не уклоняется. Не назначено: это делает Круг (Уклонение / бег). Нужно включённое управление для ПК. Нажмите, затем кнопку на контроллере.",
+  "Not bound (Circle does it)": "Не назначено (это делает Круг)"
 }
