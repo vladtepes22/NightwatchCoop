@@ -3,6 +3,7 @@
 #include "engine_hooks.h"
 #include "engine_state.h"
 #include "live_clock_rules.h"
+#include "fps_options.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -198,11 +199,9 @@ float TargetRate(bool& uncapped) {
     uncapped = v == "uncap";
     if (uncapped) {
         const char* limit = std::getenv("BB_FPS_LIMIT");
-        const int l = limit ? std::atoi(limit) : 0;
-        return float(l >= 30 && l <= 1000 ? l : 240);
+        return float(BbEngine::FpsOptions::CustomOr(limit, 240));
     }
-    const int f = std::atoi(v.c_str());
-    return float(f >= 30 && f <= 1000 ? f : 60);
+    return float(BbEngine::FpsOptions::CustomOr(v.c_str(), 60));
 }
 
 bool Unlock(std::uint8_t* at, std::size_t size) {

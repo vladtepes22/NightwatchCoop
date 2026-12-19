@@ -192,6 +192,9 @@ int main() {
     BbSettings::Load();
     auto& s = BbSettings::Get();
     assert(s.upscaler == BbSettings::UpscalerFsr3 && !s.show_fps && s.menu_x < 0.0f);
+    assert(!s.show_fps_clock && !s.show_fps_vram);  // the counter's Clock and Video memory lines start off
+    s.show_fps_clock = true;
+    s.show_fps_vram = true;
     s.show_fps = true;
     s.upscaler = BbSettings::UpscalerFsr411;
     s.menu_x = 0.625f;
@@ -205,6 +208,7 @@ int main() {
     assert(saved.find("menu_pos=0.6250,0.1250\n") != std::string::npos);
     assert(saved.find("upscaler=fsr3") == std::string::npos);
     assert(saved.find("fullscreen=1\n") != std::string::npos);
+    assert(saved.find("show_fps_clock=1\n") != std::string::npos && saved.find("show_fps_vram=1\n") != std::string::npos);
 
     s.menu_x = -1.0f;
     s.menu_y = -1.0f;

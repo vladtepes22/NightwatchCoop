@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <ctime>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,9 @@
 #include "engine/graphics.h"
 #include "engine/texture_quality_rules.h"
 #include "engine/live_clock.h"
+#include "engine/clock_line.h"
+#include "engine/fps_box.h"
+#include "engine/vram_line.h"
 #include "engine/loading.h"
 #include "imgui.h"
 #include "imgui_impl_vulkan.h"
@@ -2163,6 +2167,19 @@ void FpsSection() {
     if (const char* label = Item("GPU usage", "Загрузка ГП")) {
         Checkbox(label, s.show_fps_gpu);
     }
+    if (const char* label = Item("Video memory", "Видеопамять")) {
+        Checkbox(label, s.show_fps_vram);
+        Hint(BbSettings::MenuText(
+            "A line under the counter, read once a second: VRAM is the video memory the driver counts for "
+            "the game, the part in brackets the texture cache that is freed when memory runs short, and "
+            "Shared the system memory the graphics card uses, as Task Manager's dedicated and shared columns.",
+            "Строка под счётчиком, раз в секунду: VRAM — видеопамять, которую драйвер считает за игрой, в "
+            "скобках — часть кэша текстур, освобождаемая при нехватке памяти, Shared — системная память, "
+            "которую использует видеокарта, как выделенная и общая память в диспетчере задач."));
+    }
+    if (const char* label = Item("Clock", "Часы")) {
+        Checkbox(label, s.show_fps_clock);
+    }
     if (const char* label = Item("Position", "Положение")) {
         const char* positions[] = {BbSettings::MenuText("Top right", "Сверху справа"),
                                    BbSettings::MenuText("Top left", "Сверху слева"),
@@ -2567,7 +2584,7 @@ void CompileNote() {
 
 void FpsCounter() {
     const auto& s = BbSettings::Get();
-    char text[128];
+    char text[128 + BbEngine::ClockLine::kTextSize + BbEngine::VramLine::kTextSize + 8];
     int n = 0;
     if (s.show_fps_rate) {
         n += std::snprintf(text + n, sizeof(text) - n, "%.0f FPS",
@@ -2593,6 +2610,40 @@ void FpsCounter() {
             n += std::snprintf(text + n, sizeof(text) - n, "%sGPU %.0f%%", n ? "  " : "", use.gpu);
         }
     }
+    static char clock_line[BbEngine::ClockLine::kTextSize] = "";
+    static BbEngine::VramLine::Clock clock_reading;
+    if (s.show_fps_clock) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (BbEngine::VramLine::Due(clock_reading, std::int64_t(ms))) {
+            BbEngine::ClockLine::FormatNow(clock_line, sizeof(clock_line), std::time(nullptr));
+        }
+        if (clock_line[0] && n < int(sizeof(text))) {
+            n += std::snprintf(text + n, sizeof(text) - n, "%s%s", n ? "  " : "", clock_line);
+        }
+    } else {
+        clock_reading = {};
+        clock_line[0] = '\0';
+    }
+    static char vram_line[BbEngine::VramLine::kTextSize] = "";
+    static BbEngine::VramLine::Clock vram_clock;
+    if (s.show_fps_vram) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (BbEngine::VramLine::Due(vram_clock, std::int64_t(ms))) {
+            u64 vram = 0, cache = 0, shared = 0;
+            vram_line[0] = '\0';
+            if (Vulkan::VideoMemoryGlance(vram, cache, shared)) {
+                BbEngine::VramLine::Format(vram_line, sizeof(vram_line), vram, cache, shared);
+            }
+        }
+        if (vram_line[0] && n < int(sizeof(text))) {
+            n += std::snprintf(text + n, sizeof(text) - n, "%s%s", n ? "\n" : "", vram_line);
+        }
+    } else {
+        vram_clock = {};
+        vram_line[0] = '\0';
+    }
     if (n == 0) {
         return;
     }
@@ -2613,19 +2664,25 @@ void FpsCounter() {
                     : right ? viewport->WorkPos.x + viewport->WorkSize.x - pad
                             : viewport->WorkPos.x + pad;
     const float y = bottom ? viewport->WorkPos.y + viewport->WorkSize.y - pad : viewport->WorkPos.y + pad;
-    ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always,
-                            ImVec2(centre ? 0.5f : right ? 1.0f : 0.0f, bottom ? 1.0f : 0.0f));
-    static float min_width = 0.0f;
-    static size_t min_width_key = 0;
-    const size_t width_key = size_t(s.show_fps_rate) | size_t(s.show_fps_frame_time) << 1 |
-                             size_t(s.show_fps_upscaler) << 2 | size_t(s.show_fps_cpu) << 3 |
-                             size_t(s.show_fps_gpu) << 4 | size_t(s.frame_gen_active) << 5 |
-                             size_t(s.upscaler) << 6 | size_t(s.fps_scale * 100.0f) << 12;
-    if (width_key != min_width_key) {
-        min_width = 0.0f;
-        min_width_key = width_key;
+    const float pivot = centre ? 0.5f : right ? 1.0f : 0.0f;
+    // The box fits its text: it grows at once and shrinks after two seconds of shorter text (fps_box.h).
+    static ImFont* text_font = nullptr;
+    static float text_size = 0.0f;
+    static float text_scale = 1.0f;
+    static BbEngine::FpsBox::Fit fit;
+    const float scale = std::clamp(s.fps_scale.load(), 0.75f, 2.0f);
+    if (text_font && text_size > 0.0f) {
+        const float size = text_size * scale / text_scale;
+        const float text_width = text_font->CalcTextSizeA(size, FLT_MAX, 0.0f, shown).x;
+        const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+        const float width = BbEngine::FpsBox::Width(fit, size_t(size * 64.0f), std::strlen(shown), text_width,
+                                                    ImGui::GetStyle().WindowPadding.x, std::int64_t(now_ms));
+        ImGui::SetNextWindowPos(ImVec2(BbEngine::FpsBox::Left(x, width, pivot), y), ImGuiCond_Always,
+                                ImVec2(0.0f, bottom ? 1.0f : 0.0f));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, FLT_MAX));
+    } else {
+        ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always, ImVec2(pivot, bottom ? 1.0f : 0.0f));
     }
-    ImGui::SetNextWindowSizeConstraints(ImVec2(min_width, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
     const auto colour = [](unsigned rgb, float alpha) {
         return ImVec4(float((rgb >> 16) & 0xFF) / 255.0f, float((rgb >> 8) & 0xFF) / 255.0f,
                       float(rgb & 0xFF) / 255.0f, alpha);
@@ -2637,9 +2694,11 @@ void FpsCounter() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
                      ImGuiWindowFlags_NoFocusOnAppearing);
-    ImGui::SetWindowFontScale(std::clamp(s.fps_scale.load(), 0.75f, 2.0f));
+    ImGui::SetWindowFontScale(scale);
+    text_font = ImGui::GetFont();
+    text_size = ImGui::GetFontSize();
+    text_scale = scale;
     ImGui::TextUnformatted(shown);
-    min_width = std::max(min_width, ImGui::GetWindowWidth());
     fps_box_min = ImGui::GetWindowPos();
     fps_box_max = ImVec2(fps_box_min.x + ImGui::GetWindowWidth(), fps_box_min.y + ImGui::GetWindowHeight());
     ImGui::End();

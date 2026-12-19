@@ -926,6 +926,32 @@ set_target_properties(name-filter-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION O
 add_test(NAME name-filter-test COMMAND name-filter-test ${CMAKE_CURRENT_SOURCE_DIR}/../tests/name_filter_vectors.txt)
 add_dependencies(seamless-tests name-filter-test)
 
+# FPS counter lines and box (shim/engine/vram_line.h, clock_line.h, fps_box.h; Lantern 0.9.44 beta 1) and the frame
+# limit options (shim/engine/fps_options.h: custom limit 30..1000, background rate choices).
+add_executable(vram-line-test EXCLUDE_FROM_ALL ../tests/test_vram_line.cpp)
+target_include_directories(vram-line-test PRIVATE ..)
+target_compile_options(vram-line-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME vram-line-test COMMAND vram-line-test)
+add_dependencies(seamless-tests vram-line-test)
+
+add_executable(clock-line-test EXCLUDE_FROM_ALL ../tests/test_clock_line.cpp)
+target_include_directories(clock-line-test PRIVATE ..)
+target_compile_options(clock-line-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME clock-line-test COMMAND clock-line-test)
+add_dependencies(seamless-tests clock-line-test)
+
+add_executable(fps-box-test EXCLUDE_FROM_ALL ../tests/test_fps_box.cpp)
+target_include_directories(fps-box-test PRIVATE ..)
+target_compile_options(fps-box-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME fps-box-test COMMAND fps-box-test)
+add_dependencies(seamless-tests fps-box-test)
+
+add_executable(fps-options-test EXCLUDE_FROM_ALL ../tests/test_fps_options.cpp)
+target_include_directories(fps-options-test PRIVATE ..)
+target_compile_options(fps-options-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME fps-options-test COMMAND fps-options-test)
+add_dependencies(seamless-tests fps-options-test)
+
 # Live FPS clock rules (shim/engine/live_clock_rules.h; target in CMakeLists.txt).
 add_test(NAME live-clock-test COMMAND live-clock-test)
 add_dependencies(seamless-tests live-clock-test)

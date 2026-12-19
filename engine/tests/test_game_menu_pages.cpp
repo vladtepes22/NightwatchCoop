@@ -185,7 +185,7 @@ static void EverySettingSaved() {
         "model_lod", "texture_quality", "graphics_shadow_resolution", "graphics_local_shadow_resolution",
         "graphics_motion_blur_quality", "live_resolution", "live_fps", "target_fps", "ll_pacing", "reflex", "vrr",
         "fullscreen", "widescreen", "pc_menus", "settings_screen", "show_fps", "show_fps_cpu", "show_fps_frame_time",
-        "show_fps_gpu", "show_fps_rate", "show_fps_upscaler", "compile_note",
+        "show_fps_gpu", "show_fps_vram", "show_fps_clock", "show_fps_rate", "show_fps_upscaler", "compile_note",
         // Controls and language: the launcher's Controls page and its own language.
         "pc_controls", "menu_move", "hide_cursor", "menu_language",
         // Gameplay patches and loading: the launcher's Mods & Patches and Engine pages.

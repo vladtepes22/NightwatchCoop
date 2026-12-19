@@ -116,7 +116,8 @@ namespace BloodborneLauncher.Core
             Pick("BB_BACKGROUND_FPS", Performance, L.T("Frame rate in the background"),
                 L.T("The frame-rate limit while the game window is in the background or minimized, to save power and heat. Online ") +
                 L.T("play is never limited, so co-op and invasions keep their pace"), "30",
-                new("10 FPS", "10"), new("15 FPS", "15"), new("30 FPS", "30"), new("60 FPS", "60"), new(L.T("No limit"), "0")),
+                new("10 FPS", "10"), new("15 FPS", "15"), new("30 FPS", "30"), new("60 FPS", "60"), new("90 FPS", "90"),
+                new("120 FPS", "120"), new("144 FPS", "144"), new("240 FPS", "240"), new(L.T("No limit"), "0")),
             OnUnless0("LANTERN_FRAMERATE", Performance, L.T("Native frame rate"),
                 L.T("Nightwatch Co-op sets the game's frame rate itself: every per-frame step follows the time a frame really takes, ") +
                 L.T("so physics, stamina and animations keep their real speed when a scene runs slower. Off: the older frame-rate ") +
