@@ -24,6 +24,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_hdr_channel.h"
+#include "video_core/renderer_vulkan/permutation_fill_rules.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 
 namespace Serialization {
@@ -541,6 +542,90 @@ bool PipelineCache::LoadPipelineStage(Serialization::Archive& ar, size_t stage, 
     return true;
 }
 
+// bbport (after Supermedo 4c59e6304, FillPermutations): the warm-up loads a program's
+// permutations only through the cached pipelines that use them. A permutation stored on disk
+// that no cached pipeline uses (a motion-capable draw first makes the ordinary variant of its
+// stages to read their resources, then draws with the motion variant) was never loaded, so
+// GetProgram translated it again at its first draw in play and stored it under yet another
+// index. Here every cached permutation of a loaded program is taken in, the holes and the indices
+// past the last one used, through LoadPipelineStage (effect shader replacement, Patched, the
+// HDR chain) as the pipelines' own stages are. Their WarmUpMotion half is not needed here (our
+// motion pipelines are preloaded through an address descriptor). Decisions:
+// permutation_fill_rules.h.
+u32 PipelineCache::FillPermutations() {
+    auto& database = Storage::DataBase::Instance();
+    const auto* regs = sel.regs;
+    const bool stores_and_atomics =
+        instance.GetPhysicalDevice().getFeatures().vertexPipelineStoresAndAtomics;
+    const bool capture_on = instance.IsRayQuerySupported() && CameraMotion::EnabledAtStart();
+    std::vector<std::pair<size_t, Program*>> programs;
+    programs.reserve(program_cache.size());
+    for (const auto& [hash, program] : program_cache) {
+        if (program) {
+            programs.emplace_back(hash, program.get());
+        }
+    }
+    u32 filled = 0;
+    for (const auto& [hash, program] : programs) {
+        for (size_t idx = 0;; ++idx) {
+            const size_t count = program->modules.size();
+            const bool loaded = idx < count && program->modules[idx].module;
+            const auto step = PermutationFill::Next(idx, count, loaded);
+            if (step == PermutationFill::Step::Stop) {
+                break;
+            }
+            if (step == PermutationFill::Step::Skip) {
+                continue;
+            }
+            const u64 perm_hash = HashCombine(hash, idx);
+            std::vector<u8> meta_blob;
+            database.Load(Storage::BlobType::ShaderMeta, fmt::format("{:#018x}", perm_hash),
+                          meta_blob);
+            if (meta_blob.empty()) {
+                if (PermutationFill::StopOnMissing(idx, count)) {
+                    break;
+                }
+                continue;
+            }
+            try {
+                // A first read of the record decides; LoadPipelineStage reads it again.
+                Shader::Info info{};
+                std::optional<Shader::Gcn::FetchShaderData> fetch;
+                Shader::StageSpecialization spec{};
+                spec.info = &info;
+                size_t perm_idx{};
+                Serialization::Archive peek{std::vector<u8>(meta_blob)};
+                if (!LoadShaderMeta(peek, info, fetch, spec, perm_idx, perm_hash) ||
+                    perm_idx != idx || info.pgm_hash != hash) {
+                    continue;
+                }
+                const bool vertex_motion = info.hw_stage == Shader::HwStage::Vertex &&
+                                           spec.runtime_info.hw.vs.motion_vectors;
+                const bool vertex_capture =
+                    vertex_motion && (spec.runtime_info.hw.vs.motion_vectors & 2) != 0;
+                if (!PermutationFill::Keep(vertex_motion, vertex_capture, stores_and_atomics,
+                                           capture_on)) {
+                    continue;
+                }
+                spec.info = &program->info;
+                if (std::ranges::find(program->modules, spec, &Program::Module::spec) !=
+                    program->modules.end()) {
+                    continue; // already loaded under another index
+                }
+                Serialization::Archive ar{std::move(meta_blob)};
+                if (LoadPipelineStage(ar, 0, perm_hash)) {
+                    ++filled;
+                }
+            } catch (const std::exception& error) {
+                LOG_WARNING(Render, "Shader permutation {:#018x} left out: {}", perm_hash,
+                            error.what());
+            }
+        }
+    }
+    sel = {.regs = regs}; // LoadPipelineStage left this permutation's stage 0 selection
+    return filled;
+}
+
 void PipelineCache::WarmUp() {
     {
         std::scoped_lock lock{progress_mutex};
@@ -826,6 +911,19 @@ void PipelineCache::WarmUp() {
                 status.rejected, std::chrono::duration<double>(rebuilt_at - warmup_start).count(),
                 threads);
     std::fflush(stdout);
+    // bbport (Supermedo 4c59e6304): the cached permutations no cached pipeline uses
+    // (FillPermutations). BB_WARM_PERMUTATIONS=0: left out, they translate at their first draw.
+    if (!damaged && PermutationFill::Enabled(std::getenv("BB_WARM_PERMUTATIONS"))) {
+        const auto fill_start = std::chrono::steady_clock::now();
+        const u32 filled = FillPermutations();
+        std::printf("GPU cache: %u more cached shader permutations loaded at the start in %.0f ms "
+                    "(BB_WARM_PERMUTATIONS)\n",
+                    filled,
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                              fill_start)
+                        .count());
+        std::fflush(stdout);
+    }
     database.FinishPreload();
     complete();
 }

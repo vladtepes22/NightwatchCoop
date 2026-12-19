@@ -1198,6 +1198,15 @@ foreach(t rt-lamps-test rt-lamps-mutant-test)
     add_dependencies(seamless-tests ${t})
 endforeach()
 
+# Cached shader permutations taken in at the start (permutation_fill_rules.h, after Supermedo
+# 4c59e6304). ninja -C out/gpu permutation-fill-test
+add_executable(permutation-fill-test EXCLUDE_FROM_ALL ../tests/test_permutation_fill.cpp)
+target_compile_options(permutation-fill-test PRIVATE -UNDEBUG -O1 -Wall -Wextra -Werror)
+target_include_directories(permutation-fill-test PRIVATE ..)
+set_target_properties(permutation-fill-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME permutation-fill-test COMMAND permutation-fill-test)
+add_dependencies(seamless-tests permutation-fill-test)
+
 # Judder with a steady FPS counter (NW-b9564e8): the frame finish watch (gpu/shim/frame_done_watch.cpp)
 # behind the Pacing line's frames as shown.
 add_executable(gpu-pacing-test EXCLUDE_FROM_ALL ../tests/test_gpu_pacing.cpp shim/frame_done_watch.cpp)
