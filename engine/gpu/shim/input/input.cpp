@@ -297,10 +297,10 @@ bool Enabled() { return g_active.load(std::memory_order_relaxed) && BbSettings::
 bool Install(std::uint8_t* image, std::size_t size) {
     if (!BbSettings::Get().pc_controls) return false;
     LoadBindings();
-    BbInputConfig::append_bindings = [](BbInputConfig::Items& lines) {
+    BbInputConfig::RegisterBindings([](BbInputConfig::Items& lines) {
         for (int a = 0; a < kBindDebugMenu; ++a)
             lines.emplace_back(std::string("bind.") + host_binding_info(a).key, host_binding_ini_value(a));
-    };
+    });
     g_saved_serial = host_bindings_serial();
     const bool camera = MouseCamera::Install(image, size);
     MenuPointer::Install(image, size);

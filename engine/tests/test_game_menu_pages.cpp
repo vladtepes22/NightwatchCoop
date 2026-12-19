@@ -819,7 +819,7 @@ int main(int argc, char** argv) {
     ini = std::filesystem::temp_directory_path() / "bbport-game-menu-pages-test.ini";
     {
         std::ofstream file(ini);
-        file << "# test\nkey.cross=X, Space\nupscaler=fsr3\n";
+        file << "# test\nkey.cross=X, Space\npc_controls=1\nupscaler=fsr3\n";
     }
 #ifdef _WIN32
     _putenv_s("BB_CONFIG", ini.string().c_str());
