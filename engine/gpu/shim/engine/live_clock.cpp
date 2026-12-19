@@ -16,6 +16,7 @@
 #include "bbport_live_refresh_logic.h"
 #include "party/game_state.h"
 #include "loading.h"
+#include "loading_rules.h"
 #include "engine_hooks.h"
 #include "bbport_settings.h"
 #include "../sdl_window.h"
@@ -267,7 +268,7 @@ __attribute__((sysv_abi)) void LiveClockTick(u8* pacer, float* out) {
     const float dt = LiveClockStep(g_state, measured, target, max_dt_hz, interval);
     // 0.2.7 drew loading screens at the live target: fast loading's 30 FPS pace (loading.cpp writes it
     // into the pacer's mode setups) was overwritten here every frame.
-    interval = LoadingInterval(interval, Loading::FastPace());
+    interval = BbEngine::LoadingRules::Interval(interval, Loading::FastPace(), Loading::Unpaced());
     std::memcpy(pacer + 0x18, &interval, 4);
     g_shortest = interval;
     // The patch's code caves sample the pacer's measured time and the global step: both get the step.

@@ -905,6 +905,14 @@ add_dependencies(seamless-tests name-filter-test)
 add_test(NAME live-clock-test COMMAND live-clock-test)
 add_dependencies(seamless-tests live-clock-test)
 
+# Loading screen pace rules (shim/engine/loading_rules.h; BB_LOADING_UNPACED, idea from Lantern a4b92fcc6).
+add_executable(loading-rules-test EXCLUDE_FROM_ALL ../tests/test_loading_rules.cpp)
+target_compile_options(loading-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(loading-rules-test PRIVATE shim/engine)
+set_target_properties(loading-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME loading-rules-test COMMAND loading-rules-test)
+add_dependencies(seamless-tests loading-rules-test)
+
 # bbport.ini reading and writing (shim/bbport_settings.cpp; target in CMakeLists.txt): HDR, Native+,
 # frame generation, pad_fresh. It was built here but never registered, so a failure went unseen.
 add_test(NAME settings-test COMMAND settings-test)
