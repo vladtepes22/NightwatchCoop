@@ -698,6 +698,7 @@ void PipelineCache::WarmUp() {
     // warmup.running, one a line (the OS keeps the write when the process dies); the next start
     // leaves those pipelines out and builds the others. BB_WARMUP_GUARD=0: not used.
     std::unordered_set<std::string> crashed;
+    bool fill_crashed = false;
     std::filesystem::path guard_path;
     if (const auto folder = database.FolderPath(); !folder.empty()) {
         const char* guard_env = std::getenv("BB_WARMUP_GUARD");
@@ -708,7 +709,9 @@ void PipelineCache::WarmUp() {
                     while (!line.empty() && (line.back() == ' ' || line.back() == '\r')) {
                         line.pop_back();
                     }
-                    if (!line.empty()) {
+                    if (line == PermutationFill::GuardEntry) {
+                        fill_crashed = true; // FillPermutations, not a pipeline (below)
+                    } else if (!line.empty()) {
                         crashed.insert(line);
                     }
                 }
@@ -913,9 +916,49 @@ void PipelineCache::WarmUp() {
     std::fflush(stdout);
     // bbport (Supermedo 4c59e6304): the cached permutations no cached pipeline uses
     // (FillPermutations). BB_WARM_PERMUTATIONS=0: left out, they translate at their first draw.
-    if (!damaged && PermutationFill::Enabled(std::getenv("BB_WARM_PERMUTATIONS"))) {
+    // Guarded as the pipelines are: while it runs warmup.running holds GuardEntry; a driver crash
+    // making these modules leaves it there, and from the next start the fill stays off with this
+    // driver and engine build (permutations.off, as warmup.off), the pipeline warm-up still runs.
+    bool fill_off = false;
+    if (!guard_path.empty()) {
+        const auto fill_off_path = guard_path.parent_path() / "permutations.off";
+        const std::string off_id = "driver " + std::to_string(instance.GetDriverVersion()) +
+                                   ", engine built " + __DATE__ + " " + __TIME__;
+        std::error_code ignored;
+        if (fill_crashed) {
+            std::ofstream{fill_off_path, std::ios::trunc} << off_id << '\n';
+            fill_off = true;
+        } else if (std::ifstream last{fill_off_path}; last) {
+            std::string line;
+            std::getline(last, line);
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+                line.pop_back();
+            }
+            fill_off = line == off_id;
+            last.close();
+            if (!fill_off) {
+                std::filesystem::remove(fill_off_path, ignored);
+            }
+        }
+        if (fill_off) {
+            std::filesystem::remove(guard_path, ignored);
+            std::printf("GPU cache: more cached shader permutations not loaded at the start: the GPU "
+                        "driver crashed loading them (%s; delete permutations.off in the cache "
+                        "folder to try again)\n",
+                        off_id.c_str());
+            std::fflush(stdout);
+        }
+    }
+    if (!damaged && !fill_off && PermutationFill::Enabled(std::getenv("BB_WARM_PERMUTATIONS"))) {
+        if (!guard_path.empty()) {
+            std::ofstream{guard_path, std::ios::trunc} << PermutationFill::GuardEntry << '\n';
+        }
         const auto fill_start = std::chrono::steady_clock::now();
         const u32 filled = FillPermutations();
+        if (!guard_path.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove(guard_path, ignored);
+        }
         std::printf("GPU cache: %u more cached shader permutations loaded at the start in %.0f ms "
                     "(BB_WARM_PERMUTATIONS)\n",
                     filled,

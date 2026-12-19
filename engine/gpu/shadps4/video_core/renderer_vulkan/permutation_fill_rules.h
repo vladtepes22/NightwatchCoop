@@ -9,6 +9,9 @@ namespace Vulkan::PermutationFill {
 /// LoadShaderMeta refuses permutation indices from here on.
 inline constexpr std::size_t MaxIndex = 4096;
 
+/// The line warmup.running holds while FillPermutations runs (no pipeline key looks like it).
+inline constexpr const char* GuardEntry = "shader-permutations";
+
 /// BB_WARM_PERMUTATIONS: on unless it starts with '0'.
 inline bool Enabled(const char* env) {
     return !(env && env[0] == '0');
