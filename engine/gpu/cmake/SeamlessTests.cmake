@@ -1156,6 +1156,15 @@ target_compile_definitions(fog-scale-test PRIVATE BB_FOG_SCALE_MUTANTS)
 add_test(NAME fog-scale-test COMMAND fog-scale-test)
 add_dependencies(seamless-tests fog-scale-test)
 
+# Saved shader record memo (gpu/shim/engine/saved_meta_memo.h, BB_META_MEMO; Lantern a4b92fcc6): answers only
+# from a whole read-ahead, keeps saves and removals, counts the reads in play. Mutants as above.
+add_executable(saved-meta-memo-test EXCLUDE_FROM_ALL ../tests/test_saved_meta_memo.cpp)
+target_include_directories(saved-meta-memo-test PRIVATE ..)
+target_compile_options(saved-meta-memo-test PRIVATE -UNDEBUG -Wall -Wextra)
+target_compile_definitions(saved-meta-memo-test PRIVATE BB_SAVED_META_MEMO_MUTANTS)
+add_test(NAME saved-meta-memo-test COMMAND saved-meta-memo-test)
+add_dependencies(seamless-tests saved-meta-memo-test)
+
 # Occlusion query batching (renderer_vulkan/occlusion_batch.h, BB_OCCLUSION_BATCH; BBFSS 1451700): merged
 # reads give every block today's sum.
 add_executable(occlusion-batch-test EXCLUDE_FROM_ALL ../tests/test_occlusion_batch.cpp)
