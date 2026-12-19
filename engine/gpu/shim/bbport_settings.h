@@ -649,6 +649,9 @@ struct Values {
     /// Set by the presenter: the frame is sent in HDR10 (the menu shows the HDR section).
     /// Set by the presenter: the all-areas HDR highlights are on (strength and boost apply).
     std::atomic<bool> hdr_highlights{false};
+    /// Set by the presenter: a frame generation swapchain (Streamline's DLSS-G) keeps the HDR
+    /// switch for the restart (hdr_live_rules.h; after Lantern a4b92fcc6).
+    std::atomic<bool> hdr_live_blocked{false};
     // HDR tests (in-game menu, this session only; BB_HDR_DEBUG / BB_HDR_TEST_PATTERN at start).
     enum HdrCompare : int { HdrCompareHdr = 0, HdrCompareSdr = 1, HdrCompareCount };
     std::atomic<int> hdr16_compare{HdrCompareHdr}; ///< Native+: F9 cycles HDR / the game's SDR

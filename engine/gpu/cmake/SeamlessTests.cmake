@@ -1153,6 +1153,13 @@ target_include_directories(lighting-retry-rules-test PRIVATE ..)
 target_compile_options(lighting-retry-rules-test PRIVATE -UNDEBUG -Wall -Wextra)
 add_test(NAME lighting-retry-rules-test COMMAND lighting-retry-rules-test)
 add_dependencies(seamless-tests lighting-retry-rules-test)
+# HDR output on and off without a restart (gpu/shim/hdr_live_rules.h, header only; after Lantern a4b92fcc6):
+# live through a swapchain recreate, a restart with a frame generation swapchain or Native+ at start.
+add_executable(hdr-live-rules-test EXCLUDE_FROM_ALL ../tests/test_hdr_live_rules.cpp)
+target_include_directories(hdr-live-rules-test PRIVATE ..)
+target_compile_options(hdr-live-rules-test PRIVATE -UNDEBUG -Wall -Wextra)
+add_test(NAME hdr-live-rules-test COMMAND hdr-live-rules-test)
+add_dependencies(seamless-tests hdr-live-rules-test)
 
 # Deeper parallax SPIR-V patch (renderer_vulkan/vk_pom_patch.h, header only): declines every module that is not
 # exactly the one it was written for and leaves it as it was; on a synthetic module with the shapes it patches.

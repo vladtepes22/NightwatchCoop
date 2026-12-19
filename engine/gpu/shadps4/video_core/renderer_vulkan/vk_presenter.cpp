@@ -20,6 +20,7 @@
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "bbport_overlay.h"
 #include "bbport_settings.h"
+#include "hdr_live_rules.h"
 #include "bbport_timeline.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
@@ -1373,9 +1374,25 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         return;
     }
     // Recreate the swapchain if the window was resized (or was minimised at the last try).
+    // bbport: or HDR was turned on or off in the menu, live unless a frame generation swapchain
+    // (Streamline's DLSS-G) or Native+'s 16-bit chain holds it for the restart (after Lantern
+    // a4b92fcc6, HdrLive).
+    auto& live = BbSettings::Get();
+    const bool hdr_blocked = live.streamline_loaded.load(std::memory_order_relaxed);
+    live.hdr_live_blocked.store(hdr_blocked, std::memory_order_relaxed);
+    const bool hdr_now = live.hdr.load(std::memory_order_relaxed);
+    const bool hdr_choice =
+        BbHdrLive::Recreate(hdr_now, swapchain.HdrWanted(), hdr_blocked, live.startup_psychov30);
     if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight() ||
-        !swapchain.IsPresentable()) {
+        !swapchain.IsPresentable() || hdr_choice) {
         dlss_fg->BeforeSwapchainChange();
+        if (hdr_choice) {
+            swapchain.FollowHdrChoice(hdr_now);
+            if (const vk::Format hdr_format = swapchain.GetHdrFormat().format;
+                hdr_format != vk::Format::eUndefined && !hdr_pass.IsCreated()) {
+                hdr_pass.Create(instance.GetDevice(), hdr_format);
+            }
+        }
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
         if (!swapchain.IsPresentable()) {
             free_frame();
