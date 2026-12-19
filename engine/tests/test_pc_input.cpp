@@ -94,6 +94,13 @@ void Buttons() {
     p = Pad({kBindConfirm, kBindBack});
     assert(p.buttons == (PadBits::kCross | PadBits::kCircle));
     g_in_menu = false;
+    for (auto [key, button] : {std::pair{SDL_SCANCODE_SPACE, PadBits::kCircle},
+                               std::pair{SDL_SCANCODE_E, PadBits::kCross}}) {
+        Keyboard keyboard;
+        PadState state;
+        host_bindings_apply(keyboard.Down(key).held, false, state);
+        assert(state.buttons == button);
+    }
     p = Pad({kBindConfirm, kBindBack});
     assert(p.buttons == 0);
     g_in_menu = true;

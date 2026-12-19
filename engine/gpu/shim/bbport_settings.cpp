@@ -1146,6 +1146,8 @@ std::vector<std::pair<std::string, std::string>> ReadLines(const std::string& pr
 }
 
 void Save() {
+    static std::mutex save_mutex;
+    std::lock_guard lock(save_mutex);
     const auto& v = Get();
     std::vector<std::pair<std::string, std::string>> keys;
     const auto put = [&](const char* key, std::string value) { keys.emplace_back(key, std::move(value)); };
@@ -1343,7 +1345,7 @@ void Save() {
     put("graphics_hue",fixed(v.graphics_hue,0));
     put("camera_controls", flag(v.camera_controls));
     put("widescreen",flag(v.widescreen));
-    put("pc_controls",flag(v.pc_controls));
+    // pc_controls selects the input path at startup. Only the launcher edits it.
     put("mouse_camera",flag(v.mouse_camera));
     put("mouse_menu",flag(v.mouse_menu));
     put("menu_move",flag(v.menu_move));
@@ -1390,7 +1392,7 @@ void Save() {
         put("menu_pos", fixed(v.menu_x, 4) + "," + fixed(v.menu_y, 4));
     }
 
-    BbInputConfig::Append(keys);
+    auto bindings = BbInputConfig::Append(keys);
     std::string out;
     bool had_lines = false;
     std::vector<bool> written(keys.size());
@@ -1440,6 +1442,8 @@ void Save() {
 #endif
     if (!replaced) {
         std::printf("Settings: cannot write %s\n", Path());
+    } else {
+        BbInputConfig::saved_bindings = std::move(bindings);
     }
 }
 

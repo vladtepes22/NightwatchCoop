@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include "gpu/shim/bbport_settings.h"
+#include "gpu/shim/input/ini_bindings.h"
 #include "gpu/shadps4/video_core/renderer_vulkan/lighting_rules.h"
 
 static std::string Read(const char* path) {
@@ -896,6 +897,26 @@ int main() {
         d.effects[EffectModernSsr] = false;
         Load();
         assert(d.graphics_ssr_intensity == 2.5f && d.effects[EffectModernSsr]);
+    }
+    {
+        static BbInputConfig::Items live{{"bind.roll", "Space"}, {"bind.interact", "E"}};
+        BbInputConfig::RegisterBindings([](BbInputConfig::Items& out) { out = live; });
+        BbSettings::Get().pc_controls = true;
+        { std::ofstream file(path); file << "pc_controls=0\nbind.roll=Q\nbind.interact=E\n"; }
+        BbSettings::Save();
+        assert(Read(path).find("pc_controls=0\n") != std::string::npos);
+        assert(Read(path).find("bind.roll=Q\n") != std::string::npos);
+        live[1].second = "F";
+        BbSettings::Save();
+        assert(Read(path).find("bind.roll=Q\nbind.interact=F\n") != std::string::npos);
+        { std::ofstream file(path); file << "bind.interact=R\n"; }
+        BbSettings::Save();
+        assert(Read(path).find("bind.interact=R\n") != std::string::npos);
+        assert(Read(path).find("bind.roll=") == std::string::npos);
+        live[1].second = "E";
+        BbSettings::Save();
+        assert(Read(path).find("bind.interact=E\n") != std::string::npos);
+        BbInputConfig::RegisterBindings(nullptr);
     }
     std::filesystem::remove(temporary);
     std::puts("PASS: settings save keeps other keys, menu position");
