@@ -133,11 +133,14 @@ public:
     }
     /// A real frame with a generated one arrived: whether to show the generated one now.
     bool ShouldPresentGenerated();
-    /// After the generated frame was presented at `shown`: waits until the real one's slot.
+    /// After the generated frame was presented at `shown`: waits until the real one's slot (just
+    /// past the next vblank while flips are locked to the display, else half a game frame).
     void WaitForRealSlot(Clock::time_point shown);
-    /// After every real frame: its arrival (`start`, before the generated one) and whether a
-    /// generated one was shown. Measures the game's interval, the overload guard, the stats.
-    void OnRealPresented(Clock::time_point start, bool generated_shown, bool generated_made);
+    /// After every real frame: its arrival (`start`, before the generated one), whether a
+    /// generated one was made, presented (`generated_shown`) and reached the swapchain
+    /// (`generated_reached`). Measures the game's interval, the overload guard, the stats.
+    void OnRealPresented(Clock::time_point start, bool generated_shown, bool generated_made,
+                         bool generated_reached);
 
 private:
     /// `fsr`: with the FSR 3.1 context (DLSS Frame Generation needs only the captures).
@@ -202,6 +205,9 @@ private:
     double interval_ms = 0.0;   ///< smoothed game frame interval
     double load_avg = 0.0;      ///< hitch-tolerant average of (present cycle / interval)
     u32 over_frames = 0;
+    float reached_pct = -1.0f;  ///< generated frames that reached the swapchain (FPS counter)
+    int slot_by_vblank = -1;    ///< how the last real frame was placed (1 vblank, 0 timer; logged on change)
+    int slot_reports = 0;
     // BB_FRAME_STATS (5 s windows).
     Clock::time_point stats_start{};
     u32 stats_real = 0, stats_shown = 0, stats_dropped_backlog = 0, stats_not_made = 0;

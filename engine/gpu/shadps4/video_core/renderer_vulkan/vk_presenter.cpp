@@ -1278,7 +1278,7 @@ Frame* Presenter::TakeGeneratedFrame() {
     return nullptr;
 }
 
-bool Presenter::PresentGenerated(Frame* frame, Frame* generated) {
+bool Presenter::PresentGenerated(Frame* frame, Frame* generated, bool& reached) {
     // Its commands went out with the real frame's submission.
     if (frame->ready_semaphore == draw_scheduler.GetWorkSemaphore()->Handle()) {
         draw_scheduler.WaitSubmitted(frame->ready_tick);
@@ -1288,7 +1288,7 @@ bool Presenter::PresentGenerated(Frame* frame, Frame* generated) {
         frame_gen->ShouldPresentGenerated()) {
         const auto start = FrameGenerator::Clock::now();
         hdr_gain_source = frame; // HDR output: the real frame's gain map (PresentHdr)
-        Present(generated, true, false);
+        reached = Present(generated, true, false);
         hdr_gain_source = nullptr;
         shown = true;
         frame_gen->WaitForRealSlot(start);
@@ -1298,7 +1298,7 @@ bool Presenter::PresentGenerated(Frame* frame, Frame* generated) {
     return shown;
 }
 
-void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame) {
+bool Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame) {
     if (!is_reusing_frame && is_game_frame) {
         BbFrameState::OnPresent();
         // Not with frame generation: a dropped real frame would skip its Streamline present
@@ -1315,7 +1315,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                 free_queue.push(frame);
                 free_cv.notify_one();
                 DebugState.IncFlipFrameNum();
-                return;
+                return false;
             }
             held_frame = frame;
         } else if (held_frame) {
@@ -1329,7 +1329,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     // goes first, the real one half a game frame later.
     const bool real_game_frame = !is_reusing_frame && is_game_frame;
     const auto present_start = FrameGenerator::Clock::now();
-    bool generated_made = false, generated_shown = false;
+    bool generated_made = false, generated_shown = false, generated_reached = false;
     if (real_game_frame) {
         if (swapchain.SetExtraImages(frame_gen->WantsExtraImage() ? 1 : 0) &&
             window.GetWidth() != 0 && window.GetHeight() != 0) {
@@ -1339,12 +1339,13 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         }
         if (Frame* generated = std::exchange(frame->generated, nullptr)) {
             generated_made = true;
-            generated_shown = PresentGenerated(frame, generated);
+            generated_shown = PresentGenerated(frame, generated, generated_reached);
         }
     }
     const auto note_real = [&] {
         if (real_game_frame && frame_gen->Enabled()) {
-            frame_gen->OnRealPresented(present_start, generated_shown, generated_made);
+            frame_gen->OnRealPresented(present_start, generated_shown, generated_made,
+                                       generated_reached);
         }
     };
 
@@ -1364,13 +1365,13 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         }
         free_frame();
         if (!is_reusing_frame && is_game_frame) DebugState.IncFlipFrameNum();
-        return;
+        return false;
     }
 
     // bbport: nothing to present to while the window is minimised (a 0x0 surface, issue #31).
     if (window.GetWidth() == 0 || window.GetHeight() == 0) {
         free_frame();
-        return;
+        return false;
     }
     // Recreate the swapchain if the window was resized (or was minimised at the last try).
     if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight() ||
@@ -1379,7 +1380,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
         if (!swapchain.IsPresentable()) {
             free_frame();
-            return;
+            return false;
         }
     }
 
@@ -1390,7 +1391,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
             // User resizes the window too fast and GPU can't keep up. Skip this frame.
             LOG_WARNING(Render_Vulkan, "Skipping frame!");
             free_frame();
-            return;
+            return false;
         }
     }
 
@@ -1588,6 +1589,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         DebugState.IncFlipFrameNum();
     }
     note_real();
+    return presented;
 }
 
 Frame* Presenter::GetRenderFrame() {

@@ -2559,14 +2559,21 @@ void CompileNote() {
 
 void FpsCounter() {
     const auto& s = BbSettings::Get();
-    char text[128];
+    char text[192];
     int n = 0;
     if (s.show_fps_rate) {
         n += std::snprintf(text + n, sizeof(text) - n, "%.0f FPS",
                            frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f);
         if (s.frame_gen_active) {
-            n += std::snprintf(text + n, sizeof(text) - n, " (game %.0f, frame gen 2x)",
-                               s.frame_gen_game_fps.load());
+            // Built-in FSR 3.1 (Lantern a4b92fcc6): the share of generated frames that were shown.
+            const float reached = s.frame_gen_reached_pct.load();
+            if (s.frame_gen.load() == BbSettings::FrameGenFsr3 && reached >= 0.0f) {
+                n += std::snprintf(text + n, sizeof(text) - n, " (game %.0f, frame gen 2x, %.0f%% generated shown)",
+                                   s.frame_gen_game_fps.load(), reached);
+            } else {
+                n += std::snprintf(text + n, sizeof(text) - n, " (game %.0f, frame gen 2x)",
+                                   s.frame_gen_game_fps.load());
+            }
         }
     }
     if (s.show_fps_frame_time) {

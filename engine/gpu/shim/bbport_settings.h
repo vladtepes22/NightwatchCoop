@@ -460,6 +460,11 @@ struct Values {
     std::atomic<bool> frame_gen_cap{true};
     std::atomic<bool> frame_gen_active{false};
     std::atomic<float> frame_gen_shown_fps{0.0f}, frame_gen_game_fps{0.0f};
+    /// Built-in FSR 3.1 frame generation (Lantern a4b92fcc6): the share of generated frames that reached the
+    /// swapchain, percent (FPS counter; -1 before any), and the flip period while the flip loop is locked to the
+    /// display's vblanks with frame generation on (ns; 0 unlocked): the real frame's slot (vk_frame_generation.cpp).
+    std::atomic<float> frame_gen_reached_pct{-1.0f};
+    std::atomic<long long> frame_gen_locked_period_ns{0};
     std::atomic<int> frame_gen_multiplier{2};
     std::atomic<int> frame_gen_frames{1};
     std::atomic<bool> frame_gen_dynamic{false};

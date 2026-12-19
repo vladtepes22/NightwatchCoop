@@ -1110,6 +1110,15 @@ target_compile_options(vblank-watch-test PRIVATE -UNDEBUG -Wall -Wextra)
 target_compile_definitions(vblank-watch-test PRIVATE LANTERN_VBLANK_WATCH_MUTANTS)
 add_test(NAME vblank-watch-test COMMAND vblank-watch-test)
 add_dependencies(seamless-tests vblank-watch-test)
+# Frame generation's limit and pacing (Lantern a4b92fcc6; gpu/shim/lantern_frame_gen_cap.h, lantern_frame_gen_pacing.h):
+# the uncapped preset's limit as before, the fixed-rate cap never under the Live clock's longest step, the vblank lock
+# kept with FSR 3.1, the real frame's slot after the generated one's vblank, the share of generated frames shown.
+add_executable(frame-gen-pacing-test EXCLUDE_FROM_ALL ../tests/test_frame_gen_pacing.cpp)
+target_include_directories(frame-gen-pacing-test PRIVATE ..)
+target_compile_options(frame-gen-pacing-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(frame-gen-pacing-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME frame-gen-pacing-test COMMAND frame-gen-pacing-test)
+add_dependencies(seamless-tests frame-gen-pacing-test)
 
 # DLSS presets and upscaler history resets (gpu/shim/dlss_rules.h, header only): auto per quality mode and GPU
 # generation, saved E/F run as auto, load arrivals cut the history. The _MUTANTS build runs the suite unmutated,
