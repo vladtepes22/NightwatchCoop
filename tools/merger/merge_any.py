@@ -6,6 +6,8 @@ import struct
 import zlib
 
 from common import MergeError, containers
+from merge_emevd import merge_emevd
+from merge_msb import merge_msb
 from merge_fmg import merge_fmg
 from merge_hkx import merge_hkx
 from merge_hks import merge_hks
@@ -15,7 +17,7 @@ from merge_tpf import merge_tpf
 
 # What each type counts in the MERGED line.
 UNIT = {"param": "rows", "fmg": "texts", "tpf": "textures", "tae": "animations", "hks": "functions",
-        "hkx": "Havok entries", "bnd": "inner files"}
+        "emevd": "events", "msb": "map records", "hkx": "Havok entries", "bnd": "inner files"}
 
 
 def is_dcx(data):
@@ -34,6 +36,10 @@ def unpack(data):
 
 def kind_of(name, payload):
     low = name.lower()
+    if payload[:4] == b"EVD\0":
+        return "emevd"
+    if payload[:4] == b"MSB " and len(payload) >= 32:
+        return "msb"
     if payload[:4] == b"BND4":
         return "bnd"
     if payload[:4] == b"TPF\0":
@@ -109,7 +115,11 @@ def merge_payload(report, place, name, vanilla, mods, ctx, counts):
         # A damaged or unusual file can fail deep in a reader with a plain Python error: that file falls back to the
         # later mod's whole file (MergeError), the rest of the merge goes on.
         try:
-            if kind == "hkx":
+            if kind == "emevd":
+                data, taken = merge_emevd(vanilla, mods, report)
+            elif kind == "msb":
+                data, taken = merge_msb(vanilla, mods, report)
+            elif kind == "hkx":
                 data, taken = merge_hkx(place or name, vanilla, mods, report)
             elif kind == "tpf":
                 data, taken = merge_tpf(place, vanilla, mods, report)
@@ -301,7 +311,7 @@ def describe(counts):
     if files:
         merged = counts.get("merged inner files", 0)
         parts.append("%d inner file%s changed (%d merged by content)" % (files, "" if files == 1 else "s", merged))
-    for unit in ("rows", "texts", "textures", "animations", "functions", "Havok entries"):
+    for unit in ("rows", "texts", "textures", "animations", "functions", "Havok entries", "events", "map records"):
         n = counts.get(unit, 0)
         if n:
             singular = "Havok entry" if unit == "Havok entries" else unit[:-1]

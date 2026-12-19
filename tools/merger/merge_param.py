@@ -123,7 +123,12 @@ def paramdef_units(data):
     out = []
     for name, bit, width, kind in units:
         shown = name if names[name] == 1 else "%s@0x%X" % (name, bit // 8) + ("" if kind != "bits" else ".%d" % (bit % 8))
-        out.append(Unit(shown, bit, width, kind))
+        # A mask is a set of independent flags. IDs, enums, signed values
+        # and packed multi-bit numbers must still resolve as whole fields.
+        if (paramdef_type(data), name, width) == ("WEAPON_GEN_PARAM_ST", "equipableGemSegmentMask", 8):
+            out.extend(Unit("%s[%d]" % (shown, n), bit + n, 1, "bits") for n in range(width))
+        else:
+            out.append(Unit(shown, bit, width, kind))
     return paramdef_type(data), out, size
 
 
