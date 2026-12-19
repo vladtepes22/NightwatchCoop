@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 #include "bbport_menu_i18n.h"
 #include "bbport_settings.h"
+#include "hdr_live_rules.h"
 #include "bbport_usage.h"
 #include "engine/cheats.h"
 #include "engine/graphics.h"
@@ -724,19 +725,25 @@ void PsychoSection(BbSettings::Values& s) {
 void HdrSection() {
     auto& s = BbSettings::Get();
     Section("HDR output", "Вывод HDR");
-    if (const char* label = Item("HDR output (restart required)", "Вывод HDR (после перезапуска)")) {
+    // bbport: live through a swapchain recreate (after Lantern a4b92fcc6, HdrLive); a restart with
+    // DLSS-G's swapchain or Native+'s 16-bit chain (hdr_live_rules.h).
+    const bool hdr_restart =
+        BbHdrLive::NeedsRestart(s.hdr, s.startup_hdr, s.hdr_live_blocked.load(), s.startup_psychov30);
+    if (const char* label = Item("HDR output", "Вывод HDR")) {
         Checkbox(label, s.hdr);
         Hint(BbSettings::MenuText(
             "Shows the game's SDR picture on an HDR display without washed-out colors, with optional "
             "highlight expansion. Windows HDR must be on (Settings > Display > Use HDR). Turning it "
-            "on or off applies after restarting the game.",
+            "on or off applies at once; with DLSS frame generation loaded, or while Native+ runs, it "
+            "applies after restarting the game.",
             "Показывает SDR-картинку игры на HDR-дисплее без блёклых цветов, с необязательным "
             "расширением светлых участков. В Windows должен быть включён HDR (Параметры > Дисплей > "
-            "Использовать HDR). Включение и выключение применяются после перезапуска игры."));
+            "Использовать HDR). Включение и выключение применяются сразу; с загруженной генерацией "
+            "кадров DLSS или пока работает Native+ — после перезапуска игры."));
     }
     const int output = s.hdr_output.load();
     if (output == BbSettings::HdrOutputOff) {
-        if (s.startup_hdr && WholeSection() && Shown("HDR output", "Вывод HDR")) {
+        if (s.hdr && !hdr_restart && WholeSection() && Shown("HDR output", "Вывод HDR")) {
             ImGui::PushTextWrapPos();
             ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s",
                                BbSettings::MenuText(
@@ -2385,7 +2392,8 @@ void Menu() {
         (s.graphics_smooth_normals != s.startup_smooth_normals &&
          (s.effects[BbSettings::EffectGtao] || s.startup_effects[BbSettings::EffectGtao] ||
           s.effects[BbSettings::EffectGi] || s.startup_effects[BbSettings::EffectGi])) ||
-        s.live_resolution != s.startup_live_resolution || s.hdr != s.startup_hdr ||
+        s.live_resolution != s.startup_live_resolution ||
+        BbHdrLive::NeedsRestart(s.hdr, s.startup_hdr, s.hdr_live_blocked.load(), s.startup_psychov30) ||
         ((s.hdr_mode == BbSettings::HdrModePsychoV30) != s.startup_psychov30) ||
         BbSettings::ResolutionNeedsRestart();
     for (int e = 0; e < BbSettings::EffectCount; ++e) {

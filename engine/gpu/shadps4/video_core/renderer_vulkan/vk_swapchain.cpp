@@ -51,6 +51,7 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
     if (full_screen_exclusive) {
         std::printf("Display: exclusive fullscreen disallowed (VK_EXT_full_screen_exclusive)\n");
     }
+    hdr_wanted = BbSettings::Get().startup_hdr;
     FindPresentFormat();
     FindPresentMode();
 
@@ -98,10 +99,10 @@ void Swapchain::Create(u32 width_, u32 height_) {
     const u32 queue_family_indices_count = exclusive ? 1u : 2u;
     const vk::SharingMode sharing_mode =
         exclusive ? vk::SharingMode::eExclusive : vk::SharingMode::eConcurrent;
-    // bbport: HDR output while the display still offers the HDR format chosen at start
-    // (switching Windows HDR off removes it; the swapchain is SDR until it is back).
+    // bbport: HDR output while it is on (hdr_wanted) and the display still offers the HDR format
+    // chosen (switching Windows HDR off removes it; the swapchain is SDR until it is back).
     hdr_output = false;
-    if (!needs_hdr && hdr_format.format != vk::Format::eUndefined) {
+    if (!needs_hdr && hdr_wanted && hdr_format.format != vk::Format::eUndefined) {
         const auto formats = QuerySurfaceFormats();
         hdr_output = std::ranges::find(formats, hdr_format) != formats.end();
         if (!hdr_output && !hdr_unavailable_logged) {
@@ -362,11 +363,24 @@ void Swapchain::FindPresentFormat() {
     surface_format.format = found->format;
     surface_format.colorSpace = found->colorSpace;
 
-    // bbport: HDR output (hdr in bbport.ini, BB_HDR), chosen once.
-    const auto& settings = BbSettings::Get();
-    if (!settings.startup_hdr) {
-        return;
+    // bbport: HDR output (hdr in bbport.ini, BB_HDR), chosen at start, or when it is first
+    // turned on in the menu (FollowHdrChoice).
+    if (hdr_wanted) {
+        FindHdrFormat(formats);
     }
+}
+
+void Swapchain::FollowHdrChoice(bool on) {
+    hdr_wanted = on;
+    hdr_unavailable_logged = false;
+    std::printf("HDR output: turned %s in the menu; the swapchain is made again\n", hdr_wanted ? "on" : "off");
+    if (hdr_wanted && hdr_format.format == vk::Format::eUndefined) {
+        FindHdrFormat(QuerySurfaceFormats());
+    }
+}
+
+void Swapchain::FindHdrFormat(const std::vector<vk::SurfaceFormatKHR>& formats) {
+    const auto& settings = BbSettings::Get();
     for (const vk::SurfaceFormatKHR& candidate : HDR_OUTPUT_FORMATS) {
         if (std::ranges::find(formats, candidate) != formats.end()) {
             hdr_format = candidate;

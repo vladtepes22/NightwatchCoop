@@ -111,9 +111,10 @@ public:
         return needs_hdr;
     }
 
-    /// bbport: HDR output (hdr in bbport.ini): the HDR format chosen at start (format
-    /// eUndefined: none, SDR only). The frame images, passes and overlay keep the SDR format
-    /// (GetSurfaceFormat); the presenter encodes into this one.
+    /// bbport: HDR output (hdr in bbport.ini): the HDR format chosen at start, or when HDR is
+    /// first turned on in the menu (format eUndefined: none, SDR only). The frame images,
+    /// passes and overlay keep the SDR format (GetSurfaceFormat); the presenter encodes into
+    /// this one.
     vk::SurfaceFormatKHR GetHdrFormat() const {
         return hdr_format;
     }
@@ -128,6 +129,16 @@ public:
     /// the display's peak, the brightest content (MaxCLL) and the frame average (MaxFALL).
     void SetHdrMetadata(float max_nits, float content_nits, float frame_average_nits);
 
+    /// bbport: the HDR choice the swapchain follows (startup_hdr, then the menu's); the
+    /// presenter recreates it when the menu's differs and may change live (BbHdrLive::Recreate;
+    /// after Lantern a4b92fcc6, HdrLive).
+    bool HdrWanted() const {
+        return hdr_wanted;
+    }
+    /// bbport: follows the menu's HDR choice `on` from the next Recreate (picks the HDR format
+    /// when the start had none).
+    void FollowHdrChoice(bool on);
+
 private:
     /// bbport: the surface's formats, queried with the full-screen-exclusive chain when enabled.
     std::vector<vk::SurfaceFormatKHR> QuerySurfaceFormats() const;
@@ -137,6 +148,8 @@ private:
 
     /// Selects the best available swapchain image format
     void FindPresentFormat();
+    /// bbport: picks hdr_format from `formats` (stays eUndefined when none fits).
+    void FindHdrFormat(const std::vector<vk::SurfaceFormatKHR>& formats);
 
     /// Selects the best available present mode
     void FindPresentMode();
@@ -190,6 +203,7 @@ private:
     vk::SurfaceFormatKHR hdr_format{vk::Format::eUndefined, vk::ColorSpaceKHR::eSrgbNonlinear};
     bool hdr_output = false;
     bool hdr_unavailable_logged = false;
+    bool hdr_wanted = false; ///< the HDR choice the swapchain follows (startup_hdr, then the menu's)
     bool full_screen_exclusive = false; ///< VK_EXT_full_screen_exclusive: DISALLOWED chained
     float hdr_max_nits = 0.0f, hdr_content_nits = 0.0f,
           hdr_average_nits = 0.0f; ///< SetHdrMetadata; 0: not set
