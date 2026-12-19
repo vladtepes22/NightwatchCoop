@@ -3,6 +3,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "lighting_retry_rules.h"
 #include <array>
 #include <memory>
 #include <vector>
@@ -131,6 +132,8 @@ private:
     u32 steps = 16;
     bool tried = false;
     bool failed = false;
+    BbLightingRetry::State retry;
+    void Retry(const char* why);
     u64 skipped_draws = 0;
     u64 skips_reported = 0;
     u32 tiles_logged = 0;

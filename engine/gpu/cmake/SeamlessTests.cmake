@@ -1121,6 +1121,14 @@ target_compile_definitions(dlss-rules-test PRIVATE LANTERN_DLSS_RULES_MUTANTS)
 add_test(NAME dlss-rules-test COMMAND dlss-rules-test)
 add_dependencies(seamless-tests dlss-rules-test)
 
+# Lighting retry rule (gpu/shim/lighting_retry_rules.h, header only): a transient failure of point / contact shadows
+# skips the frame and retries; gives up after kLimit in a row. ninja -C out/gpu lighting-retry-rules-test
+add_executable(lighting-retry-rules-test EXCLUDE_FROM_ALL ../tests/test_lighting_retry_rules.cpp)
+target_include_directories(lighting-retry-rules-test PRIVATE ..)
+target_compile_options(lighting-retry-rules-test PRIVATE -UNDEBUG -Wall -Wextra)
+add_test(NAME lighting-retry-rules-test COMMAND lighting-retry-rules-test)
+add_dependencies(seamless-tests lighting-retry-rules-test)
+
 # Deeper parallax SPIR-V patch (renderer_vulkan/vk_pom_patch.h, header only): declines every module that is not
 # exactly the one it was written for and leaves it as it was; on a synthetic module with the shapes it patches.
 add_executable(pom-patch-test EXCLUDE_FROM_ALL ../tests/test_pom_patch.cpp)

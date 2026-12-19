@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "bbport_settings.h"
+#include "lighting_retry_rules.h"
 #include "engine/graphics.h"
 #include "common/assert.h"
 #include "video_core/host_shaders/contact_shadow_comp.h"
@@ -152,16 +153,29 @@ void ContactShadow::Flush(bool native_blur) {
                                               vk::AccessFlagBits2::eShaderRead |
                                                   vk::AccessFlagBits2::eShaderWrite);
         if (!(proxy.usage & vk::ImageUsageFlagBits::eStorage)) {
-            failed = true;
-            std::printf("Contact shadows: the reduced shadow target is not a storage image; off\n");
+            switch (BbLightingRetry::Fail(retry)) {
+            case BbLightingRetry::Verdict::SkipAndLog:
+                std::printf("Contact shadows: frame skipped, the reduced shadow target is not a storage "
+                            "image; contact shadows stay on and try again\n");
+                break;
+            case BbLightingRetry::Verdict::GiveUp:
+                failed = true;
+                std::printf("Contact shadows: off - the reduced shadow target was not a storage image on "
+                            "%u frames in a row\n", BbLightingRetry::kLimit);
+                break;
+            default:
+                break;
+            }
             return;
         }
+        BbLightingRetry::Ok(retry);
         target_view = proxy.view;
         depth_view = scene_targets.Read(depth_id, depth_info).view;
         const auto size = scene_targets.ProxySize(target);
         width = size.width;
         height = size.height;
     } else {
+        BbLightingRetry::Ok(retry);
         target_view = Check<"create contact shadow target view">(device.createImageView({
             .image = target.GetImage(),
             .viewType = vk::ImageViewType::e2D,

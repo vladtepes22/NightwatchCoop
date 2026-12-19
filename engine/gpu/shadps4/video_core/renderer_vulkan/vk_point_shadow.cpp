@@ -14,6 +14,7 @@
 #include <cstdlib>
 
 #include "bbport_settings.h"
+#include "lighting_retry_rules.h"
 #include "common/assert.h"
 #include "video_core/host_shaders/point_shadow_comp.h"
 #include "video_core/host_shaders/point_shadow_f16_comp.h"
@@ -144,6 +145,22 @@ PointShadow::PointShadow(const Instance& instance_, Scheduler& scheduler_,
     }
     if (const char* env = std::getenv("BB_RT_LAMP_REUSE"); env && env[0] == '0') {
         lamp_reuse = false;
+    }
+}
+
+/// A transient failure skips this frame's pass and tries again on the next one; only kLimit in a row switch it
+/// off for the session (lighting_retry_rules.h; Lantern a4b92fcc6 keeps its lighting on the same way).
+void PointShadow::Retry(const char* why) {
+    switch (BbLightingRetry::Fail(retry)) {
+    case BbLightingRetry::Verdict::SkipAndLog:
+        std::printf("Point shadows: frame skipped, %s; point shadows stay on and try again\n", why);
+        break;
+    case BbLightingRetry::Verdict::GiveUp:
+        failed = true;
+        std::printf("Point shadows: off - %s on %u frames in a row\n", why, BbLightingRetry::kLimit);
+        break;
+    default:
+        break;
     }
 }
 
@@ -482,8 +499,7 @@ void PointShadow::OnLightDraw(VideoCore::ImageId color0, VideoCore::ImageId colo
     if ((!snapshot[0].image || snapshot[0].width != width || snapshot[0].height != height ||
          snapshot[0].format != light_format) &&
         !EffectPass::HasRoom(instance, 2ull * texel_bytes * width * height)) {
-        failed = true;
-        std::printf("Point shadows: off - not enough video memory\n");
+        Retry("not enough video memory");
         return;
     }
     scheduler.EndRendering();
@@ -501,10 +517,9 @@ void PointShadow::OnLightDraw(VideoCore::ImageId color0, VideoCore::ImageId colo
                                                   vk::AccessFlagBits2::eTransferRead);
             if (!(proxy.usage & vk::ImageUsageFlagBits::eStorage) ||
                 !(proxy.usage & vk::ImageUsageFlagBits::eTransferSrc)) {
-                failed = true;
                 scene_targets.Attachment(ids[0], target_info);
                 scene_targets.Attachment(ids[1], target_info);
-                std::printf("Point shadows: the reduced light targets cannot be used; off\n");
+                Retry("the reduced light targets cannot be used");
                 return;
             }
             src[i] = proxy.image;
@@ -517,6 +532,7 @@ void PointShadow::OnLightDraw(VideoCore::ImageId color0, VideoCore::ImageId colo
         runtime.FlushBarriers();
         src = {targets[0]->GetImage(), targets[1]->GetImage()};
     }
+    BbLightingRetry::Ok(retry);
     merged = (light_format == WideTargetFormat ? bool(ray_pipeline16) : bool(ray_pipeline)) && rt_shadow.Wanted();
     one_tile_batches = ++batches > WholeImageBatches;
     const std::array<s32, 4> copied = one_tile_batches && !merged
