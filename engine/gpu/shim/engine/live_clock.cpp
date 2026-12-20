@@ -403,7 +403,9 @@ const char* InstallSlope() {
 /// sets the eight lanes to 60 (the game's are 30), right at 60 only: half the speed at 120. Each step writes
 /// PerSecond(dt). BB_FRAMERATE_HITBOX=0: the patch's 60.
 const char* InstallHitboxRate() {
-    if (SwitchOff("BB_FRAMERATE_HITBOX")) return "off (BB_FRAMERATE_HITBOX=0)";
+    // Off by default: with it on, the headless smoke run crashes in start-up (0xC0000005, 20 Dec, cause not found).
+    const char* hitbox = std::getenv("BB_FRAMERATE_HITBOX");
+    if (!hitbox || hitbox[0] != '1') return "off (BB_FRAMERATE_HITBOX=1 tries it)";
     if (g_size < kHitboxRates[1] + 16) return "NOT installed (image too small)";
     for (const u64 site : kHitboxRates) {
         float lanes[4];
@@ -425,7 +427,7 @@ const char* InstallHitboxRate() {
     }
 #endif
     for (int i = 0; i < 2; ++i) g_hitbox[i] = reinterpret_cast<std::uint32_t*>(g_base + kHitboxRates[i]);
-    return "on: the lanes at 1 / the step (BB_FRAMERATE_HITBOX=0 off)";
+    return "on: the lanes at 1 / the step (BB_FRAMERATE_HITBOX=1)";
 }
 
 // visy 0.8.3 (#39): the effects' step. The Deltatime patch points SprjSfx::Update's load (0x1f77d4a) at the live
