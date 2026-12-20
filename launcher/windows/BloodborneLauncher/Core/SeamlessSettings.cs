@@ -215,6 +215,7 @@ public static partial class SeamlessSettings
     /// <summary>A join the launcher starts with a code of its own, for the one start it is set around: the code and the
     /// password stay in memory and go to the game's environment, never into the saved settings.</summary>
     public static (string Code, string Password)? PendingJoin { get; set; }
+    public static JoinOverrides PendingOff { get; set; }
 
     /// <summary>The start PendingJoin is set around joins as an invader (visy 0.7.8 invasions, docs/party/invasions.md): the
     /// game gets BB_PARTY_INVADE=1 and no password (an invader never sends one; the host's Allow invaders admits it).</summary>

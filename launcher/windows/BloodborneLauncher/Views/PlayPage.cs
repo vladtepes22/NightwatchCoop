@@ -370,6 +370,7 @@ public sealed partial class PlayPage : LauncherPage
         };
         Loaded += (_, _) =>
         {
+            _patchRows = null;
             _timer.Start(); RefreshRoute(); StartListener(); RunCheck();
             // Play with a typed code: the options of the heard party it points at (its player limit above all)
             SeamlessSettings.HeardHostOptions = code => _listener == null ? null : PartyDiscovery.HeardOptions(code, _book.Snapshot(PartyDiscovery.NowMs));

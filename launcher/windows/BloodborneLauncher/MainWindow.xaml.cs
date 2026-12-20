@@ -1166,7 +1166,7 @@ namespace BloodborneLauncher
             // upscaler then runs at 1:1 (DLAA whatever the preset) and in-game preset changes crashed
             // (Discord, 3440 × 1440). Its size as the output resolution keeps the shape and lets the
             // presets work: offered once per set of patches.
-            if ((outW, outH) == (1920, 1080) &&
+            if (!SeamlessSettings.PendingOff.Patches && (outW, outH) == (1920, 1080) &&
                 Patches.ResolutionSetting(GameEnvironment.PatchesDir(s)) is { Count: > 0 } native &&
                 native.Select(p => System.Text.RegularExpressions.Regex.Match(p.Name, @"(\d{3,5})x(\d{3,5})"))
                     .FirstOrDefault(m => m.Success) is { } size &&
@@ -1198,7 +1198,7 @@ namespace BloodborneLauncher
                     }
                 }
             }
-            if ((outW, outH) != (1920, 1080) && GameEnvironment.ResolutionPatchChoice is null &&
+            if (!SeamlessSettings.PendingOff.Patches && (outW, outH) != (1920, 1080) && GameEnvironment.ResolutionPatchChoice is null &&
                 Patches.ResolutionSetting(GameEnvironment.PatchesDir(s)) is { Count: > 0 } sizing)
             {
                 var names = string.Join(", ", sizing.Select(p => $"\"{p.Name}\""));

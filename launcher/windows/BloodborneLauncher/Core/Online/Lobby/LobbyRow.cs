@@ -13,8 +13,9 @@ public sealed record LobbyRow(
 {
     public string Key => B64u.Encode(RowId);
     public bool Full => Players >= Max;
-    /// <summary>The name to show: the party name, else "Party" and the host's friend-code tail.</summary>
-    public string Title => Name ?? L.T("Party") + " " + Tail;
+    public bool StandardGame => !Randomized && Mods == LobbyHostRules.StandardLabel;
+    /// <summary>The name to show: the party name, else "Party".</summary>
+    public string Title => Name ?? L.T("Party");
 }
 
 /// <summary>What a hosting launcher answers an invade request with while its party allows invasions (null in the offer:

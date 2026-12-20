@@ -45,6 +45,14 @@ public static class LobbyList
 /// (invented names) replaces that. Phase: the game's time of day.</summary>
 public static class LobbyText
 {
+    public static string JoinLabel(JoinOverrides off) => off switch
+    {
+        (true, true) => L.T("Turn off mods/patches and join"),
+        (true, false) => L.T("Turn off mods and join"),
+        (false, true) => L.T("Turn off patches and join"),
+        _ => L.T("Join"),
+    };
+
     internal static IReadOnlyDictionary<uint, string>? AreaNames;
 
     public static string Area(uint id)
@@ -74,7 +82,7 @@ public static class LobbyText
         return CuratedMods.ModsPart(row.Mods).Length > 0 ? L.T("Modded") : "";
     }
 
-    /// <summary>The row's line under its name: players, version, mods, NG, phase, area and the host's friend-code tail. Parts that say nothing ("-") are left out.</summary>
+    /// <summary>The row's line under its name: players, version, mods, NG, phase and area. Parts that say nothing ("-") are left out.</summary>
     public static string Details(LobbyRow row)
     {
         var parts = new List<string>();
@@ -84,7 +92,6 @@ public static class LobbyText
         parts.Add(Ng(row.Ng));
         if (Phase(row.Phase) is var phase && phase != "-") parts.Add(phase);
         if (Area(row.Area) is var area && area != "-") parts.Add(area);
-        parts.Add("NWF-…-" + row.Tail);
         return string.Join(" · ", parts);
     }
 
@@ -125,6 +132,17 @@ public static class LobbyText
 /// A row is posted only with a code the rules accept (<see cref="EndpointRules.AcceptPartyCode"/>).</summary>
 public static class LobbyHostRules
 {
+    // bb-start's gameplay hash with just the standard co-op patches. A missing label is inconclusive.
+    private const string StandardPatches = "d8e32e8a";
+    public const string StandardLabel = "patches:" + StandardPatches;
+
+    public static string? GameplayLabel(PartyHashes.Hashes hashes) => hashes.Mods switch
+    {
+        null => null,
+        CuratedMods.NoGameplayMods => hashes.Patches == StandardPatches ? StandardLabel : null,
+        _ => "mods:" + hashes.Mods,
+    };
+
     public static bool Listed(bool hosting, bool gameRunning, bool onlineOn, bool showInLobby, bool lanType, NatKind? lastCheck,
         bool mailboxSlotTaken = false, bool appearOffline = false)
     {

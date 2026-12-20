@@ -25,6 +25,8 @@ public sealed partial class PlayPage
     /// <summary>A row's join state (by row key): the line under it, and whether it is a refusal (red).</summary>
     private readonly Dictionary<string, (string Text, bool Bad)> _publicStates = new(StringComparer.Ordinal);
     private bool _publicJoining;
+    private IReadOnlyList<LobbyRow>? _patchRows;
+    private bool _gameplayPatches;
     private TextBlock? _lobbyHostLine;
 
     /// <summary>The lobby's status line and count: loading or unreachable, and what the filters hide. An empty list says
@@ -86,7 +88,7 @@ public sealed partial class PlayPage
     }
 
     /// <summary>Draws the public rows (only when they or their states changed): name, the details line (players,
-    /// version, Randomizer / mods, NG, time of day, area, the host's friend-code tail), a lock for a password, and Join.</summary>
+    /// version, Randomizer / mods, NG, time of day, area), a lock for a password, and Join.</summary>
     internal void RedrawPublicLobby(bool force = false)
     {
         var prefix = PartyDiscovery.BuildPrefix(Updater.ReleaseVersion());
@@ -95,12 +97,26 @@ public sealed partial class PlayPage
         var manifest = _rowManifest;
         var offered = manifest?.Versions.Select(v => v.Version).ToList();
         LocalMods? local = null;
-        if (result.Rows.Any(r => !r.Randomized && r.Mods.Length > 0))
+        if (result.Rows.Any(r => !r.Randomized && !r.StandardGame && r.Mods.Length > 0))
         {
             RefreshRowManifest();
             local = CuratedMods.Local(S, GameEnvironment.ModsDir(S), manifest);
         }
-        var signature = result.Total + "|" + result.Hidden + "|" + _publicBrowser.Answered + "|" + _publicBrowser.Failed + "|" + _searchBox.Text + "|" +
+        var cleanJoin = default(JoinOverrides);
+        if (result.Rows.Any(r => r.StandardGame && !r.Full && LobbyList.SameVersion(r.Build, prefix)))
+        {
+            // Read XML once per lobby fetch, not on every timer tick and search keystroke.
+            if (force || !ReferenceEquals(_patchRows, _publicBrowser.Rows))
+            {
+                var profile = Patches.LoadProfile();
+                _gameplayPatches = Patches.Discover(GameEnvironment.PatchesDir(S)).Any(p => !p.Cosmetic && Patches.IsOn(p, profile));
+                _patchRows = _publicBrowser.Rows;
+            }
+            var mode = CuratedMods.Mode(S);
+            cleanJoin = new(mode is "nocturne" or "world" ||
+                (mode == "my" && CuratedMods.MyModsCount(S, GameEnvironment.ModsDir(S)) > 0), _gameplayPatches);
+        }
+        var signature = cleanJoin + "|" + result.Total + "|" + result.Hidden + "|" + _publicBrowser.Answered + "|" + _publicBrowser.Failed + "|" + _searchBox.Text + "|" +
                         _publicJoining + "|" + local + "|" + (offered == null ? "-" : string.Join(",", offered)) + "|" +
                         string.Join(";", result.Rows.Select(r => $"{r.Key}/{r.Players}/{r.Max}/{r.Build}/{r.Mods}/{r.Ng}/{r.Phase}/{r.Area}")) + "|" +
                         string.Join(";", _publicStates.Select(p => p.Key + "=" + p.Value.Text));
@@ -115,17 +131,18 @@ public sealed partial class PlayPage
             var sameVersion = LobbyList.SameVersion(row.Build, prefix);
             var open = sameVersion && !row.Full;
             // A randomized party's world comes with the code (checked then); other mods are known from the row.
-            var advice = local != null && !row.Randomized && row.Mods.Length > 0 ? CuratedMods.JoinAdvice(row.Mods, local, offered) : (JoinChoice?)null;
+            var off = open && row.StandardGame ? cleanJoin : default;
+            var advice = !row.StandardGame && local != null && !row.Randomized && row.Mods.Length > 0 ? CuratedMods.JoinAdvice(row.Mods, local, offered) : (JoinChoice?)null;
             var useNocturne = open && advice is { Kind: JoinKind.GetNocturne, Version: not null };
             _publicStates.TryGetValue(row.Key, out var state);
             var picked = row;
             TextBlock? rowHint = null;
             var join = SmallButton(!sameVersion ? L.T("Different version") : row.Full ? L.T("Full") :
-                                   useNocturne ? string.Format(L.T("Use Nocturne {0} and join"), advice!.Value.Version) : L.T("Join"),
+                                   useNocturne ? string.Format(L.T("Use Nocturne {0} and join"), advice!.Value.Version) : LobbyText.JoinLabel(off),
                 SymbolRegular.Link24, (_, _) =>
                 {
                     if (useNocturne) UseNocturneAndJoin(picked.Title, advice!.Value.Version!, rowHint, () => JoinPublic(picked, rowHint));
-                    else JoinPublic(picked, rowHint);
+                    else JoinPublic(picked, rowHint, off: off);
                 });
             join.IsEnabled = open && !_publicJoining;
             UIElement buttons = join;
@@ -187,7 +204,7 @@ public sealed partial class PlayPage
 
     /// <summary>Join on a public row: the password for a passworded party (asked again
     /// after a wrong one while tries are left), the ask, then the game starts with the released code.</summary>
-    private async void JoinPublic(LobbyRow row, TextBlock? hint, bool invade = false)
+    private async void JoinPublic(LobbyRow row, TextBlock? hint, bool invade = false, JoinOverrides off = default)
     {
         if (Ws.Game.Running)
         {
@@ -252,7 +269,7 @@ public sealed partial class PlayPage
             {
                 SetPublicState(row.Key, L.T("Joining…"));
                 if (invade) JoinWithCode(row, release with { Password = "" }, JoinOptions.OfRow(row), invade: true);
-                else StartPublicJoin(row, release, hint);
+                else StartPublicJoin(row, release, hint, off);
                 return;
             }
             reason = LobbyText.Refusal(result);
@@ -299,7 +316,7 @@ public sealed partial class PlayPage
     /// <summary>A released code goes the way of a pasted one (SeamlessSettings.PendingJoin) with the host's rules and size; a
     /// randomized party's world label is checked by the randomizer's own parser first (CuratedMods.JoinAdvice) and the world
     /// built or switched to as for the other lists.</summary>
-    private void StartPublicJoin(LobbyRow row, LobbyRelease release, TextBlock? hint)
+    private void StartPublicJoin(LobbyRow row, LobbyRelease release, TextBlock? hint, JoinOverrides off)
     {
         var hostOptions = JoinOptions.OfRow(row);
         if (release.World is { } world)
@@ -317,7 +334,7 @@ public sealed partial class PlayPage
                 return;
             }
         }
-        JoinWithCode(row, release, hostOptions);
+        JoinWithCode(row, release, hostOptions, off: release.World == null ? off : default);
     }
 
     /// <summary>An invasion of a party with a password: the game dials the host's address as an invader (BB_PARTY_INVADE=1, no
@@ -345,7 +362,7 @@ public sealed partial class PlayPage
         }
     }
 
-    private async void JoinWithCode(LobbyRow row, LobbyRelease release, Dictionary<string, string> hostOptions, bool invade = false)
+    private async void JoinWithCode(LobbyRow row, LobbyRelease release, Dictionary<string, string> hostOptions, bool invade = false, JoinOverrides off = default)
     {
         if (LobbyService.Demo)
         {
@@ -358,12 +375,14 @@ public sealed partial class PlayPage
         Core.Online.OnlineService.ExpectHost(release.Code, row.Host);
         SeamlessSettings.PendingJoin = (release.Code, release.Password);
         SeamlessSettings.PendingHostOptions = hostOptions;
+        SeamlessSettings.PendingOff = off;
         SeamlessSettings.PendingInvade = invade;  // BB_PARTY_INVADE=1, no password (SeamlessSettings.Apply)
         try { await MainWindow.Instance!.PlayOrStopAsync(); }
         finally
         {
             SeamlessSettings.PendingJoin = null;
             SeamlessSettings.PendingHostOptions = null;
+            SeamlessSettings.PendingOff = default;
             SeamlessSettings.PendingInvade = false;
             SetPublicState(row.Key, null);
         }

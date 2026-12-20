@@ -81,6 +81,9 @@ namespace BloodborneLauncher.Core
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { text.Append(file).Append("|?\n"); }
         }
 
+        public static Hashes FromGame() => new(HashOf(Read(Path.Combine(Paths.BinariesDir, "party_mods.txt"))),
+                                               HashOf(Read(Path.Combine(Paths.BinariesDir, "party_patch_hash.txt"))));
+
         /// <summary>Brings <see cref="Current"/> up to date in the background (the lobby list calls it on every refresh
         /// while it lists a game, and redraws when the answer changes; cheap while nothing changed). <paramref name="gameRunning"/>: a game of this install runs, so its own files are
         /// current and bb-start must not rewrite them.</summary>
@@ -88,9 +91,7 @@ namespace BloodborneLauncher.Core
         {
             if (gameRunning)
             {
-                var fromGame = new Hashes(HashOf(Read(Path.Combine(Paths.BinariesDir, "party_mods.txt"))),
-                                          HashOf(Read(Path.Combine(Paths.BinariesDir, "party_patch_hash.txt"))));
-                Set(fromGame, null);
+                Set(FromGame(), null);
                 return;
             }
             if (!File.Exists(Paths.Start)) return;

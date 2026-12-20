@@ -199,7 +199,7 @@ internal static class LobbyTests
             "mods label not cleaned to 32 elements: " + label);
         // optional name: a row without one shows "Party" and the tail
         var nameless = Parse(With(good, "name", null))!;
-        Check(nameless.Name == null && nameless.Title.EndsWith(nameless.Tail, StringComparison.Ordinal), "a row without a name");
+        Check(nameless.Name == null && nameless.Title == Localization.T("Party"), "a row without a name");
         // rule ids round trip to the guest's launch variables
         var env = LobbyRows.RulesEnv(LobbyRows.RuleIds(1 | 4 | 8, 2));
         Check(env["BB_PARTY_GUEST_LAMPS"] == "1" && env["BB_PARTY_GUEST_MARK"] == "0" && env["BB_PARTY_FULL_REWARDS"] == "1" &&
@@ -262,21 +262,44 @@ internal static class LobbyTests
         var mine = Parse(PublicRowFor(me))!;
         var shown = LobbyList.Apply(all.Append(mine), Prefix, false, false, false, "", me.KeyId);
         Check(!shown.Rows.Contains(mine) && shown.Total == 6, "your own row is not listed");
+        Check(LobbyHostRules.GameplayLabel(new("00000000", "d8e32e8a")) == LobbyHostRules.StandardLabel &&
+              LobbyHostRules.GameplayLabel(new(null, "d8e32e8a")) == null &&
+              LobbyHostRules.GameplayLabel(new("00000000", null)) == null &&
+              LobbyHostRules.GameplayLabel(new("00000000", "12345678")) == null &&
+              LobbyHostRules.GameplayLabel(new("11223344", "d8e32e8a")) == "mods:11223344", "only a confirmed standard host");
+        var standard = Row(Offer(mods: LobbyHostRules.StandardLabel));
+        Check(standard.StandardGame && LobbyText.Mods(standard) == "" &&
+              !(standard with { Randomized = true }).StandardGame &&
+              !(standard with { Mods = "" }).StandardGame &&
+              !(standard with { Mods = "mods:12345678+" + LobbyHostRules.StandardLabel }).StandardGame,
+              "unknown, randomized and modded rows never offer to disable local settings");
+        foreach (var (mods, patches, label) in new[]
+        {
+            (false, false, "Join"), (true, false, "Turn off mods and join"),
+            (false, true, "Turn off patches and join"), (true, true, "Turn off mods/patches and join"),
+        })
+        {
+            var off = new JoinOverrides(mods, patches);
+            var env = new Dictionary<string, string> { ["BB_MODS_ENABLED"] = "1", ["BB_PARTY_MODS_LABEL"] = "custom", ["BB_PATCHES_DIR"] = "patches" };
+            off.Apply(env);
+            Check(LobbyText.JoinLabel(off) == label && env["BB_MODS_ENABLED"] == (mods ? "0" : "1") &&
+                  env.ContainsKey("BB_PARTY_MODS_LABEL") == !mods && env["BB_PATCHES_DIR"] == (patches ? "" : "patches"), label);
+        }
         // text: mods, NG, the area only when named
         var randoRow = Row(Offer(world: "rando1:x+w:00000000", mods: "nocturne@1.3"));
         var details = LobbyText.Details(randoRow);
         Check(details.StartsWith("1 / 4", StringComparison.Ordinal) && details.Contains("NG+1") && details.Contains(Localization.T("Night")) &&
-              !details.Contains(" - ") && details.EndsWith(randoRow.Tail, StringComparison.Ordinal), "details: " + details);
+              !details.Contains(" - ") && !details.Contains(randoRow.Tail) && !details.Contains("NWF-"), "details: " + details);
         Check(LobbyText.Mods(randoRow) == "Randomizer (Nocturne 1.3)" && LobbyText.Mods(Row(Offer(mods: "mods:3f9a12c0"))) == "Modded" &&
               LobbyText.Mods(Row(Offer(mods: "nocturne@1.3"))) == "Nocturne 1.3" && LobbyText.Mods(open) == "", "mods text");
         Check(!LobbyText.Details(open).Contains("VPN"), "a row carries no route mark");
         // area names: the main maps by id, the chalice dungeons generic, anything else (or 0) no area and no stray separator
         var yharnam = LobbyText.Details(Row(Offer(area: 0x18010000)));
-        Check(LobbyText.Area(0x18010000) == "Central Yharnam" && yharnam.Contains(" · Central Yharnam · NWF-") && !yharnam.Contains("0x"), "named area in the row: " + yharnam);
+        Check(LobbyText.Area(0x18010000) == "Central Yharnam" && yharnam.EndsWith(" · Central Yharnam", StringComparison.Ordinal) && !yharnam.Contains("0x"), "named area in the row: " + yharnam);
         Check(LobbyText.Area(0x1d0a5a00) == "Chalice Dungeons" && LobbyText.Area(0x0a000000) == "-" && LobbyText.Area(0) == "-", "chalice and unknown ids");
         Check(LobbyText.Area(0x1d001841) == "Central Pthumeru Chalice" && LobbyText.Area(0x1d000000) == "Chalice Dungeons" && LobbyText.Area(0x1d001843) == "Chalice Dungeons", "chalice id in the low bits");
         var dungeonRow = Row(Offer(area: AreaNames.ChaliceArea(6539)));
-        Check(dungeonRow.Area == 0x1d00198bu && LobbyText.Details(dungeonRow).Contains(" · Great Isz Chalice · NWF-"), "a dungeon host row carries and shows its chalice: " + LobbyText.Details(dungeonRow));
+        Check(dungeonRow.Area == 0x1d00198bu && LobbyText.Details(dungeonRow).EndsWith(" · Great Isz Chalice", StringComparison.Ordinal), "a dungeon host row carries and shows its chalice: " + LobbyText.Details(dungeonRow));
         foreach (var unnamed in new uint[] { 0, 0x0101, 0x18050000, 0x0a000000, 0xFFFFFFFF })
         {
             var line = LobbyText.Details(Row(Offer(area: unnamed)));

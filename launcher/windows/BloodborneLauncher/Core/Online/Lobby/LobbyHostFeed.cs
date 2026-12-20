@@ -93,8 +93,7 @@ public static class LobbyHostFeed
         var max = int.Parse(PartyDiscovery.PartySize(int.TryParse(s.Str("party_max"), out var m) ? m : 0) ?? "3");
         var players = Math.Clamp(status?.members?.Count(x => x.connected || x.local) ?? 1, 1, max);
         var modsDir = GameEnvironment.ModsDir(s);
-        var hostLabel = CuratedMods.HostLabel(s, modsDir) ??
-                        (CuratedMods.ModsOn(s) && PartyHashes.Current.Mods is { } hash && hash != CuratedMods.NoGameplayMods ? "mods:" + hash : null);
+        var hostLabel = CuratedMods.HostLabel(s, modsDir) ?? LobbyHostRules.GameplayLabel(PartyHashes.FromGame());
         var (mods, world) = LobbyHostRules.Labels(hostLabel);
         var rules = LobbyRows.RuleIdsOf(key => key == "party_start" ? s.Str(key) : ini.Get(key, ""));
         var name = SeamlessSettings.Name(s);

@@ -2,6 +2,21 @@
 
 namespace BloodborneLauncher.Core
 {
+    /// <summary>Only for the launch requested by a public lobby button. Saved profiles stay intact.</summary>
+    public readonly record struct JoinOverrides(bool Mods, bool Patches)
+    {
+        public void Apply(Dictionary<string, string> env)
+        {
+            if (Mods)
+            {
+                env["BB_MODS_ENABLED"] = "0";
+                env.Remove("BB_PARTY_MODS_LABEL");
+            }
+            // bb-start skips external XML discovery for an empty directory argument.
+            if (Patches) env["BB_PATCHES_DIR"] = "";
+        }
+    }
+
     /// <summary>
     /// The environment run_windows.py gets from the launcher. Most settings travel in bbport.ini
     /// (graphics, controls, online); these are the ones the engine takes from the environment.
@@ -149,11 +164,12 @@ namespace BloodborneLauncher.Core
         /// (<see cref="PartyHashes"/> fingerprints it on every lobby refresh).</param>
         public static Dictionary<string, string> Build(LauncherSettings s, bool applyMods = true, bool forStart = false)
         {
+            var off = forStart ? SeamlessSettings.PendingOff : default;
             var fps = Fps(s);
             // The game mode decides which mods the game loads: mods.json is written for it before every start.
             try
             {
-                if (applyMods && CuratedMods.Apply(s, ModsDir(s))) s.Save();
+                if (applyMods && !off.Mods && CuratedMods.Apply(s, ModsDir(s))) s.Save();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             {
@@ -281,7 +297,7 @@ namespace BloodborneLauncher.Core
                 env["BB_MODS_ENABLED"] = "0";
             }
             // The lobby label for a verified Nocturne (the game's mods_label); without it the game announces its mod hash.
-            if (env["BB_MODS_ENABLED"] == "1")
+            if (!off.Mods && env["BB_MODS_ENABLED"] == "1")
             {
                 try
                 {
@@ -315,6 +331,7 @@ namespace BloodborneLauncher.Core
                 env["BB_DUMP_DIR"] = artifacts;
             }
             SeamlessSettings.Apply(s, env, forStart);
+            off.Apply(env);
             // A start under the launcher's restart cover: the game keeps its window hidden until it is ready (RestartCoverRule).
             if (forStart && RestartCoverRule.StartToken is { } cover) env[RestartCoverRule.EnvName] = cover;
             return env;
