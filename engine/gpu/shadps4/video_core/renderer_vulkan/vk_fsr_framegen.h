@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include "common/types.h"
@@ -19,6 +20,9 @@ public:
     static constexpr const char* DllName = "amd_fidelityfx_framegeneration_vk.dll";
     static constexpr const char* LoaderName = "amd_fidelityfx_loader_vk.dll";
 
+    /// Decides once, when the GPU is known and before the device is made, whether this session runs AMD's SDK
+    /// frame generation (FsrFgRules::SdkAtStart); SelectedAtStart is false until then.
+    static void ChooseAtStart(u32 vendor_id, std::string_view gpu);
     static bool SelectedAtStart();
     static bool FilesPresent();
     static void Fallback(const char* reason);

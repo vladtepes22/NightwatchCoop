@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -31,12 +32,41 @@
 
 namespace Vulkan {
 
-bool FsrFrameGen::SelectedAtStart() {
+namespace {
+std::atomic<bool> sdk_at_start{false};
+
 #ifdef _WIN32
-    return BbSettings::Get().startup_frame_gen == BbSettings::FrameGenFsr;
-#else
-    return false;
+u32 WindowsBuild() {
+    using Query = LONG(WINAPI*)(OSVERSIONINFOW*);
+    OSVERSIONINFOW info{};
+    info.dwOSVersionInfoSize = sizeof(info);
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto query = ntdll ? reinterpret_cast<Query>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion")))
+                             : nullptr;
+    return query && query(&info) == 0 ? u32(info.dwBuildNumber) : 0u;
+}
 #endif
+} // namespace
+
+void FsrFrameGen::ChooseAtStart(u32 vendor_id, std::string_view gpu) {
+#ifdef _WIN32
+    const int setting = BbSettings::Get().startup_frame_gen;
+    const bool sdk = FsrFgRules::SdkAtStart(setting == BbSettings::FrameGenFsr, setting == BbSettings::FrameGenFsr3,
+                                            vendor_id, gpu, WindowsBuild());
+    sdk_at_start.store(sdk, std::memory_order_relaxed);
+    if (sdk && setting == BbSettings::FrameGenFsr3) {
+        std::printf("AMD FSR Frame Generation: chosen for FSR on this GPU (a Radeon RX 9000 on Windows 11: "
+                    "FSR 4 frame generation)\n");
+        std::fflush(stdout);
+    }
+#else
+    (void)vendor_id;
+    (void)gpu;
+#endif
+}
+
+bool FsrFrameGen::SelectedAtStart() {
+    return sdk_at_start.load(std::memory_order_relaxed);
 }
 
 bool FsrFrameGen::FilesPresent() {

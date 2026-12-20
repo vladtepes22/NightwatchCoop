@@ -37,6 +37,23 @@ std::vector<Family> SingleQueue() {
     return {{G | C | T, 1, true}};
 }
 
+void TestSdkAtStart() {
+    const std::uint32_t amd = 0x1002, nvidia = 0x10de, w11 = Windows11Build, w10 = 19045;
+    Check(IsRx9000(amd, "AMD Radeon RX 9070 XT") && IsRx9000(amd, "AMD Radeon RX9060"), "RX 9000 names");
+    Check(!IsRx9000(amd, "AMD Radeon RX 7900 XT") && !IsRx9000(amd, "AMD Radeon RX 590") &&
+              !IsRx9000(amd, "AMD Radeon RX 90700") && !IsRx9000(amd, "AMD Radeon(TM) Graphics"),
+          "older and other Radeons");
+    Check(!IsRx9000(nvidia, "NVIDIA GeForce RTX 9070"), "another vendor's 9000");
+    // The menus' FSR entry: AMD's SDK only where it gives FSR 4 frame generation.
+    Check(SdkAtStart(false, true, amd, "AMD Radeon RX 9070 XT", w11), "FSR on an RX 9000 with Windows 11: the SDK");
+    Check(!SdkAtStart(false, true, amd, "AMD Radeon RX 9070 XT", w10), "FSR on an RX 9000 with Windows 10: built in");
+    Check(!SdkAtStart(false, true, amd, "AMD Radeon RX 7900 XT", w11), "FSR on an older Radeon: built in");
+    Check(!SdkAtStart(false, true, nvidia, "NVIDIA GeForce RTX 5060 Laptop GPU", w11), "FSR on NVIDIA: built in");
+    Check(!SdkAtStart(false, false, amd, "AMD Radeon RX 9070 XT", w11), "off or DLSS: no SDK");
+    // frame_gen = fsr in bbport.ini: the SDK on any GPU.
+    Check(SdkAtStart(true, false, nvidia, "NVIDIA GeForce RTX 5060 Laptop GPU", w10), "the forced SDK");
+}
+
 std::uint32_t Total(const QueuePlan& plan) {
     std::uint32_t total = 0;
     for (const auto count : plan.counts) {
@@ -189,6 +206,7 @@ int main() {
     NoDebounce();
     ContextRemadeSwitchesOn();
     OffReasons();
+    TestSdkAtStart();
     if (failures) {
         std::printf("FAIL: %d fsr frame generation rule checks\n", failures);
         return 1;

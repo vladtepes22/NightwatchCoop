@@ -36,8 +36,10 @@ namespace BloodborneLauncher.Views
             SetHint(_frameGenHint, frameGen switch
             {
                 "dlss" when !StreamlineFound() => L.T("NVIDIA Streamline (sl.interposer.dll, sl.dlss_g.dll) is missing from the engine folder: the game uses no frame generation"),
-                "dlss" when !DlssFrameGenGpu() => L.T("Needs an NVIDIA RTX 40 or 50 GPU with Hardware-accelerated GPU scheduling on; other GPUs: choose FSR 3.1"),
+                "dlss" when !DlssFrameGenGpu() => L.T("Needs an NVIDIA RTX 40 or 50 GPU with Hardware-accelerated GPU scheduling on; other GPUs: choose FSR"),
                 "dlss" => L.T("RTX 40: 2x; RTX 50: up to 6x. Loaded when the game starts; in game you can switch it off and on (Insert or L3 + R3)"),
+                "fsr3" when Hardware.Detect() is { Rdna4: true } && !FsrFrameGenFound() => L.T("amd_fidelityfx_framegeneration_vk.dll is missing from the engine's fsr_sdk folder: the game uses the built-in FSR 3.1 frame generation"),
+                "fsr3" when Hardware.Detect() is { Vendor: "AMD" } => L.T("Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output"),
                 "fsr3" => L.T("Any GPU. Not in menus, movies or with HDR output"),
                 "fsr" when !FsrFrameGenFound() => L.T("amd_fidelityfx_framegeneration_vk.dll is missing from the engine's fsr_sdk folder: the game uses the built-in FSR 3.1 frame generation"),
                 "fsr" when Hardware.Detect() is { Vendor: "AMD" } => L.T("Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output"),

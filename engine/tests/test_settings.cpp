@@ -466,6 +466,10 @@ int main() {
     assert(!BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr3, BbSettings::FrameGenFsr, false));
     assert(BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr3, BbSettings::FrameGenFsr, true));
     assert(!BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr, BbSettings::FrameGenFsr, true));
+    // The one FSR entry on a GPU that took AMD's SDK for it: choosing it again is no change, leaving it is.
+    assert(!BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr3, BbSettings::FrameGenFsr3, true));
+    assert(BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenOff, BbSettings::FrameGenFsr3, true));
+    assert(!BbSettings::FrameGenNeedsRestart(BbSettings::FrameGenFsr3, BbSettings::FrameGenOff, false));
     // Native+ (hdr_mode=nativeplus; the earlier psychov30 read and written back as nativeplus).
     { std::ofstream file(path); file << "hdr=1\nhdr_mode=psychov30\nhdr_tonemapper=4\n"
         "hdr_exposure=1.25\nhdr_scene_grading=75\nhdr_bloom=40\n"; }

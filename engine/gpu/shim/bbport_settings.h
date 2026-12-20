@@ -29,16 +29,19 @@ inline bool IsFsr4(int upscaler) {
 inline bool IsFrameUpscaler(int upscaler) {
     return IsFsr4(upscaler) || upscaler == UpscalerDlss;
 }
-/// FrameGenFsr: AMD FSR Frame Generation through the AMD FSR SDK's DLLs (vk_fsr_framegen, Lantern a4b92fcc6);
-/// FrameGenFsr3 is the built-in FSR 3.1 one.
+/// FrameGenFsr3 is the menus' one FSR entry: the built-in FSR 3.1 frame generation, or AMD's SDK one where that
+/// gives FSR 4 frame generation (decided at the start, FsrFgRules::SdkAtStart). FrameGenFsr: AMD FSR Frame
+/// Generation through the AMD FSR SDK's DLLs on any GPU (vk_fsr_framegen, Lantern a4b92fcc6); bbport.ini only,
+/// no menu entry.
 enum FrameGen : int { FrameGenOff = 0, FrameGenFsr3 = 1, FrameGenDlss = 2, FrameGenFsr = 3, FrameGenCount };
 inline constexpr const char* FrameGenNames[] = {"off", "fsr3", "dlss", "fsr"};
 static_assert(sizeof(FrameGenNames) / sizeof(FrameGenNames[0]) == FrameGenCount);
 inline constexpr int FrameGenFramesMax = 5;
-/// AMD's swapchain and DLSS FG load at start: switching to them, or away from a running AMD one, needs a restart.
+/// AMD's swapchain and DLSS FG load at start: switching to them, or away from the setting a running AMD one was
+/// started with, needs a restart.
 inline bool FrameGenNeedsRestart(int chosen, int startup, bool fsr_running) {
     if (fsr_running) {
-        return chosen != FrameGenFsr;
+        return chosen != startup;
     }
     return (chosen == FrameGenFsr || chosen == FrameGenDlss) && chosen != startup;
 }

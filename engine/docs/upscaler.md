@@ -29,9 +29,11 @@ the launcher's "FSR 4 from the AMD driver" card are gone).
 at tag v2.4.0, signed by AMD; `SOURCE.txt` records the commit and hashes. `BB_FSR_SDK_DIR`
 overrides the folder (`bb-start` sets it to `enginesr_sdk`); `BB_FSR_SDK=0` hides the files. The
 SDK's frame generation DLL `amd_fidelityfx_framegeneration_vk.dll` (4.0.2.4555, same tag, signed
-by AMD) ships beside them for `frame_gen=fsr` (`vk_fsr_framegen.cpp`, from Lantern a4b92fcc6; off by
-default); the other frame generation choices stay the built-in FSR 3.1 one and DLSS FG. Anti-Lag 2
-is not taken.
+by AMD) ships beside them for the SDK's frame generation (`vk_fsr_framegen.cpp`, from Lantern
+a4b92fcc6). The menus have one FSR frame generation entry (`frame_gen=fsr3`): it runs the SDK's on a
+Radeon RX 9000 with Windows 11 (FSR 4 frame generation; `FsrFgRules::SdkAtStart`) and the built-in
+FSR 3.1 one elsewhere, where the SDK's would be FSR 3.1 too. `frame_gen=fsr`, set in bbport.ini by
+hand, runs the SDK's on any GPU. Anti-Lag 2 is not taken.
 
 **License.** The DLLs come under AMD's binary redistribution license
 (`fsr_sdk/LICENSE-AMD-FSR-SDK.md`): binary redistribution is allowed, its copyright notice,

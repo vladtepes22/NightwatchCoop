@@ -1318,8 +1318,11 @@ void UpscalerSection() {
                 "когда отбросить прошлые кадры. Меняются сразу, без перезапуска."));
         }
     }
-    const char* frame_gens[] = {BbSettings::MenuText("Off", "Выкл"), "FSR 3.1", "DLSS (NVIDIA)",
-                                "FSR Frame Generation (AMD)"};
+    // One FSR entry: the engine takes AMD's SDK for it where that gives FSR 4 frame generation. The SDK on any
+    // GPU (frame_gen = fsr in bbport.ini) is listed only while it is the setting.
+    const char* frame_gens[] = {BbSettings::MenuText("Off", "Выкл"), "FSR", "DLSS (NVIDIA)",
+                                BbSettings::MenuText("FSR, AMD's SDK (set in bbport.ini)",
+                                                     "FSR, SDK от AMD (задано в bbport.ini)")};
     static_assert(std::size(frame_gens) == BbSettings::FrameGenCount);
     const int frame_gen = std::clamp(s.frame_gen.load(), 0, BbSettings::FrameGenCount - 1);
     const bool dlss_loaded = s.streamline_loaded.load();
@@ -1328,11 +1331,9 @@ void UpscalerSection() {
     if (const char* label = Item("Frame generation", "Генерация кадров")) {
         if (ImGui::BeginCombo(label, frame_gens[frame_gen])) {
             for (int i = 0; i < BbSettings::FrameGenCount; ++i) {
-#ifndef _WIN32
                 if (i == BbSettings::FrameGenFsr && i != frame_gen) {
                     continue;
                 }
-#endif
                 const bool unavailable = i == BbSettings::FrameGenDlss && dlss_loaded && !dlss_fg;
                 ImGui::BeginDisabled(unavailable);
                 if (ImGui::Selectable(frame_gens[i], i == frame_gen)) {
@@ -1352,7 +1353,7 @@ void UpscalerSection() {
             }
             ImGui::EndCombo();
         }
-        if (fsr_running && frame_gen != BbSettings::FrameGenFsr) {
+        if (fsr_running && frame_gen != s.startup_frame_gen) {
             ImGui::PushTextWrapPos();
             ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
                                BbSettings::MenuText("AMD FSR Frame Generation stays on until the game restarts; "
@@ -1406,6 +1407,16 @@ void UpscalerSection() {
                 "lag. Needs an upscaler; off in menus, movies and with HDR output.",
                 "Показывает дополнительный кадр между кадрами игры (движение в 2 раза плавнее). Немного "
                 "увеличивает задержку ввода. Нужен апскейлер; не работает в меню, роликах и с HDR."));
+            if (frame_gen == BbSettings::FrameGenFsr3) {
+                Hint(BbSettings::MenuText(
+                    "FSR 3.1 frame generation on any GPU. A Radeon RX 9000 on Windows 11 gets AMD's FSR 4 "
+                    "frame generation instead when the game starts with FSR selected.",
+                    "Генерация кадров FSR 3.1 на любой видеокарте. На Radeon RX 9000 с Windows 11 вместо неё "
+                    "работает генерация кадров FSR 4 от AMD, если игра запущена с выбранным FSR."));
+                if (const char* version = fsr_running ? s.fsr_fg_version.load() : nullptr) {
+                    ImGui::TextDisabled("%s", version);
+                }
+            }
         }
         if (frame_gen == BbSettings::FrameGenDlss) {
             ImGui::PushTextWrapPos();

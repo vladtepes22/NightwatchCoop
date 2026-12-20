@@ -34,16 +34,16 @@
             value == "fsr4" || (!fsr411Offered && value == "fsr411") ? "fsr" : value;
 
         /// <summary>frame_gen in bbport.ini: generated frames between the game's own (the engine's
-        /// vk_frame_generation.h; DLSS through NVIDIA Streamline, vk_streamline.h). Off by default.</summary>
+        /// vk_frame_generation.h; DLSS through NVIDIA Streamline, vk_streamline.h). Off by default. One FSR entry
+        /// ("fsr3"): the engine runs its built-in FSR 3.1 frame generation, or AMD's SDK one (engine\fsr_sdk,
+        /// vk_fsr_framegen.cpp) where that gives FSR 4 frame generation: a Radeon RX 9000 on Windows 11. "fsr", the
+        /// SDK on any GPU, is a bbport.ini value with no entry here.</summary>
         public static readonly Choice[] FrameGeneration =
         {
             new(L.T("Off"), "off"),
-            new("FSR 3.1 (2x)", "fsr3", L.T("Needs an upscaler. Not in menus, movies or with HDR output")),
+            new("FSR (2x)", "fsr3", L.T("Needs an upscaler. Not in menus, movies or with HDR output")),
             new("DLSS (NVIDIA RTX 40/50)", "dlss",
                 L.T("NVIDIA's frame generation with Reflex: 2x on RTX 40, up to 6x on RTX 50. Needs an upscaler and Hardware-accelerated GPU scheduling. Applied when the game starts")),
-            // AMD FSR Frame Generation through the AMD FSR SDK's DLLs in engine\fsr_sdk (vk_fsr_framegen.cpp; Lantern a4b92fcc6).
-            new("FSR Frame Generation (AMD)", "fsr",
-                L.T("AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart")),
         };
 
         /// <summary>frame_gen_frames: DLSS generated frames per real one (more than one: RTX 50).</summary>

@@ -1630,7 +1630,7 @@
   "Frame generation: even pacing (Uncapped)": "帧生成：均匀帧间隔（不限帧率）",
   "With the Uncapped frame rate: the game at the refresh rate divided by the frames shown per game frame, so every generated frame reaches the screen. The fixed rates (30 to 144) are left as they are": "不限帧率时：游戏帧率为刷新率除以每个原生帧对应的显示帧数，让每个生成帧都能显示。固定帧率（30 至 144）保持不变",
   "NVIDIA Streamline (sl.interposer.dll, sl.dlss_g.dll) is missing from the engine folder: the game uses no frame generation": "引擎目录缺少 NVIDIA Streamline（sl.interposer.dll、sl.dlss_g.dll）：游戏不使用帧生成",
-  "Needs an NVIDIA RTX 40 or 50 GPU with Hardware-accelerated GPU scheduling on; other GPUs: choose FSR 3.1": "需要 NVIDIA RTX 40 或 50 显卡，并开启硬件加速 GPU 计划；其他显卡请选择 FSR 3.1",
+  "Needs an NVIDIA RTX 40 or 50 GPU with Hardware-accelerated GPU scheduling on; other GPUs: choose FSR": "需要 NVIDIA RTX 40 或 50 显卡，并开启硬件加速 GPU 计划；其他显卡请选择 FSR",
   "RTX 40: 2x; RTX 50: up to 6x. Loaded when the game starts; in game you can switch it off and on (Insert or L3 + R3)": "RTX 40：2 倍；RTX 50：最高 6 倍。启动游戏时加载；游戏内可开关（Insert 或 L3 + R3）",
   "Any GPU. Not in menus, movies or with HDR output": "支持任意显卡。菜单、影片和 HDR 输出时不可用",
   "Frame generation needs an upscaler (or TAA): choose one on the Graphics page": "帧生成需要超分辨率（或 TAA）：请在图形页面中选择",
@@ -3144,7 +3144,6 @@
   "A controller button of its own for Backstep, like the keyboard key: it taps Circle with the left stick let go, so the hunter steps back at once. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "后撤步专用的手柄按钮，与键盘按键相同：在松开左摇杆的状态下按下圆形，让猎人立即后撤。未设置时：由圆形 (闪避 / 冲刺) 完成。需要开启 PC 操作。点击后，按下手柄上的按钮。",
   "A controller button of its own for Sprint, like the keyboard key: it sprints at once without the game's 0.4 s wait and never dodges, while held. Not set: Circle (Dodge / sprint) does it. Needs PC controls on. Click, then press a button on the pad.": "冲刺专用的手柄按钮，与键盘按键相同：按住期间立即冲刺，没有游戏的 0.4 秒等待，且绝不闪避。未设置时：由圆形 (闪避 / 冲刺) 完成。需要开启 PC 操作。点击后，按下手柄上的按钮。",
   "Not bound (Circle does it)": "未绑定 (由圆形完成)",
-  "AMD FSR SDK frame generation, 2x, paced by AMD's swapchain: FSR 4 (ML) on Radeon RX 9000 with Windows 11, FSR 3.1 on other GPUs. Needs an upscaler. Applies when the game starts: while it runs, after a restart": "AMD FSR SDK 帧生成，2 倍，由 AMD 交换链控制节奏：Windows 11 下的 Radeon RX 9000 使用 FSR 4（ML），其他显卡使用 FSR 3.1。需要启用超分辨率算法。游戏启动时生效：游戏运行中则需重启后生效",
   "Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "Windows 11 下的 Radeon RX 9000：FSR 4（ML）帧生成；较旧的 Radeon：FSR 3.1。游戏启动时生效（游戏运行中则需重启后生效）；菜单、过场影片、加载画面中及 HDR 输出时不生效",
   "FSR 3.1 frame generation from the AMD FSR SDK on this GPU (FSR 4 frame generation needs a Radeon RX 9000). Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output": "此显卡使用 AMD FSR SDK 的 FSR 3.1 帧生成（FSR 4 帧生成需要 Radeon RX 9000）。游戏启动时生效（游戏运行中则需重启后生效）；菜单、过场影片、加载画面中及 HDR 输出时不生效"
 }

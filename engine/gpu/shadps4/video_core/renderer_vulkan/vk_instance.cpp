@@ -630,6 +630,7 @@ bool Instance::CreateDevice() {
     }();
     std::vector<vk::DeviceQueueCreateInfo> fsr_fg_infos;
     FsrFgRules::QueuePlan fsr_fg_plan;
+    FsrFrameGen::ChooseAtStart(properties.vendorID, std::string_view{properties.deviceName.data()});
     if (FsrFrameGen::SelectedAtStart()) {
         const char* why = nullptr;
         if (!FsrFrameGen::FilesPresent()) {

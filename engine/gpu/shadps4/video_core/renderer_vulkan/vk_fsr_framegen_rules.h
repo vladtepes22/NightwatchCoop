@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace Vulkan::FsrFgRules {
@@ -103,6 +104,36 @@ inline QueuePlan PlanQueues(const std::vector<Family>& families, std::uint32_t g
     plan.acquire = acquire;
     plan.async = async;
     return plan;
+}
+
+/// A Radeon RX 9000 by its Vulkan device name ("AMD Radeon RX 9070 XT"): the cards AMD's SDK runs FSR 4 frame
+/// generation on.
+inline bool IsRx9000(std::uint32_t vendor_id, std::string_view gpu) {
+    if (vendor_id != 0x1002) {
+        return false;
+    }
+    const auto digit = [&](std::size_t i) { return i < gpu.size() && gpu[i] >= '0' && gpu[i] <= '9'; };
+    for (std::size_t at = gpu.find("RX"); at != std::string_view::npos; at = gpu.find("RX", at + 2)) {
+        std::size_t i = at + 2;
+        while (i < gpu.size() && gpu[i] == ' ') {
+            ++i;
+        }
+        if (i < gpu.size() && gpu[i] == '9' && digit(i + 1) && digit(i + 2) && digit(i + 3) && !digit(i + 4)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline constexpr std::uint32_t Windows11Build = 22000;
+
+/// Whether the session starts with AMD's SDK frame generation (its swapchain is made with the device). The menus
+/// have one FSR entry (frame_gen = fsr3): AMD's SDK where it gives FSR 4 frame generation (a Radeon RX 9000 on
+/// Windows 11), the built-in FSR 3.1 one elsewhere, where the SDK's would be FSR 3.1 too. frame_gen = fsr, set in
+/// bbport.ini by hand, takes the SDK on any GPU.
+inline bool SdkAtStart(bool sdk_forced, bool fsr_selected, std::uint32_t vendor_id, std::string_view gpu,
+                       std::uint32_t windows_build) {
+    return sdk_forced || (fsr_selected && windows_build >= Windows11Build && IsRx9000(vendor_id, gpu));
 }
 
 inline constexpr int DefaultReadyFrames = 30;
