@@ -339,6 +339,8 @@ std::optional<FrameGenerator::Job> FrameGenerator::Prepare(vk::Extent2D display,
     // DLSS-G says itself when its frames are shown (DlssFrameGen::AfterPresent).
     if (!dlss) {
         BbSettings::Get().frame_gen_multiplier.store(2, std::memory_order_relaxed);
+        // The built-in frames pass the overlay, which counts them itself (FpsCounter): no reported rate.
+        BbSettings::Get().frame_gen_shown_fps.store(0.0f, std::memory_order_relaxed);
         BbSettings::Get().frame_gen_active.store(true, std::memory_order_relaxed);
     }
     return job;

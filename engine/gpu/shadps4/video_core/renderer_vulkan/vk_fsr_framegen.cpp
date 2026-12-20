@@ -337,6 +337,8 @@ struct FsrFrameGen::Impl {
     double interval_ms = 0.0;
     float frame_ms = 16.6f;
     u64 presents = 0, count_base = 0;
+    std::chrono::steady_clock::time_point stats_start{};
+    u64 stats_frames = 0, stats_count = 0;
     double shown_per_frame = 1.0;
     bool configure_error_logged{}, prepare_error_logged{}, inputs_logged{};
 
@@ -833,6 +835,38 @@ struct FsrFrameGen::Impl {
             s.frame_gen_game_fps.store(game_fps, std::memory_order_relaxed);
             s.frame_gen_shown_fps.store(game_fps * float(std::max(shown_per_frame, 1.0)),
                                         std::memory_order_relaxed);
+        }
+        // BB_FRAME_STATS: what AMD's swapchain showed over the last 5 seconds (as the DLSS line).
+        static const bool stats = [] {
+            const char* env = std::getenv("BB_FRAME_STATS");
+            return env && env[0] == '1';
+        }();
+        if (stats) {
+            const auto now = std::chrono::steady_clock::now();
+            const u64 count = functions.last_present_count ? functions.last_present_count(swapchain) : 0;
+            if (stats_start == std::chrono::steady_clock::time_point{}) {
+                stats_start = now;
+                stats_count = count;
+            }
+            ++stats_frames;
+            const double window = std::chrono::duration<double>(now - stats_start).count();
+            if (window >= 5.0) {
+                if (functions.last_present_count) {
+                    const u64 shown = count > stats_count ? count - stats_count : 0;
+                    std::printf("AMD FSR Frame Generation: %.1f s: game %.1f FPS, shown %.1f FPS (%.2f per game "
+                                "frame)%s\n",
+                                window, stats_frames / window, shown / window, double(shown) / stats_frames,
+                                state.on ? "" : ", waiting");
+                } else {
+                    std::printf("AMD FSR Frame Generation: %.1f s: game %.1f FPS, AMD's swapchain gives no "
+                                "count of shown frames\n",
+                                window, stats_frames / window);
+                }
+                std::fflush(stdout);
+                stats_start = now;
+                stats_count = count;
+                stats_frames = 0;
+            }
         }
     }
 

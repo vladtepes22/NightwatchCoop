@@ -2636,16 +2636,22 @@ void FpsCounter() {
     const auto& s = BbSettings::Get();
     char text[128 + BbEngine::ClockLine::kTextSize + BbEngine::VramLine::kTextSize + 8];
     int n = 0;
+    // DLSS's and AMD's swapchains show their generated frames themselves, past this overlay, which then is
+    // drawn once a game frame: the rate on screen is the one they report (frame_gen_shown_fps; 0 with the
+    // built-in FSR 3.1 frame generation, whose every shown frame comes through Render).
+    const float drawn = frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f;
+    const float reported = s.frame_gen_active ? s.frame_gen_shown_fps.load() : 0.0f;
+    const float fps = reported > 0.0f ? reported : drawn;
     if (s.show_fps_rate) {
-        n += std::snprintf(text + n, sizeof(text) - n, "%.0f FPS",
-                           frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f);
+        n += std::snprintf(text + n, sizeof(text) - n, "%.0f FPS", fps);
         if (s.frame_gen_active) {
-            n += std::snprintf(text + n, sizeof(text) - n, " (game %.0f, frame gen 2x)",
-                               s.frame_gen_game_fps.load());
+            const float game = s.frame_gen_game_fps.load();
+            n += std::snprintf(text + n, sizeof(text) - n, " (game %.0f, frame gen %.0fx)", game,
+                               game > 0.0f ? fps / game : 2.0f);
         }
     }
     if (s.show_fps_frame_time) {
-        n += std::snprintf(text + n, sizeof(text) - n, "%s%.1f ms", n ? "  " : "", frame_ms_avg);
+        n += std::snprintf(text + n, sizeof(text) - n, "%s%.1f ms", n ? "  " : "", fps > 0.0f ? 1000.0f / fps : 0.0f);
     }
     if (s.show_fps_upscaler) {
         n += std::snprintf(text + n, sizeof(text) - n, "%s%s", n ? "  " : "",
