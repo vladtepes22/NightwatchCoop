@@ -11,6 +11,11 @@ BASE = 0x400000
 EFFECT_SECOND_STEP = 0x4D27C4C
 EASES = ((0x4D25E68, 0.1), (0x4D25E94, 1 / 30))
 STATUS_SECOND = (0x1CBC511, bytes.fromhex('f3e3a903'))
+# The 90 FPS++ list's fixed store (mov dword [rbp - 0x84], imm32, six NOPs): the engine turns it back into the game's
+# own load (frame_rate.cpp RestoreCharacterStep, Lantern a4b92fcc6), so the start's scaled value there no longer runs.
+CHARACTER_STEP = 0x1CBDB42
+CHARACTER_STEP_STORE = bytes.fromhex('c7857cffffff')
+CHARACTER_STEP_LOAD = bytes.fromhex('c5fa1083e0000000c5fa11857cffffff')
 
 
 def f32(v):
@@ -91,14 +96,22 @@ class NativeFrameRateTests(unittest.TestCase):
             if kind == 'EffectStep' and image.get(at - 6, 6) != bytes.fromhex('c7857cffffff'):
                 continue
             image.put(at, table[kind])
+        if (image.get(CHARACTER_STEP, 6) == CHARACTER_STEP_STORE
+                and image.get(CHARACTER_STEP + 10, 6) == b'\x90' * 6):
+            image.put(CHARACTER_STEP, CHARACTER_STEP_LOAD)
         return image
 
     def test_the_engine_writes_what_the_start_wrote_at_the_rates_both_had(self):
         for fps in (60, 120, 144):
             start, engine = self.start_writes(fps), self.engine_writes(fps)
             touched = sorted(set(start.bytes) | set(engine.bytes))
-            differ = [hex(a) for a in touched if start.get(a, 1) != engine.get(a, 1)]
+            restored = range(CHARACTER_STEP, CHARACTER_STEP + 16) if fps > 60 else ()
+            differ = [hex(a) for a in touched if a not in restored and start.get(a, 1) != engine.get(a, 1)]
             self.assertEqual(differ, [], f'{fps} FPS')
+            if restored:
+                self.assertEqual(start.get(CHARACTER_STEP, 6), CHARACTER_STEP_STORE, f'{fps} FPS')
+                self.assertEqual(engine.get(CHARACTER_STEP, 16), CHARACTER_STEP_LOAD, f'{fps} FPS')
+                self.assertEqual(self.eboot.read(CHARACTER_STEP, 16), CHARACTER_STEP_LOAD, 'the game\'s own load')
 
 
 if __name__ == '__main__':
