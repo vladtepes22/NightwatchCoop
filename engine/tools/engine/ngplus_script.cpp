@@ -197,11 +197,15 @@ esd::Command Wait() { return {1, 68, {esd::End(esd::Real(0.33))}}; }
 esd::Command Row(std::int64_t slot, std::int64_t text) { return Cmd(19, {slot, text, -1}); }
 esd::Bytes Flag(std::uint32_t flag, std::int64_t value) { return esd::Equals(esd::Call(15, {flag}), value); }
 
-// The row's two states, new states `first`.. of the menu's group: Ask lists "Begin" / "Not yet" (the menu's own way
-// of showing a list), Begin sets kPicked (the next-cycle event takes it from there once the talk is over). Both lead
-// back where the level-up leads. Returns Ask.
+// The row's three states, new states `first`.. of the menu's group: Closed waits until the menu the row was picked
+// in is gone (f53() == 0: a list shown while that one still closes is closed with it, and the script falls back to
+// the menu: in a game, 20 Dec 2026), Ask lists "Begin" / "Not yet" (the menu's own way of showing a list), Begin
+// sets kPicked (the next-cycle event takes it from there). Both lead back where the level-up leads. Returns Closed.
 esd::Ref AddAsk(esd::Script& s, const talk_menu::Menu& m, std::int64_t first) {
-    const esd::Ref ask = s.NewState(m.group, first), begin = s.NewState(m.group, first + 1);
+    const esd::Ref closed = s.NewState(m.group, first), ask = s.NewState(m.group, first + 1),
+                   begin = s.NewState(m.group, first + 2);
+    s.SetStateList(closed, 3, s.NewCommands({Wait()}));
+    s.SetStateList(closed, 0, s.NewConditions({s.NewCondition(ask, esd::Equals(esd::Call(53, {}), 0))}));
     s.SetStateList(ask, 1, s.NewCommands({Cmd(20), Row(1, ngplus::kTextBegin), Row(2, ngplus::kTextNotYet)}, {m.show}));
     s.SetStateList(ask, 3, s.NewCommands({Wait()}));
     s.SetStateList(ask, 0, s.NewConditions({s.NewCondition(begin, esd::Equals(esd::Call(23, {}, true), 1)),
@@ -209,7 +213,7 @@ esd::Ref AddAsk(esd::Script& s, const talk_menu::Menu& m, std::int64_t first) {
                                             s.NewCondition(m.back, esd::Equals(esd::Call(53, {}), 0))}));
     s.SetStateList(begin, 1, s.NewCommands({Cmd(11, {ngplus::kPicked, 1})}));
     s.SetStateList(begin, 0, s.NewConditions({s.NewCondition(m.back, esd::True())}));
-    return ask;
+    return closed;
 }
 
 bool EditDoll(esd::Script& s, std::string* why) {
@@ -246,7 +250,7 @@ bool ngplus_events(std::vector<std::uint8_t>& emevd, std::string* why) {
 bool ngplus_doll_script(std::vector<std::uint8_t>& esd, std::string* why) {
     // 1.09's Doll after Rebirth's edit (rebirth_script.cpp) -> with NG+.
     constexpr const char* kGame = "0bde07e249d86cdd8110edff9b8409d5b9ec03c0f11ad3afa671286599af1a09";
-    constexpr const char* kOurs = "4952aef1a9e43a9e794c264bbe6795909fb73acb59665e227eedf322f94d91a0";
+    constexpr const char* kOurs = "1a42eae982f33cf798b298ac3d7185016b5bad4cd0d1f2483fd109376ee0bef1";
     std::vector<std::uint8_t> out = esd;
     if (!talk_menu::Edit(out, why, EditDoll)) return false;
     if (!Known(esd, out, kGame, kOurs, "Doll talk scripts", why)) return false;
