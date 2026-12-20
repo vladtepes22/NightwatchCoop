@@ -61,7 +61,8 @@ constexpr Blocks Choose(const Machine& machine, std::uint64_t keep_blocks, long 
     // The upload ring always made at least the earlier 128 MiB, whatever it keeps.
     const std::uint64_t host_most = std::max(keep_blocks, EarlierHostBlocks);
     if (host_mb >= 0) {
-        blocks.host = std::min(static_cast<std::uint64_t>(host_mb) * MiB / BlockBytes, host_most);
+        // Blocks straight from MiB: a huge given size must not wrap in bytes before the limit.
+        blocks.host = std::min(static_cast<std::uint64_t>(host_mb) / (BlockBytes / MiB), host_most);
     } else {
         const std::uint64_t extra = (host_most - EarlierHostBlocks) * BlockBytes;
         const bool roomy = !machine.integrated && machine.host_heap_bytes >= 8 * GiB &&
@@ -71,7 +72,7 @@ constexpr Blocks Choose(const Machine& machine, std::uint64_t keep_blocks, long 
     }
     std::uint64_t vram_size = 0;
     if (vram_mb >= 0) {
-        vram_size = static_cast<std::uint64_t>(vram_mb) * MiB;
+        vram_size = std::min(static_cast<std::uint64_t>(vram_mb), keep_blocks * (BlockBytes / MiB)) * MiB;
     } else if (!IsSmallGpu(machine)) {
         vram_size = machine.vram_bytes >= 12 * GiB ? 512 * MiB : 256 * MiB;
         if (machine.free_vram_bytes != Unknown &&

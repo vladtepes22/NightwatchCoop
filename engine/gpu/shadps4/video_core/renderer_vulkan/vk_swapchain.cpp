@@ -538,6 +538,17 @@ void Swapchain::EndFsrSwapchain() {
         return;
     }
     const vk::Device device = instance.GetDevice();
+    {
+        // bbport: the last frame's commands may still draw into these views: a present that failed never queued
+        // the frame, so AMD's own wait for its presents (EndSwapchain) does not cover it. The game queue first;
+        // the whole device only after AMD's swapchain is gone (WaitIdle), its threads use the other queues.
+        std::scoped_lock submit_lock{Scheduler::submit_mutex};
+        const auto wait_result = instance.GetGraphicsQueue().waitIdle();
+        if (wait_result != vk::Result::eSuccess) {
+            LOG_WARNING(Render_Vulkan, "Failed to wait for the game queue to become idle: {}",
+                        vk::to_string(wait_result));
+        }
+    }
     for (auto& image_view : images_view) {
         device.destroyImageView(image_view);
     }
