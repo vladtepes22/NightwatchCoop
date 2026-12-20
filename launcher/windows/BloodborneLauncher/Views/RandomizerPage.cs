@@ -99,7 +99,7 @@ namespace BloodborneLauncher.Views
             Group(L.T("Options"), _create);
             var enemies = Section(L.T("Enemies"), open: true);
             Bind(ComboRow(SymbolRegular.ArrowShuffle24, L.T("Enemies that change"), L.T("How many enemies get replaced. The rest stay as they are."),
-                new[] { new Choice("100 %", "100"), new Choice("75 %", "75"), new Choice("50 %", "50"), new Choice("25 %", "25") },
+                new[] { new Choice("100 %", "100"), new Choice("75 %", "75"), new Choice("50 %", "50"), new Choice("25 %", "25"), new Choice("0 %", "0") },
                 () => _o.Chance.ToString(), v => Set(_o with { Chance = int.Parse(v) }), enemies, changed: Changed), () => _o.Chance.ToString());
             Bool(enemies, SymbolRegular.ArrowExportUp24, L.T("Enemies away from home"), L.T("All enemies are randomized per map, and enemies native to each map never spawn there. An enemy that was waiting in a pose only a native could do just stands instead."),
                 o => o.AwayFromHome, (o, b) => o with { AwayFromHome = b });
