@@ -2,6 +2,7 @@
 // Party status bridge (party_status_bridge.h): party runtime / director -> status board, and the
 // Party tab's commands back.
 #include "party_status_bridge.h"
+#include "../net/peer_ping.h"
 #include "party_invade_rules.h"
 #include "party_async_io.h"
 
@@ -408,9 +409,15 @@ std::vector<status::Member> MapMembers(const std::vector<RosterEntry>& roster, c
         // In the host's world: the host itself once its world is up, a guest once summoned.
         m.in_world = e.slot == kHostSlot ? (e.state == MemberState::Home || e.state == MemberState::InHostWorld)
                                          : e.state == MemberState::InHostWorld;
-        // Pings are the host's measurements: none for the host itself, none while lost.
-        m.ping_ms = (e.slot == kHostSlot || !e.connected) ? -1 : static_cast<int>(e.ping_ms);
-        if (!host && m.local) m.ping_ms = -1;
+        if (e.connected && !m.local) {
+            std::uint32_t ms = 0;
+            if (host) ms = e.ping_ms;
+            else if (e.slot == kHostSlot) {
+                for (const auto& self : roster)
+                    if (self.name == local_name && self.connected) ms = self.ping_ms;
+            } else ms = bbnet::peer_ping().read(e.name);
+            if (ms) m.ping_ms = static_cast<int>(ms);
+        }
         m.area = area ? area(e.map_id) : AreaText(e.map_id);
         if (e.state == MemberState::Prologue) m.area += m.area.empty() ? "prologue" : " (prologue)";
         // The launcher matches its mailbox senders to these (online features: who is in the party).
