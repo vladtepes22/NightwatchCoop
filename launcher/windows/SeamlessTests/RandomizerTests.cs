@@ -99,6 +99,10 @@ internal static class RandomizerTests
         Check(Randomizer.ToCode(Randomizer.Standard(5)) != Randomizer.ToCode(Randomizer.Standard(5) with { Bosses = true }), "another option is another code");
         Check(Randomizer.ToCode(Randomizer.Standard(1UL << 32)) == null, "a seed above 32 bits makes no code");
         Check(Randomizer.ToCode(Randomizer.Standard(5) with { Chance = 33 }) == null, "an option out of range makes no code");
+        var bossesAndItems = Randomizer.Standard(5) with { Chance = 0, Bosses = true, Treasure = true, Drops = false };
+        var restored = Randomizer.FromCode(WorldCode.Decode(Randomizer.ToCode(bossesAndItems)));
+        Check(restored.Options is { Chance: 0, Bosses: true, Treasure: true, Drops: false } && !restored.Hidden,
+              "a bosses and items code keeps enemy replacements at zero");
         var fixedCode = vectors["vectors"]!.AsArray().First(v => v!["name"]!.GetValue<string>().Contains("scaling fixed"))!["canonical"]!.GetValue<string>();
         var fixedDecoded = WorldCode.Decode(fixedCode);
         var unfixed = WorldCode.Decode(Randomizer.ToCode(Randomizer.FromCode(fixedDecoded).Options with { Scaling = "slot" }, fixedDecoded.Options));
