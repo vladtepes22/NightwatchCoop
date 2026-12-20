@@ -142,8 +142,12 @@ constexpr u64 kSlopeGain = 0x5128370, kSlopeDecay = 0x5128374;
 std::uint32_t* g_slope = nullptr;
 float g_slope_game[2] = {1.0f, 0.65f};
 bool g_slope_ticked = true;
-// The attack hitbox velocity's two groups of four lanes (0x4902F10, 0x4902F70; PerSecond): null while off.
+// The attack hitbox velocity's two groups of four lanes (0x4902F10, 0x4902F70; PerSecond), read by the vmulps at
+// 0x1860CC3 and 0x1861281. They sit in the image's read-only code segment, which probe.c re-protects (PAGE_EXECUTE_READ)
+// after bbgpu_patch_image, so a page made writable at install time faulted on the first step's write. The two loads
+// read our own writable page instead (g_hitbox[0..1], 16 bytes each): null while off.
 constexpr u64 kHitboxRates[2] = {0x4902f10, 0x4902f70};
+constexpr u64 kHitboxReads[2] = {0x1860cc3, 0x1861281};
 std::uint32_t* g_hitbox[2] = {nullptr, nullptr};
 
 /// A page within rel32 reach of the image: the next block of the runtime's low area, as the game
@@ -401,11 +405,10 @@ const char* InstallSlope() {
 /// The attack hitbox velocity follows the step (Lantern 0.9.44 beta 1, a4b92fcc6, its PerSecond sites, on our clock):
 /// this frame's movement (0x1860CC3, 0x1861281) times the lanes is the hitbox's speed a second. The Deltatime patch
 /// sets the eight lanes to 60 (the game's are 30), right at 60 only: half the speed at 120. Each step writes
-/// PerSecond(dt). BB_FRAMERATE_HITBOX=0: the patch's 60.
+/// PerSecond(dt) into a writable page of ours that the two loads read (the image's lanes stay read-only and as they
+/// were). BB_FRAMERATE_HITBOX=0: the patch's 60.
 const char* InstallHitboxRate() {
-    // Off by default: with it on, the headless smoke run crashes in start-up (0xC0000005, 20 Dec, cause not found).
-    const char* hitbox = std::getenv("BB_FRAMERATE_HITBOX");
-    if (!hitbox || hitbox[0] != '1') return "off (BB_FRAMERATE_HITBOX=1 tries it)";
+    if (SwitchOff("BB_FRAMERATE_HITBOX")) return "off (BB_FRAMERATE_HITBOX=0)";
     if (g_size < kHitboxRates[1] + 16) return "NOT installed (image too small)";
     for (const u64 site : kHitboxRates) {
         float lanes[4];
@@ -413,21 +416,33 @@ const char* InstallHitboxRate() {
         for (const float lane : lanes)
             if (lane != 60.0f && lane != 30.0f) return "NOT installed (not the patch's 60 or the game's 30)";
     }
-#ifdef _WIN32
-    for (const u64 site : kHitboxRates) {
-        void* at = reinterpret_cast<void*>(g_base + site);
-        MEMORY_BASIC_INFORMATION info{};
-        if (!VirtualQuery(at, &info, sizeof info)) return "NOT installed (page not mapped)";
-        const DWORD p = info.Protect & 0xff;
-        if (p != PAGE_READWRITE && p != PAGE_EXECUTE_READWRITE) {
-            DWORD unused = 0;
-            const DWORD now = (p & (PAGE_EXECUTE | PAGE_EXECUTE_READ)) ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
-            if (!VirtualProtect(at, 16, now, &unused)) return "NOT installed (page not writable)";
-        }
+    // vmulps xmm0, xmm0, [rip + disp32] (c5 f8 59 05), its disp32 pointing at the lanes.
+    for (int i = 0; i < 2; ++i) {
+        const u8* code = reinterpret_cast<const u8*>(g_base + kHitboxReads[i]);
+        const u8 op[4] = {0xc5, 0xf8, 0x59, 0x05};
+        std::int32_t disp;
+        std::memcpy(&disp, code + 4, 4);
+        if (std::memcmp(code, op, 4) != 0 || kHitboxReads[i] + 8 + std::int64_t(disp) != std::int64_t(kHitboxRates[i]))
+            return "NOT installed (not the game's two loads of the lanes)";
     }
-#endif
-    for (int i = 0; i < 2; ++i) g_hitbox[i] = reinterpret_cast<std::uint32_t*>(g_base + kHitboxRates[i]);
-    return "on: the lanes at 1 / the step (BB_FRAMERATE_HITBOX=1)";
+    static u8* lanes = nullptr;
+    if (!lanes) lanes = MapNear(4096);
+    if (!lanes) return "NOT installed (no memory next to the game's code)";
+    u8 loads[2][8];
+    for (int i = 0; i < 2; ++i) {
+        u8* at = lanes + 16 * i;
+        std::memcpy(at, reinterpret_cast<const u8*>(g_base + kHitboxRates[i]), 16);
+        const std::int64_t rel = std::int64_t(reinterpret_cast<u64>(at)) - std::int64_t(g_base + kHitboxReads[i] + 8);
+        if (rel != std::int32_t(rel)) return "NOT installed (our page is out of reach)";
+        const std::int32_t rel32 = std::int32_t(rel);
+        std::memcpy(loads[i], reinterpret_cast<const u8*>(g_base + kHitboxReads[i]), 4);
+        std::memcpy(loads[i] + 4, &rel32, 4);
+    }
+    for (int i = 0; i < 2; ++i)
+        if (!WriteCode(reinterpret_cast<u8*>(g_base + kHitboxReads[i]), loads[i], 8))
+            return "NOT installed (code not writable)";
+    for (int i = 0; i < 2; ++i) g_hitbox[i] = reinterpret_cast<std::uint32_t*>(lanes + 16 * i);
+    return "on: the lanes at 1 / the step (BB_FRAMERATE_HITBOX=0 off)";
 }
 
 // visy 0.8.3 (#39): the effects' step. The Deltatime patch points SprjSfx::Update's load (0x1f77d4a) at the live
