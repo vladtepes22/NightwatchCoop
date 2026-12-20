@@ -81,6 +81,8 @@ void Compose(const ComposeIn& in, Board* out) {
             // A guest's view of the host: the host measured this guest's link (its own entry).
             for (int i = 0; i < in.roster_n; ++i)
                 if (in.roster[i].slot == in.local_slot) c.ping_ms = in.roster[i].ping_ms;
+        } else if (in.local_slot != kHostSlot) {
+            c.ping_ms = r->connected && in.peer_ping ? in.peer_ping(r->name) : 0;
         }
         c.same_world = r->connected && SameWorld(in.local_slot, in.local_state, slot, r->state);
         for (int i = 0; i < in.vitals_n; ++i) {

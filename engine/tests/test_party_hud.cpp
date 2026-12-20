@@ -4,6 +4,7 @@
 // projection, the publish / read hand-over.
 // Build and run: cmake --build out/gpu --target party-hud-test && out/gpu/party-hud-test.exe
 #include "party/party_hud.h"
+#include "net/peer_ping.h"
 
 #include <cassert>
 #include <string>
@@ -116,7 +117,7 @@ static void ComposeBoard() {
     const hud::Companion& l = b.c[2];
     assert(l.slot == 3 && !l.connected && !l.same_world && !l.have_hp && !l.have_pos);
     // E2 "name and ping": a guest's view of the host shows its own link's round trip (the host's
-    // measure in its roster entry); another member shows the host's measure of that member.
+    // measure in its roster entry). Other guests require a local sample.
     {
         std::vector<RosterEntry> r2 = roster;
         r2[1].ping_ms = 140;  // Hunter1 = this guest
@@ -127,7 +128,10 @@ static void ComposeBoard() {
         Board b2;
         hud::Compose(in2, &b2);
         assert(b2.c[0].slot == 0 && b2.c[0].ping_ms == 140);
-        assert(b2.c[1].slot == 2 && b2.c[1].ping_ms == 90);
+        assert(b2.c[1].slot == 2 && b2.c[1].ping_ms == 0);
+        in2.peer_ping = [](const std::string& name) { return name == "Hunter2" ? 37u : 0u; };
+        hud::Compose(in2, &b2);
+        assert(b2.c[0].ping_ms == 140 && b2.c[1].ping_ms == 37);
     }
 
     // Without VITALS HP, the local read's HP counts.
@@ -559,6 +563,23 @@ int main() {
     OwnBodyCover();
     GamePlate();
     SameWorldRules();
+    {
+        using namespace std::chrono;
+        const auto t = steady_clock::time_point{} + seconds(10);
+        bbnet::PeerPing ping;
+        ping.bind(1, "Hunter2");
+        assert(!ping.start(1, t));
+        assert(!ping.read("Hunter2", t));
+        const auto id = ping.start(1, t);
+        assert(id && !ping.start(1, t + milliseconds(500)));
+        assert(!ping.finish(2, id, t) && !ping.finish(1, id + 1, t));
+        assert(ping.finish(1, id, t + milliseconds(37)) == 37);
+        assert(!ping.finish(1, id, t + milliseconds(98)));
+        assert(ping.read("Hunter2", t + seconds(1)) == 37);
+        assert(!ping.read("Hunter2", t + seconds(5)));
+        ping.bind(2, "Hunter2");
+        assert(!ping.known(1) && ping.known(2));
+    }
     ComposeBoard();
     Geometry();
     Handover();

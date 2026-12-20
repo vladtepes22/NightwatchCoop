@@ -18,6 +18,7 @@
 // 1 / 1 (the remote data module is not kept up to date): HP comes from VITALS, the position (exact,
 // every frame) from the chr.
 #include "party_hud.h"
+#include "../net/peer_ping.h"
 #include "party_perf.h"
 #include "party_b2.h"
 #include "party_balance.h"
@@ -679,6 +680,7 @@ void PartyHudTick(const GameSnapshot& s, party::PartyLink* link, party::MemberSt
     in.me_yaw = mine.yaw;
     in.roster = st.roster.data();
     in.roster_n = roster_n;
+    in.peer_ping = [](const std::string& name) { return bbnet::peer_ping().read(name); };
     in.vitals = vit;
     in.vitals_n = vit_n;
     in.chrs = chrs;

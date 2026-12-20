@@ -212,6 +212,9 @@
     ]
   },
   "three": {
+    "env": {
+      "BB_PEER_PING_LOG": "1"
+    },
     "about": "A host and two guests in one session (0.7.6 guest mesh): the host counts both, each guest arrives in the host's world.",
     "seconds": 240,
     "guests": 2,
@@ -233,6 +236,14 @@
       [
         "guest2",
         "party networking on \\(guest"
+      ],
+      [
+        "guest",
+        "guest peer round trip: [1-9][0-9]* ms"
+      ],
+      [
+        "guest2",
+        "guest peer round trip: [1-9][0-9]* ms"
       ]
     ]
   },

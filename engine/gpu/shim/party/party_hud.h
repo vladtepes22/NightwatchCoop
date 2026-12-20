@@ -56,7 +56,7 @@ struct Companion {
     int deaths = 0;
     int rot = 0;
     std::uint32_t ping_ms = 0; // the link's round trip to this member (E2 "name and ping"; 0 unknown):
-                               // the host's measure; a guest's view of the host shows its own link's
+                               // measured between this player and the member
     bool level_sync = false;   // its chr here carries SpEffect 9200 (downscaled by the Level sync rule):
                                // the tag draws the game plate's blue level-sync marker (0.7.5)
     std::uint64_t chr = 0;     // its PlayerIns here (local_read): the overlay re-reads its position
@@ -101,6 +101,7 @@ struct ComposeIn {
     std::uint64_t me_chr = 0;
     const RosterEntry* roster = nullptr;
     int roster_n = 0;
+    std::uint32_t (*peer_ping)(const std::string&) = nullptr;
     const MemberVitals* vitals = nullptr;
     int vitals_n = 0;
     const LocalChr* chrs = nullptr;

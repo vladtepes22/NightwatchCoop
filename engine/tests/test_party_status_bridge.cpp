@@ -147,6 +147,7 @@ static int test_members() {
     CHECK(!m[2].connected && !m[2].in_world && m[2].ping_ms == -1 && m[2].area.empty());
     m = bridge::MapMembers(roster, "Hunter1", false, [](std::uint32_t id) { return id ? "Cathedral Ward" : ""; });
     CHECK(m[1].local && m[1].ping_ms == -1 && m[1].area == "Cathedral Ward" && !m[0].local);
+    CHECK(m[0].ping_ms == 34 && m[2].ping_ms == -1);
     // Host: a connected member's peer address for the launcher's member check; none for the host
     // itself, a lost member, a guest's view, or without the address function.
     roster[1].peer_addr = 0x04080808u;  // 8.8.8.4 in network order (little-endian host)
