@@ -156,6 +156,11 @@ def lamp_ids(cat=None):
 # and not the kill-event flag alone, so reviving or killing him in the editor sets or clears both.
 BOSS_COMPANIONS = {13401800: (9471,)}
 
+# Manual NG+ (tools/engine/ngplus_script.h): an ending waits for the Doll's next cycle. While it is set, Gehrman's and
+# the Moon Presence's fights never start again. Cleared with it: which ending waits (731-733) and the Doll's pick (734).
+ENDING_WAITING = 12100730
+ENDING_WAITING_WITH = (12100731, 12100732, 12100733, 12100734)
+
 
 def flag_group(fid, cat=None):
     """All the flags edited together for one named boss, lamp or ending entry: a lamp is its lamp-lit flag and
