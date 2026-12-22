@@ -136,6 +136,45 @@ int main() {
           "the frame-time code is in place after the engine's writes");
     std::free(fresh);
 
+    // The character preview's turn steps (both modes); the zoom column stays the game's.
+    auto turn = [&](float scale) {
+        bool ok = true;
+        for (int i = 0; i < 9; ++i)
+            ok = ok && std::fabs(FloatAt(image, kTurnTable + 4 * i) - kTurnGame[i] * (i % 3 ? scale : 1.0f)) < 1e-7f;
+        return ok;
+    };
+    auto env = [](const char* name, const char* value) {
+#ifdef _WIN32
+        _putenv_s(name, value);
+#else
+        setenv(name, value, 1);
+#endif
+    };
+    Check(!g_turn, "no turn steps in the image: not installed");
+    std::memcpy(image + kTurnTable, kTurnGame, sizeof kTurnGame);
+    InstallTurn(image, size);
+    Check(!g_turn, "another reader: not installed");
+    std::memcpy(image + kTurnRead, kTurnReadCode, sizeof kTurnReadCode);
+    for (const char* live : {"0", "1"}) {
+        env("BB_LIVE_FPS_ACTIVE", live);
+        std::memcpy(image + kTurnTable, kTurnGame, sizeof kTurnGame);
+        env("BB_FRAMERATE_TURN", "0");
+        Check(BbEngine::FrameRate::Install(image, size), "installed for the turn, switched off");
+        SetFloat(image, kFrameTime, 1.0f / 120);
+        BbEngine::FrameRate::Tick();
+        Check(turn(1.0f), "BB_FRAMERATE_TURN=0 keeps the game's turn");
+        env("BB_FRAMERATE_TURN", "1");
+        Check(BbEngine::FrameRate::Install(image, size), "installed for the turn");
+        BbEngine::FrameRate::Tick();
+        Check(turn(0.25f), "a quarter of the turn a frame at 120");
+        SetFloat(image, kFrameTime, 1.0f / 60);
+        BbEngine::FrameRate::Tick();
+        Check(turn(0.5f), "half at 60");
+        SetFloat(image, kFrameTime, 1.0f / 20);
+        BbEngine::FrameRate::Tick();
+        Check(turn(1.0f), "the game's at 30 and slower");
+    }
+
     if (failures) return 1;
     std::puts("frame rate: ok");
     return 0;

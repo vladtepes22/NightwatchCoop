@@ -13,6 +13,7 @@ Ported on 3 Nov 2026 from visy's 0.7.8 (18907808, 13a35bbb), which took it from 
 | Steady cloth time (`start/frame_time_code.inc`, `scripts/cloth_time.py`) | on | on: the base hands the cloth each frame's raw time, and uneven frames kick it. The stiffness (`BB_CLOTH_FIX`, 0 = the game's) goes by the same steady time: x 60 dt, as the game takes 60 cloth steps a second |
 | Steady cloth, plant sway, jump drag (`start/frame_time_code.inc`) | on | left out: the Deltatime base handles the same code (it rewrites the drag site too) |
 | Plants' wind force | from the frame-time code | fixed at 1/30 (`GrassWind`, visy 0.7.8 af45a20a: the Deltatime base used the live step as the force, so plants shook); the wave time keeps the live step. The 1/30 lives in the stub page: the Deltatime patch sets the game's own 1/30 (0x4926364) to 1/60 |
+| Character preview's turn (creation, Dream mirror; `frame_rate.cpp`, bbhost f659d6b1d) | the frame's share of the game's turn step, from `FrameRate::Tick` | the same |
 
 The start (`start/patches.cpp`) picks it when Live FPS is wanted (`BB_LIVE_FPS` over bbport.ini `live_fps`, never
 at 30 FPS or `BB_FPS_PATCH=0`), the engine is on, and every site of the base matches the 1.09 executable
@@ -32,6 +33,7 @@ world actions) work as before.
 |---|---|
 | `live_fps` (bbport.ini, default 1), `BB_LIVE_FPS` (wins) | on / off at the next start. Launcher: Graphics > Frame rate > Live FPS clock. Insert menu: Live FPS |
 | `target_fps` (bbport.ini, 30..239, `uncap`) | the target; the launcher's frame rate sets it at start, the Insert menu changes it at once (the vblank of the start's preset still limits it) |
+| `BB_FRAMERATE_TURN=0` | the character preview turns by the game's step each frame again (2x at 60 FPS, 4x at 120), Live FPS on or off |
 | `BB_CLOTH_TIME=0` | no steady cloth time: the cloth steps by the frame's raw time |
 | `max_dt_hz`, `BB_MAX_DT_HZ` | the step's upper clamp (30 = 1/30 s, as the game) |
 
