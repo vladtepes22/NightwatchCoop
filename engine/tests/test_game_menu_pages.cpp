@@ -186,8 +186,8 @@ static void EverySettingSaved() {
         "graphics_motion_blur_quality", "live_resolution", "live_fps", "target_fps", "ll_pacing", "reflex", "vrr",
         "fullscreen", "widescreen", "pc_menus", "settings_screen", "show_fps", "show_fps_cpu", "show_fps_frame_time",
         "show_fps_gpu", "show_fps_vram", "show_fps_clock", "show_fps_rate", "show_fps_upscaler", "compile_note",
-        // Controls and language: the launcher's Controls page and its own language.
-        "pc_controls", "menu_move", "hide_cursor", "menu_language",
+        // Controls and language: the launcher's Controls page, its own language and the menu key on its Display page.
+        "pc_controls", "menu_move", "hide_cursor", "menu_language", "menu_key",
         // Gameplay patches and loading: the launcher's Mods & Patches and Engine pages.
         "skip_intro", "debug_camera", "debug_menu", "isz_chalice_fix", "fast_fades", "load_workers",
         // Advanced, bbport.ini or env only: no page anywhere.
