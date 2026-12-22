@@ -472,6 +472,11 @@ struct Values {
     std::atomic<bool> frame_gen_cap{true};
     std::atomic<bool> frame_gen_active{false};
     std::atomic<float> frame_gen_shown_fps{0.0f}, frame_gen_game_fps{0.0f};
+    /// Built-in FSR 3.1 frame generation (Lantern a4b92fcc6): the share of generated frames that reached the
+    /// swapchain, percent (FPS counter; -1 before any), and the flip period while the flip loop is locked to the
+    /// display's vblanks with frame generation on (ns; 0 unlocked): the real frame's slot (vk_frame_generation.cpp).
+    std::atomic<float> frame_gen_reached_pct{-1.0f};
+    std::atomic<long long> frame_gen_locked_period_ns{0};
     std::atomic<int> frame_gen_multiplier{2};
     std::atomic<int> frame_gen_frames{1};
     std::atomic<bool> frame_gen_dynamic{false};
@@ -725,6 +730,12 @@ extern const int PartySwitchCount;
 const char* GuestInsightName(int mode);
 
 Values& Get();
+/// The built-in FSR 3.1 frame generation is the one chosen: not AMD's SDK one, which the same menu entry starts on
+/// some cards and which paces its own frames.
+inline bool BuiltInFsr3FrameGen(const Values& v) {
+    return v.frame_gen.load(std::memory_order_relaxed) == FrameGenFsr3 &&
+           !v.fsr_fg_running.load(std::memory_order_relaxed);
+}
 inline float HdrPeakNits(const Values& v) {
     const float display = v.hdr_display_peak.load(std::memory_order_relaxed);
     const float peak = v.hdr_peak_auto.load(std::memory_order_relaxed) && display >= HdrPeakMin

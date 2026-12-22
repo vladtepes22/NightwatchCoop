@@ -15,6 +15,7 @@
 #include "bbport_settings.h"
 #include "common/thread.h"
 #include "lantern_pacing.h"
+#include "lantern_frame_gen_pacing.h"
 #include "core/emulator_settings.h"
 #include "ffx_vk_fsr3_3_1_5_bridge.h"
 #include "video_core/host_shaders/frame_gen_compose_comp.h"
@@ -719,6 +720,44 @@ bool FrameGenerator::ShouldPresentGenerated() {
 }
 
 void FrameGenerator::WaitForRealSlot(Clock::time_point shown) {
+    // Nightwatch (Lantern a4b92fcc6, lantern_frame_gen_pacing.h RealSlotNs; BB_FG_PACING=0 off in
+    // the flip loop): while the flips are locked to the display's vblanks (2+ refreshes a game
+    // frame), the real frame goes just past the vblank after the one the generated frame was
+    // presented for, so each is shown for the same number of refreshes. Else (no lock, DLSS, a
+    // variable refresh display) half the game's frame interval after the generated one, as before.
+    std::int64_t slot = 0;
+    const long long locked_period =
+        BbSettings::Get().frame_gen_locked_period_ns.load(std::memory_order_relaxed);
+    const auto ns = [](Clock::time_point t) {
+        return std::int64_t(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count());
+    };
+    const auto now = Clock::now();
+    if (locked_period > 0) {
+        if (const auto vblank = LanternPacing::Vblank()) {
+            slot = LanternFrameGenPacing::RealSlotNs(ns(now), ns(vblank->last),
+                                                     vblank->period.count(), locked_period);
+            // A stale prediction never holds the real frame past one game frame.
+            if (slot != 0 && slot - ns(now) > locked_period) {
+                slot = 0;
+            }
+        }
+    }
+    const int by_vblank = slot != 0 ? 1 : 0;
+    if (by_vblank != slot_by_vblank && slot_reports < 8) {
+        ++slot_reports;
+        std::printf("Frame generation: %s\n",
+                    by_vblank ? "the real frame goes just after the vblank that follows the "
+                                "generated one (flips locked to the display's vblanks)"
+                              : "the real frame goes half the game's frame interval after the "
+                                "generated one (no vblank lock to place it by)");
+        std::fflush(stdout);
+    }
+    slot_by_vblank = by_vblank;
+    if (slot != 0) {
+        LanternPacing::WaitUntil(Clock::time_point(std::chrono::nanoseconds(slot)), true);
+        return;
+    }
     if (interval_ms <= 0.0) {
         return;
     }
@@ -729,7 +768,7 @@ void FrameGenerator::WaitForRealSlot(Clock::time_point shown) {
 }
 
 void FrameGenerator::OnRealPresented(Clock::time_point start, bool generated_shown,
-                                     bool generated_made) {
+                                     bool generated_made, bool generated_reached) {
     const auto now = Clock::now();
     if (last_real != Clock::time_point{}) {
         const double dt = std::chrono::duration<double, std::milli>(start - last_real).count();
@@ -739,6 +778,12 @@ void FrameGenerator::OnRealPresented(Clock::time_point start, bool generated_sho
         }
     }
     last_real = start;
+    // The FPS counter's share of generated frames shown (Lantern a4b92fcc6): made ones that
+    // reached the swapchain (not dropped for a queued real frame, not lost to a swapchain change).
+    if (generated_made) {
+        reached_pct = LanternFrameGenPacing::ShownPercent(reached_pct, generated_reached);
+        BbSettings::Get().frame_gen_reached_pct.store(reached_pct, std::memory_order_relaxed);
+    }
     if (interval_ms > 0.0) {
         BbSettings::Get().frame_gen_game_fps.store(float(1000.0 / interval_ms),
                                                    std::memory_order_relaxed);

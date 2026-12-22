@@ -130,7 +130,8 @@ public:
 
     Frame* PrepareBlankFrame(bool present_thread);
 
-    void Present(Frame* frame, bool is_reusing_frame = false, bool is_game_frame = true);
+    /// Whether the frame reached the swapchain (presented; false when skipped).
+    bool Present(Frame* frame, bool is_reusing_frame = false, bool is_game_frame = true);
     Frame* PrepareLastFrame();
 
     /// bbport: frame generation: a flip was queued for the swap thread (+1) or reached it (-1).
@@ -149,7 +150,7 @@ private:
     Frame* TakeGeneratedFrame();
     /// Shows the generated frame of `frame` (if made and in time), then waits for the real one's
     /// slot. True when it was shown.
-    bool PresentGenerated(Frame* frame, Frame* generated);
+    bool PresentGenerated(Frame* frame, Frame* generated, bool& reached);
 
     /// bbport: HDR output. A swapchain-sized image of the SDR format (the frame letterboxed into
     /// it, or the menu layer drawn into it), sampled by the HDR encode pass.

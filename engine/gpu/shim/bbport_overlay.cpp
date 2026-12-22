@@ -2645,7 +2645,7 @@ void CompileNote() {
 
 void FpsCounter() {
     const auto& s = BbSettings::Get();
-    char text[128 + BbEngine::ClockLine::kTextSize + BbEngine::VramLine::kTextSize + 8];
+    char text[160 + BbEngine::ClockLine::kTextSize + BbEngine::VramLine::kTextSize + 8];
     int n = 0;
     // DLSS's and AMD's swapchains show their generated frames themselves, past this overlay, which then is
     // drawn once a game frame: the rate on screen is the one they report (frame_gen_shown_fps; 0 with the
@@ -2657,8 +2657,14 @@ void FpsCounter() {
         n += std::snprintf(text + n, sizeof(text) - n, "%.0f FPS", fps);
         if (s.frame_gen_active) {
             const float game = s.frame_gen_game_fps.load();
-            n += std::snprintf(text + n, sizeof(text) - n, " (game %.0f, frame gen %.0fx)", game,
+            n += std::snprintf(text + n, sizeof(text) - n, " (game %.0f, frame gen %.0fx", game,
                                game > 0.0f ? fps / game : 2.0f);
+            // Built-in FSR 3.1 (Lantern a4b92fcc6): the share of generated frames that were shown.
+            const float reached = s.frame_gen_reached_pct.load();
+            if (BbSettings::BuiltInFsr3FrameGen(s) && reached >= 0.0f) {
+                n += std::snprintf(text + n, sizeof(text) - n, ", %.0f%% generated shown", reached);
+            }
+            n += std::snprintf(text + n, sizeof(text) - n, ")");
         }
     }
     if (s.show_fps_frame_time) {
