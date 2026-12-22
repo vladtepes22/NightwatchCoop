@@ -9,7 +9,8 @@
 // BB_SFX_PACE (off by default): `1` all three at 30's pace, or a list of `emit`, `wobble`, `light`. Only this PC's
 // picture: an emitter that also fires an event (0x2854280, its state's +0x98) keeps the game's own pace.
 // BB_SFX_COUNT=1: the counts a second per effect id, every 8 s. `sweep`: also turns the live target through 30, 60,
-// 120 and then 60 and 120 with the pace on, 8 s each, in the place the player stands (diagnostics).
+// 120 and then 60 and 120 with the pace on, 8 s each, in the place the player stands (diagnostics). `sweep,ID`: puts
+// weapon ID in the right hand first and presses R1 three times in each phase (weapon trails).
 //
 // The places and the idea of holding them to 30 a second are BB Vulkan's (lapothecary 45c722499, 87f9e12b8, GPL);
 // the emitters' rule (engine/effect_pace_rules.h) and the counter are ours.
@@ -20,6 +21,8 @@
 #include "engine/effect_pace_rules.h"
 #include "engine/live_clock.h"
 #include "party/coop_hooks.h"
+#include "party/game_state.h"
+#include "party/world_warper_rules.h"
 
 #include <algorithm>
 #include <array>
@@ -30,6 +33,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+
+extern "C" void runtime_pad_director_press(std::uint32_t buttons); // src/runtime_pad.c
 
 namespace BbEffectPace {
 namespace {
@@ -67,12 +72,13 @@ std::atomic<int> g_pace{0};
 std::atomic<bool> g_between{false}; // this frame does not close a whole 1/30 s
 std::atomic<bool> g_short{false};   // the frame is shorter than 1/30 s
 bool g_counting = false, g_sweep = false;
+u32 g_weapon = 0; // the sweep's weapon, 0: no swings
 thread_local int t_preroll = 0; // an effect's warm-up runs its own fixed steps at any frame rate
 
 // ---- The counter ----
-enum Count : int { kUpdates, kZero, kNodes, kClusters, kAsked, kEvents, kWobbles, kRolls, kLights, kPoints, kSpawned, kCounts };
+enum Count : int { kUpdates, kZero, kNodes, kClusters, kAsked, kEvents, kWobbles, kRolls, kLights, kFlickers, kPoints, kSpawned, kCounts };
 constexpr const char* kNames[kCounts] = {"updates", "zero", "nodes", "clusters", "asked", "events", "wobble", "rolls",
-                                         "light", "points", "particles"};
+                                         "light", "flicker", "points", "particles"};
 struct Row {
     std::atomic<u32> id{0};
     std::array<std::atomic<std::uint64_t>, kCounts> n{};
@@ -123,6 +129,15 @@ struct Phase {
     bool pace;
 };
 constexpr Phase kSweep[] = {{"30", 30, false}, {"60", 60, false}, {"120", 120, false}, {"60 paced", 60, true}, {"120 paced", 120, true}};
+/// R1 for 0.2 s at 2, 3.1 and 4.2 s of a phase.
+void Swing(double t) {
+    static bool down = false;
+    bool want = false;
+    for (const double at : {2.0, 3.1, 4.2}) want = want || (t >= at && t < at + 0.2);
+    if (want != down) runtime_pad_director_press(want ? 0x800u : 0u);
+    down = want;
+}
+
 constexpr double kPhaseSeconds = 8.0, kSettle = 1.5;
 
 /// Main thread, before the effects' update: turns the sweep and prints a phase that ended.
@@ -153,6 +168,9 @@ void CountTick() {
             Print(name, seconds);
         }
         phase = at;
+        if (g_weapon && phase == 0)
+            std::printf("Effect count: weapon %u in the right hand: %s\n", g_weapon,
+                        coop::EquipSlotItem(coop::warper::kSlotRight1, coop::kItemWeapon, g_weapon) ? "ok" : "FAILED");
         if (g_sweep) {
             const Phase& p = kSweep[phase % int(std::size(kSweep))];
             BbSettings::Get().target_fps = p.fps;
@@ -160,6 +178,7 @@ void CountTick() {
         }
         return;
     }
+    if (g_weapon) Swing(t - at * kPhaseSeconds);
     if (!g_open.load(std::memory_order_relaxed) && t - at * kPhaseSeconds >= kSettle) {
         for (Row& row : g_rows)
             for (auto& n : row.n) n.store(0, std::memory_order_relaxed);
@@ -266,12 +285,20 @@ void Wobble(MotionFn game, u64 base, u64 counter, u64 motion, u64 node, u64 step
 void BB_COOP_SYSV WobbleA(u64 motion, u64 node, u64 step, u64 local) { Wobble(g_wobble_a, kWobbleABase, 0x6c, motion, node, step, local); }
 void BB_COOP_SYSV WobbleB(u64 motion, u64 node, u64 step, u64 local) { Wobble(g_wobble_b, kWobbleBBase, 0x7c, motion, node, step, local); }
 
+/// A flicker is one that shows when it moves (+0x80) by some amount (+0x88 / +0x8c / +0x90, the three directions).
+void CountLight(u64 light) {
+    const u64 effect = Load<u64>(Load<u64>(light + 8) + kNodeEffect);
+    Add(effect, kLights);
+    const float most = std::max({Load<float>(light + 0x88), Load<float>(light + 0x8c), Load<float>(light + 0x90)});
+    if (Load<float>(light + 0x80) != 0.0f && most > 0.0f) Add(effect, kFlickers);
+}
+
 /// Between two whole steps the flicker (+0x30, moved by +0x80 x the light's age a call) stands still; the rest of the
 /// light goes on every frame.
 void BB_COOP_SYSV Light(u64 light, u64 params, u64 context) {
     if (!Held(kPaceLight)) {
         if (g_counting && !t_preroll && Load<u32>(light + 0x7c) && Load<u64>(light + 0x28))
-            Add(Load<u64>(Load<u64>(light + 8) + kNodeEffect), kLights);
+            CountLight(light);
         return g_light(light, params, context);
     }
     const u32 rate = Load<u32>(light + 0x80);
@@ -350,7 +377,8 @@ void Install() {
         Replace(kDraw, {0x83, 0xec, 0x68}, &Draw, &g_draw, "hifps: effect particles (log)");
         coop::HookPrologue(kEvent, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x18},
                            &Event, "hifps: effect events (log)");
-        g_sweep = std::strcmp(count, "sweep") == 0;
+        g_sweep = std::strncmp(count, "sweep", 5) == 0;
+        if (g_sweep && count[5] == ',') g_weapon = u32(std::strtoul(count + 6, nullptr, 10));
         g_counting = true;
     }
     g_pace.store(want & have);
