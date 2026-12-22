@@ -245,7 +245,11 @@ void RunTest(const char* script, const char* blocked) {
         }
         host_log("item keys test: %.1f s %s", double(now - t.began) / 1000, what.c_str());
     }
-    Held(now < t.key_until ? t.key : 0, false);
+    // Only while a step's key is down, and once after: a read of the real keys must not see them let go every frame.
+    if (const std::uint32_t key = now < t.key_until ? t.key : 0; key || t.key) {
+        Held(key, false);
+        t.key = key;
+    }
     if (const u64 modules = Ptr(Ptr(Ptr(Guest(kWorldChrMan)) + 0x60) + 0x3b0))
         g_use_frames += (Get<std::uint8_t>(Ptr(modules + 0x80) + 0x20, 0) & 0x80) != 0;
     if (now - t.said >= 100) {
