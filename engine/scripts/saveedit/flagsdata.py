@@ -157,9 +157,11 @@ def lamp_ids(cat=None):
 BOSS_COMPANIONS = {13401800: (9471,)}
 
 # Manual NG+ (tools/engine/ngplus_script.h): an ending waits for the Doll's next cycle. While it is set, Gehrman's and
-# the Moon Presence's fights never start again. Cleared with it: which ending waits (731-733) and the Doll's pick (734).
+# the Moon Presence's fights never start again. Cleared with it: which ending waits (731-733), the Doll's pick (734) and
+# both bosses' kill flags. Honoring Wishes plays on Gehrman's and Childhood's Beginning on the Moon Presence's
+# (docs/party/cutscenes_endings.md 3.3): left set, the ending would play again in the arena instead of the fight.
 ENDING_WAITING = 12100730
-ENDING_WAITING_WITH = (12100731, 12100732, 12100733, 12100734)
+ENDING_WAITING_WITH = (12100731, 12100732, 12100733, 12100734, 12101800, 12101850)
 
 
 def flag_group(fid, cat=None):

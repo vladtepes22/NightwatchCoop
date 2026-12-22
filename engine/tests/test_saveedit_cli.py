@@ -471,10 +471,13 @@ class SaveEditorCliTests(unittest.TestCase):
         self.assertEqual(len([r for r in after["items"] if r["section"] == 0]), 3)
 
     def test_waiting_ending_is_offered_only_while_set_and_only_cleared(self):
-        waiting = [12100730, 12100732, 12100734]  # an ending waits, Honoring Wishes, the Doll's pick
+        # An ending waits, Childhood's Beginning, the Doll's pick, and the bosses it needed dead: it plays again on
+        # their flags, so they go with it.
+        waiting = [12100730, 12100733, 12100734, 12101800, 12101850]
+        other = 12401800  # another boss's kill flag stays
         self.assertNotIn(12100730, [f["id"] for f in self.call("show")[1]["flags"]])
         save = model.SaveModel(self.file.read_bytes())
-        for f in waiting + [12101800]:
+        for f in waiting + [other]:
             save.set_flag(f)
         self.file.write_bytes(save.to_bytes())
         shown = self.call("show")[1]
@@ -482,7 +485,7 @@ class SaveEditorCliTests(unittest.TestCase):
         for on, code in ((True, 1), (False, 0)):
             self.assertEqual(self.call("apply", dict(revision=shown["revision"], flags=[dict(id=12100730, on=on)]))[0], code)
         after = model.SaveModel(self.file.read_bytes())
-        self.assertEqual([after.flag(f) for f in waiting + [12101800]], [False, False, False, True])
+        self.assertEqual([after.flag(f) for f in waiting + [other]], [False] * len(waiting) + [True])
         self.assertNotIn(12100730, [f["id"] for f in self.call("show")[1]["flags"]])
 
     def test_add_items_refuses_what_is_not_offered(self):
