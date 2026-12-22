@@ -3,7 +3,9 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -736,6 +738,11 @@ inline bool BuiltInFsr3FrameGen(const Values& v) {
     return v.frame_gen.load(std::memory_order_relaxed) == FrameGenFsr3 &&
            !v.fsr_fg_running.load(std::memory_order_relaxed);
 }
+/// bbport.ini menu_key: the key (an SDL scancode name, "Insert" when empty) that opens the in-game menu; Insert
+/// always works too. The text as saved; input/menu_key.h resolves it. The serial changes when the name does.
+[[nodiscard]] std::string MenuKeyName();
+void SetMenuKeyName(std::string_view name);
+[[nodiscard]] std::uint32_t MenuKeySerial();
 inline float HdrPeakNits(const Values& v) {
     const float display = v.hdr_display_peak.load(std::memory_order_relaxed);
     const float peak = v.hdr_peak_auto.load(std::memory_order_relaxed) && display >= HdrPeakMin

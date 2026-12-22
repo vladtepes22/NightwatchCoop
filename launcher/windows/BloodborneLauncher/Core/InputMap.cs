@@ -55,10 +55,12 @@ namespace BloodborneLauncher.Core
             new("map", L.T("Map"), L.T("Menus"), L.T("Open and close the map"), "M", "Hold Options"),
         };
 
-        public static readonly Dictionary<string, string> Reserved = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Insert"] = "Insert opens the port's settings menu",
-        };
+        /// <summary>Keys the port keeps for its in-game menu: Insert always, and the one picked as bbport.ini menu_key.</summary>
+        public static bool IsReserved(string name, string menuKey) =>
+            name.Equals("Insert", StringComparison.OrdinalIgnoreCase) ||
+            (menuKey.Length > 0 && name.Equals(menuKey.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
+
+        public static string ReservedText(string name) => L.F($"{name} opens the port's settings menu");
 
         public static readonly string[] MouseTokens = { "Mouse1", "Mouse2", "Mouse3", "Mouse4", "Mouse5", "WheelUp", "WheelDown" };
 

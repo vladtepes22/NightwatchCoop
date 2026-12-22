@@ -18,6 +18,8 @@
 #include "bbport_menu_i18n.h"
 #include "bbport_settings.h"
 #include "hdr_live_rules.h"
+#include "input/bindings.h"
+#include "input/menu_key.h"
 #include "bbport_usage.h"
 #include "engine/cheats.h"
 #include "engine/graphics.h"
@@ -96,6 +98,40 @@ namespace {
 std::mutex imgui_mutex;
 bool initialized = false;
 std::atomic<bool> menu_open{false};
+// The menu key (bbport.ini menu_key; Insert when empty, unknown or refused: input/menu_key.h).
+struct MenuKeyNow {
+    bool fresh = false;
+    std::uint32_t saved_serial = 0;
+    std::uint64_t binds_serial = 0;
+    BbMenuKey::Resolved resolved;
+    std::string shown;
+};
+MenuKeyNow menu_key_now;
+
+const MenuKeyNow& CurrentMenuKey() {
+    const std::uint32_t saved = BbSettings::MenuKeySerial();
+    const std::uint64_t binds = host_bindings_serial();
+    MenuKeyNow& now = menu_key_now;
+    if (now.fresh && now.saved_serial == saved && now.binds_serial == binds) return now;
+    now.fresh = true;
+    now.saved_serial = saved;
+    now.binds_serial = binds;
+    now.resolved = BbMenuKey::Resolve(BbSettings::MenuKeyName(), 0);
+    now.shown = BbMenuKey::NameOf(now.resolved.scancode);
+    if (now.shown.empty()) now.shown = BbMenuKey::kDefaultName;
+    return now;
+}
+
+/// A text that names Insert, with the key the player picked instead.
+std::string WithMenuKey(const char* text) {
+    std::string out = text;
+    const MenuKeyNow& key = CurrentMenuKey();
+    if (key.resolved.scancode == BbMenuKey::kInsert) return out;
+    const std::string_view insert = BbMenuKey::kDefaultName;
+    if (const std::size_t at = out.find(insert); at != std::string::npos) out.replace(at, insert.size(), key.shown);
+    return out;
+}
+
 // The map view (ToggleMap): the map over the game, apart from the settings menu. Opened and closed
 // only through SetMapOpen: an opened one recentres in its first frame (map_opened).
 std::atomic<bool> map_open{false}, map_opened{false};
@@ -2375,9 +2411,15 @@ void Menu() {
     ImGui::SetNextWindowSize(ImVec2(640.0f * base_scale, std::min(max_height, 820.0f * base_scale)),
                              ImGuiCond_Appearing);
     bool keep_open = true;
+    const char* title = BbSettings::MenuText("Bloodborne - Graphics  (Insert / L3+R3)###bbport_settings",
+                                             "Bloodborne — настройки  (Insert / L3+R3)###bbport_settings");
+    std::string keyed_title;
+    if (CurrentMenuKey().resolved.scancode != BbMenuKey::kInsert) {
+        keyed_title = WithMenuKey(title);
+        title = keyed_title.c_str();
+    }
     if (!ImGui::Begin(
-            BbSettings::MenuText("Bloodborne - Graphics  (Insert / L3+R3)###bbport_settings",
-                                 "Bloodborne — настройки  (Insert / L3+R3)###bbport_settings"),
+            title,
             &keep_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::End();
         return;
@@ -2941,9 +2983,11 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     }
     initialized = true;
     BbMapPage::Init(info.Device, info.PhysicalDevice, color_format);  // off without BB_MAP_DIR
-    std::printf("Overlay: menu ready (%s)\n", MenuKeys() == OverlayKeys::Both     ? "Insert or L3+R3"
-                                             : MenuKeys() == OverlayKeys::Insert ? "Insert; L3+R3 off"
-                                                                                 : "shortcuts off");
+    const std::string key = CurrentMenuKey().shown;
+    std::printf("Overlay: menu ready (%s)\n",
+                MenuKeys() == OverlayKeys::Both     ? (key + " or L3+R3").c_str()
+                : MenuKeys() == OverlayKeys::Insert ? (key + "; L3+R3 off").c_str()
+                                                    : "shortcuts off");
 }
 
 void UpdateTextInput(SDL_Window* window) {
@@ -2990,10 +3034,13 @@ bool HandleEvent(const SDL_Event& event) {
             compare = (compare.load() + 1) % BbSettings::Values::HdrCompareCount;
             return true;
         }
+        const bool menu_key_down =
+            BbMenuKey::TogglesMenu(CurrentMenuKey().resolved.scancode, int(event.key.scancode),
+                                   event.key.key == SDLK_INSERT, is_open, io.WantTextInput);
         if (down && !event.key.repeat &&
-            ((event.key.key == SDLK_INSERT && (is_open || MenuKeys() != OverlayKeys::Off)) ||
+            ((menu_key_down && (is_open || MenuKeys() != OverlayKeys::Off)) ||
              (is_open && event.key.key == SDLK_ESCAPE && !io.WantTextInput))) {
-            SetOpen(event.key.key == SDLK_INSERT ? !is_open : false);
+            SetOpen(menu_key_down ? !is_open : false);
             return true;
         }
         if (!is_open && !map_shown) {

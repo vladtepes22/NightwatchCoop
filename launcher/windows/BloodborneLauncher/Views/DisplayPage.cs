@@ -37,7 +37,7 @@ namespace BloodborneLauncher.Views
             {
                 "dlss" when !StreamlineFound() => L.T("NVIDIA Streamline (sl.interposer.dll, sl.dlss_g.dll) is missing from the engine folder: the game uses no frame generation"),
                 "dlss" when !DlssFrameGenGpu() => L.T("Needs an NVIDIA RTX 40 or 50 GPU with Hardware-accelerated GPU scheduling on; other GPUs: choose FSR"),
-                "dlss" => L.T("RTX 40: 2x; RTX 50: up to 6x. Loaded when the game starts; in game you can switch it off and on (Insert or L3 + R3)"),
+                "dlss" => L.T("RTX 40: 2x; RTX 50: up to 6x. Loaded when the game starts; in game you can switch it off and on (the menu key or L3 + R3)"),
                 "fsr3" when Hardware.Detect() is { Rdna4: true } && !FsrFrameGenFound() => L.T("amd_fidelityfx_framegeneration_vk.dll is missing from the engine's fsr_sdk folder: the game uses the built-in FSR 3.1 frame generation"),
                 "fsr3" when Hardware.Detect() is { Vendor: "AMD" } => L.T("Radeon RX 9000 on Windows 11: FSR 4 (ML) frame generation; older Radeons: FSR 3.1. Applies when the game starts (while it runs, after a restart); not in menus, movies, loading screens or with HDR output"),
                 "fsr3" => L.T("Any GPU. Not in menus, movies or with HDR output"),
@@ -250,7 +250,7 @@ namespace BloodborneLauncher.Views
             // The frame rate (from the Graphics page, 5 Dec), with frame generation right under the Screen card.
             FrameRateRows();
             IniToggle(SymbolRegular.Clock24, L.T("Live FPS clock"),
-                L.T("The game steps by each frame's measured time (Mrsuss60's clock, from visy's 0.7.8) instead of the fixed frame-rate code: cloth, animation and moving platforms follow real time. On by default; not used at 30 FPS. The target can be changed in game (Insert menu, Live FPS)"), "live_fps");
+                L.T("The game steps by each frame's measured time (Mrsuss60's clock, from visy's 0.7.8) instead of the fixed frame-rate code: cloth, animation and moving platforms follow real time. On by default; not used at 30 FPS. The target can be changed in game (in-game menu, Live FPS)"), "live_fps");
             var screenMore = Advanced();
             IniCombo(SymbolRegular.ArrowSync24, L.T("Live resolution change"),
                 L.T("Change the resolution in the game menu without restarting. Off is faster; turn on only if you switch resolutions in game"), Choices.LiveResolution, "live_resolution", into: screenMore);
@@ -279,9 +279,9 @@ namespace BloodborneLauncher.Views
 
             // bbport: the FPS counter (was on the Graphics page among the upscaler settings).
             Group(L.T("FPS counter"));
-            IniToggle(SymbolRegular.DataUsage24, L.T("Show FPS"), L.T("Also in game: Insert or L3 + R3"), "show_fps");
+            IniToggle(SymbolRegular.DataUsage24, L.T("Show FPS"), L.T("Also in game: the menu key or L3 + R3"), "show_fps");
             IniToggle(SymbolRegular.Wrench24, L.T("Note while shaders build"),
-                L.T("\"Building shaders\" in a corner while the game builds shaders for a place it shows for the first time. Also in game: Insert or L3 + R3"),
+                L.T("\"Building shaders\" in a corner while the game builds shaders for a place it shows for the first time. Also in game: the menu key or L3 + R3"),
                 "compile_note");
             // Its look and contents, folded until opened.
             var fpsLook = Advanced(L.T("FPS counter settings"));
@@ -290,7 +290,7 @@ namespace BloodborneLauncher.Views
                 new(L.T("Top right"), "0"), new(L.T("Top left"), "1"), new(L.T("Bottom right"), "2"), new(L.T("Bottom left"), "3"), new(L.T("Top centre"), "4"),
             }, "fps_position", fpsLook);
             IniSlider(SymbolRegular.TextFontSize24, L.T("FPS counter size"), 0.75, 2.0, "fps_scale", fpsLook);
-            IniCombo(SymbolRegular.Color24, L.T("FPS counter text colour"), L.T("Any colour in game: Insert or L3 + R3 › Other"), new Choice[]
+            IniCombo(SymbolRegular.Color24, L.T("FPS counter text colour"), L.T("Any colour in game: the menu key or L3 + R3 › Other"), new Choice[]
             {
                 new(L.T("White"), "#FFFFFF"), new(L.T("Yellow"), "#FFD54A"), new(L.T("Green"), "#7CFC8A"), new(L.T("Cyan"), "#6FE3FF"),
                 new(L.T("Red"), "#FF5A5A"), new(L.T("Orange"), "#FFA040"), new(L.T("Pink"), "#FF8AD8"), new(L.T("Black"), "#000000"),
@@ -338,7 +338,7 @@ namespace BloodborneLauncher.Views
             var pcMenus = IniToggle(SymbolRegular.TextBulletListSquare24, L.T("Nightwatch menus in the game"),
                 L.T("The PC menus Nightwatch Co-op adds to the game: the extra pages in System (PC graphics, controls, camera), the title ") +
                 L.T("screen's entries and Rebirth at the Doll. Off: only the game's own menus, as on PS4; the launcher and the ") +
-                L.T("overlay (Insert or L3 + R3) still change every setting. Takes effect at the next start"),
+                L.T("overlay (the menu key or L3 + R3) still change every setting. Takes effect at the next start"),
                 "pc_menus", menusCol, () => settingsScreen.IsEnabled = Ini.Get("pc_menus", "1") != "0", on: true);
             settingsScreen = IniToggle(SymbolRegular.Settings24, L.T("New Settings screen"),
                 L.T("New Settings screen: the pause menu's Settings page; off shows the game's System list with the PC pages instead. Only with the menus on."),
@@ -432,6 +432,9 @@ namespace BloodborneLauncher.Views
 
             Group(L.T("Language"));
             SettingCombo(SymbolRegular.Translate24, L.T("Game language"), L.T("The game's own text and voices"), Choices.GameLanguages, "language");
+            ComboRow(SymbolRegular.Keyboard24, L.T("In-game menu key"),
+                L.T("The key that opens the port's settings menu while playing. Insert always works too; a key a game action uses is ignored in game. Applied on the next launch"),
+                Choices.MenuKeys, () => Ini.Get("menu_key", "Insert"), v => Ini.Set("menu_key", v));
             SettingCombo(SymbolRegular.Keyboard24, L.T("In-game menu shortcut"),
                 L.T("What opens the port's settings menu while playing. Applied on the next launch"), Choices.OverlayKeys, "overlay_keys");
         }

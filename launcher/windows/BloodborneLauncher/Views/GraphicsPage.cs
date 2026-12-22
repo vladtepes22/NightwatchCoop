@@ -17,7 +17,7 @@ namespace BloodborneLauncher.Views
         private readonly List<SettingRow> _dlssRows = new();
 
         public GraphicsPage() : base(L.T("Graphics"),
-            L.T("Stored in bbport.ini; the upscaler can also be changed in game (Insert or L3 + R3)."))
+            L.T("Stored in bbport.ini; the upscaler can also be changed in game (the menu key or L3 + R3)."))
         {
             // Presets (Views/PresetsWindow.cs) fill in the settings below (picture, effects, lighting); they stay editable.
             Add(Card(SymbolRegular.Gauge24, L.T("Best settings for this PC"), Hardware.Detect().Summary,
@@ -54,7 +54,7 @@ namespace BloodborneLauncher.Views
                 -2, 1, 0.05, () => ParseDouble(Ini.Get("mip_bias", "0"), 0), v => Ini.Set("mip_bias", Fmt(v)), format: "+0.00;-0.00;0.00", into: more, valueWidth: 56);
             IniToggle(SymbolRegular.ArrowMove24, L.T("Object motion vectors"), L.T("Less ghosting on characters; costs about 10% FPS"), "object_motion", more);
             IniCombo(SymbolRegular.BrainCircuit24, L.T("DLSS model"),
-                L.T("Which NVIDIA model DLSS runs. Also in game (Insert or L3 + R3), where it changes at once"), Choices.DlssModels, "dlss_preset", more);
+                L.T("Which NVIDIA model DLSS runs. Also in game (the menu key or L3 + R3), where it changes at once"), Choices.DlssModels, "dlss_preset", more);
             _dlssRows.Add((SettingRow)more.Children[^1]);
             ToggleRow(SymbolRegular.BrightnessHigh24, L.T("DLSS auto exposure"),
                 L.T("DLSS works out each frame's exposure itself, for the game's finished frame too. Can calm ghosting in dark scenes"),
@@ -92,7 +92,7 @@ namespace BloodborneLauncher.Views
             // The engine's picture and camera controls (bbport_settings.cpp clamps the same ranges).
             Group(L.T("Picture"));
             var picture = new StackPanel();
-            IniToggle(SymbolRegular.Color24, L.T("Picture tuning"), L.T("Turns the settings below on, live. Also in the game's System menu (PC Graphics, PC Effects, PC Colour) and the Insert menu"), "graphics_controls");
+            IniToggle(SymbolRegular.Color24, L.T("Picture tuning"), L.T("Turns the settings below on, live. Also in the game's System menu (PC Graphics, PC Effects, PC Colour) and the in-game menu"), "graphics_controls");
             IniToggle(SymbolRegular.CircleHalfFill24, L.T("Vignette"), null, "graphics_vignette", picture, on: true); // engine default on
             Body.Children.Add(picture);
             // The sliders, folded until opened.
