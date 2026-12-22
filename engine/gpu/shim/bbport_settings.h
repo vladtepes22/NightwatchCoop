@@ -518,6 +518,9 @@ struct Values {
     std::atomic<float> sharpness{0.3f};
     std::atomic<bool> jitter{true};
     std::atomic<bool> reactive{false};
+    /// Small particles (snow, ash, sparks) an upscaler averaged away go back into the picture
+    /// (ini particle_mask, BB_PARTICLE_MASK; docs/upscaler.md). Off: not yet seen on a screen.
+    std::atomic<bool> particle_mask{false};
     std::atomic<bool> object_motion{true};
     std::atomic<float> reactive_scale{1.0f};
     std::atomic<float> reactive_threshold{0.2f};

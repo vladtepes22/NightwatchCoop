@@ -1802,7 +1802,13 @@ void MaskSection() {
     const bool taa = s.upscaler == BbSettings::UpscalerTaa;
     ImGui::BeginDisabled(!upscaler_on);
     Section("Reactive mask");
-    ImGui::BeginDisabled(taa);
+    if (const char* label = Item("Keep small particles", "Сохранять мелкие частицы")) {
+        Checkbox(label, s.particle_mask);
+        Hint(BbSettings::MenuText(
+            "Snow, ash and sparks the upscaler averages away are put back from the current frame.",
+            "Снег, пепел и искры, которые апскейлер усредняет, возвращаются из текущего кадра."));
+    }
+    ImGui::BeginDisabled(taa && !s.particle_mask); // "Show mask" shows the particles' too
     if (const char* label = Item("Enable mask")) {
         Checkbox(label, s.reactive);
         Hint(BbSettings::MenuText(
@@ -1824,7 +1830,7 @@ void MaskSection() {
         ImGui::TextDisabled("%s", use);
         ImGui::PopTextWrapPos();
     }
-    ImGui::BeginDisabled(!s.reactive);
+    ImGui::BeginDisabled(!s.reactive && !s.particle_mask);
     if (const char* label = Item("Scale")) {
         Slider(label, s.reactive_scale, 0.0f, 4.0f);
     }

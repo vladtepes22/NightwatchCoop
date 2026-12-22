@@ -373,6 +373,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.jitter = i != 0;
     } else if (key == "reactive") {
         v.reactive = i != 0;
+    } else if (key == "particle_mask") {
+        v.particle_mask = i != 0;
     } else if (key == "object_motion") {
         v.object_motion = i != 0;
     } else if (key == "reactive_scale") {
@@ -1027,6 +1029,7 @@ void Load() {
         {"BB_PARTY_OPEN", "party_open"}, {"BB_PARTY_OPEN_ANY_LEVEL", "party_open_any_level"}, {"BB_PARTY_SPLITSCREEN", "party_splitscreen"}, {"BB_PARTY_STAY", "party_stay"}, {"BB_PARTY_MESSAGES", "party_messages"},  // visy 0.7.5 (2179ec17, 51fb67e9)
         {"BB_FSR_SHARPNESS", "sharpness"},        {"BB_JITTER", "jitter"},
         {"BB_REACTIVE", "reactive"},              {"BB_REACTIVE_SCALE", "reactive_scale"},
+        {"BB_PARTICLE_MASK", "particle_mask"},
         {"BB_REACTIVE_THRESHOLD", "reactive_threshold"}, {"BB_REACTIVE_MAX", "reactive_max"},
         {"BB_UPSCALE_PRESET", "preset"},            {"BB_OBJECT_MOTION", "object_motion"},
         {"BB_HDR", "hdr"},                          {"BB_HDR_PAPER_WHITE", "hdr_paper_white"},
@@ -1275,6 +1278,7 @@ void Save() {
     put("sharpness", fixed(v.sharpness, 2));
     put("jitter", flag(v.jitter));
     put("reactive", flag(v.reactive));
+    put("particle_mask", flag(v.particle_mask));
     put("object_motion", flag(v.object_motion));
     put("reactive_scale", fixed(v.reactive_scale, 2));
     put("reactive_threshold", fixed(v.reactive_threshold, 2));

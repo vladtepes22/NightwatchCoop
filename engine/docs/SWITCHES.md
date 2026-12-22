@@ -43,6 +43,7 @@ The launcher sets most of these, so players normally never need to set them by h
 | `BB_JITTER_SPRITES` | (unclear) | (unclear); default (unclear) | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp:2275` |
 | `BB_MOTION_INCUMBENCY` | Selects which draws retain motion history. | 0 selects old first-come behavior; default new behavior | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_object_motion.cpp:163` |
 | `BB_OCCLUSION_BATCH` | Reads occlusion query results once per batch. | 0/1; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_occlusion.cpp:167` |
+| `BB_PARTICLE_MASK` | Small particles (snow, ash, sparks) an upscaler averages away go back into the picture (`particle_mask` in bbport.ini; `docs/upscaler.md`). | 0/1; default off | `engine/gpu/shim/bbport_settings.cpp` |
 | `BB_POINT_FOG_STEADY` | Uses steady lamp fog behavior. | 0/1; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_volumetric_light.cpp:557` |
 | `BB_SUBMIT_FAIL_STOP` | Stops on submit failures. | 0 disables except device loss; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.cpp:47` |
 | `BB_UI_SMOOTH` | Selects UI texture sampling mode. | unset/other = smooth; 0 = game sampling; 2 = additive draws too; default smooth | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp:4818` |

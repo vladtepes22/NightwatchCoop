@@ -112,6 +112,28 @@ model in one gameplay process, including output captures and camera movement.
 `out/taa-launcher-validation.log` checks actual GTK controls and saved settings.
 TAA has not yet been tested on the tester's GTX 1060.
 
+## Particle mask: snow, ash and sparks under an upscaler (2026-12-22)
+
+`particle_mask=1` / `BB_PARTICLE_MASK=1`, live in the overlay as "Keep small particles". Off by default: not yet
+seen on a screen. After bbhost 6b4b168e2, 72944e571 and 824655276.
+
+A flake lands on new pixels every frame. TAA finds the background in the history there, the 3x3 box around the
+flake contains that background too, so nothing is clipped, and the frame weighs 2 % (15 % in fast motion).
+
+1. At the frame's first particle draw (`particle_mask.h`: a geometry shader's draw, or a blended patch draw, into
+   the scene colour) the scene is copied, into the reactive mask's own copy.
+2. Before the post-processing combine pass `particle_mask.comp` marks small spots that gained light since the copy.
+   Fog, haze and light shafts gain light all round a pixel and stay out, as does a fog's edge at a silhouette.
+3. TAA, FSR 4: the give-back pass (`fsr4_reactive.comp`) puts light the output lost at marked pixels back from
+   this frame, after TAA's sharpening and never into the history. FSR 3.1 takes the mask as its reactive mask, DLSS as its
+   bias mask. In native 16-bit HDR only TAA and FSR 3.1 use it, as with `reactive`.
+
+Cost a frame, only while particles are drawn: one scene copy and one mask pass; under TAA and FSR 4 one more pass.
+Nothing with it off or without an upscaler. `reactive=1` under FSR or DLSS wins (its mask covers the particles).
+
+Not covered: particles darker than what is behind them, and spots wider than about four pixels (their middle fills
+the 3x3 box, so TAA keeps it).
+
 ## Startup patch is the default again for outputs other than 1080p (2026-10-02)
 
 The live path below made the Steam Deck and a GTX 1060 + 4-core Haswell drop to 7–8 FPS
