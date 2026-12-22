@@ -37,6 +37,7 @@
 #include "bbport_write_log.h"
 #include "bbport_free_check.h"
 #include "bbport_native_calls.h"
+#include "bbport_csm_clear.h"
 #include "video_core/amdgpu/pm4_cmds.h"
 #include "video_core/amdgpu/wait_reg_mem_logic.h"
 #include "video_core/renderdoc.h"
@@ -1516,6 +1517,22 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
                 case PM4CmdNop::PayloadType::DebugMarkerPop: {
                     if (guest_markers_enabled) {
                         rasterizer->ScopeMarkerEnd(true);
+                    }
+                    break;
+                }
+                case PM4CmdNop::PayloadType::BbCsmClearRect: {
+                    static_assert(PM4CmdNop::PayloadType::BbCsmClearRect == BbCsm::kPacketTag);
+                    BbCsm::ClearRect rect;
+                    if (!BbCsm::Decode(nop->data_block, nop->header.count.Value() + 1, &rect)) {
+                        BbCsm::Shared().bad.fetch_add(1, std::memory_order_relaxed);
+                    } else if (rasterizer) {
+                        rasterizer->RunInOrder(
+                            [](Vulkan::Rasterizer& r, const u8* data) {
+                                BbCsm::ClearRect rect;
+                                std::memcpy(&rect, data, sizeof(rect));
+                                r.ClearDepthRect(rect);
+                            },
+                            &rect, sizeof(rect), BbToggle::PipelinedTasks, false, "CsmClearRect");
                     }
                     break;
                 }

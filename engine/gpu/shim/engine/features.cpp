@@ -4,6 +4,7 @@
 #include "camera_timing.h"
 #include "change_appearance.h"
 #include "cheats.h"
+#include "csm_cadence.h"
 #include "effect_timing.h"
 #include "play_time.h"
 #include "engine_state.h"
@@ -128,6 +129,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     Graphics::InstallLocalShadowSoftness(image, size, local_shadows, spot_shadows);
     const bool directional_shadows = Graphics::InstallDirectionalShadows(image, size);
     const bool sun_shadows = Graphics::InstallDirectionalShadowResolution(image, size);
+    const bool sun_cadence = CsmCadence::Install(image, size); // after the overlap, which checks the same entry
     const bool menus = Options::Install(image, size);
     bool editor = false;
     const bool list = ChangeAppearance::Watch(image);
@@ -155,6 +157,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     PlayTime::Install(image, size);
     ZoneBlend::Install(image, size);
     if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || menus ||
+    if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || sun_cadence || menus ||
           rebirth || ngplus || cheats || online || guard || timing ||
           frame_rate || slots || status)) {
         for (auto& h : hooks) Discard(h);

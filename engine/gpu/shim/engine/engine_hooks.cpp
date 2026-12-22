@@ -184,6 +184,11 @@ std::uint8_t* TailStub(Callback callback, std::uint64_t resume) {
     return Pages().Make([&](std::uint8_t* page) { WriteStub(page, callback, resume, nullptr, 0); });
 }
 
+std::uint8_t* CodeStub(std::span<const std::uint8_t> code) {
+    if (code.empty() || code.size() > kPage) return nullptr;
+    return Pages().Make([&](std::uint8_t* page) { std::memcpy(page, code.data(), code.size()); });
+}
+
 void FreeStub(std::uint8_t* stub) {
     Pages().Free(stub);
 }

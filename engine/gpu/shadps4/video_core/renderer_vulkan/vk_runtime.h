@@ -106,6 +106,8 @@ public:
                       const VideoCore::SubresourceRange& dst_range);
     void ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRange& range,
                     const vk::ClearValue& clear_value);
+    /// bbport BB_CSM_RATE: clears `area` of a one-layer depth image to `depth`, the rest kept.
+    void ClearDepthRect(VideoCore::Image* dst, vk::ImageView view, const vk::Rect2D& area, float depth);
 
     void SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool copy_backing = true);
 
