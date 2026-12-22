@@ -429,6 +429,25 @@ target_include_directories(party-security-test PRIVATE shim shim/net ..)
 target_link_libraries(party-security-test PRIVATE ws2_32 iphlpapi ole32 oleaut32)
 target_compile_options(party-security-test PRIVATE -UNDEBUG -Wall -Wextra)
 set_target_properties(party-security-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# Long fuzz runs (not in ctest, not in seamless-tests; scripts/fuzz_party.py and docs/party/fuzzing.md):
+# ninja -C out/gpu party-fuzz party-fuzz-ubsan. Same sources as party-security-test without the quick run.
+foreach(_fuzz_target party-fuzz party-fuzz-ubsan)
+    add_executable(${_fuzz_target} EXCLUDE_FROM_ALL ${PARTY_FUZZ_SOURCES})
+    target_compile_definitions(${_fuzz_target} PRIVATE
+        BB_PARTY_TRAVEL_NO_GAME BB_PARTY_STORY_NO_GAME BB_PARTY_ITEMS_NO_GAME
+        BB_PARTY_PHANTOM_NO_GAME BB_PARTY_PROGRESS_NO_GAME BB_PARTY_GUESTSVC_NO_GAME
+        BB_PARTY_WORLDACT_NO_GAME BB_PARTY_NPCTALK_NO_GAME BB_PARTY_PING_NO_GAME
+        BB_PARTY_CHALICE_NO_GAME BB_PARTY_DROPROLL_NO_GAME BB_PARTY_GESTURES_NO_GAME
+        PARTY_FUZZ_REGRESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/../tests/fuzz/regressions")
+    target_include_directories(${_fuzz_target} PRIVATE shim shim/net ..)
+    target_link_libraries(${_fuzz_target} PRIVATE ws2_32 iphlpapi ole32 oleaut32 synchronization)
+    target_compile_options(${_fuzz_target} PRIVATE -UNDEBUG -Wall -Wextra)
+    target_link_options(${_fuzz_target} PRIVATE -static-libstdc++)
+    set_target_properties(${_fuzz_target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+endforeach()
+target_compile_options(party-fuzz-ubsan PRIVATE -fsanitize=undefined -fsanitize-undefined-trap-on-error
+    -D_GLIBCXX_ASSERTIONS -fno-omit-frame-pointer)
+target_link_options(party-fuzz-ubsan PRIVATE -fsanitize=undefined -fsanitize-undefined-trap-on-error)
 # Party gestures (shim/party/party_gestures.cpp; in bbgpu through SHIM_SOURCES): ids, JSON, the
 # owed store and the decision (BB_PARTY_GESTURES_NO_GAME). ninja -C out/gpu party-gestures-test
 add_executable(party-gestures-test EXCLUDE_FROM_ALL ../tests/test_party_gestures.cpp shim/party/party_gestures.cpp
