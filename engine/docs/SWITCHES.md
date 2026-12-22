@@ -35,6 +35,7 @@ The launcher sets most of these, so players normally never need to set them by h
 | `BB_SFX_QUANT` | Under the Live FPS clock, the game's effects step in whole 1/60 s with the rest carried (visy 0.8.3, #39: Ebrietas's effects above 60 FPS). | 0 disables; default on | `engine/gpu/shim/engine/live_clock.cpp:469` |
 | `BB_DLSS_CLEAN_COLOR` | Enables clean color output handling for DLSS. | 0/1; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp:1507` |
 | `BB_DLSS_PRESET_RULES` | Applies the DLSS preset rules table. | 0 disables; otherwise enabled; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_dlss.cpp:192` |
+| `BB_EYE_ADAPT` | Eye adaptation follows each frame's length, the console's pace above 30 FPS (droogie/bbhost fc0f72148). | 0 disables; default on | `engine/gpu/shim/engine/eye_adapt.cpp` |
 | `BB_FOG_SCALE_COPY` | Controls copying scaled fog into the game's table. | 0/1; default on | `engine/gpu/shim/engine/graphics.cpp:251` |
 | `BB_SSR_JITTER` | Gives the matrices of the game's screen-space reflections (also with Improved reflections and pixel blocks) the jitter of the upscaler or TAA, which the depth and the last picture they read carry. Only with `effect_ssr` on. | 0/1; default on; 0 = the game's matrices | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp` (rule: `ssr_jitter.h`) |
 | `BB_JITTER_SPRITES` | (unclear) | (unclear); default (unclear) | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp:2275` |

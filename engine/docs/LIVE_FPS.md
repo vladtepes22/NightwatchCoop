@@ -38,6 +38,7 @@ world actions) work as before.
 | `smooth_menus` (bbport.ini, default 0), `BB_SMOOTH_MENUS` (wins) | menus, area titles and banners between their 30 poses a second (`bbport_smooth_menus.cpp`): on at the next start, off at once. Works without the Live FPS clock too |
 | `BB_CLOTH_TIME=0` | no steady cloth time: the cloth steps by the frame's raw time |
 | `BB_HUD_BARS=0` | the yellow part of the HP, stamina, enemy and boss bars drains by a fixed amount a frame, as before (twice too fast at 60 FPS); `log` reports the bars' updates every 10 s |
+| `BB_EYE_ADAPT=0` | the eye adaptation takes the game's fixed 1/60 s a frame again (2x the console's pace at 60 FPS, 4x at 120). On, it follows each frame's measured length, also with the native frame rate (`gpu/shim/engine/eye_adapt.cpp`); at 30 FPS nothing changes |
 | `max_dt_hz`, `BB_MAX_DT_HZ` | the step's upper clamp (30 = 1/30 s, as the game) |
 
 ## Party
