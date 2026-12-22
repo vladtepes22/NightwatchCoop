@@ -13,6 +13,7 @@
 // stands aside while this runs; the party code reads Steps / GameSeconds / LastDt from it as before.
 #include "live_clock.h"
 #include "live_clock_rules.h"
+#include "bbport_env.h"
 #include "bbport_live_refresh_logic.h"
 #include "party/game_state.h"
 #include "loading.h"
@@ -312,8 +313,7 @@ __attribute__((sysv_abi)) void LiveClockTick(u8* pacer, float* out) {
 
 /// BB_WIND_PACE=0: the plants' wind as before visy 0.8.0 (the authored 1/30 force, the frame's whole step).
 bool WindPaceOn() {
-    const char* v = std::getenv("BB_WIND_PACE");
-    return !(v && (!std::strcmp(v, "0") || !std::strcmp(v, "off") || !std::strcmp(v, "false")));
+    return !bbenv::EnvOffWord("BB_WIND_PACE");
 }
 
 /// The plants' wind force (visy 0.7.8 af45a20a, bbhost b2818b4): the Deltatime patch hands the wind code the
@@ -371,15 +371,10 @@ bool WindPace() {
     return Detour(site, patched_jump, sizeof patched_jump, e);
 }
 
-bool SwitchOff(const char* name) {
-    const char* v = std::getenv(name);
-    return v && (!std::strcmp(v, "0") || !std::strcmp(v, "off") || !std::strcmp(v, "false"));
-}
-
 /// The steep-ground slide follows the step (Lantern 0.9.40's LANTERN_FRAMERATE_SLOPE / _SLOPE_TICK, on our clock):
 /// the Deltatime patch leaves its two per-frame values at the game's 30 FPS ones. BB_FRAMERATE_SLOPE=0: as before.
 const char* InstallSlope() {
-    if (SwitchOff("BB_FRAMERATE_SLOPE")) return "off (BB_FRAMERATE_SLOPE=0)";
+    if (bbenv::EnvOffWord("BB_FRAMERATE_SLOPE")) return "off (BB_FRAMERATE_SLOPE=0)";
     if (g_size < kSlopeDecay + 4) return "NOT installed (image too small)";
     u8* at = reinterpret_cast<u8*>(g_base + kSlopeGain);
     float game[2];
@@ -396,7 +391,7 @@ const char* InstallSlope() {
     }
 #endif
     std::memcpy(g_slope_game, game, sizeof game);
-    g_slope_ticked = !SwitchOff("BB_FRAMERATE_SLOPE_TICK");
+    g_slope_ticked = !bbenv::EnvOffWord("BB_FRAMERATE_SLOPE_TICK");
     g_slope = reinterpret_cast<std::uint32_t*>(at);
     return g_slope_ticked ? "on: its gain on whole 1/30 s steps, its decay by the step (BB_FRAMERATE_SLOPE=0 off)"
                           : "on: gain and decay by the step (BB_FRAMERATE_SLOPE_TICK=0)";
@@ -408,7 +403,7 @@ const char* InstallSlope() {
 /// PerSecond(dt) into a writable page of ours that the two loads read (the image's lanes stay read-only and as they
 /// were). BB_FRAMERATE_HITBOX=0: the patch's 60.
 const char* InstallHitboxRate() {
-    if (SwitchOff("BB_FRAMERATE_HITBOX")) return "off (BB_FRAMERATE_HITBOX=0)";
+    if (bbenv::EnvOffWord("BB_FRAMERATE_HITBOX")) return "off (BB_FRAMERATE_HITBOX=0)";
     if (g_size < kHitboxRates[1] + 16) return "NOT installed (image too small)";
     for (const u64 site : kHitboxRates) {
         float lanes[4];

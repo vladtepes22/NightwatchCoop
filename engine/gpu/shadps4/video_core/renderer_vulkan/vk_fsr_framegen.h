@@ -31,7 +31,6 @@ public:
     ~FsrFrameGen();
 
     [[nodiscard]] bool Usable() const;
-    [[nodiscard]] bool Active() const;
     void Fail(const char* reason);
 
     bool CreateSwapchain(const vk::SwapchainCreateInfoKHR& info, vk::SwapchainKHR& out);

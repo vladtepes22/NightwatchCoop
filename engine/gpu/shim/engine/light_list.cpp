@@ -5,6 +5,7 @@
 // BB_RT_LIGHT_LIST_LOG (off). Upstream's path tracing gate is left out (no path tracing here).
 // Guest offsets are plain eboot.elf addresses (first PT_LOAD at VA 0), checked against 1.09 in light_feed.h.
 #include "light_list.h"
+#include "bbport_env.h"
 #include "bbport_platform.h"
 #include "bbport_settings.h"
 #include "light_feed.h"
@@ -48,11 +49,6 @@ std::optional<Feeder> g_feeder;
 Clock::time_point g_last_feed_report;
 std::uint64_t g_feed_frames = 0, g_feed_ns = 0, g_feed_max_ns = 0;
 bool g_by_switch = true;
-
-bool EnvOn(const char* name, bool fallback) {
-    const char* value = std::getenv(name);
-    return value && value[0] ? value[0] != '0' : fallback;
-}
 
 void Show(const char* what, std::uint64_t light, const Entry& l) {
     std::printf("  %s 0x%llx: at (%.2f, %.2f, %.2f) radius %.2f, colour (%.2f, %.2f, %.2f, %.2f), enabled %u, "
@@ -178,7 +174,7 @@ void Feed(Clock::time_point now) {
 }
 
 void Install(std::uint8_t* image) {
-    g_log = EnvOn("BB_RT_LIGHT_LIST_LOG", false);
+    g_log = bbenv::EnvOn("BB_RT_LIGHT_LIST_LOG", false);
     g_by_switch = Vulkan::RtLamps::GameLightsSwitch(std::getenv("BB_RT_GAME_LIGHTS"));
     g_image = reinterpret_cast<std::uint64_t>(image);
     g_feeder.emplace(kGuest, g_image);

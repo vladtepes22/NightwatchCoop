@@ -1405,6 +1405,14 @@ if(WIN32)
     add_dependencies(seamless-tests cloud-overlay-test)
 endif()
 
+# The shim's BB_* off-switch rules (shim/bbport_env.h). ninja -C out/gpu bbport-env-test
+add_executable(bbport-env-test EXCLUDE_FROM_ALL ../tests/test_bbport_env.cpp)
+target_compile_options(bbport-env-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(bbport-env-test PRIVATE shim)
+set_target_properties(bbport-env-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME bbport-env-test COMMAND bbport-env-test)
+add_dependencies(seamless-tests bbport-env-test)
+
 # The world warper's rules (shim/party/world_warper_rules.h).
 add_executable(world-warper-test EXCLUDE_FROM_ALL ../tests/test_world_warper.cpp)
 target_compile_options(world-warper-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

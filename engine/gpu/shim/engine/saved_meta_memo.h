@@ -88,9 +88,6 @@ public:
         return Answer::Held;
     }
 
-    [[nodiscard]] bool Seeded() const {
-        return seeded;
-    }
     [[nodiscard]] bool Complete() const {
         return seeded && complete;
     }

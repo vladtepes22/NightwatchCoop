@@ -13,6 +13,7 @@
 // any rate, every frame at 30. Nightwatch: only under the Live clock (the "60 FPS++ (Deltatime)" patch); the native
 // rate's fixed lists (engine/frame_rate.cpp) keep the game's own behaviour here, as visy's FPS++ mode does.
 #include "bbport_hifps.h"
+#include "bbport_env.h"
 
 #include "engine/live_clock.h"
 #include "party/coop_hooks.h"
@@ -34,11 +35,6 @@ namespace {
 
 using coop::u64;
 using coop::u8;
-
-bool EnvOff(const char* name) {
-    const char* v = std::getenv(name);
-    return v && (!std::strcmp(v, "0") || !std::strcmp(v, "off") || !std::strcmp(v, "false"));
-}
 
 template <class T>
 T Load(u64 at) {
@@ -326,12 +322,12 @@ void Install() {
     // Only above 30 fps: with the frame-rate hooks off the game's own behaviour is the right one for all three
     // (the boxes' OK is independent of the frame rate, but is kept with the rest of the fixes' install).
     const bool fast = BbEngine::LiveClock::Active();
-    const bool blink = fast && !EnvOff("BB_BLINK_HOLD") &&
+    const bool blink = fast && !bbenv::EnvOffWord("BB_BLINK_HOLD") &&
                        coop::ReplacePrologue(kBlinkUpdate, {0xc5, 0xfa, 0x10, 0x57, 0x14, 0xc5, 0xf0, 0x57, 0xc9, 0xc5, 0xf8, 0x2e, 0xd1},
                                              reinterpret_cast<const void*>(&BlinkUpdate), reinterpret_cast<void**>(&g_blink_game),
                                              "hifps: lights blink at 30's pace");
     bool water = false;
-    if (fast && !EnvOff("BB_WATER_GATE")) {
+    if (fast && !bbenv::EnvOffWord("BB_WATER_GATE")) {
         const bool a = coop::ReplacePrologue(kWaterUpdate,
                                              {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83,
                                               0xec, 0x68, 0x49, 0x89, 0xfd},
@@ -345,13 +341,13 @@ void Install() {
                                            "hifps: water wakes task");
     }
     bool menu = false;
-    g_box_on = !EnvOff("BB_MENU_OK_AT_ONCE");
+    g_box_on = !bbenv::EnvOffWord("BB_MENU_OK_AT_ONCE");
     g_box_log = std::getenv("BB_HIFPS_LOG") != nullptr;
     if (g_box_on || g_box_log) {
         menu = coop::HookPrologue(kBoxConfirm, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x48, 0x81, 0xec, 0x88, 0x01, 0x00, 0x00},
                                   &BoxConfirm, "hifps: box OK at once");
     }
-    if (EnvOff("BB_HIFPS_LOG") == false && std::getenv("BB_HIFPS_LOG")) {
+    if (bbenv::EnvOffWord("BB_HIFPS_LOG") == false && std::getenv("BB_HIFPS_LOG")) {
         std::thread([] {
             char line[512];
             for (;;) {

@@ -4,6 +4,8 @@
 // Unit test: ninja -C out/gpu live-clock-test.
 #pragma once
 
+#include "../bbport_env.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -21,9 +23,7 @@ constexpr int LiveCeiling = 240;
 /// Live mode wanted? `live_fps` the setting (BB_LIVE_FPS wins over bbport.ini live_fps, read by the
 /// caller). BB_FPS=30 (the game's own rate) and BB_FPS_PATCH=0 keep it off.
 inline bool LiveWanted(const char* bb_fps, const char* bb_fps_patch, bool live_fps) {
-    auto off = [](const char* v) {
-        return v && (!std::strcmp(v, "0") || !std::strcmp(v, "off") || !std::strcmp(v, "false"));
-    };
+    auto off = [](const char* v) { return bbenv::IsOffWord(v); };
     if (!live_fps) return false;
     if (bb_fps && !std::strcmp(bb_fps, "30")) return false;
     return !off(bb_fps_patch);
@@ -89,13 +89,6 @@ inline float LiveClockStep(LiveClockState& st, float measured, int target_fps, i
         }
     }
     return std::clamp(dt, floor_dt, max_dt);
-}
-
-/// The pacer's frame time target while fast loading holds a loading screen at 30 FPS (loading.cpp): the
-/// live target (1/60, 1/120, 1/240 uncapped) would draw the loading screen 2 to 8 times as often and take
-/// that CPU time from the loading threads.
-inline float LoadingInterval(float interval, bool fast_loading_pace) {
-    return fast_loading_pace ? std::max(interval, Frame30) : interval;
 }
 
 /// Whole 1/30 s steps of game time, however many frames they take (visy 0.8.0, droogie/bbhost 57d2b9f, f24d18f): a

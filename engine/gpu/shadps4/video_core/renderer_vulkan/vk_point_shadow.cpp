@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "bbport_env.h"
 #include "bbport_settings.h"
 #include "lighting_retry_rules.h"
 #include "common/assert.h"
@@ -62,11 +63,6 @@ constexpr u32 HistoryRead = 1, HistoryWrite = 2;
 constexpr std::size_t GameLightsPerBatch = 64;
 constexpr u32 GameLightsPick = 2;
 constexpr u32 ProofEvery = 300;
-
-bool EnvOn(const char* name, bool fallback) {
-    const char* value = std::getenv(name);
-    return value && value[0] ? value[0] != '0' : fallback;
-}
 
 std::array<float, 16> Invert(const u32* words, bool& ok) {
     std::array<double, 32> t{};
@@ -152,8 +148,8 @@ PointShadow::PointShadow(const Instance& instance_, Scheduler& scheduler_,
     if (const char* env = std::getenv("BB_RT_LAMP_REUSE"); env && env[0] == '0') {
         lamp_reuse = false;
     }
-    respect_game_shadow = EnvOn("BB_RT_LIGHT_SHADOWS", false);
-    list_every_tile = EnvOn("BB_RT_LIST_EVERY_TILE", true);
+    respect_game_shadow = bbenv::EnvOn("BB_RT_LIGHT_SHADOWS", false);
+    list_every_tile = bbenv::EnvOn("BB_RT_LIST_EVERY_TILE", true);
     if (game_lights_switch) {
         std::printf("Ray traced lamps with the game's light list: %s\n",
                     list_every_tile ? "the list fills every lamp tile and lights are weighted by the game's "

@@ -23,6 +23,7 @@
 #include <windows.h>
 
 #include "bbport_toggles.h"
+#include "common/path_util.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_optiscaler.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -43,11 +44,6 @@ std::filesystem::path ExecutableDirectory() {
 #endif
 }
 
-std::string Utf8(const std::filesystem::path& path) {
-    const auto u8 = path.u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
-}
-
 } // namespace
 
 std::filesystem::path FsrSdk::Directory() {
@@ -64,7 +60,7 @@ std::filesystem::path FsrSdk::Directory() {
 }
 
 std::string FsrSdk::DirectoryUtf8() {
-    return Utf8(Directory());
+    return Common::FS::PathToUTF8String(Directory());
 }
 
 bool FsrSdk::FilesPresent() {
@@ -278,7 +274,7 @@ struct FsrSdk::Impl {
                                     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         }
         if (!module) {
-            Fail("cannot load " + Utf8(path) + " (error " + std::to_string(GetLastError()) + ")", true);
+            Fail("cannot load " + Common::FS::PathToUTF8String(path) + " (error " + std::to_string(GetLastError()) + ")", true);
             return false;
         }
         bool complete = true;
@@ -292,7 +288,7 @@ struct FsrSdk::Impl {
         load(query, "ffxQuery");
         load(dispatch, "ffxDispatch");
         if (!complete) {
-            Fail(Utf8(path) + " is not the AMD FSR API loader", true);
+            Fail(Common::FS::PathToUTF8String(path) + " is not the AMD FSR API loader", true);
             return false;
         }
         return true;

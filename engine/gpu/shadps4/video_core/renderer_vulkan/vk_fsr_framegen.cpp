@@ -14,6 +14,7 @@
 #include <type_traits>
 
 #include "bbport_settings.h"
+#include "common/path_util.h"
 #include "video_core/renderer_vulkan/vk_fsr_framegen.h"
 #include "video_core/renderer_vulkan/vk_fsr_framegen_rules.h"
 #include "video_core/renderer_vulkan/vk_fsr_sdk.h"
@@ -332,11 +333,6 @@ const char* Kept(const std::string& text) {
     return kept.insert(text).first->c_str();
 }
 
-std::string Utf8(const std::filesystem::path& path) {
-    const auto u8 = path.u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
-}
-
 }
 
 struct FsrFrameGen::Impl {
@@ -411,7 +407,7 @@ struct FsrFrameGen::Impl {
                                     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         }
         if (!module) {
-            std::printf("AMD FSR Frame Generation: cannot load %s (error %lu)\n", Utf8(loader).c_str(),
+            std::printf("AMD FSR Frame Generation: cannot load %s (error %lu)\n", Common::FS::PathToUTF8String(loader).c_str(),
                         static_cast<unsigned long>(GetLastError()));
             return false;
         }
@@ -428,7 +424,7 @@ struct FsrFrameGen::Impl {
         load(dispatch, "ffxDispatch");
         dispatch_function = dispatch;
         if (!complete) {
-            std::printf("AMD FSR Frame Generation: %s is not the AMD FSR API\n", Utf8(loader).c_str());
+            std::printf("AMD FSR Frame Generation: %s is not the AMD FSR API\n", Common::FS::PathToUTF8String(loader).c_str());
             FreeLibrary(module);
             module = nullptr;
             return false;
@@ -995,10 +991,6 @@ bool FsrFrameGen::Usable() const {
     return !impl->failed && impl->instance.GetFsrFgQueues().present;
 }
 
-bool FsrFrameGen::Active() const {
-    return impl->swapchain_context != nullptr;
-}
-
 void FsrFrameGen::Fail(const char* reason) {
     impl->failed = true;
     Fallback(reason);
@@ -1082,10 +1074,6 @@ FsrFrameGen::FsrFrameGen(const Instance&) {}
 FsrFrameGen::~FsrFrameGen() = default;
 
 bool FsrFrameGen::Usable() const {
-    return false;
-}
-
-bool FsrFrameGen::Active() const {
     return false;
 }
 
