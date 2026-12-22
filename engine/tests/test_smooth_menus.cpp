@@ -28,7 +28,8 @@ struct World {
     std::set<u64> dead;
     std::vector<std::pair<u64, Pose>> shown; // what the last capture took
     int wrote = 0, dead_touched = 0;
-    bool refuse_read = false;
+    bool refuse_read = false, busy = false;
+    int held = 0;
 
     World() { NewSnapshot(); }
     u64 Ctx() const { return At(ctx); }
@@ -124,6 +125,13 @@ struct World {
         return -1;
     }
     // The game's calls, as Movie makes them.
+    bool Hold(u64 context) {
+        assert(context == Ctx() && held == 0);
+        if (busy) return false;
+        ++held;
+        return true;
+    }
+    void Release() { assert(held-- == 1); }
     bool SafeRead(u64 at, void* to, std::size_t n) {
         if (refuse_read) return false;
         std::memcpy(to, Bytes(at), n);
@@ -138,7 +146,10 @@ struct Player {
     Movie m;
     Counts c;
     float t = 0;
-    const char* Step(auto run) { t -= kFrame; return m.Step(w, w.Ctx(), w.Entry(0), c, run); }
+    const char* Step(auto run) { 
+        t -= kFrame;
+        return m.Step(w, w.Ctx(), w.Entry(0), c, [&] { assert(w.held == 0), run(); }); // (other threads' changes go on)
+    }
     const char* Show(auto also) { return m.Capture(w, w.Ctx(), t, kFrame, c, [&] { also(); w.Take(); }); }
     const char* Show() { return Show([] {}); }
 };
@@ -278,6 +289,15 @@ void Broken() {
         auto p = Start();
         p->w.refuse_read = true;
         assert(p->Step([&] { p->w.Move(1, 120); }) && p->m.Tracks() == 0);
+    }
+    { // the nodes stay busy: the movie runs on without a blend
+        auto p = Moving();
+        p->w.busy = true;
+        const int wrote = p->w.wrote;
+        bool ran = false;
+        assert(p->Show([&] { ran = true; }) && ran && p->w.wrote == wrote && p->m.Tracks() == 0);
+        ran = false;
+        assert(p->Step([&] { ran = true; }) && ran);
     }
     { // the capture refused (context shutting down): put back in the same snapshot
         auto p = Moving();

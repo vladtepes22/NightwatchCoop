@@ -146,6 +146,7 @@ struct Counts {
 /// One movie's blend. Every call is made by the thread that holds the movie's lock. `Game` gives the game's own calls:
 ///   SafeRead(u64 at, void* to, size_t n) -> bool
 ///   SetPlace(u64 entry, const float (&place)[8]); SetColour(u64 entry, const float (&colour)[8]);
+///   Hold(u64 ctx) -> bool, Release(): nobody else makes, changes or destroys a node of the context in between
 /// Step and Capture return null, or what was not as expected: the caller then never blends again.
 class Movie {
 public:
@@ -155,9 +156,9 @@ public:
         ++steps_;
         tracks_.clear();
         const u64 current = Rd(ctx + kCtxCurrent), captures = Rd(ctx + kCtxCaptures);
-        const char* wrong = nullptr;
         seen_.clear();
-        if (!ReadChanges(current, changes_)) wrong = "the change list before a step";
+        const bool held = game.Hold(ctx);
+        const char* wrong = !held ? kBusy : !ReadChanges(current, changes_) ? "the change list before a step" : nullptr;
         for (std::size_t i = 0; !wrong && i < changes_.size(); ++i) {
             if (changes_[i].bits & kChangeCreated) continue;
             const u64 data = NodeData(changes_[i], current, true);
@@ -167,8 +168,20 @@ public:
             }
             seen_.push_back({changes_[i].entry, Flags(Bytes(data)), ReadPose(Bytes(data))});
         }
+        if (held) game.Release();
         run();
         if (wrong) return wrong;
+        if (!game.Hold(ctx)) return kBusy;
+        wrong = Stepped(game, ctx, root, current, captures, counts);
+        game.Release();
+        return wrong;
+    }
+
+private:
+    static constexpr const char* kBusy = "how long a node takes to change";
+
+    template <typename Game>
+    const char* Stepped(Game& game, u64 ctx, u64 root, u64 current, u64 captures, Counts& counts) {
         if (Rd(ctx + kCtxCurrent) != current || Rd(ctx + kCtxCaptures) != captures) return nullptr;
         if (!ReadChanges(current, changes_)) return "the change list after a step";
         std::sort(seen_.begin(), seen_.end(), [](const Seen& a, const Seen& b) { return a.entry < b.entry; });
@@ -207,6 +220,7 @@ public:
         return nullptr;
     }
 
+public:
     /// Around the capture (`run`) at the end of the movie's advance: `remainder` is the time since its last step.
     template <typename Game, typename Run>
     const char* Capture(Game& game, u64 ctx, float remainder, float frame_time, Counts& counts, Run run) {
@@ -220,6 +234,21 @@ public:
             run();
             return nullptr;
         }
+        if (!game.Hold(ctx)) {
+            run();
+            return Forget(kBusy);
+        }
+        const char* wrong = Blended(game, ctx, current, captures, remainder, frame_time, counts, run);
+        game.Release();
+        return wrong;
+    }
+
+    std::size_t Tracks() const { return tracks_.size(); }
+
+private:
+    template <typename Game, typename Run>
+    const char* Blended(Game& game, u64 ctx, u64 current, u64 captures, float remainder, float frame_time, Counts& counts,
+                        Run run) {
         const char* wrong = ReadChanges(current, changes_) ? nullptr : "the change list before a capture";
         const float at = BlendAt(remainder, frame_time);
         for (std::size_t i = 0; !wrong && i < changes_.size(); ++i) {
@@ -276,9 +305,6 @@ public:
         return wrong ? Forget(wrong) : nullptr;
     }
 
-    std::size_t Tracks() const { return tracks_.size(); }
-
-private:
     struct Seen {
         u64 entry;
         u32 flags;
