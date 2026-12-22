@@ -992,6 +992,14 @@ add_dependencies(seamless-tests fps-options-test)
 add_test(NAME live-clock-test COMMAND live-clock-test)
 add_dependencies(seamless-tests live-clock-test)
 
+# Light zone blends (shim/engine/zone_blend_rules.h; BB_ZONE_BLEND): whole numbers against the game's arithmetic.
+add_executable(zone-blend-test EXCLUDE_FROM_ALL ../tests/test_zone_blend.cpp)
+target_compile_options(zone-blend-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(zone-blend-test PRIVATE shim/engine)
+set_target_properties(zone-blend-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME zone-blend-test COMMAND zone-blend-test)
+add_dependencies(seamless-tests zone-blend-test)
+
 # Loading screen pace rules (shim/engine/loading_rules.h; BB_LOADING_UNPACED, idea from Lantern a4b92fcc6).
 add_executable(loading-rules-test EXCLUDE_FROM_ALL ../tests/test_loading_rules.cpp)
 target_compile_options(loading-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

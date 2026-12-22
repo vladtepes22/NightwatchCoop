@@ -22,6 +22,7 @@
 #include "render_guard.h"
 #include "trophy_sync.h"
 #include "widescreen.h"
+#include "zone_blend.h"
 #include "../input/input.h"
 #include "../party/lamp_travel.h"
 #include "../party/party_director.h"
@@ -150,6 +151,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const bool status = GameStatus::Install(image, size);
     CameraTiming::Install(image, size);
     PlayTime::Install(image, size);
+    ZoneBlend::Install(image, size);
     if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || menus ||
           rebirth || ngplus || cheats || online || guard || timing ||
           frame_rate || slots || status)) {
