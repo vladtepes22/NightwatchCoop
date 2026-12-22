@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Load trace (BB_LOAD_TRACE): see bbport_load_trace.h. Offsets are ours (bbhost - 0x400000).
 #include "bbport_load_trace.h"
+#include "bbport_pool_guard.h"
 
 #include <algorithm>
 #include <atomic>
@@ -756,6 +757,7 @@ void ReportScreenStall(double up_s, const Counters& at_up, const std::unordered_
                 nl_state, nl_style, double(nl_timer), ull(now.frames - at_up.frames), ull(now.opens - at_up.opens),
                 ull(now.reads - at_up.reads), double(now.bytes - at_up.bytes) / 1e6, double(now.cpu_100ns - at_up.cpu_100ns) / 1e7,
                 ull(now.images - at_up.images));
+    BbPoolGuard::ReportState();
     // threads: the busiest by name and every resource thread, CPU since the screen came up
     {
         const auto cpu = ThreadCpu();
