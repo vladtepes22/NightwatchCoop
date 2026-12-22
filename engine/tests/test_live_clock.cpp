@@ -2,6 +2,7 @@
 // Live FPS clock rules (gpu/shim/engine/live_clock_rules.h); cases from visy's tests/test_frame_rate.cpp
 // (0.7.8). ninja -C out/gpu live-clock-test
 #include "live_clock_rules.h"
+#include "remo_preroll.h"
 
 #include <cassert>
 #include <cmath>
@@ -38,6 +39,39 @@ int main() {
         assert(std::fabs(std::log(kept) / std::log(0.65) - 300.0) < 0.05);
         // Ticked: at most the game's 1.0 on any frame, never more than one a frame.
         assert(SlopeGain(1.0f, dt, false, true) == 0.0f);
+    }
+    // A cutscene's hidden pre-roll (remo_preroll.h): 10 frames of it (-10 to 0) take 10 instant ticks at the game's
+    // 1/30 s at any target, 80 by the measured time (1/240 s at least); a shown frame steps as without it.
+    for (const int fps : {0, 30, 60, 120, 144}) {
+        for (const bool on : {true, false}) {
+            LiveClockState a;
+            float frame = -10.0f, interval = 0.0f;
+            int ticks = 0;
+            for (; frame < -1e-3f; ++ticks) frame += 30.0f * PrerollStep(a, 0.001f, fps, 30, interval, on);
+            assert(on ? ticks == 10 : ticks == 80);
+            assert(Near(interval, fps ? 1.0f / float(fps) : 1.0f / 240, 1e-6f));
+        }
+        LiveClockState a, b;
+        float ia = 0.0f, ib = 0.0f;
+        const float t = fps ? 1.0f / float(fps) : 1.0f / 240;
+        for (int i = 0; i < 100; ++i) { // the carry between shown frames is not touched by a pre-roll between them
+            const float m = t * (1.0f + 0.01f * std::sin(float(i)));
+            assert(PrerollStep(a, m, fps, 30, ia, false) == LiveClockStep(b, m, fps, 30, ib) && ia == ib);
+            if (i % 10 == 0) assert(PrerollStep(a, 0.001f, fps, 30, ia, true) == Frame30);
+        }
+    }
+    // The cloth's steps in a hidden tick add up to its 1/30 s: at 30 one, at 120 four, never more than eight.
+    assert(ClothPasses(Frame30) == 1 && ClothPasses(1.0f / 60) == 2 && ClothPasses(1.0f / 120) == 4);
+    assert(ClothPasses(1.0f / 240) == 8 && ClothPasses(0.0001f) == 8 && ClothPasses(0.5f) == 1);
+    assert(ClothPasses(0.0f) == 1 && ClothPasses(NAN) == 1);
+    {
+        PrerollRun run;
+        assert(!run.Tick(false, Frame30, 1.0));
+        for (int i = 1; i <= 10; ++i) assert(!run.Tick(true, Frame30, 1.0 + 0.001 * i));
+        assert(run.Tick(false, 0.008f, 1.012) && run.ticks == 10);
+        assert(std::fabs(run.game - 10.0 / 30) < 1e-4 && std::fabs(run.real - 0.012) < 1e-9);
+        assert(!run.Tick(false, 0.008f, 1.02) && !run.Tick(true, Frame30, 1.03) && run.Tick(false, 0.008f, 1.04));
+        assert(run.ticks == 1);
     }
     assert(!LiveWanted("uncap", nullptr, false));
     assert(LiveWanted("uncap", nullptr, true));

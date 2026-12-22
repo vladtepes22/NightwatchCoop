@@ -13,6 +13,7 @@
 // stands aside while this runs; the party code reads Steps / GameSeconds / LastDt from it as before.
 #include "live_clock.h"
 #include "live_clock_rules.h"
+#include "remo_preroll.h"
 #include "bbport_env.h"
 #include "bbport_live_refresh_logic.h"
 #include "party/game_state.h"
@@ -129,6 +130,7 @@ u8* g_stubs = nullptr;
 std::size_t g_stub_used = 0;
 alignas(16) float g_shortest = 1.0f / LiveCeiling; ///< the pacer's frame time target (HookPacerMode reads it)
 LiveClockState g_state;
+u8 g_preroll = 0; ///< the pacer's +0x273 before it clears it (HookPacerMode): the coming tick is a cutscene's hidden one
 std::atomic<bool> g_active{false};
 std::atomic<int> g_logged_target{-1};
 std::atomic<u64> g_steps{0};
@@ -181,8 +183,8 @@ void StubsWritable(bool writable) {
 }
 
 /// `e` into the stub page; a rel32 jump to it at `site` over `length` bytes (the rest int3) if the
-/// site holds `expected`.
-bool Detour(u64 site, const u8* expected, std::size_t length, const Emitter& e) {
+/// site holds `expected`. `opcode` 0xe8: a call.
+bool Detour(u64 site, const u8* expected, std::size_t length, const Emitter& e, u8 opcode = 0xe9) {
     u8* code = reinterpret_cast<u8*>(g_base + site);
     if (length < 5 || length > 64 || std::memcmp(code, expected, length) != 0 || e.overflow ||
         g_stub_used + e.size > kStubPage)
@@ -194,7 +196,7 @@ bool Detour(u64 site, const u8* expected, std::size_t length, const Emitter& e) 
     g_stub_used += (e.size + 15) & ~std::size_t(15);
     const std::int32_t rel32 = std::int32_t(rel);
     u8 jump[64];
-    jump[0] = 0xe9;
+    jump[0] = opcode;
     std::memcpy(jump + 1, &rel32, 4);
     for (std::size_t i = 5; i < length; ++i) jump[i] = 0xcc;
     return WriteCode(code, jump, length);
@@ -202,7 +204,7 @@ bool Detour(u64 site, const u8* expected, std::size_t length, const Emitter& e) 
 
 /// The pacer's mode after the game chose it (0x203493d, `lea r15, [r12 + 0x268]`; r12 the pacer): one
 /// vblank (+0x10), no flip skipping (+0x14), the live target as the frame time (+0x18), no vblank
-/// counts to wait for (+0x268, +0x26c).
+/// counts to wait for (+0x268, +0x26c). Keeps the pre-roll flag (+0x273, remo_preroll.h), cleared at 0x2034f4c.
 bool HookPacerMode() {
     constexpr u8 code[] = {0x4d, 0x8d, 0xbc, 0x24, 0x68, 0x02, 0x00, 0x00};
     Emitter e;
@@ -211,7 +213,11 @@ bool HookPacerMode() {
     e.Bytes({0x50, 0x48, 0xb8});                                       // push rax; movabs rax, &g_shortest
     e.U64(reinterpret_cast<u64>(&g_shortest));
     e.Bytes({0x8b, 0x00});                                             // mov eax, [rax]
-    e.Bytes({0x41, 0x89, 0x44, 0x24, 0x18, 0x58});                     // mov [r12 + 0x18], eax; pop rax
+    e.Bytes({0x41, 0x89, 0x44, 0x24, 0x18});                           // mov [r12 + 0x18], eax
+    e.Bytes({0x41, 0x80, 0xbc, 0x24, 0x73, 0x02, 0x00, 0x00, 0x00});   // cmp byte [r12 + 0x273], 0
+    e.Bytes({0x48, 0xb8});                                             // movabs rax, &g_preroll
+    e.U64(reinterpret_cast<u64>(&g_preroll));
+    e.Bytes({0x0f, 0x95, 0x00, 0x58});                                 // setne [rax]; pop rax (the next code compares)
     e.Bytes({0x49, 0xc7, 0x84, 0x24, 0x68, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}); // mov qword [r12 + 0x268], 0
     for (const u8 b : code) e.Bytes({b});
     e.JmpAbs(g_base + 0x203493d + sizeof(code));
@@ -263,6 +269,69 @@ void LiveRefreshTick(int target) {
     }
 }
 
+// The cloth in a cutscene's hidden ticks (remo_preroll.h). The cloth update 0x76e370 (the cloth, its buffers, the time)
+// has one caller, 0x76ab3c. Run again in the same tick it is a further tick of a still pose: the pinned points and the
+// colliders already stand at their targets. The time each run takes is the steady cloth time (scripts/cloth_time.py),
+// held at the last shown frame's by setting it for the hidden tick first ([steady]: the timer's index | time << 32).
+constexpr u64 kClothCall = 0x76ab3c, kClothUpdate = 0x76e370, kClothSteady = 0x56d3f98, kClothTimeSite = 0x76e384;
+bool g_preroll_on = false; ///< the hidden ticks step 1/30 s (InstallPreroll)
+bool g_cloth_steady = false;
+std::atomic<int> g_cloth_passes{1};
+
+__attribute__((sysv_abi)) void ClothUpdate(void* cloth, void* buffers, float time) {
+    using Update = __attribute__((sysv_abi)) void (*)(void*, void*, float);
+    const int passes = g_cloth_passes.load(std::memory_order_relaxed);
+    if (!g_cloth_steady) time /= float(passes);
+    for (int i = 0; i < passes; ++i) reinterpret_cast<Update>(g_base + kClothUpdate)(cloth, buffers, time);
+}
+
+void HoldCloth(const u8* pacer, bool hidden) {
+    static float held = 0.0f;
+    static bool holding = false;
+    if (!hidden) {
+        holding = false;
+        g_cloth_passes.store(1, std::memory_order_relaxed);
+        return;
+    }
+    u64* steady = reinterpret_cast<u64*>(g_base + kClothSteady);
+    if (!holding) {
+        const std::uint32_t bits = std::uint32_t(__atomic_load_n(steady, __ATOMIC_RELAXED) >> 32);
+        std::memcpy(&held, &bits, 4);
+        if (!g_cloth_steady || !(held > 0.0f)) held = g_last_dt.load(std::memory_order_relaxed);
+        holding = true;
+    }
+    g_cloth_passes.store(ClothPasses(held), std::memory_order_relaxed);
+    if (!g_cloth_steady || !(held > 0.0f)) return;
+    std::uint32_t index, bits;
+    std::memcpy(&index, pacer + 0x260, 4);
+    std::memcpy(&bits, &held, 4);
+    __atomic_store_n(steady, u64(index) | u64(bits) << 32, __ATOMIC_RELAXED);
+}
+
+const char* InstallPreroll(bool pacer) {
+    if (bbenv::EnvOffWord("BB_REMO_PREROLL")) return "by the measured time (BB_REMO_PREROLL=0)";
+    if (!pacer) return "by the measured time (no pacer hook)";
+    constexpr u8 call[] = {0xe8, 0x2f, 0x38, 0x00, 0x00}; // call 0x76e370
+    Emitter e;
+    e.JmpAbs(reinterpret_cast<u64>(&ClothUpdate));
+    if (!Detour(kClothCall, call, sizeof call, e, 0xe8)) return "by the measured time (NOT installed: other code at 0x76ab3c)";
+    g_cloth_steady = *reinterpret_cast<const u8*>(g_base + kClothTimeSite) == 0xe9;
+    g_preroll_on = true;
+    return "the game's 1/30 s, the cloth in steps of its usual length (BB_REMO_PREROLL=0 off)";
+}
+
+/// A cutscene's hidden pre-roll (remo_preroll.h): the first ones are logged, with BB_REMO_PREROLL=0 too.
+void LogPreroll(bool hidden, float dt) {
+    static PrerollRun run;
+    static int logged = 0;
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (run.Tick(hidden, dt, now) && logged < 40) {
+        ++logged;
+        host_log("Live clock: cutscene pre-roll: %d hidden ticks, %.3f s of game time in %.1f ms", run.ticks,
+                 run.game, run.real * 1000.0);
+    }
+}
+
 __attribute__((sysv_abi)) void LiveClockTick(u8* pacer, float* out) {
     float measured;
     std::memcpy(&measured, pacer + 0x264, 4);
@@ -273,7 +342,10 @@ __attribute__((sysv_abi)) void LiveClockTick(u8* pacer, float* out) {
     }
     const int max_dt_hz = s.max_dt_hz.load(std::memory_order_relaxed);
     float interval = Frame30;
-    const float dt = LiveClockStep(g_state, measured, target, max_dt_hz, interval);
+    const bool hidden = g_preroll != 0;
+    const float dt = PrerollStep(g_state, measured, target, max_dt_hz, interval, hidden && g_preroll_on);
+    HoldCloth(pacer, hidden && g_preroll_on);
+    LogPreroll(hidden, dt);
     // 0.2.7 drew loading screens at the live target: fast loading's 30 FPS pace (loading.cpp writes it
     // into the pacer's mode setups) was overwritten here every frame.
     interval = BbEngine::LoadingRules::Interval(interval, Loading::FastPace(), Loading::Unpaced());
@@ -284,7 +356,7 @@ __attribute__((sysv_abi)) void LiveClockTick(u8* pacer, float* out) {
     std::memcpy(reinterpret_cast<u8*>(g_base + kGlobalDt), &dt, 4);
     *out = dt;
     g_last_dt.store(dt, std::memory_order_relaxed);
-    if (target > 0 && std::fabs(dt * float(target) - 1.0f) > 0.1f) g_off_target.fetch_add(1, std::memory_order_relaxed);
+    if (!hidden && target > 0 && std::fabs(dt * float(target) - 1.0f) > 0.1f) g_off_target.fetch_add(1, std::memory_order_relaxed);
     g_whole30.store(Step30Gate(g_banked30, dt), std::memory_order_relaxed);
     const bool whole30x = Step30Gate(g_banked30x, dt, 0.98f);
     g_whole30x.store(whole30x, std::memory_order_relaxed);
@@ -514,6 +586,7 @@ bool InstallLive() {
              "constants at 1/240 s, target %d FPS (0 = uncapped), step at most 1/%d s",
              pacer ? "on" : "NOT installed (the vblank holds the rate)", lowered, BbSettings::Get().target_fps.load(),
              BbSettings::Get().max_dt_hz.load());
+    host_log("Live clock: a cutscene's hidden pre-roll ticks step %s", InstallPreroll(pacer));
     const bool grass = GrassWind();
     host_log("Live clock: grass wind force at %s %s, wind step at half the frame's (30's pace) %s",
              WindPaceOn() ? "the game's 1/60" : "the authored 1/30", grass ? "on" : "NOT installed (other code or constant)",
