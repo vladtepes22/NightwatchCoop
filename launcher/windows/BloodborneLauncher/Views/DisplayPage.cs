@@ -249,6 +249,8 @@ namespace BloodborneLauncher.Views
             FrameRateRows();
             IniToggle(SymbolRegular.Clock24, L.T("Live FPS clock"),
                 L.T("The game steps by each frame's measured time (Mrsuss60's clock, from visy's 0.7.8) instead of the fixed frame-rate code: cloth, animation and moving platforms follow real time. On by default; not used at 30 FPS. The target can be changed in game (in-game menu, Live FPS)"), "live_fps");
+            IniToggle(SymbolRegular.Clock24, L.T("Smooth menus and titles"),
+                L.T("The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS"), "smooth_menus");
             var screenMore = Advanced();
             IniCombo(SymbolRegular.ArrowSync24, L.T("Live resolution change"),
                 L.T("Change the resolution in the game menu without restarting. Off is faster; turn on only if you switch resolutions in game"), Choices.LiveResolution, "live_resolution", into: screenMore);

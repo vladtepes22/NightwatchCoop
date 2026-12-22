@@ -671,6 +671,16 @@ int main() {
     assert(!s.absolution);
     assert(bb_test_setenv("BB_ABSOLUTION", "") == 0);
     s.absolution = false;
+    // Smooth menus: off by default, saved and read back, BB_SMOOTH_MENUS over the file
+    assert(!s.smooth_menus);
+    s.smooth_menus = true;
+    BbSettings::Save();
+    assert(Read(path).find("smooth_menus=1\n") != std::string::npos);
+    s.smooth_menus = false;
+    BbSettings::Load();
+    assert(s.smooth_menus);
+    s.smooth_menus = false;
+    BbSettings::Save();
     // visy 0.8.1 loading speed-ups: fast_fades and load_workers ON by default, saved and read back
     assert(s.fast_fades && s.load_workers);
     s.fast_fades = false;

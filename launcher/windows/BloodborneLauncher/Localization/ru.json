@@ -2493,6 +2493,8 @@
   "Keep mine": "Оставить мой",
   "Kind": "Вид",
   "Live FPS clock": "Часы FPS в реальном времени",
+  "Smooth menus and titles": "Плавные меню и титры",
+  "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS": "Меню игры, названия областей и надписи о победе над боссом движутся с вашей частотой кадров, а не 30 шагами в секунду. Их движение видно до 1/30 с позже. По умолчанию выключено; при 30 FPS ничего не меняет",
   "Load": "Загрузить",
   "Logs a boss's position, animation, health and the nearest player every 10 s while a boss bar is up, for reports of a boss that stands still or ignores a player in a party. The \"may be stuck\" line is always logged.": "Записывает положение, анимацию, здоровье босса и ближайшего игрока каждые 10 с, пока открыта полоса босса, — для жалоб на босса, который стоит на месте или игнорирует игрока в группе. Строка «может застрять» записывается всегда.",
   "Made {0} on your current mods. It is on, and has its own saves.": "Создан {0} на ваших текущих модах. Он включён и имеет собственные сохранения.",

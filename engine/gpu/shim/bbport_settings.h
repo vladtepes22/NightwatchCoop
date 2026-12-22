@@ -489,6 +489,10 @@ struct Values {
     /// target_fps (30..239, 0 = uncapped) changes live (the launcher's BB_FPS / BB_FPS_LIMIT set it at
     /// start); max_dt_hz is the step's upper clamp (30: 1/30 s, as the game).
     std::atomic<bool> live_fps{true};
+    /// Smooth menus (bbport_smooth_menus.cpp, idea from BB Vulkan c1b77effd): the game's menus, area titles and banners
+    /// blended between their 30 poses a second, shown up to 1/30 s later. Off by default; on is read at start (ini
+    /// smooth_menus, BB_SMOOTH_MENUS wins), off acts at once.
+    std::atomic<bool> smooth_menus{false};
     std::atomic<int> target_fps{60};
     std::atomic<int> max_dt_hz{30};
     std::atomic<bool> dlss_fg_dynamic_supported{false};

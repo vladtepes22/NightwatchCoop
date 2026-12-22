@@ -2214,6 +2214,14 @@ void FpsSection() {
             "Ткань, анимация и платформы следуют реальному времени кадра. Вкл. по умолчанию; при 30 FPS не "
             "используется."));
     }
+    if (const char* label = Item("Smooth menus and titles (after a restart)", "Плавные меню и титры (после перезапуска)")) {
+        Checkbox(label, s.smooth_menus);
+        Hint(BbSettings::MenuText(
+            "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. "
+            "Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS.",
+            "Меню, названия областей и надписи о победе движутся с вашей частотой кадров, а не 30 шагами в секунду. "
+            "Их движение видно до 1/30 с позже. Выкл. по умолчанию; при 30 FPS ничего не меняет."));
+    }
     if (BbEngine::LiveClock::Active() || Searching()) {
         if (const char* label = Item("Target frame rate", "Целевой FPS")) {
             static constexpr int targets[] = {30, 60, 90, 120, 144, 0}; // 0: uncapped (the clock's 240 ceiling)

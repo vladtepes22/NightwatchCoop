@@ -183,7 +183,7 @@ static void EverySettingSaved() {
         "upscaler", "preset", "sharpen", "sharpness", "jitter", "object_motion", "reactive", "reactive_scale",
         "reactive_threshold", "reactive_max", "fsr4_auto_exposure", "fsr4_invert_jitter", "render_scale", "mip_bias",
         "model_lod", "texture_quality", "graphics_shadow_resolution", "graphics_local_shadow_resolution",
-        "graphics_motion_blur_quality", "live_resolution", "live_fps", "target_fps", "ll_pacing", "reflex", "vrr",
+        "graphics_motion_blur_quality", "live_resolution", "live_fps", "smooth_menus", "target_fps", "ll_pacing", "reflex", "vrr",
         "fullscreen", "widescreen", "pc_menus", "settings_screen", "show_fps", "show_fps_cpu", "show_fps_frame_time",
         "show_fps_gpu", "show_fps_vram", "show_fps_clock", "show_fps_rate", "show_fps_upscaler", "compile_note",
         // Controls and language: the launcher's Controls page, its own language and the menu key on its Display page.

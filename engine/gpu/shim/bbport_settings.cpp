@@ -387,6 +387,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.frame_gen_target_fps = std::clamp(i, 0, 1000);
     } else if (key == "live_fps") {
         v.live_fps = i != 0;
+    } else if (key == "smooth_menus") {
+        v.smooth_menus = i != 0;
     } else if (key == "target_fps") {
         v.target_fps = (value == "uncap" || i == 0) ? 0 : std::clamp(i, 30, 239);
     } else if (key == "max_dt_hz") {
@@ -1018,7 +1020,7 @@ void Load() {
     const std::pair<const char*, const char*> env_keys[] = {
         {"BB_PARTY_VPN", "party_vpn"},  {"BB_PARTY_DISCOVERY", "party_discovery"}, {"BB_PARTY_HIDE_BAD_NAMES", "party_hide_bad_names"}, {"BB_PARTY_VPN_LOBBY", "party_vpn_lobby"},
         {"BB_TEXTURE_QUALITY", "texture_quality"},
-        {"BB_LIVE_FPS", "live_fps"}, {"BB_MAX_DT_HZ", "max_dt_hz"}, {"BB_PARTY_INVADERS", "party_invaders"}, {"BB_PARTY_MAX_INVADERS", "party_max_invaders"},
+        {"BB_LIVE_FPS", "live_fps"}, {"BB_SMOOTH_MENUS", "smooth_menus"}, {"BB_MAX_DT_HZ", "max_dt_hz"}, {"BB_PARTY_INVADERS", "party_invaders"}, {"BB_PARTY_MAX_INVADERS", "party_max_invaders"},
         {"BB_AUTO_HUD", "auto_hide_hud"}, {"BB_PARTY_NAME_COLOURS", "party_name_colours"}, {"BB_PARTY_LOOK_SYNC", "party_look_sync"}, {"BB_PARTY_MAP_MARKS", "party_map_marks"},
         {"BB_PARTY_PARALLEL_FOLLOW", "party_parallel_follow"}, {"BB_PARTY_SETTLED_DROP", "party_settled_drop"}, {"BB_PARTY_LOAD_BESIDE", "party_load_beside"},
         {"BB_PARTY_QUICK_REJOIN", "party_quick_rejoin"}, {"BB_PARTY_NW_DIRECT", "party_nw_direct"}, {"BB_PARTY_CHEAT_WATCH", "party_cheat_watch"},
@@ -1281,6 +1283,7 @@ void Save() {
     put("frame_gen_target_fps", std::to_string(v.frame_gen_target_fps.load()));
     // Live FPS (engine/live_clock.cpp): live_fps read by the start, target_fps live by the clock.
     put("live_fps", flag(v.live_fps));
+    put("smooth_menus", flag(v.smooth_menus));
     put("target_fps", v.target_fps.load() <= 0 ? "uncap" : std::to_string(v.target_fps.load()));
     put("max_dt_hz", std::to_string(v.max_dt_hz.load()));
     put("fsr3_velocity_factor", fixed(v.fsr3_velocity_factor, 3));

@@ -2282,6 +2282,8 @@
   "With party chat on: show the lines the other hunters write (off = mute them).": "开启队伍聊天时：显示其他猎人发送的消息（关闭 = 将他们静音）。",
   "On: a hateful player name shows as Hunter and a short code on your screen (display only).": "开启：含有仇恨内容的玩家名称会在你的屏幕上显示为 Hunter 和一段短代码（仅影响显示）。",
   "Live FPS clock": "实时 FPS 时钟",
+  "Smooth menus and titles": "流畅的菜单和标题",
+  "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS": "游戏的菜单、区域名称和击败首领的横幅按你的帧率移动，而不是每秒 30 步。动作最多晚 1/30 秒显示。默认关闭；30 FPS 时没有作用",
   "Nocturne": "Nocturne",
   "My mods": "我的模组",
   "Downloading Nocturne: {0}%": "正在下载 Nocturne：{0}%",
