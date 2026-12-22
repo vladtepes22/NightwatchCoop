@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_guest_hooks.h"
 #include "bbport_heap_sites.h"
+#include "bbport_pool_guard.h"
 #include "bbport_toggles.h"
 
 #include <array>
@@ -62,18 +63,7 @@ void OnTrap(int sig, siginfo_t* info, void* context) {
         return;
     }
     if (rip == ImageBase + CollectorEntry) {
-        const u64 allocator = u64(g[REG_RDI]);
-        for (std::size_t i = 0; i < BbStats::range_allocators.size(); ++i) {
-            u64 expected = 0;
-            if (BbStats::range_allocators[i].load(std::memory_order_relaxed) == allocator ||
-                BbStats::range_allocators[i].compare_exchange_strong(expected, allocator)) {
-                BbStats::range_live[i].store(*reinterpret_cast<const u64*>(allocator + 0xc8),
-                                             std::memory_order_relaxed);
-                BbStats::range_bytes[i].store(*reinterpret_cast<const u64*>(allocator + 0xd0),
-                                              std::memory_order_relaxed);
-                break;
-            }
-        }
+        BbPoolGuard::NoteFrameStats(u64(g[REG_RDI]));
         g[REG_RSP] -= 8;
         *reinterpret_cast<u64*>(g[REG_RSP]) = u64(g[REG_RBP]);
         g[REG_RIP] = greg_t(ImageBase + CollectorEntry + 1);
@@ -171,7 +161,7 @@ void Install(RangeCallback on_gpu_range_allocated) {
     const bool allocator = Patch(ImageBase + AllocReturn, AllocReturnCode, sizeof(AllocReturnCode));
     const char* heap_env = std::getenv("BB_HEAP_HOOKS");
     const bool heap_hooks = !heap_env || heap_env[0] != '0';
-    if (BbStats::enabled) {
+    if (BbStats::enabled && !BbPoolGuard::Wanted()) { // the pool guard hooks the same byte and notes the same
         Patch(ImageBase + CollectorEntry, CollectorEntryCode, sizeof(CollectorEntryCode));
     }
     int heap_sites = 0;

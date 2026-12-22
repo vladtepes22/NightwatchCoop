@@ -664,7 +664,8 @@ bool diagnostic_hook_name(const std::string& name) {
 bool host_world_hook_name(const std::string& name) {
     return name.rfind("progress:", 0) == 0 || name.rfind("story capture", 0) == 0 ||
            name.rfind("hifps:", 0) == 0 ||
-           name.rfind("load speed:", 0) == 0;  // presentation / load speed only (bbport_hifps.cpp, bbport_load_speed.cpp), not part of the party identity
+           name.rfind("pool guard:", 0) == 0 ||
+           name.rfind("load speed:", 0) == 0;  // presentation / load speed / graphics memory only (bbport_hifps.cpp, bbport_load_speed.cpp, bbport_pool_guard.cpp), not part of the party identity
 }
 
 std::string hook_option_label(const std::string& name) {

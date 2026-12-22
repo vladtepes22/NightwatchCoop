@@ -1432,6 +1432,15 @@ set_target_properties(bbport-env-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OF
 add_test(NAME bbport-env-test COMMAND bbport-env-test)
 add_dependencies(seamless-tests bbport-env-test)
 
+# The block pool guard's rules (shim/bbport_pool_guard_rules.h). ninja -C out/gpu pool-guard-test
+add_executable(pool-guard-test EXCLUDE_FROM_ALL ../tests/test_pool_guard.cpp)
+target_compile_options(pool-guard-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(pool-guard-test PRIVATE shim)
+set_target_properties(pool-guard-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME pool-guard-test COMMAND pool-guard-test)
+set_tests_properties(pool-guard-test PROPERTIES TIMEOUT 60)
+add_dependencies(seamless-tests pool-guard-test)
+
 # The world warper's rules (shim/party/world_warper_rules.h).
 add_executable(world-warper-test EXCLUDE_FROM_ALL ../tests/test_world_warper.cpp)
 target_compile_options(world-warper-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
