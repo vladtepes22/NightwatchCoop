@@ -49,6 +49,7 @@ Presses g_presses;
 Tap g_tap;
 std::atomic<std::uint32_t> g_fresh{0};
 std::atomic<bool> g_overlay{false}, g_square{false};
+std::atomic<int> g_square_reads{0};  // for the test aid's log
 int g_ask_frames = 0;           // main thread, as all below
 std::int32_t g_ask_index = -1;
 
@@ -114,18 +115,19 @@ const char* Blocked() {
     return nullptr;
 }
 
-void Quick(int slot, bool use) {
+const char* Quick(int slot, bool use) {
     const u64 rec = Ptr(Ptr(Guest(kGameDataMan)) + 8);
     const std::int32_t index = Get<std::int32_t>(rec + kQuickIndex + 8ull * unsigned(slot), -1);
-    if (index < 0) return;  // an empty slot
+    if (index < 0) return "empty";
     if (Get<std::int32_t>(rec + kQuickSelected, -1) != index) {
-        if (!Put(rec + kQuickSelected, index)) return;
+        if (!Put(rec + kQuickSelected, index)) return "not written";
         for (const u64 changed : kHudChanged) Put<std::uint8_t>(Guest(changed), 1);
     }
     if (use) {
         std::scoped_lock lock(g_lock);
         g_tap.Begin(g_square.load(std::memory_order_relaxed));
     }
+    return nullptr;
 }
 
 const char* Personal(int slot) {
@@ -168,6 +170,8 @@ struct Test {
     std::string last;
 };
 
+int g_use_frames = 0;  // game frames with the use action asked of the hunter (bit 7, by Square or a menu)
+
 std::int64_t NowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
@@ -187,10 +191,12 @@ std::string TestState() {
             const u64 at = (s < kSlots ? kQuickIndex : kPersonalIndex) + 8ull * unsigned(s % kSlots);
             if (Get<std::int32_t>(rec + at, -1) == e.index)
                 text += (s < kSlots ? " quick" : " personal") + std::to_string(s % kSlots + 1) + "=" +
-                        std::to_string(e.item & 0x0fffffffu) + "x" + std::to_string(e.count);
+                        std::to_string(e.item & 0x0fffffffu) + "x" + std::to_string(e.count) +
+                        (reinterpret_cast<std::uint8_t(BB_COOP_SYSV*)(std::int32_t)>(Guest(kUsable))(e.index) ? "" : "(no)");
         }
     }
-    return text;
+    return text + ", Square reads " + std::to_string(g_square_reads.load()) + ", use action frames " +
+           std::to_string(g_use_frames);
 }
 
 void RunTest(const char* script, const char* blocked) {
@@ -230,6 +236,8 @@ void RunTest(const char* script, const char* blocked) {
         host_log("item keys test: %.1f s %s", double(now - t.began) / 1000, what.c_str());
     }
     Held(now < t.key_until ? t.key : 0, false);
+    if (const u64 modules = Ptr(Ptr(Ptr(Guest(kWorldChrMan)) + 0x60) + 0x3b0))
+        g_use_frames += (Get<std::uint8_t>(Ptr(modules + 0x80) + 0x20, 0) & 0x80) != 0;
     if (now - t.said >= 100) {
         t.said = now;
         std::string state = TestState() + (blocked ? std::string(", blocked: ") + blocked : std::string());
@@ -270,8 +278,7 @@ void Tick() {
     const char* why = blocked;
     const bool use = BbSettings::Get().item_keys_use;
     if (!why) {
-        if (a.personal) why = Personal(a.slot);
-        else Quick(a.slot, use);
+        why = a.personal ? Personal(a.slot) : Quick(a.slot, use);
     }
     static int told = 0;
     if (told < 40) {
@@ -286,5 +293,7 @@ void Tick() {
 extern "C" std::uint32_t bbgpu_item_keys_buttons(std::uint32_t buttons) {
     std::scoped_lock lock(ItemKeys::g_lock);
     ItemKeys::g_square.store((buttons & PadBits::kSquare) != 0, std::memory_order_relaxed);
-    return ItemKeys::g_tap.Apply(buttons);
+    const std::uint32_t out = ItemKeys::g_tap.Apply(buttons);
+    if (out & PadBits::kSquare) ItemKeys::g_square_reads.fetch_add(1, std::memory_order_relaxed);
+    return out;
 }

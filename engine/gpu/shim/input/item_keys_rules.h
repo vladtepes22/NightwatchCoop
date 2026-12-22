@@ -33,22 +33,25 @@ struct Presses {
     }
 };
 
-/// Square pressed for two game frames (Frame: once per game frame; so no length in ms and the same at every frame
-/// rate). Held by the player already: let go of for two frames first, else the game sees no new press.
+/// Square pressed for two game frames that read the pad (Frame: once per game frame; so no length in ms, the same at
+/// every frame rate, and never over before the game saw it). Held by the player already: let go of for two frames first, else the game sees no new press.
 struct Tap {
     static constexpr int kHold = 2;
     int frame = 0;
-    bool let_go = false;
+    bool let_go = false, read = false;
     void Begin(bool square_held) {
         frame = 1;
         let_go = square_held;
+        read = false;
     }
     void Cancel() { frame = 0; }
     void Frame() {
-        if (frame && ++frame > (let_go ? 2 * kHold : kHold)) frame = 0;
+        if (frame && read && ++frame > (let_go ? 2 * kHold : kHold)) frame = 0;
+        read = false;
     }
-    std::uint32_t Apply(std::uint32_t buttons) const {
+    std::uint32_t Apply(std::uint32_t buttons) {
         if (!frame) return buttons;
+        read = true;
         return let_go && frame <= kHold ? buttons & ~PadBits::kSquare : buttons | PadBits::kSquare;
     }
 };

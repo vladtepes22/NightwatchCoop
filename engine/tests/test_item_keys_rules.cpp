@@ -34,6 +34,14 @@ int main() {
         frames += (t.Apply(0) & kSquare) != 0;
     }
     CHECK(frames == 2 && t.frame == 0);
+    // A frame without a pad read does not count.
+    t.Begin(false);
+    for (int f = 0; f < 5; ++f) t.Frame();
+    CHECK(t.Apply(0) == kSquare);
+    t.Frame();
+    CHECK(t.Apply(0) == kSquare);
+    t.Frame();
+    CHECK(t.Apply(0) == 0);
     // Held by the player: up for two frames, down for two, then as held.
     t.Begin(true);
     CHECK(!(t.Apply(kSquare) & kSquare));
