@@ -55,12 +55,13 @@ namespace BloodborneLauncher
                 var names = string.Join(", ", matched.Select(SeamlessSettings.StartupRuleLabel));
                 ws.Log(L.F($"Matched the host's start-up rules ({names}): restarting the game to join."), LogLevel.Step);
                 _restarting = true;
+                var target = WorldRejoin.LastJoin;
                 var cover = Views.RestartCover.Over(Paths.PortDir, L.T("Restarting the game…"), () => ws.Game.Running);
                 try
                 {
                     await PlayOrStopAsync();
                     cover?.OldGameGone();
-                    if (!ws.Game.Running) await PlayOrStopAsync();
+                    if (!ws.Game.Running) await JoinAgainAsync(target, target?.Off ?? default);
                 }
                 finally { _restarting = false; }
             };
@@ -238,10 +239,7 @@ namespace BloodborneLauncher
                     async () =>
                     {
                         ws.Log(L.T("Built the host's world: joining again."), LogLevel.Good);
-                        SeamlessSettings.PendingJoin = (target.Code, target.Password);
-                        SeamlessSettings.PendingHostOptions = target.HostOptions;
-                        try { if (!ws.Game.Running) await PlayOrStopAsync(); }
-                        finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingHostOptions = null; }
+                        if (!ws.Game.Running) await JoinAgainAsync(target, default);  // the world is a mod: mods stay on
                     },
                     (f, text) => ShowBuildBar(f, text));
             }
@@ -258,7 +256,24 @@ namespace BloodborneLauncher
             }
         }
 
-        /// <summary>The status bar's bar and text while the host's world builds.</summary>
+        /// <summary>Starts the game for the join it was started with before (null: the one in the settings).</summary>
+        private async Task JoinAgainAsync(WorldRejoin.JoinTarget? target, JoinOverrides off)
+        {
+            if (target != null)
+            {
+                SeamlessSettings.PendingJoin = (target.Code, target.Password);
+                SeamlessSettings.PendingHostOptions = target.HostOptions;
+                SeamlessSettings.PendingOff = off;
+            }
+            try { await PlayOrStopAsync(); }
+            finally
+            {
+                SeamlessSettings.PendingJoin = null;
+                SeamlessSettings.PendingHostOptions = null;
+                SeamlessSettings.PendingOff = default;
+            }
+        }
+
         /// <summary>The status bar's "Online players: N": a number while the presence socket is up, hidden otherwise.</summary>
         private Core.Online.BroadcastBoard? _broadcasts;
 
@@ -268,6 +283,7 @@ namespace BloodborneLauncher
             OnlineText.Visibility = n == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
+        /// <summary>The status bar's bar and text while the host's world builds.</summary>
         private void ShowBuildBar(double fraction, string text)
         {
             BuildBar.Visibility = Visibility.Visible;

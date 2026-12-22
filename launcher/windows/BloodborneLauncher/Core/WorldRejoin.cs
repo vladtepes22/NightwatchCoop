@@ -15,15 +15,16 @@ public static class WorldRejoin
 {
     public const string HostModsFile = "party_host_mods.txt";
 
-    /// <summary>The join a start was made with (the code or address, its password and the host options a row told), so a
-    /// join again after building the world goes to the same host. Recorded by <see cref="SeamlessSettings.Apply"/>.</summary>
-    public sealed record JoinTarget(string Code, string Password, Dictionary<string, string>? HostOptions);
+    /// <summary>The join a start was made with (the code or address, its password, the host options a row told and what was
+    /// off for this launch), so a join again (after building the world or taking the host's start-up rules) goes to the
+    /// same host: a lobby, friend or invite join is not in the settings. Recorded by <see cref="SeamlessSettings.Apply"/>.</summary>
+    public sealed record JoinTarget(string Code, string Password, Dictionary<string, string>? HostOptions, JoinOverrides Off);
 
     public static JoinTarget? LastJoin { get; private set; }
 
     /// <summary>A start in join mode (not an invasion): the host it goes to.</summary>
-    public static void Started(string code, string password, Dictionary<string, string>? hostOptions) =>
-        LastJoin = new JoinTarget(code, password, hostOptions == null ? null : new Dictionary<string, string>(hostOptions));
+    public static void Started(string code, string password, Dictionary<string, string>? hostOptions, JoinOverrides off = default) =>
+        LastJoin = new JoinTarget(code, password, hostOptions == null ? null : new Dictionary<string, string>(hostOptions), off);
 
     public static void Forget() => LastJoin = null;
 

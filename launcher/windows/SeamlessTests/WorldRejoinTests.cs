@@ -191,15 +191,17 @@ internal static class WorldRejoinTests
         Check(WorldRejoin.LastJoin is { Code: "192.168.1.20:9307" }, "a join start records its host: " + WorldRejoin.LastJoin);
         SeamlessSettings.PendingJoin = ("192.168.0.7:9307", "pw");
         SeamlessSettings.PendingHostOptions = new() { ["BB_PARTY_MAX"] = "4" };
+        SeamlessSettings.PendingOff = new JoinOverrides(Mods: true, Patches: false);
         try
         {
             SeamlessSettings.Apply(s, new Dictionary<string, string>());
+            Check(WorldRejoin.LastJoin is { Off: { Mods: true, Patches: false } }, "what was off for that launch is off for the join again");
             Check(WorldRejoin.LastJoin is { Code: "192.168.0.7:9307", Password: "pw", HostOptions: { } o } && o["BB_PARTY_MAX"] == "4", "a lobby join records its host and options");
             SeamlessSettings.PendingInvade = true;
             SeamlessSettings.Apply(s, new Dictionary<string, string>());
             Check(WorldRejoin.LastJoin == null, "an invasion is never joined again by itself");
         }
-        finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingHostOptions = null; SeamlessSettings.PendingInvade = false; }
+        finally { SeamlessSettings.PendingJoin = null; SeamlessSettings.PendingHostOptions = null; SeamlessSettings.PendingInvade = false; SeamlessSettings.PendingOff = default; }
         s.Set("party_mode", "host");
         SeamlessSettings.Apply(s, new Dictionary<string, string>());
         Check(WorldRejoin.LastJoin == null, "a host start forgets the join");

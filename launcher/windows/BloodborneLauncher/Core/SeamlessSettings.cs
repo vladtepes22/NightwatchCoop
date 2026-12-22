@@ -293,7 +293,7 @@ public static partial class SeamlessSettings
         // The host this start joins, for a join again after building the host's world (WorldRejoin); not for an invasion.
         // The host's options go with it: the join again starts with the same ones.
         if (!forStart) { }
-        else if (s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null)) WorldRejoin.Started(Code(s).Trim(), Password(s), hostOptions);
+        else if (s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null)) WorldRejoin.Started(Code(s).Trim(), Password(s), hostOptions, PendingOff);
         else WorldRejoin.Forget();
         // Online features (friends.md F): a join with an Internet party code lets the title say when the host isn't hosting.
         if (forStart && s.Str("party_mode") == "join" && !(PendingInvade && PendingJoin != null))
