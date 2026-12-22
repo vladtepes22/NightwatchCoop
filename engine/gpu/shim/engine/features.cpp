@@ -10,6 +10,7 @@
 #include "frame_rate.h"
 #include "live_clock.h"
 #include "game_status.h"
+#include "hud_bars.h"
 #include "job_slots.h"
 #include "light_list.h"
 #include "graphics.h"
@@ -149,6 +150,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const bool slots = JobSlots::Install(image, size);
     const bool status = GameStatus::Install(image, size);
     CameraTiming::Install(image, size);
+    HudBars::Install(image, size);
     PlayTime::Install(image, size);
     if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || menus ||
           rebirth || ngplus || cheats || online || guard || timing ||
