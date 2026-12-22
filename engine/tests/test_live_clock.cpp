@@ -103,6 +103,13 @@ int main() {
     }
     assert(PerSecond(Frame30) == 30.0f && PerSecond(0.05f) == 30.0f && PerSecond(0.0f) == 30.0f);
     assert(PerSecond(NAN) == 30.0f && PerSecond(-1.0f) == 30.0f && PerSecond(1e-6f) == 1000.0f);
+    // The character preview's turn (bbhost f659d6b1d): a second of held stick turns as far as 30 of the game's steps.
+    for (const float step : {0.04f, 0.03f}) {
+        for (const int fps : {30, 60, 90, 120, 144, 240})
+            assert(Near(PreviewTurn(step, 1.0f / float(fps)) * float(fps), step * 30.0f, 1e-4f));
+        assert(PreviewTurn(step, Frame30) == step && PreviewTurn(step, 0.05f) == step);
+        assert(PreviewTurn(step, 0.0f) == step && PreviewTurn(step, -1.0f) == step && PreviewTurn(step, NAN) == step);
+    }
     // The effects' step in whole 1/60 s, the rest carried (visy 0.8.3 #39, bbhost 6f735f4; his test_frame_rate.cpp).
     {
         auto pattern = [](float dt, int frames, float* out) {

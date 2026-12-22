@@ -356,6 +356,49 @@ __attribute__((sysv_abi)) float ClothStiffnessFactor(const std::uint8_t* set, in
     return game * frames;
 }
 
+// The character preview's turn (character creation and the Dream mirror; bbhost f659d6b1d): ChrMake_BG's update
+// (0x1b07870) turns the model by a step from this table each frame the right stick is held, so at 60 FPS it turned
+// twice as fast and at 120 four times. Three rows of zoom, turn, turn; the lea at 0x1b079ef is the table's one reader.
+// Neither the FPS++ lists nor the Deltatime patch touch it, so Tick writes the six turn steps from the frame's time in
+// both modes. The zoom column keeps the game's value (bbhost: scaled, its pace went wrong). BB_FRAMERATE_TURN=0: off.
+constexpr std::size_t kTurnRead = 0x1b079ef, kTurnTable = 0x47349e0;
+constexpr std::uint8_t kTurnReadCode[] = {0x4c, 0x8d, 0x3d, 0xea, 0xcf, 0xc2, 0x02}; // lea r15, [0x47349e0]
+constexpr float kTurnGame[9] = {0.02f, 0.04f, 0.04f, 0.02f, 0.04f, 0.04f, 0.04f, 0.03f, 0.03f};
+std::uint8_t* g_turn = nullptr; ///< the image while the turn follows the frame's time
+bool g_turn_writable = false;
+
+void InstallTurn(std::uint8_t* image, std::size_t size) {
+    g_turn = nullptr;
+    g_turn_writable = false;
+    const char* state = "on: the turn steps by the frame's time (BB_FRAMERATE_TURN=0 off)";
+    if (!Switch("BB_FRAMERATE_TURN", true)) state = "off (BB_FRAMERATE_TURN=0)";
+    else if (size < kTurnTable + sizeof kTurnGame ||
+             std::memcmp(image + kTurnRead, kTurnReadCode, sizeof kTurnReadCode) != 0 ||
+             std::memcmp(image + kTurnTable, kTurnGame, sizeof kTurnGame) != 0)
+        state = "NOT installed (not the game's code or steps)";
+    else g_turn = image;
+    host_log("Frame rate: character preview turn %s", state);
+}
+
+/// The turn steps for a frame of `dt` s. The table is in the image's read-only segment, which the loader protects again
+/// after the install: its page is made writable at the first tick, as the other data sites' pages are.
+void TickTurn(float dt) {
+    if (!g_turn) return;
+    if (!g_turn_writable && !Unlock(g_turn + kTurnTable, sizeof kTurnGame)) {
+        host_log("Frame rate: the character preview's turn steps cannot be made writable; they stay the game's");
+        g_turn = nullptr;
+        return;
+    }
+    g_turn_writable = true;
+    for (int i = 0; i < 9; ++i) {
+        if (i % 3 == 0) continue; // zoom
+        const float step = LiveClock::PreviewTurn(kTurnGame[i], dt);
+        std::uint32_t bits;
+        std::memcpy(&bits, &step, 4);
+        __atomic_store_n(reinterpret_cast<std::uint32_t*>(g_turn + kTurnTable) + i, bits, __ATOMIC_RELAXED);
+    }
+}
+
 bool InstallClothFactor(std::uint8_t* image, std::size_t size) {
     const char* v = std::getenv("BB_CLOTH_STIFFNESS");
     if (v && *v && std::strtof(v, nullptr) == 0.0f) {
@@ -403,6 +446,7 @@ bool Install(std::uint8_t* image, std::size_t size) {
         g_follow = true;
         g_held = g_target;
         host_log("Frame rate: the Live FPS clock runs the frame rate (no native frame-rate sites)");
+        InstallTurn(image, size);
         // #37: the Live path had no cloth hook, so above 30 FPS the cloth was solved stiffer (skirt hems
         // riding up into the legs). BB_CLOTH_FIX=0: off.
         const char* fix = std::getenv("BB_CLOTH_FIX");
@@ -435,6 +479,7 @@ bool Install(std::uint8_t* image, std::size_t size) {
     }
     // Nightwatch: after the check above (Lantern writes them before it), so 0x535A908 is the live frame time.
     if (Switch("LANTERN_FRAMERATE_FRAME_TIME_LOADS", true)) ApplyFrameTimeSites(image, size);
+    InstallTurn(image, size);
     g_follow = Switch("LANTERN_FRAMERATE_FOLLOW", true);
     int skipped = 0, held = 0, fixed = 0;
     std::vector<const Site*> all;
@@ -486,10 +531,12 @@ double GameSeconds() { return g_game_seconds.load(std::memory_order_relaxed); }
 float LastDt() { return g_last_dt.load(std::memory_order_relaxed); }
 
 void Tick() {
-    if (!g_image || !g_follow) return;
+    if (!g_image) return;
     float frame;
     std::memcpy(&frame, g_image + kFrameTime, 4);
     if (!(frame > 0.0f) || !std::isfinite(frame)) return;
+    TickTurn(frame);
+    if (!g_follow) return;
     g_steps.fetch_add(1, std::memory_order_relaxed);
     g_game_seconds.store(g_game_seconds.load(std::memory_order_relaxed) + double(frame), std::memory_order_relaxed);
     g_last_dt.store(frame, std::memory_order_relaxed);

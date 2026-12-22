@@ -129,6 +129,14 @@ inline float PerSecond(float dt) {
     return std::min(1.0f / dt, 1000.0f);
 }
 
+/// The character preview's turn (character creation, the Dream mirror; bbhost f659d6b1d): the game turns the model by
+/// `game_step` each frame the right stick is held. This is the share for a frame of `dt` s: the same turn a second as at
+/// 30 FPS. A step that is not a number, zero or longer than 1/30 keeps the game's.
+inline float PreviewTurn(float game_step, float dt) {
+    if (!(dt > 0.0f) || !std::isfinite(dt) || dt >= Frame30) return game_step;
+    return game_step * (dt / Frame30);
+}
+
 /// The scale on Havok's cloth constraint stiffness for a step of `dt` seconds: the share of 1/60 s, 1 at 60 steps a
 /// second and slower. The game takes two cloth steps a frame at 30 FPS, so its cloth is tuned for 60 a second (the
 /// Live base takes one step a frame). visy's (30 x dt)^2 (#37) was 8 times softer at 120: fast moves tore long coats
