@@ -175,3 +175,15 @@ RGBA32UI view), so no compute shader is built twice.
 - **Caches and the shader catalog:** the format is not in the shader's specialization but in its binary version
   (10), and a stored pipeline key is turned to the running format when read. The recompile after an engine change
   and the catalog seed therefore carry old records over.
+
+### Stores and barriers (same upstream commit)
+
+- **One plain 16-byte store per vertex** instead of four device-scope atomic exchanges
+  (`BB_OBJECT_MOTION_PLAIN_STORES=0`: the atomics). `Motion::History::Prepare` gives every draw its own range and
+  every vertex of every instance has its own element in it, so only repeated invocations of one vertex can write the
+  same element, with the same bits; the first read comes a frame later behind the vertex-to-vertex barrier of
+  `OnFrameStart`. Formally still a data race in the Vulkan memory model (it exempts only atomics); the ray traced
+  lighting's position capture has always stored this way. Binary versions 11 (motion) and 12 (motion and capture).
+- **Barriers on the target** wait for its last use only (`motion_target.h`, `BB_OBJECT_MOTION_NARROW_BARRIERS=0`: all
+  commands): attachment output before a compute read, compute and copies before it is drawn into again. The upscaler's
+  own images beside it still wait for all commands, so little is expected of this part alone.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // bbport: the object motion target's two formats (runtime_info.h, MotionVectors::packed) as the
-// pipeline key and the image see them.
+// pipeline key and the image see them, and the barriers of its three uses.
 #pragma once
 
 #include "shader_recompiler/runtime_info.h"
@@ -37,6 +37,71 @@ void SetAttachment(Key& key, bool packed) {
         key.write_masks[mv] = eR | eG | eB | eA;
     }
     color_buffer.swizzle = AmdGpu::IdentityMapping;
+}
+
+/// What must finish before, or wait for, a barrier on the target. It has three uses only: the
+/// attachment of the G-buffer passes, a sampled image of compute passes (camera motion, merge and
+/// debug view, ray traced bounce) and the source of a dump's copy, which has a barrier of its own.
+struct Sync {
+    vk::PipelineStageFlags2 stage;
+    vk::AccessFlags2 access;
+
+    bool operator==(const Sync&) const = default;
+};
+
+/// The source half of a barrier that takes the target out of `layout`.
+constexpr Sync LastUse(vk::ImageLayout layout) {
+    switch (layout) {
+    case vk::ImageLayout::eUndefined: // a new image: no use yet
+        return {vk::PipelineStageFlagBits2::eNone, vk::AccessFlagBits2::eNone};
+    case vk::ImageLayout::eColorAttachmentOptimal:
+        return {vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                vk::AccessFlagBits2::eColorAttachmentWrite};
+    case vk::ImageLayout::eGeneral: // reads only: they must end, there is nothing to make available
+        return {vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eTransfer,
+                vk::AccessFlagBits2::eNone};
+    default:
+        return {vk::PipelineStageFlagBits2::eAllCommands,
+                vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite};
+    }
+}
+
+/// The destination half of a barrier that brings it into `layout`.
+constexpr Sync NextUse(vk::ImageLayout layout) {
+    switch (layout) {
+    case vk::ImageLayout::eColorAttachmentOptimal:
+        return {vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                vk::AccessFlagBits2::eColorAttachmentRead | vk::AccessFlagBits2::eColorAttachmentWrite};
+    case vk::ImageLayout::eGeneral:
+        return {vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderSampledRead};
+    default:
+        return {vk::PipelineStageFlagBits2::eAllCommands,
+                vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite};
+    }
+}
+
+/// BB_OBJECT_MOTION_NARROW_BARRIERS=0: every barrier on the target waits for all commands.
+inline bool NarrowBarriers() {
+    static const bool narrow = Shader::MotionSwitchOn("BB_OBJECT_MOTION_NARROW_BARRIERS");
+    return narrow;
+}
+
+inline vk::ImageMemoryBarrier2 Barrier(vk::Image image, vk::ImageLayout from, vk::ImageLayout to,
+                                       bool narrow) {
+    const Sync all{vk::PipelineStageFlagBits2::eAllCommands,
+                   vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite};
+    const Sync before = narrow ? LastUse(from) : all;
+    const Sync after = NextUse(to);
+    return {
+        .srcStageMask = before.stage,
+        .srcAccessMask = before.access,
+        .dstStageMask = after.stage,
+        .dstAccessMask = after.access,
+        .oldLayout = from,
+        .newLayout = to,
+        .image = image,
+        .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+    };
 }
 
 } // namespace Vulkan::MotionTarget

@@ -34,6 +34,8 @@ static constexpr u32 ShaderBinaryVersion = 7u; // bbport: interpolated integer f
 static constexpr u32 MotionShaderBinaryVersion = 8u; // runtime address descriptor, set 1
 static constexpr u32 CaptureShaderBinaryVersion = 9u; // bbport: + position capture (ray traced lighting)
 static constexpr u32 PackedMotionShaderBinaryVersion = 10u; // pixel shaders writing the RG32UI motion target
+static constexpr u32 PlainMotionShaderBinaryVersion = 11u; // motion vertex shaders with one plain store
+static constexpr u32 PlainMotionCaptureShaderBinaryVersion = 12u; // the same with position capture
 static constexpr u32 ShaderMetaVersion = 8u; // bbport: HwFragmentRuntimeInfo::depth_first
 static constexpr u32 PipelineKeyVersion = 6u; // pointer-free pipeline state + generated fragment
 } // namespace Serialization
@@ -49,8 +51,14 @@ namespace {
 u32 BinaryVersion(Shader::HwStage stage, const Shader::RuntimeInfo& runtime) {
     using Shader::MotionVectors;
     if (stage == Shader::HwStage::Vertex && runtime.hw.vs.motion_vectors) {
-        return (runtime.hw.vs.motion_vectors & MotionVectors::VertexCapture)
-                   ? Serialization::CaptureShaderBinaryVersion
+        // Capture alone stores no motion positions: one version whatever the switch says.
+        const bool capture = runtime.hw.vs.motion_vectors & MotionVectors::VertexCapture;
+        if (MotionVectors::plain_stores &&
+            (runtime.hw.vs.motion_vectors & MotionVectors::VertexOutputs)) {
+            return capture ? Serialization::PlainMotionCaptureShaderBinaryVersion
+                           : Serialization::PlainMotionShaderBinaryVersion;
+        }
+        return capture ? Serialization::CaptureShaderBinaryVersion
                    : Serialization::MotionShaderBinaryVersion;
     }
     if (stage == Shader::HwStage::Fragment && runtime.hw.fs.motion_vectors && MotionVectors::packed) {
@@ -176,7 +184,7 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
     u32 binary_version{};
     meta.Read(binary_version);
     if (binary_version < Serialization::ShaderBinaryVersion ||
-        binary_version > Serialization::PackedMotionShaderBinaryVersion) {
+        binary_version > Serialization::PlainMotionCaptureShaderBinaryVersion) {
         return false;
     }
 
@@ -192,8 +200,8 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
         return false;
     }
 
-    // Only old motion vertex binaries embed process-local addresses. Other v7 shaders remain
-    // reusable; v8 motion binaries load the current addresses from a renderer-owned descriptor.
+    // v7 motion vertex binaries embed process-local addresses; later ones load them from a
+    // renderer-owned descriptor. Other v7 shaders remain reusable.
     if (binary_version != BinaryVersion(info.hw_stage, spec.runtime_info)) {
         return false;
     }

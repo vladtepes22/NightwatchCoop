@@ -13,7 +13,32 @@
 #include "video_core/host_shaders/camera_motion_comp.h"
 #include <vk_mem_alloc.h>
 
+// The barriers of the motion target's three uses (motion_target.h).
+static void CheckBarriers() {
+    using namespace Vulkan::MotionTarget;
+    using Stage=vk::PipelineStageFlagBits2;
+    using Access=vk::AccessFlagBits2;
+    using Layout=vk::ImageLayout;
+    const auto read=Barrier({},Layout::eColorAttachmentOptimal,Layout::eGeneral,true);
+    assert(read.srcStageMask==Stage::eColorAttachmentOutput && read.srcAccessMask==Access::eColorAttachmentWrite);
+    assert(read.dstStageMask==Stage::eComputeShader && read.dstAccessMask==Access::eShaderSampledRead);
+    // Drawn into again after a read: the readers end first, a dump's copy too; loads and writes wait.
+    const auto draw=Barrier({},Layout::eGeneral,Layout::eColorAttachmentOptimal,true);
+    assert(draw.srcStageMask==(Stage::eComputeShader|Stage::eTransfer) && !draw.srcAccessMask);
+    assert(draw.dstStageMask==Stage::eColorAttachmentOutput &&
+           draw.dstAccessMask==(Access::eColorAttachmentRead|Access::eColorAttachmentWrite));
+    const auto first=Barrier({},Layout::eUndefined,Layout::eColorAttachmentOptimal,true);
+    assert(!first.srcStageMask && !first.srcAccessMask);
+    // The next frame's clear of an image nothing has read.
+    const auto again=Barrier({},Layout::eColorAttachmentOptimal,Layout::eColorAttachmentOptimal,true);
+    assert(again.srcAccessMask==Access::eColorAttachmentWrite && again.dstStageMask==Stage::eColorAttachmentOutput);
+    const auto full=Barrier({},Layout::eGeneral,Layout::eColorAttachmentOptimal,false);
+    assert(full.srcStageMask==Stage::eAllCommands);
+    std::puts("Motion target barriers: PASS");
+}
+
 int main() {
+    CheckBarriers();
     Vulkan::Instance instance(-1, false);  // -1: best device (discrete first), not device 0 (often the iGPU)
     static vk::detail::DynamicLoader loader;
     vk::detail::DispatchLoaderDynamic d;

@@ -115,6 +115,10 @@ struct MotionVectors {
     // host_shaders/object_motion.glsl. BB_OBJECT_MOTION_PACKED=0: RGBA32F as before (vector, valid,
     // depth). The switch is in the stored shaders' binary version, not in their specialization.
     static inline bool packed = MotionSwitchOn("BB_OBJECT_MOTION_PACKED");
+    // bbport (same commit): the vertex shader stores its position with one 16-byte store instead of
+    // four atomic exchanges; EmitVertexMotion says why that is enough. In the stored shaders'
+    // binary version as well. BB_OBJECT_MOTION_PLAIN_STORES=0: the atomics.
+    static inline bool plain_stores = MotionSwitchOn("BB_OBJECT_MOTION_PLAIN_STORES");
     static constexpr float DepthCleared = -1.0f;   ///< no motion draw wrote this pixel
     static constexpr float DepthNoHistory = -2.0f; ///< written, but without a usable vector
     static constexpr float LargestHalf = 65504.0f;

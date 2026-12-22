@@ -178,8 +178,11 @@ ObjectMotion::ObjectMotion(const Instance& instance_, Scheduler& scheduler_)
     }
     enabled = true;
     std::printf("Object motion: on (%u vertices per frame, moved small skeletons held %u frames), "
-                "%u bytes a pixel (BB_OBJECT_MOTION_PACKED)\n",
-                PositionsPerFrame, hold, MotionTarget::BytesPerPixel(Shader::MotionVectors::packed));
+                "%u bytes a pixel (BB_OBJECT_MOTION_PACKED), %s stores (BB_OBJECT_MOTION_PLAIN_STORES), "
+                "%s barriers (BB_OBJECT_MOTION_NARROW_BARRIERS)\n",
+                PositionsPerFrame, hold, MotionTarget::BytesPerPixel(Shader::MotionVectors::packed),
+                Shader::MotionVectors::plain_stores ? "plain" : "atomic",
+                MotionTarget::NarrowBarriers() ? "narrow" : "full");
 }
 
 ObjectMotion::~ObjectMotion() {
@@ -398,16 +401,8 @@ void ObjectMotion::CreateTarget(Target& target, u32 width, u32 height) {
 vk::ImageView ObjectMotion::EmptyView() {
     if (!empty.image) {
         CreateTarget(empty, 1, 1);
-        const vk::ImageMemoryBarrier2 barrier{
-            .srcStageMask = vk::PipelineStageFlagBits2::eNone,
-            .srcAccessMask = vk::AccessFlagBits2::eNone,
-            .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
-            .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
-            .oldLayout = vk::ImageLayout::eUndefined,
-            .newLayout = vk::ImageLayout::eGeneral,
-            .image = vk::Image(empty.image),
-            .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
-        };
+        const auto barrier = MotionTarget::Barrier(vk::Image(empty.image), vk::ImageLayout::eUndefined,
+                                                   vk::ImageLayout::eGeneral, true);
         scheduler.Record([barrier](vk::CommandBuffer cmd) {
             cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
         });
@@ -429,17 +424,9 @@ void ObjectMotion::Attach(RenderState& state, u32 width, u32 height) {
     if (!target.written || target.layout != vk::ImageLayout::eColorAttachmentOptimal) {
         // Clear once per frame; later reads must not erase the validity of this history.
         scheduler.EndRendering();
-        const vk::ImageMemoryBarrier2 barrier{
-            .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
-            .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
-            .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite |
-                             vk::AccessFlagBits2::eColorAttachmentRead,
-            .oldLayout = target.layout,
-            .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
-            .image = vk::Image(target.image),
-            .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
-        };
+        const auto barrier =
+            MotionTarget::Barrier(vk::Image(target.image), target.layout,
+                                  vk::ImageLayout::eColorAttachmentOptimal, MotionTarget::NarrowBarriers());
         // Recorded in order on the recording thread: CommandBuffer() here switched the rest of
         // the submission (most of the G-buffer) to direct recording on the GPU thread.
         scheduler.Record([barrier](vk::CommandBuffer cmd) {
@@ -462,20 +449,16 @@ vk::ImageView ObjectMotion::PrepareRead(u32 width, u32 height, bool& valid) {
         return view;
     }
     valid = target->written;
-    const vk::ImageMemoryBarrier2 barrier{
-        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
-        .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
-        .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
-        .dstAccessMask = vk::AccessFlagBits2::eShaderRead,
-        .oldLayout = target->layout,
-        .newLayout = vk::ImageLayout::eGeneral,
-        .image = vk::Image(target->image),
-        .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
-    };
-    scheduler.Record([barrier](vk::CommandBuffer cmdbuf) {
-        cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
-    });
-    target->layout = vk::ImageLayout::eGeneral;
+    // Already General: only reads since the barrier that brought it there, nothing to wait for.
+    const bool narrow = MotionTarget::NarrowBarriers();
+    if (!narrow || target->layout != vk::ImageLayout::eGeneral) {
+        const auto barrier = MotionTarget::Barrier(vk::Image(target->image), target->layout,
+                                                   vk::ImageLayout::eGeneral, narrow);
+        scheduler.Record([barrier](vk::CommandBuffer cmdbuf) {
+            cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+        });
+        target->layout = vk::ImageLayout::eGeneral;
+    }
     read_target = target;
     return *target->read_view;
 }
