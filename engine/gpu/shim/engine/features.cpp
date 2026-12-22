@@ -156,7 +156,6 @@ void Install(std::uint8_t* image, std::size_t size) {
     HudBars::Install(image, size);
     PlayTime::Install(image, size);
     ZoneBlend::Install(image, size);
-    if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || menus ||
     if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || sun_cadence || menus ||
           rebirth || ngplus || cheats || online || guard || timing ||
           frame_rate || slots || status)) {
