@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # no __pycache__ beside the repo's tools/
 TOOLS = Path(__file__).resolve().parents[2] / 'tools'
+sys.path.insert(0, str(TOOLS))  # the tools import each other (artifacts.py)
 
 
 def load(name, file):

@@ -10,10 +10,10 @@ import subprocess
 import sys
 import time
 
+from artifacts import artifact_root
+
 REPO = Path(__file__).resolve().parent.parent
-ARTIFACTS = Path(os.environ.get('BB_ARTIFACT_ROOT', r'D:\project-artifacts\BloodborneSeamless'))
-if not ARTIFACTS.anchor or not Path(ARTIFACTS.anchor).exists():
-    ARTIFACTS = REPO / 'work' / 'artifacts'  # as tools/smoke-game.py
+ARTIFACTS = artifact_root()
 
 
 WORKER = REPO / 'tools' / 'online-worker'

@@ -63,7 +63,7 @@ The check requires three final in-world profiling windows with party update p99
 at or below 1 ms, plus silent audio, hidden presentation and a clean exit. It
 fails when the world has not loaded. Use an isolated character created by this
 harness; the test never selects the installed user's save folder. Logs go to
-D:\project-artifacts\BloodborneSeamless\smoke-host. Profiling is enabled only
+C:\project-artifacts\BloodborneSeamless\smoke-host. Profiling is enabled only
 for this test process. Rendered performance comparisons use the same scene,
 mods, model detail, resolution, upscaler and frame cap in both installations.
 
@@ -73,11 +73,11 @@ modified-executable support is not included. Use the clean CUSA03173 1.09 dump.
 
 Launcher configuration: %APPDATA%\nightwatch. Session logs are under
 this package's logs; large crash/capture artifacts are directed to
-D:\project-artifacts\BloodborneSeamless\user-tests on the configured PC.
+C:\project-artifacts\BloodborneSeamless\user-tests on the configured PC.
 
 The launcher log prints **Runtime log:** with the native engine log's path.
 With the configured artifact folder, it is
-D:\project-artifacts\BloodborneSeamless\user-tests\native_session.log;
+C:\project-artifacts\BloodborneSeamless\user-tests\native_session.log;
 previous_native_session.log preserves the preceding run.
 For hitch diagnosis, enable **Settings → Frame statistics in the log** and add
 `BB_PARTY_PERF=1 BB_PARTY_PERF_SECONDS=5` under **Extra variables** for the
@@ -90,7 +90,7 @@ and disable frame statistics after capturing the test.
 `python tools/smoke-coop.py --label collision --seconds 240` starts a host and
 guest over loopback, using copies of the isolated smoke-host and smoke-guest
 party saves. Both instances run headlessly with silent audio. The result JSON
-under D:\project-artifacts\BloodborneSeamless records actual world entry on
+under C:\project-artifacts\BloodborneSeamless records actual world entry on
 both sides, the longest continuous joined interval, process exit codes and
 native log paths. Success requires at least 15 seconds joined and clean exits.
 `--steps` accepts a director travel script; `--require-boundary` also requires

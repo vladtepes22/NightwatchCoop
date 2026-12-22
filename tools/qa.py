@@ -44,6 +44,8 @@ import time
 import urllib.request
 import zipfile
 
+from artifacts import artifact_root
+
 REPO = Path(__file__).resolve().parent.parent
 BASH = Path(r'C:\msys64\usr\bin\bash.exe')
 PYTHON = Path(os.environ.get('BB_QA_PYTHON', r'C:\msys64\clang64\bin\python.exe'))
@@ -73,7 +75,7 @@ RULES = [
     (r'^launcher/', ['launcher']),
     (r'^tools/randomizer/', ['python', 'generator', 'world']),
     (r'^tools/(package-seamless|release)\.ps1$', ['smoke']),
-    (r'^tools/(smoke-|qa)', ['python']),
+    (r'^tools/(smoke-|qa|artifacts)', ['python']),
     (r'^tools/online-worker/', ['worker']),
     (r'^tools/relay-server/', ['relay']),
     (r'^tools/(merger/|(test_)?(area_check|catalog_intake)\.py$)', ['tools']),
@@ -176,11 +178,6 @@ def subst_drive():
         if m and (REPO.drive.upper() == m.group(1) or Path(m.group(2)).resolve() == REPO.resolve()):
             return m.group(1)
     return None
-
-
-def artifact_root():
-    root = Path(os.environ.get('BB_ARTIFACT_ROOT', r'D:\project-artifacts\BloodborneSeamless'))
-    return root if root.anchor and Path(root.anchor).exists() else REPO / 'work' / 'artifacts'
 
 
 class Run:
