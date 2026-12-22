@@ -32,6 +32,7 @@ The launcher sets most of these, so players normally never need to set them by h
 | `BB_DLSS_CLEAN_COLOR` | Enables clean color output handling for DLSS. | 0/1; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp:1507` |
 | `BB_DLSS_PRESET_RULES` | Applies the DLSS preset rules table. | 0 disables; otherwise enabled; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_dlss.cpp:192` |
 | `BB_FOG_SCALE_COPY` | Controls copying scaled fog into the game's table. | 0/1; default on | `engine/gpu/shim/engine/graphics.cpp:251` |
+| `BB_SSR_JITTER` | Gives the matrices of the game's screen-space reflections (also with Improved reflections and pixel blocks) the jitter of the upscaler or TAA, which the depth and the last picture they read carry. Only with `effect_ssr` on. | 0/1; default on; 0 = the game's matrices | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp` (rule: `ssr_jitter.h`) |
 | `BB_JITTER_SPRITES` | (unclear) | (unclear); default (unclear) | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp:2275` |
 | `BB_MOTION_INCUMBENCY` | Selects which draws retain motion history. | 0 selects old first-come behavior; default new behavior | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_object_motion.cpp:163` |
 | `BB_OCCLUSION_BATCH` | Reads occlusion query results once per batch. | 0/1; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_occlusion.cpp:167` |
