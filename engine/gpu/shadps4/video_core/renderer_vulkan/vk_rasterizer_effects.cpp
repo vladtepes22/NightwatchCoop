@@ -22,6 +22,7 @@
 #include "video_core/renderer_vulkan/rt_lamp_rules.h"
 #include "video_core/renderer_vulkan/vk_ao_spatial.h"
 #include "video_core/renderer_vulkan/vk_effect_shaders.h"
+#include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_volumetric_light.h"
 
