@@ -988,6 +988,13 @@ target_compile_options(fps-options-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME fps-options-test COMMAND fps-options-test)
 add_dependencies(seamless-tests fps-options-test)
 
+# Smooth menus' blend (shim/bbport_smooth_menus_rules.h) on a made-up Scaleform render context.
+add_executable(smooth-menus-test EXCLUDE_FROM_ALL ../tests/test_smooth_menus.cpp)
+target_include_directories(smooth-menus-test PRIVATE shim)
+target_compile_options(smooth-menus-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME smooth-menus-test COMMAND smooth-menus-test)
+add_dependencies(seamless-tests smooth-menus-test)
+
 # Live FPS clock rules (shim/engine/live_clock_rules.h; target in CMakeLists.txt).
 add_test(NAME live-clock-test COMMAND live-clock-test)
 add_dependencies(seamless-tests live-clock-test)

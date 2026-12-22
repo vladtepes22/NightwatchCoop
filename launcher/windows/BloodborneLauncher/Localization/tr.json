@@ -2489,6 +2489,8 @@
   "Keep mine": "Benimkini tut",
   "Kind": "Tür",
   "Live FPS clock": "Canlı FPS saati",
+  "Smooth menus and titles": "Akıcı menüler ve başlıklar",
+  "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS": "Oyunun menüleri, bölge adları ve boss yazıları saniyede 30 adım yerine kare hızınızda hareket eder. Hareketleri en fazla 1/30 sn geç görünür. Varsayılan olarak kapalı; 30 FPS'te etkisi yoktur",
   "Load": "Yükle",
   "Logs a boss's position, animation, health and the nearest player every 10 s while a boss bar is up, for reports of a boss that stands still or ignores a player in a party. The \"may be stuck\" line is always logged.": "Bir patron barı görünürken her 10 sn'de bir patronun konumunu, animasyonunu, canını ve en yakın oyuncuyu günlüğe yazar; parti içinde hareketsiz kalan veya bir oyuncuyu görmezden gelen patron raporları için. \"may be stuck\" satırı her zaman günlüğe yazılır.",
   "Made {0} on your current mods. It is on, and has its own saves.": "{0} mevcut modlarınızla oluşturuldu. Açık ve kendi kayıtları var.",

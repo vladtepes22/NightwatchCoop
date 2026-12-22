@@ -2489,6 +2489,8 @@
   "Keep mine": "Tieni il mio",
   "Kind": "Tipo",
   "Live FPS clock": "Orologio FPS in tempo reale",
+  "Smooth menus and titles": "Menu e titoli fluidi",
+  "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS": "I menu del gioco, i nomi delle aree e le scritte dei boss si muovono al tuo frame rate invece che a 30 passi al secondo. Il loro movimento appare fino a 1/30 s dopo. Disattivato per impostazione predefinita; a 30 FPS non fa nulla",
   "Load": "Carica",
   "Logs a boss's position, animation, health and the nearest player every 10 s while a boss bar is up, for reports of a boss that stands still or ignores a player in a party. The \"may be stuck\" line is always logged.": "Registra ogni 10 s la posizione, l'animazione, la salute del boss e il giocatore più vicino mentre è visibile la barra del boss, per segnalazioni di un boss fermo o che ignora un giocatore nel gruppo. La riga \"may be stuck\" viene sempre registrata.",
   "Made {0} on your current mods. It is on, and has its own saves.": "Creato {0} con le tue mod attuali. È attivo e ha i propri salvataggi.",

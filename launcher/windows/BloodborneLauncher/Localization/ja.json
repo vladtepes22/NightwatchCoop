@@ -2489,6 +2489,8 @@
   "Keep mine": "自分のものを残す",
   "Kind": "種類",
   "Live FPS clock": "ライブ FPS クロック",
+  "Smooth menus and titles": "メニューとタイトルを滑らかに",
+  "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS": "ゲームのメニュー、エリア名、ボス撃破の表示が、毎秒30段階ではなく現在のフレームレートで動きます。動きの表示は最大1/30秒遅れます。初期設定はオフ。30 FPSでは何も変わりません",
   "Load": "読み込む",
   "Logs a boss's position, animation, health and the nearest player every 10 s while a boss bar is up, for reports of a boss that stands still or ignores a player in a party. The \"may be stuck\" line is always logged.": "ボスバーが表示されている間、10 秒ごとにボスの位置・アニメーション・HP と最も近いプレイヤーを記録します。パーティーでボスが動かない、またはプレイヤーを無視する報告用です。\"may be stuck\" の行は常に記録されます。",
   "Made {0} on your current mods. It is on, and has its own saves.": "現在の Mod で {0} を作成しました。オンになっており、独自のセーブがあります。",

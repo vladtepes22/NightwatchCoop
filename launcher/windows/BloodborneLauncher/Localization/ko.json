@@ -2489,6 +2489,8 @@
   "Keep mine": "내 것 유지",
   "Kind": "종류",
   "Live FPS clock": "실시간 FPS 표시",
+  "Smooth menus and titles": "부드러운 메뉴와 타이틀",
+  "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS": "게임 메뉴, 지역 이름, 보스 처치 문구가 초당 30단계가 아니라 현재 프레임 속도로 움직입니다. 움직임은 최대 1/30초 늦게 표시됩니다. 기본값은 꺼짐이며 30 FPS에서는 아무 효과가 없습니다",
   "Load": "불러오기",
   "Logs a boss's position, animation, health and the nearest player every 10 s while a boss bar is up, for reports of a boss that stands still or ignores a player in a party. The \"may be stuck\" line is always logged.": "보스 체력 바가 떠 있는 동안 10초마다 보스의 위치, 애니메이션, 체력과 가장 가까운 플레이어를 기록합니다. 가만히 서 있거나 파티의 플레이어를 무시하는 보스를 보고할 때 사용합니다. 「멈춰 있을 수 있음」 줄은 항상 기록됩니다.",
   "Made {0} on your current mods. It is on, and has its own saves.": "현재 모드로 {0}을(를) 만들었습니다. 켜져 있으며 자체 세이브가 있습니다.",

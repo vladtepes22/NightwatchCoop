@@ -1127,6 +1127,23 @@ bool InstallLaurenceGuard() {
 
 } // namespace
 
+bool MovieLockOn() { return sf_lock_on; }
+
+int MovieLock(std::uint64_t movie) {
+    const int none = int(BbScaleform::LockResult::kNoMutex);
+    BbScaleform::WrapperEntry* e = sf_lock_on && movie ? BbScaleform::TableFind(sf_table, movie) : nullptr;
+    const u64 w = e ? e->wrapper.load(std::memory_order_acquire) : 0;
+    if (!w || !Mapped(w + kWrapperMovie, 8) || Rd64(w + kWrapperMovie) != movie) {
+        return none;
+    }
+    void** slot = reinterpret_cast<void**>(w + kWrapperMutex);
+    const int rc = runtime_guest_mutex_acquire(slot, 0, nullptr);
+    if (BbScaleform::MustRelease(rc)) {
+        runtime_guest_mutex_release(slot);
+    }
+    return rc;
+}
+
 void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     image = guest_image;
     image_size = size;

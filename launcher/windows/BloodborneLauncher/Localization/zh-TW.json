@@ -2503,6 +2503,8 @@
   "Keep mine": "保留我的",
   "Kind": "種類",
   "Live FPS clock": "即時 FPS 計時器",
+  "Smooth menus and titles": "流暢的選單和標題",
+  "The game's menus, area titles and boss banners move at your frame rate instead of 30 steps a second. Their motion shows up to 1/30 s later. Off by default; does nothing at 30 FPS": "遊戲的選單、區域名稱和擊敗頭目的橫幅會依你的影格率移動，而不是每秒 30 步。動作最多晚 1/30 秒顯示。預設關閉；30 FPS 時沒有作用",
   "Load": "載入",
   "Logs a boss's position, animation, health and the nearest player every 10 s while a boss bar is up, for reports of a boss that stands still or ignores a player in a party. The \"may be stuck\" line is always logged.": "首領血條顯示期間，每 10 秒記錄首領的位置、動畫、血量與最近的玩家，用於回報隊伍中首領靜止不動或忽略玩家的情況。「可能卡住」的紀錄一律會寫入。",
   "Made {0} on your current mods. It is on, and has its own saves.": "已依您目前的模組製作 {0}。已開啟，並有其專屬存檔。",

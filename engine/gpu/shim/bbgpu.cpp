@@ -7,6 +7,7 @@
 #include "bbport_buf_prereg.h"
 #include "bbport_load_trace.h"
 #include "bbport_fast_fades.h"
+#include "bbport_smooth_menus.h"
 #include "bbport_parts_budget.h"
 #include "party/party_chalice.h"
 #include "bbport_stall_probe.h"
@@ -666,6 +667,7 @@ extern "C" void bbgpu_patch_image(unsigned char* image, uint64_t size) {
     coop::clipgroups::Install();  // 0.3.0 feature weapon_clip_groups (mods' weapon clip groups; BB_WEAPON_CLIP_GROUPS=0: off)
     coop::sounds::Install();  // 0.3.0 feature sounds (mods' WAVs for game sound events; BB_SOUNDS=0: off)
     coop::attachments::Install();  // feature animated_attachments (mods' parts in model slots 15 / 16 while a SpEffect is on; BB_ANIMATED_ATTACHMENTS=0: off)
+    BbSmoothMenus::Install();  // BB Vulkan c1b77effd: menus and banners between their 30 poses a second (smooth_menus, off by default; BB_SMOOTH_MENUS)
     BbFastFades::Install();  // visy 0.8.1: map load fades twice as fast (fast_fades; BB_FAST_FADES=0 off)
     BbPartsBudget::Install();  // visy 0.8.1: more map parts per frame while the loading screen is up (BB_LOAD_PARTS_BUDGET=0 off)
     if (coop::PartyRequested()) {
