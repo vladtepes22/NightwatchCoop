@@ -107,8 +107,8 @@ void Report(double now) {
                  i + 2, n(w[Due] + w[Overdue] + w[Moved] + w[Changed]), n(w[Due]), n(w[Overdue]), n(w[Moved]),
                  n(w[Changed]), n(w[Fresh] + w[Waits]), n(w[Fresh]), n(w[Waits]));
     }
-    host_log("Sun shadow cadence: since the start %llu quadrant clears asked, %llu done, atlas image replaced %llu times",
-             n(g_asked.load()), n(s.cleared.load()), n(s.lost.load()));
+    host_log("Sun shadow cadence: since the start %llu quadrant clears asked, %llu done, atlas image replaced %llu times, "
+             "cleared whole %llu times", n(g_asked.load()), n(s.cleared.load()), n(s.lost.load()), n(s.whole.load()));
     g_counts = {};
     g_reported = now;
 }
@@ -137,7 +137,6 @@ GUEST_ABI std::int64_t OnRange(std::uint64_t, const std::uint64_t* saved) {
     if (std::uint32_t(saved[1]) != 0 || !manager || manager != g_skip.manager || !camera || !light) return 0;
     if (g_off.load(std::memory_order_relaxed)) return 0;
     const auto& status = BbCsm::Shared();
-    if (status.whole.load(std::memory_order_relaxed)) return TurnOff("the whole atlas was cleared"), 0;
     if (status.bad.load(std::memory_order_relaxed)) return TurnOff("the renderer refused a quadrant's clear"), 0;
     const auto projector = Read<std::uint64_t>(manager + kProjectors);
     if (!projector || Read<std::uint8_t>(projector + kShift) != 1) return 0; // no 2x2 atlas (yet)
@@ -149,11 +148,13 @@ GUEST_ABI std::int64_t OnRange(std::uint64_t, const std::uint64_t* saved) {
     f.atlas_w = Read<std::uint32_t>(projector + kAtlasW);
     f.atlas_h = Read<std::uint32_t>(projector + kAtlasH);
     f.texture = Read<std::uint64_t>(projector + kTexture);
-    f.lost = status.lost.load(std::memory_order_relaxed);
+    // A whole clear by the game (seen once at a map load) takes the kept cascades with it, as a new image does: all are
+    // drawn again. Every frame for a while: off, below.
+    f.lost = status.lost.load(std::memory_order_relaxed) + status.whole.load(std::memory_order_relaxed);
     if (!f.texture) return 0;
     g_lost_streak = f.lost != g_lost_seen ? g_lost_streak + 1 : 0;
     g_lost_seen = f.lost;
-    if (g_lost_streak >= kLostStreak) return TurnOff("the atlas image does not last from frame to frame"), 0;
+    if (g_lost_streak >= kLostStreak) return TurnOff("the atlas does not last from frame to frame"), 0;
     g_texture.store(f.texture, std::memory_order_relaxed);
     const auto why = g_cadence->Decide(f);
     ++g_counts.frames;
