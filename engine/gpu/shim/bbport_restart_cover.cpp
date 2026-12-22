@@ -24,16 +24,21 @@ namespace {
 
 std::atomic<bool> g_hidden{false};
 #ifdef _WIN32
-HANDLE g_gone = nullptr;  // the owner's event (BB_COVER_GONE_PREFIX + token)
+std::string g_gone_name;  // the owner's event (BB_COVER_GONE_PREFIX + token)
 #endif
 std::chrono::steady_clock::time_point g_made{};
 std::uint64_t g_next_look_ms = 0;
 bool g_until_world = false;
 
-/// The cover has ended: its event is set, or gone with its owner.
+/// The cover has ended: its event is set, or gone with its owner. Opened for each look: a handle kept here would keep
+/// the event alive, unset, after its owner died.
 bool CoverGone() {
 #ifdef _WIN32
-    return !g_gone || WaitForSingleObject(g_gone, 0) != WAIT_TIMEOUT;
+    const HANDLE gone = OpenEventA(SYNCHRONIZE, FALSE, g_gone_name.c_str());
+    if (!gone) return true;
+    const bool set = WaitForSingleObject(gone, 0) != WAIT_TIMEOUT;
+    CloseHandle(gone);
+    return set;
 #else
     return true;
 #endif
@@ -46,11 +51,8 @@ bool StartHidden() {
     if (BbHeadless::On()) return false;
     const char* token = std::getenv(BB_RESTART_COVER_ENV);
     if (!bb_cover_token_ok(token)) return false;
-    const std::string name = std::string(BB_COVER_GONE_PREFIX) + token;
-    g_gone = OpenEventA(SYNCHRONIZE, FALSE, name.c_str());
+    g_gone_name = std::string(BB_COVER_GONE_PREFIX) + token;
     if (CoverGone()) {
-        if (g_gone) CloseHandle(g_gone);
-        g_gone = nullptr;
         std::printf("Restart cover: none stands any more; the window shows at once\n");
         return false;
     }
@@ -101,10 +103,6 @@ void Poll(SDL_Window* window, bool asks_player) {
     g_hidden = false;
     SDL_ShowWindow(window);  // a fullscreen setting is applied now (SDL keeps it for a hidden window)
     SDL_RaiseWindow(window);
-#ifdef _WIN32
-    if (g_gone) CloseHandle(g_gone);
-    g_gone = nullptr;
-#endif
 }
 
 } // namespace BbRestartCover

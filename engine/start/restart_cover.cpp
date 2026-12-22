@@ -167,6 +167,7 @@ void AskedAgain() {
     std::lock_guard<std::mutex> lock(g_state.mu);
     g_state.asked_at = g_state.starts;
     g_cover.old_pid = g_state.pid;
+    g_cover.shown = Clock::now();  // the next start gets its whole BB_COVER_START_WAIT_S
     SetEvent(g_up);
 }
 
