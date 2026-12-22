@@ -1265,6 +1265,13 @@ target_compile_definitions(upscaler-skips-test PRIVATE LANTERN_UPSCALER_SKIPS_MU
 add_test(NAME upscaler-skips-test COMMAND upscaler-skips-test)
 add_dependencies(seamless-tests upscaler-skips-test)
 
+# The upscaler's jitter in the matrices of the game's reflection pass (renderer_vulkan/ssr_jitter.h, header only).
+add_executable(ssr-jitter-test EXCLUDE_FROM_ALL ../tests/test_ssr_jitter.cpp)
+target_include_directories(ssr-jitter-test PRIVATE ..)
+target_compile_options(ssr-jitter-test PRIVATE -UNDEBUG -Wall -Wextra)
+add_test(NAME ssr-jitter-test COMMAND ssr-jitter-test)
+add_dependencies(seamless-tests ssr-jitter-test)
+
 # AMD FSR Frame Generation (renderer_vulkan/vk_fsr_framegen_rules.h, header only; Lantern a4b92fcc6): the queue plan
 # for its queues, the frame ids, the debounce before it starts and the frames it is off for (menus, HDR, no inputs).
 add_executable(fsr-framegen-rules-test EXCLUDE_FROM_ALL ../tests/test_fsr_framegen_rules.cpp)

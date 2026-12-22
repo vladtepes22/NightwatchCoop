@@ -2,6 +2,7 @@
 // bbport: where the optional lighting passes hook into the frame. Every hook returns at once
 // unless a lighting effect is on, so a player with all of them off pays one branch per call.
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -21,6 +22,7 @@
 #include "video_core/renderer_vulkan/rt_lamp_rules.h"
 #include "video_core/renderer_vulkan/vk_ao_spatial.h"
 #include "video_core/renderer_vulkan/vk_effect_shaders.h"
+#include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_volumetric_light.h"
 
@@ -74,6 +76,7 @@ u64 FragmentHash(const GraphicsPipeline* pipeline) {
 } // namespace
 
 void Rasterizer::EffectsOnFrameEnd() {
+    ssr_jitter.NewFrame();
     const auto& s = BbSettings::Get();
     bool on[BbSettings::EffectCount];
     for (int e = 0; e < BbSettings::EffectCount; ++e) {
@@ -386,6 +389,79 @@ vk::Rect2D Rasterizer::EffectTile(const AmdGpu::Regs& regs, const GraphicsPipeli
         return scissor;
     }
     return {.offset = {x0, y0}, .extent = {u32(x1 - x0), u32(y1 - y0)}};
+}
+
+void Rasterizer::SsrNoteDraw(const AmdGpu::Regs& regs) {
+    if (draw_jitter[0] != 0.0f || draw_jitter[1] != 0.0f) {
+        if (!regs.IsClipDisabled()) { // UpdateViewportScissorState moves no other viewport
+            const auto& vp = regs.viewports[0];
+            ssr_jitter.scene = SsrJitter::FromPixels(draw_jitter, 2.0f * vp.xscale * target_scale[0],
+                                                     2.0f * vp.yscale * target_scale[1]);
+        }
+    } else if (ssr_jitter.picture_at && cb_descs[0].first &&
+               regs.color_buffers[0].Address() == ssr_jitter.picture_at) {
+        // Jitter() is zero once the upscaler has resolved the scene this draw copies.
+        const auto jitter = upscaler->Jitter();
+        ssr_jitter.PictureDrawn(jitter[0] != 0.0f || jitter[1] != 0.0f);
+    }
+}
+
+void Rasterizer::SsrMatchJitter(const GraphicsPipeline* pipeline) {
+    if (FragmentHash(pipeline) != EffectShaders::SsrHash) {
+        return;
+    }
+    // The fragment stage binds first: its buffers are buffer_infos[0..]. Images: depth, normals, last picture.
+    const auto& ps = pipeline->GetStage(Shader::SwStage::Fragment);
+    if (ps.images.size() == 3) {
+        ssr_jitter.PictureRead(ps.images[2].GetSharp(ps).Address());
+    }
+    if (ssr_jitter.scene.None() && ssr_jitter.picture.None()) {
+        return;
+    }
+    const auto say = [](std::atomic<bool>& said, const char* text) {
+        if (!said.exchange(true, std::memory_order_relaxed)) {
+            std::printf("Reflections (SSR): %s\n", text);
+        }
+    };
+    static std::atomic<bool> changed{false}, unexpected{false}, unread{false};
+    for (u32 i = 0; i < ps.buffers.size() && i < buffer_infos.size(); ++i) {
+        const auto& desc = ps.buffers[i];
+        auto& info = buffer_infos[i];
+        if (desc.IsSpecial() || !info.buffer) {
+            continue;
+        }
+        const auto sharp = desc.GetSharp(ps);
+        SsrJitter::Constants constants;
+        if (sharp.GetSize() < sizeof(constants)) {
+            continue; // not the buffer with the matrices
+        }
+        // The bytes the game wrote, never the changed ones: the copy below is only bound for this draw.
+        if (constant_ring && info.buffer == constant_ring->Handle() && info.range >= sizeof(constants)) {
+            std::memcpy(constants.data(), constant_ring->Data(info.offset), sizeof(constants));
+        } else if (memory->IsValidGpuMapping(sharp.base_address, 0) &&
+                   memory->ClampRangeSize(sharp.base_address, sizeof(constants)) == sizeof(constants) &&
+                   !buffer_cache.IsRegionGpuModified(sharp.base_address, sizeof(constants))) {
+            std::memcpy(constants.data(), reinterpret_cast<const void*>(sharp.base_address),
+                        sizeof(constants));
+        } else {
+            say(unread, "the pass's constants cannot be read here; its matrices stay without the jitter");
+            return;
+        }
+        if (SsrJitter::Apply(constants, ssr_jitter.scene, ssr_jitter.picture) !=
+            SsrJitter::Result::Changed) {
+            say(unexpected, "the pass's constants are not as expected; its matrices stay without the jitter");
+            return;
+        }
+        auto& stream = buffer_cache.GetStreamBuffer();
+        const u64 offset =
+            stream.Copy(constants.data(), sizeof(constants),
+                        std::max<u64>(instance.UniformMinAlignment(), instance.StorageMinAlignment()));
+        info = vk::DescriptorBufferInfo{stream.Handle(), offset, sizeof(constants)};
+        push_data.AddOffset(i, 0);
+        say(changed, "the pass's matrices get the upscaler's jitter (BB_SSR_JITTER=0: the game's)");
+        return;
+    }
+    say(unexpected, "the pass's constants were not found; its matrices stay without the jitter");
 }
 
 void Rasterizer::EffectsBeforeBind(const AmdGpu::Regs& regs, const GraphicsPipeline* pipeline,

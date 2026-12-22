@@ -22,6 +22,7 @@
 #include "video_core/renderer_vulkan/vk_point_shadow.h"
 #include "video_core/renderer_vulkan/vk_rt_shadow.h"
 #include "video_core/renderer_vulkan/vk_ssgi.h"
+#include "video_core/renderer_vulkan/ssr_jitter.h"
 #include "video_core/renderer_vulkan/vk_ssr_temporal.h"
 #include "video_core/renderer_vulkan/vk_object_motion.h"
 #include "video_core/renderer_vulkan/vk_draw_pipe.h"
@@ -351,6 +352,10 @@ private:
     /// Right before a draw binds its resources (DrawRecord): point light shadows read the lamp draw.
     void EffectsBeforeBind(const AmdGpu::Regs& regs, const GraphicsPipeline* pipeline, bool is_indexed,
                            u32 index_offset, u32 first_vertex);
+    /// Screen-space reflections (ssr_jitter.h): the pass's matrices made to fit the jittered depth, in a copy
+    /// of its constants bound in their place; and what each draw tells about the jitter of the pass's inputs.
+    void SsrMatchJitter(const GraphicsPipeline* pipeline);
+    void SsrNoteDraw(const AmdGpu::Regs& regs);
     /// The screen rectangle a lamp draw's quad covers (its first four vertices), or the scissor.
     vk::Rect2D EffectTile(const AmdGpu::Regs& regs, const GraphicsPipeline* pipeline, bool is_indexed,
                           u32 index_offset, u32 first_vertex) const;
@@ -623,6 +628,8 @@ private:
     vk::Rect2D effect_tile{};                  ///< the lamp draw's EffectTile (EffectsBeforeBind)
     /// Improved reflections' temporal and full-size passes (effect_modern_ssr; null when it was off at start).
     std::unique_ptr<SsrTemporal> ssr_temporal;
+    bool ssr_match_jitter = false; ///< effect_ssr on at start and not BB_SSR_JITTER=0
+    SsrJitter::Tracker ssr_jitter;
     u32 ssr_frame = 0; ///< the SSR pass's frame index (its jitter sequence, push offset 120)
     bool motion_draw = false;
     bool capture_draw = false; ///< the pipeline stores positions for ray traced lighting

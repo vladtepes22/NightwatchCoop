@@ -103,6 +103,10 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
                                                      *scene_targets, *camera_motion, *rt_shadow);
     point_shadow = std::make_unique<PointShadow>(instance, scheduler, texture_cache, runtime,
                                                  *scene_targets, *camera_motion, *rt_shadow);
+    // The game's reflections, with or without Improved reflections (ssr_jitter.h). BB_SSR_JITTER=0: off.
+    if (const char* env = std::getenv("BB_SSR_JITTER"); !(env && env[0] == '0')) {
+        ssr_match_jitter = BbSettings::Get().startup_effects[BbSettings::EffectSsr];
+    }
     // Improved reflections (restart to change): with the row off at start it does not exist, so
     // nothing is built or allocated (its images and pipelines are made at its first SSR pass).
     if (BbSettings::Get().startup_effects[BbSettings::EffectModernSsr]) {
@@ -2365,6 +2369,9 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
             push_data.bb_hdr[2] = HdrChannel::ChainProbe();
         }
     }
+    if (ssr_match_jitter) {
+        SsrMatchJitter(pipeline); // before EffectsBeforeBind, which hands the constants to the full-size trace
+    }
     // Improved reflections (ssr_temporal) always: its patched composite reads the reflection strength
     // from the push constants, also when effects_wanted is never decided (camera motion off).
     if (effects_wanted || ssr_temporal) {
@@ -2397,6 +2404,9 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     if (upscaler->Enabled() && db_desc.first && db_desc.first == camera_motion->Depth() &&
         (!small_draw || sprite)) {
         draw_jitter = upscaler->Jitter();
+    }
+    if (ssr_match_jitter) {
+        SsrNoteDraw(regs);
     }
     UpdateDynamicState(pipeline, is_indexed);
     MarkPass(pipeline, state);
