@@ -67,7 +67,7 @@ class SaveEditorCliTests(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(), self.original)
 
     def test_flag_labels_without_ids(self):
-        rows = cli.flag_rows(names.Catalogue())
+        rows = cli.flag_rows(names.Catalogue(), model.SaveModel(self.original))
         self.assertTrue(rows)
         for flag, kind, group, label in rows:
             self.assertNotIn(f"[{flag}]", label)
@@ -469,6 +469,21 @@ class SaveEditorCliTests(unittest.TestCase):
         self.assertEqual([(r["kind"], r["number"], r["count"]) for r in after["items"] if r["section"] == model.STORAGE],
                          [("goods", 1100, 30), ("weapon", 4000000, 1)])
         self.assertEqual(len([r for r in after["items"] if r["section"] == 0]), 3)
+
+    def test_waiting_ending_is_offered_only_while_set_and_only_cleared(self):
+        waiting = [12100730, 12100732, 12100734]  # an ending waits, Honoring Wishes, the Doll's pick
+        self.assertNotIn(12100730, [f["id"] for f in self.call("show")[1]["flags"]])
+        save = model.SaveModel(self.file.read_bytes())
+        for f in waiting + [12101800]:
+            save.set_flag(f)
+        self.file.write_bytes(save.to_bytes())
+        shown = self.call("show")[1]
+        self.assertEqual([(f["kind"], f["on"]) for f in shown["flags"] if f["id"] == 12100730], [("ending", True)])
+        for on, code in ((True, 1), (False, 0)):
+            self.assertEqual(self.call("apply", dict(revision=shown["revision"], flags=[dict(id=12100730, on=on)]))[0], code)
+        after = model.SaveModel(self.file.read_bytes())
+        self.assertEqual([after.flag(f) for f in waiting + [12101800]], [False, False, False, True])
+        self.assertNotIn(12100730, [f["id"] for f in self.call("show")[1]["flags"]])
 
     def test_add_items_refuses_what_is_not_offered(self):
         bad = ([dict(category=4, number=999)], [dict(category=4, number=1000, count=100)],
