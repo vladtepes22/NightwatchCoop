@@ -322,10 +322,9 @@ constexpr std::size_t kClothBend = 0x7387f4; // Steady cloth's bend-constraint s
 float g_cloth_exponent = -1.725f;
 std::atomic<float> g_cloth_rate{30.0f};
 std::atomic<std::uint64_t> g_cloth_calls{0};
-// Under the Live FPS clock (visy 0.8.2 cloth082, #37): the scale follows the step's own time, squared
-// (LiveClock::ClothScale); BB_CLOTH_FIX=lin the linear scale, 0 no hook (the game's stiffness, 0.3.1).
+// Under the Live FPS clock (#37): the scale follows the step's own time (LiveClock::ClothScale); BB_CLOTH_FIX=0 no
+// hook (the game's stiffness, 0.3.1).
 std::atomic<bool> g_cloth_live{false};
-float g_cloth_power = 2.0f;
 // Steady cloth time (scripts/cloth_time.py SITE, STEADY_TIME): the step the cloth takes when the start applied it.
 constexpr std::size_t kClothTimeSite = 0x76e384, kClothSteadyTime = 0x56d3f9c;
 const std::uint8_t* g_cloth_steady = nullptr;
@@ -344,7 +343,7 @@ __attribute__((sysv_abi)) float ClothStiffnessFactor(const std::uint8_t* set, in
     std::uint32_t type;
     std::memcpy(&type, set + 0x18, 4);
     const float frames = g_cloth_live.load(std::memory_order_relaxed)
-                             ? LiveClock::ClothScale(ClothDt(), g_cloth_power)
+                             ? LiveClock::ClothScale(ClothDt())
                              : 30.0f / std::max(g_cloth_rate.load(std::memory_order_relaxed), kSlowest);
     if (g_cloth_calls.fetch_add(1, std::memory_order_relaxed) == 20000)
         host_log("Frame rate: cloth stiffness factor: constraint type %u, %.0f FPS: factor x%.3f", type,
@@ -405,17 +404,16 @@ bool Install(std::uint8_t* image, std::size_t size) {
         g_held = g_target;
         host_log("Frame rate: the Live FPS clock runs the frame rate (no native frame-rate sites)");
         // #37: the Live path had no cloth hook, so above 30 FPS the cloth was solved stiffer (skirt hems
-        // riding up into the legs). BB_CLOTH_FIX: unset/pow2 = (30 dt)^2, lin = 30 dt, 0 = off.
+        // riding up into the legs). BB_CLOTH_FIX=0: off.
         const char* fix = std::getenv("BB_CLOTH_FIX");
         if (fix && fix[0] == '0') {
             host_log("Frame rate: cloth fix off (BB_CLOTH_FIX=0)");
         } else {
-            g_cloth_power = fix && !std::strcmp(fix, "lin") ? 1.0f : 2.0f;
             if (size > kClothTimeSite && image[kClothTimeSite] == 0xe9) g_cloth_steady = image + kClothSteadyTime;
             g_cloth_live.store(true, std::memory_order_relaxed);
             if (!InstallClothFactor(image, size)) g_cloth_live.store(false, std::memory_order_relaxed);
-            else host_log("Frame rate: cloth stiffness follows the Live FPS step, (30 x %s)^%.0f (BB_CLOTH_FIX=0 off, =lin linear)",
-                          g_cloth_steady ? "the cloth's steady time" : "frame time", double(g_cloth_power));
+            else host_log("Frame rate: cloth stiffness follows the Live FPS step, 60 x %s (BB_CLOTH_FIX=0 off)",
+                          g_cloth_steady ? "the cloth's steady time" : "frame time");
         }
         return true;
     }

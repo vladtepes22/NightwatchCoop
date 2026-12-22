@@ -129,14 +129,14 @@ inline float PerSecond(float dt) {
     return std::min(1.0f / dt, 1000.0f);
 }
 
-/// Cloth above 30 FPS (#37, visy 0.8.2 cloth082 `pow2`, measured with the Noble Dress): the scale on Havok's cloth
-/// constraint stiffness for a step of `dt` seconds, (30 x dt)^power, 1 at 30 FPS and slower. power 2 keeps the skirt's
-/// hem where it is at 30 FPS at every rate; 1 (`lin`) is the older hooks mode's 30 / FPS.
-inline float ClothScale(float dt, float power) {
+/// The scale on Havok's cloth constraint stiffness for a step of `dt` seconds: the share of 1/60 s, 1 at 60 steps a
+/// second and slower. The game takes two cloth steps a frame at 30 FPS, so its cloth is tuned for 60 a second (the
+/// Live base takes one step a frame). visy's (30 x dt)^2 (#37) was 8 times softer at 120: fast moves tore long coats
+/// apart (Holy Moonlight Sword L2: 6 m across, 3 m at 60 steps). (60 x dt)^2 still did so once uncapped; this one
+/// keeps both that move and the Noble Dress's hem at rest as at 60 steps, at 120 FPS and uncapped.
+inline float ClothScale(float dt) {
     if (!(dt > 0.0f) || !std::isfinite(dt)) return 1.0f;
-    const float frames = dt * 30.0f;
-    if (frames >= 1.0f) return 1.0f;
-    return power == 1.0f ? frames : std::pow(frames, power);
+    return std::min(dt * 60.0f, 1.0f);
 }
 
 /// The step the cloth's stiffness goes by: the steady time the cloth itself steps with (scripts/cloth_time.py) once

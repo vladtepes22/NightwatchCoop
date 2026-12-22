@@ -88,11 +88,11 @@ int main() {
         LiveClockStep(a, t60 * 1.01f, 60, 30, interval);
         assert(Near(LiveClockStep(a, 1.0f / 120, 120, 30, interval), 1.0f / 120, 1e-6f));
     }
-    // Cloth (#37): 1 at 30 FPS and slower, (30 dt)^2 above; linear for power 1; bad input keeps the game's.
-    assert(Near(ClothScale(Frame30, 2.0f), 1.0f, 1e-6f) && Near(ClothScale(0.05f, 2.0f), 1.0f, 1e-6f));
-    assert(Near(ClothScale(1.0f / 60, 2.0f), 0.25f, 1e-5f) && Near(ClothScale(1.0f / 120, 2.0f), 0.0625f, 1e-5f));
-    assert(Near(ClothScale(1.0f / 60, 1.0f), 0.5f, 1e-5f));
-    assert(ClothScale(NAN, 2.0f) == 1.0f && ClothScale(0.0f, 2.0f) == 1.0f);
+    // Cloth: the game's stiffness up to 60 steps a second (its two a frame at 30 FPS), 60 dt above; bad input keeps
+    // the game's.
+    assert(ClothScale(Frame30) == 1.0f && ClothScale(0.05f) == 1.0f && Near(ClothScale(1.0f / 60), 1.0f, 1e-6f));
+    assert(Near(ClothScale(1.0f / 120), 0.5f, 1e-5f) && Near(ClothScale(1.0f / 240), 0.25f, 1e-5f));
+    assert(ClothScale(NAN) == 1.0f && ClothScale(0.0f) == 1.0f);
     // The cloth's own steady step, once set; a stutter (1/30 s) does not give the full stiffness then.
     assert(ClothStep(1.0f / 120, Frame30) == 1.0f / 120 && ClothStep(0.0f, 1.0f / 60) == 1.0f / 60);
     assert(ClothStep(NAN, 1.0f / 60) == 1.0f / 60);

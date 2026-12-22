@@ -10,7 +10,7 @@ Ported on 3 Nov 2026 from visy's 0.7.8 (18907808, 13a35bbb), which took it from 
 | Patches | the FPS++ lists written by the engine (`engine/frame_rate.cpp`) or the FPS++ patches | `60 FPS++ (Deltatime)` (`patches/Bloodborne.xml`, appended after the Party: patches) |
 | Step | fixed per rate, data sites retuned while the game holds a lower rate | the measured frame time, clamped to [1/240 s, 1/`max_dt_hz`]; +-1.5% jitter locked to the target with the rest carried |
 | Code | `gpu/shim/engine/frame_rate.cpp` | `gpu/shim/engine/live_clock.cpp`, rules in `live_clock_rules.h` (`live-clock-test`) |
-| Steady cloth time (`start/frame_time_code.inc`, `scripts/cloth_time.py`) | on | on: the base hands the cloth each frame's raw time, and uneven frames kick it. The stiffness (`BB_CLOTH_FIX`) goes by the same steady time |
+| Steady cloth time (`start/frame_time_code.inc`, `scripts/cloth_time.py`) | on | on: the base hands the cloth each frame's raw time, and uneven frames kick it. The stiffness (`BB_CLOTH_FIX`, 0 = the game's) goes by the same steady time: x 60 dt, as the game takes 60 cloth steps a second |
 | Steady cloth, plant sway, jump drag (`start/frame_time_code.inc`) | on | left out: the Deltatime base handles the same code (it rewrites the drag site too) |
 | Plants' wind force | from the frame-time code | fixed at 1/30 (`GrassWind`, visy 0.7.8 af45a20a: the Deltatime base used the live step as the force, so plants shook); the wave time keeps the live step. The 1/30 lives in the stub page: the Deltatime patch sets the game's own 1/30 (0x4926364) to 1/60 |
 
