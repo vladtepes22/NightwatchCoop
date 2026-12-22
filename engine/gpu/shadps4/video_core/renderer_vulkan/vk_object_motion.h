@@ -81,8 +81,10 @@ public:
     vk::ImageView PrepareRead(u32 width, u32 height, bool& valid);
     /// The image of the last PrepareRead (layout General), or null.
     [[nodiscard]] vk::ImageView View() const noexcept {
-        return read_target && read_target->view ? *read_target->view : vk::ImageView{};
+        return read_target && read_target->read_view ? *read_target->read_view : vk::ImageView{};
     }
+    /// A 1x1 image in the readers' format (layout General): what a pass binds without vectors.
+    vk::ImageView EmptyView();
     struct Written {
         vk::Image image;
         vk::ImageView view;
@@ -90,10 +92,10 @@ public:
     };
     [[nodiscard]] Written WrittenTarget(u32 width, u32 height) const noexcept {
         const Target* target = Find(width, height);
-        if (!target || !target->written || !target->view) {
+        if (!target || !target->written || !target->read_view) {
             return {};
         }
-        return {vk::Image(target->image), *target->view, target->layout};
+        return {vk::Image(target->image), *target->read_view, target->layout};
     }
     [[nodiscard]] vk::Image Image(u32 width, u32 height) const noexcept {
         const Target* target = Find(width, height);
@@ -107,7 +109,8 @@ private:
     /// time and an idle GPU — and threw this frame's vectors away.
     struct Target {
         VideoCore::UniqueImage image;
-        vk::UniqueImageView view;
+        vk::UniqueImageView view;      ///< the attachment (MotionTarget::Format)
+        vk::UniqueImageView read_view; ///< the readers' (MotionTarget::ReadFormat)
         u32 width = 0, height = 0;
         bool written = false; ///< this frame's vectors are in the image
         vk::ImageLayout layout = vk::ImageLayout::eUndefined;
@@ -126,6 +129,7 @@ private:
     /// The image of this size, created when missing (replacing the one used longest ago; it is
     /// destroyed once the GPU is done with it, without waiting).
     Target& GetTarget(u32 width, u32 height);
+    void CreateTarget(Target& target, u32 width, u32 height);
 
     const Instance& instance;
     Scheduler& scheduler;
@@ -164,6 +168,7 @@ private:
     u32 fill_max = 0;
     Motion::History::Totals fill_base{};
     std::array<Target, MaxTargets> targets;
+    Target empty; ///< EmptyView
     const Target* read_target = nullptr; ///< of the last PrepareRead
 };
 

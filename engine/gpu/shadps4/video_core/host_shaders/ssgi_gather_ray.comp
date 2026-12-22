@@ -2,6 +2,8 @@
 
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : enable
+#include "object_motion.glsl"
 #extension GL_EXT_ray_query : require
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -29,7 +31,7 @@ layout(binding = 2) uniform texture2D prev_tex;
 layout(binding = 3, rgba16f) uniform writeonly image2D gi_img;
 layout(binding = 4) uniform texture2D albedo_tex;
 layout(binding = 5) uniform accelerationStructureEXT scene;
-layout(binding = 6) uniform texture2D motion_tex;
+layout(binding = 6) uniform utexture2D motion_tex; // object_motion.glsl
 
 #define gi_size (floor((size + 1.0) * 0.5))
 
@@ -169,7 +171,7 @@ void main() {
             if ((history & 4u) != 0u) {
                 const vec2 here = vec2(pixel) + 0.5 - jitter;
                 vec2 motion = hf * 2.0 + 0.5 - prev_jitter - here;
-                const vec4 object = texelFetch(motion_tex, pixel, 0);
+                const vec4 object = ObjectMotion(texelFetch(motion_tex, pixel, 0));
                 const float object_z = proj.w / min(object.a - proj.z, -1e-8);
                 if (object.b > 0.99 && !any(isnan(object.rg)) && !any(isinf(object.rg)) &&
                     abs(object_z - z) < 0.05 + 0.02 * z) {

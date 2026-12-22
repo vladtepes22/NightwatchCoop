@@ -27,6 +27,7 @@
 #include "bbport_toggles.h"
 #include "ffx_vk_portable.h"
 #include "video_core/host_shaders/upscale_merge_comp.h"
+#include "video_core/renderer_vulkan/motion_target.h"
 #include "video_core/host_shaders/upscale_debug_comp.h"
 #include "video_core/host_shaders/upscale_debug_ldr_comp.h"
 #include "video_core/host_shaders/upscale_reactive_comp.h"
@@ -182,6 +183,13 @@ struct DumpImage {
     const char* format;
     vk::ImageAspectFlagBits aspect = vk::ImageAspectFlagBits::eColor;
 };
+
+/// The object motion target as it is stored (runtime_info.h, MotionVectors::packed).
+DumpImage ObjectMotionDump(vk::Image image, u32 width, u32 height) {
+    const bool packed = Shader::MotionVectors::packed;
+    return {image, width, height, MotionTarget::BytesPerPixel(packed), "objects",
+            packed ? "rg32ui" : "rgba32f"};
+}
 
 /// Copies `images` into host buffers after the commands recorded so far and writes them to
 /// files once the GPU is done.
@@ -1217,7 +1225,7 @@ void TemporalUpscaler::DebugView(vk::Image target, bool ldr, u32 w, u32 h, u32 o
     const vk::ImageView target_view = ldr ? UiStorageView(target) : *output_view;
     const vk::ImageView objects = camera_motion.ObjectMotionView();
     scheduler.RecordCrumb({.name = "TAA debug view"}, [target, target_view, mask = *reactive_view,
-                      motion = *motion_view, objects = objects ? objects : *motion_view,
+                      motion = *motion_view, objects,
                       push = std::array<u32, 3>{mode, w, h}, ow, oh,
                       pipeline = ldr ? *debug_ldr_pipeline : *debug_pipeline,
                       layout = *debug_pipeline_layout](vk::CommandBuffer cmdbuf) {
@@ -1647,7 +1655,7 @@ void TemporalUpscaler::Run() {
                        {{input_depth, w, h, 4, "depth", "f32", vk::ImageAspectFlagBits::eDepth}});
             if (const auto object = camera_motion.ObjectMotionImage(w, h); object) {
                 DumpImages(instance, scheduler, cmdbuf, dump,
-                           {{object, w, h, 16, "objects", "rgba32f"}});
+                           {ObjectMotionDump(object, w, h)});
             }
         }
         // The result replaces the scene color's RGB (its alpha carries data for the post).
@@ -1663,12 +1671,12 @@ void TemporalUpscaler::Run() {
                                                  .imageLayout = vk::ImageLayout::eGeneral};
         const vk::DescriptorImageInfo mask_info{.imageView = *reactive_view,
                                                 .imageLayout = vk::ImageLayout::eGeneral};
-        // Sampled for the debug view only; the object image falls back to the motion image.
+        // Sampled for the debug view only; RecordMotion above has always bound one.
         const vk::ImageView objects = camera_motion.ObjectMotionView();
         const vk::DescriptorImageInfo motion_info{.imageView = *motion_view,
                                                   .imageLayout = vk::ImageLayout::eGeneral};
         const vk::DescriptorImageInfo objects_info{
-            .imageView = objects ? objects : *motion_view,
+            .imageView = objects,
             .imageLayout = vk::ImageLayout::eGeneral};
         const std::array<vk::WriteDescriptorSet, 5> writes = {{
             {.dstBinding = 0,
@@ -2694,7 +2702,7 @@ void TemporalUpscaler::RunScaled() {
                 // inputs: only dump it when it matches, to avoid an out-of-bounds GPU copy.
                 if (const auto object = camera_motion.ObjectMotionImage(w, h); object) {
                     DumpImages(instance, scheduler, cmdbuf, dump,
-                               {{object, w, h, 16, "objects", "rgba32f"}});
+                               {ObjectMotionDump(object, w, h)});
                 }
             }
         }
@@ -3439,7 +3447,7 @@ void TemporalUpscaler::RunPsychoScaled() {
                 // inputs: only dump it when it matches, to avoid an out-of-bounds GPU copy.
                 if (const auto object = camera_motion.ObjectMotionImage(w, h); object) {
                     DumpImages(instance, scheduler, cmdbuf, dump,
-                               {{object, w, h, 16, "objects", "rgba32f"}});
+                               {ObjectMotionDump(object, w, h)});
                 }
             }
         }

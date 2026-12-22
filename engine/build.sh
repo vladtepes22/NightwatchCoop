@@ -99,6 +99,7 @@ gpu_cache_sources() {
         gpu/shadps4/video_core/cache_storage.cpp gpu/shadps4/video_core/cache_storage.h \
         gpu/shadps4/video_core/renderer_vulkan/liverpool_to_vk.* gpu/shadps4/video_core/renderer_vulkan/vk_*pipeline* \
         gpu/shadps4/video_core/renderer_vulkan/pipeline_cache_blob.h gpu/shadps4/video_core/renderer_vulkan/vk_object_motion.* \
+        gpu/shadps4/video_core/renderer_vulkan/motion_target.h \
         -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.inc' \) | LC_ALL=C sort
 }
 # The shader capture (shader_recompiler/native/capture.*, BB_SHADER_CAPTURE) and the shader lab's

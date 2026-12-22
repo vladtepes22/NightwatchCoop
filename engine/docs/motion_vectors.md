@@ -156,3 +156,22 @@ BB_FRAME_STATS=1 BB_TOGGLE_FILE=out/dev/motion-toggles bash native_probe/run.sh 
 поздней отрисовкой), `BB_FG_CAPTURE_TRIGGER=<файл>` (дамп кадра генерации по файлу-триггеру,
 много раз за сессию). Сценарий: `python tools/mp/fg_ghost_probe.py --root <папка>` (бег на
 камеру, дампы, PNG; `--pick` находит шейдер, рисующий область `--crop`).
+
+## Packed target (22 Dec 2026, after lapothecary/bloodborne-pc-vulkan dc61966d9)
+
+The attachment is RG32UI, 8 bytes a pixel instead of 16: `r` = `packHalf2x16(vector)`, `g` = the bits of the
+depth, -1 = never written, -2 = written without a usable vector (`BB_OBJECT_MOTION_DEBUG` codes 200 and 300).
+The pixel shader makes the test the readers made (valid > 0.99, finite). Every reader goes through
+`host_shaders/object_motion.glsl`, which also reads the RGBA32F target of `BB_OBJECT_MOTION_PACKED=0` (through an
+RGBA32UI view), so no compute shader is built twice.
+
+- **Precision:** the vector ends in the upscaler's RG16F image with either format, so it is rounded once as before,
+  only earlier; a half float stored again does not change. Worst error (rounded to nearest / cut): 0.00024 / 0.0005
+  pixels below 1 pixel a frame, 0.004 / 0.008 below 16, 0.03 / 0.06 below 128, 0.5 / 1 below 2048, 1 / 2 up to 3840
+  (`motion-target-test`; both formats through the shader: `camera-motion-test`). The ray traced bounce read
+  the 32-bit vector itself and now gets the half float.
+- **The depth keeps all 32 bits:** the compose pass accepts a vector within 2e-7 of the scene depth, about three
+  float steps near the far plane; no 16- or 24-bit depth would do.
+- **Caches and the shader catalog:** the format is not in the shader's specialization but in its binary version
+  (10), and a stored pipeline key is turned to the running format when read. The recompile after an engine change
+  and the catalog seed therefore carry old records over.

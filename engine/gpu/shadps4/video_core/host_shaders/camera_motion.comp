@@ -3,6 +3,8 @@
 // constants, see docs/upscaler.md). DEBUG_OVERLAY blends them as colors into the frame.
 #version 450
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : enable
+#include "object_motion.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -13,8 +15,7 @@ layout(binding = 2, std430) readonly buffer PrevFrame { uint prev_frame[]; };
 layout(binding = 3, std430) writeonly buffer NextFrame { uint next_frame[]; };
 #else
 layout(binding = 1, rg16f) uniform writeonly image2D motion_img; // pixels, previous - current
-// Object motion from the G-buffer: rg pixels, b = valid, a = written depth.
-layout(binding = 2) uniform texture2D object_tex;
+layout(binding = 2) uniform utexture2D object_tex; // object motion from the G-buffer (object_motion.glsl)
 #ifdef CLEAN_COLOR
 // DLSS's input colour (the HDR scene, RGBA16F): NaN or infinite pixels are zeroed in place.
 layout(binding = 3, rgba16f) uniform image2D color_img;
@@ -99,7 +100,7 @@ void main() {
 #else
     vec2 result = any(isnan(motion)) || any(isinf(motion)) ? vec2(0.0) : clamp(motion, -4.0 * size, 4.0 * size);
     if (mode >= 1) {
-        const vec4 object_motion = texelFetch(object_tex, pixel, 0);
+        const vec4 object_motion = ObjectMotion(texelFetch(object_tex, pixel, 0));
         // A later ordinary draw may have covered this pixel without touching the motion
         // target. Its final depth then differs from the depth stored with the vector.
         // Both depths are full precision. Do not accept an old foreground vector merely

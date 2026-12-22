@@ -479,6 +479,8 @@ void ScreenSpaceGI::OnOpaqueScene(VideoCore::ImageId color_id, VideoCore::ImageI
         return;
     }
     CameraMotion::ObjectMotionTarget motion{};
+    // Without vectors the ray pass still needs an integer image at its motion binding.
+    const vk::ImageView no_motion = use_rays ? camera_motion.EmptyObjectMotionView() : vk::ImageView{};
     if (use_rays && bounce_motion) {
         motion = camera_motion.ObjectMotionWritten(width, height);
         if (motion.layout == vk::ImageLayout::eUndefined) {
@@ -515,7 +517,7 @@ void ScreenSpaceGI::OnOpaqueScene(VideoCore::ImageId color_id, VideoCore::ImageI
          prep_pipeline = *prep.pipeline, prep_layout = *prep.layout,
          gather_pipeline = use_rays ? *gather_ray.pipeline : *gather.pipeline,
          gather_layout = use_rays ? *gather_ray.layout : *gather.layout, use_rays,
-         scene = rt_shadow.Scene(), motion,
+         scene = rt_shadow.Scene(), motion, no_motion,
          denoise_pipeline = *denoise.pipeline, denoise_layout = *denoise.layout,
          composite_pipeline = *composite.pipeline,
          composite_layout = *composite.layout](vk::CommandBuffer cmdbuf) mutable {
@@ -566,7 +568,7 @@ void ScreenSpaceGI::OnOpaqueScene(VideoCore::ImageId color_id, VideoCore::ImageI
                 if (use_rays) {
                     const vk::WriteDescriptorSetAccelerationStructureKHR scene_info{
                         .accelerationStructureCount = 1, .pAccelerationStructures = &scene};
-                    const auto motion_info = Info(motion.view ? motion.view : geo_view);
+                    const auto motion_info = Info(motion.view ? motion.view : no_motion);
                     const auto motion_barrier = [&](vk::ImageLayout from, vk::ImageLayout to,
                                                     vk::PipelineStageFlags2 src,
                                                     vk::AccessFlags2 src_access,

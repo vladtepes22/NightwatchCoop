@@ -1227,8 +1227,7 @@ int CheckCache(const fs::path& dir) {
                     spec2.info = &info2;
                     if (meta_version != 8) {
                         why = "shader record version " + std::to_string(meta_version);
-                    } else if (binary_version != 7 &&
-                               binary_version != 8) {
+                    } else if (binary_version < 7 || binary_version > 10) {
                         why = "shader binary version " + std::to_string(binary_version);
                     } else if (!spec2.Deserialize(again)) {
                         why = "specialization unreadable";

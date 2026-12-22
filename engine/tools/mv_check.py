@@ -23,6 +23,11 @@ def load(d, f, name):
         return np.frombuffer(raw, np.float16).astype(np.float32).reshape(h, w, 2)
     if fmt == 'rgba32f':
         return np.frombuffer(raw, np.float32).reshape(h, w, 4)
+    if fmt == 'rg32ui':  # the packed object target (object_motion.glsl), as the rgba32f one
+        words = np.frombuffer(raw, np.uint32).reshape(h, w, 2)
+        vector = words[..., 0].copy().view(np.float16).reshape(h, w, 2).astype(np.float32)
+        depth = words[..., 1].copy().view(np.float32)
+        return np.dstack([vector, (depth >= 0).astype(np.float32), np.where(depth == -1, 0, depth)])
     raise ValueError(fmt)
 
 def affine(v):

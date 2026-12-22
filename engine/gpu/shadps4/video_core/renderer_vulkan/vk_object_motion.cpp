@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "video_core/renderer_vulkan/vk_object_motion.h"
 
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -10,6 +11,7 @@
 #include "bbport_settings.h"
 #include "bbport_toggles.h"
 #include "shader_recompiler/runtime_info.h"
+#include "video_core/renderer_vulkan/motion_target.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 
@@ -175,8 +177,9 @@ ObjectMotion::ObjectMotion(const Instance& instance_, Scheduler& scheduler_)
         log_draws = log[0] == '1';
     }
     enabled = true;
-    std::printf("Object motion: on (%u vertices per frame, moved small skeletons held %u frames)\n",
-                PositionsPerFrame, hold);
+    std::printf("Object motion: on (%u vertices per frame, moved small skeletons held %u frames), "
+                "%u bytes a pixel (BB_OBJECT_MOTION_PACKED)\n",
+                PositionsPerFrame, hold, MotionTarget::BytesPerPixel(Shader::MotionVectors::packed));
 }
 
 ObjectMotion::~ObjectMotion() {
@@ -332,7 +335,9 @@ ObjectMotion::Target& ObjectMotion::GetTarget(u32 width, u32 height) {
     if (slot->image) {
         // Destroyed once the GPU is past the work recorded so far (it may still use it).
         scheduler.DeferOperation([image = std::move(slot->image),
-                                  view = std::move(slot->view)]() mutable {
+                                  view = std::move(slot->view),
+                                  read_view = std::move(slot->read_view)]() mutable {
+            read_view.reset();
             view.reset();
             image.Destroy();
         });
@@ -343,11 +348,25 @@ ObjectMotion::Target& ObjectMotion::GetTarget(u32 width, u32 height) {
         std::printf("Object motion: motion image %ux%u%s\n", width, height,
                     slot->width ? " (replacing one)" : "");
     }
+    CreateTarget(*slot, width, height);
+    return *slot;
+}
+
+void ObjectMotion::CreateTarget(Target& target, u32 width, u32 height) {
     const auto device = instance.GetDevice();
-    slot->image = VideoCore::UniqueImage(device, instance.GetAllocator());
-    slot->image.Create(vk::ImageCreateInfo{
+    const bool packed = Shader::MotionVectors::packed;
+    // RGBA32F is read through an integer view, so the compute shaders need no second build.
+    const std::array formats{MotionTarget::Format(packed), MotionTarget::ReadFormat(packed)};
+    const vk::ImageFormatListCreateInfo format_list{
+        .viewFormatCount = u32(formats.size()),
+        .pViewFormats = formats.data(),
+    };
+    target.image = VideoCore::UniqueImage(device, instance.GetAllocator());
+    target.image.Create(vk::ImageCreateInfo{
+        .pNext = packed ? nullptr : &format_list,
+        .flags = packed ? vk::ImageCreateFlags{} : vk::ImageCreateFlagBits::eMutableFormat,
         .imageType = vk::ImageType::e2D,
-        .format = vk::Format::eR32G32B32A32Sfloat,
+        .format = formats[0],
         .extent = {width, height, 1},
         .mipLevels = 1,
         .arrayLayers = 1,
@@ -357,18 +376,44 @@ ObjectMotion::Target& ObjectMotion::GetTarget(u32 width, u32 height) {
                  vk::ImageUsageFlagBits::eTransferSrc,
         .initialLayout = vk::ImageLayout::eUndefined,
     });
-    slot->view = Check(device.createImageViewUnique({
-        .image = vk::Image(slot->image),
-        .viewType = vk::ImageViewType::e2D,
-        .format = vk::Format::eR32G32B32A32Sfloat,
-        .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
-    }));
-    slot->width = width;
-    slot->height = height;
-    slot->written = false;
-    slot->layout = vk::ImageLayout::eUndefined;
-    slot->used_frame = frame;
-    return *slot;
+    const auto make_view = [&](vk::Format format, vk::ImageUsageFlags usage) {
+        const vk::ImageViewUsageCreateInfo view_usage{.usage = usage};
+        return Check(device.createImageViewUnique({
+            .pNext = &view_usage,
+            .image = vk::Image(target.image),
+            .viewType = vk::ImageViewType::e2D,
+            .format = format,
+            .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+        }));
+    };
+    target.view = make_view(formats[0], vk::ImageUsageFlagBits::eColorAttachment);
+    target.read_view = make_view(formats[1], vk::ImageUsageFlagBits::eSampled);
+    target.width = width;
+    target.height = height;
+    target.written = false;
+    target.layout = vk::ImageLayout::eUndefined;
+    target.used_frame = frame;
+}
+
+vk::ImageView ObjectMotion::EmptyView() {
+    if (!empty.image) {
+        CreateTarget(empty, 1, 1);
+        const vk::ImageMemoryBarrier2 barrier{
+            .srcStageMask = vk::PipelineStageFlagBits2::eNone,
+            .srcAccessMask = vk::AccessFlagBits2::eNone,
+            .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+            .dstAccessMask = vk::AccessFlagBits2::eShaderSampledRead,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eGeneral,
+            .image = vk::Image(empty.image),
+            .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1},
+        };
+        scheduler.Record([barrier](vk::CommandBuffer cmd) {
+            cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
+        });
+        empty.layout = vk::ImageLayout::eGeneral;
+    }
+    return *empty.read_view;
 }
 
 void ObjectMotion::Attach(RenderState& state, u32 width, u32 height) {
@@ -378,6 +423,9 @@ void ObjectMotion::Attach(RenderState& state, u32 width, u32 height) {
     attachment = {};
     attachment.image_view = *target.view;
     attachment.image_layout = vk::ImageLayout::eColorAttachmentOptimal;
+    if (Shader::MotionVectors::packed) {
+        attachment.clear_value = {0u, std::bit_cast<u32>(Shader::MotionVectors::DepthCleared), 0u, 0u};
+    }
     if (!target.written || target.layout != vk::ImageLayout::eColorAttachmentOptimal) {
         // Clear once per frame; later reads must not erase the validity of this history.
         scheduler.EndRendering();
@@ -405,19 +453,15 @@ void ObjectMotion::Attach(RenderState& state, u32 width, u32 height) {
 }
 
 vk::ImageView ObjectMotion::PrepareRead(u32 width, u32 height, bool& valid) {
-    // The image of this size; otherwise any image (the pass binds one, its vectors unused).
+    // The image of this size; otherwise the empty one (the pass binds it, its vectors unused).
     Target* target = const_cast<Target*>(Find(width, height));
     if (!target) {
-        for (auto& candidate : targets) {
-            if (candidate.image && (!target || candidate.used_frame > target->used_frame)) {
-                target = &candidate;
-            }
-        }
+        valid = false;
+        const vk::ImageView view = EmptyView();
+        read_target = &empty;
+        return view;
     }
-    if (!target) {
-        target = &GetTarget(1, 1);
-    }
-    valid = target->written && width == target->width && height == target->height;
+    valid = target->written;
     const vk::ImageMemoryBarrier2 barrier{
         .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
         .srcAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite,
@@ -433,7 +477,7 @@ vk::ImageView ObjectMotion::PrepareRead(u32 width, u32 height, bool& valid) {
     });
     target->layout = vk::ImageLayout::eGeneral;
     read_target = target;
-    return *target->view;
+    return *target->read_view;
 }
 
 } // namespace Vulkan

@@ -6,6 +6,8 @@
 // (FSR 3.1), else the RGBA16F output (FSR 4, DLSS, TAA), encoded like the UI image by then.
 #version 450
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : enable
+#include "object_motion.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -16,7 +18,7 @@ layout(binding = 0, rgba16f) uniform image2D target;
 #endif
 layout(binding = 1) uniform texture2D reactive; // R8, render size
 layout(binding = 2) uniform texture2D motion;   // render size, pixels
-layout(binding = 3) uniform texture2D objects;  // render size, b = object vector written
+layout(binding = 3) uniform utexture2D objects; // render size, object_motion.glsl
 
 layout(push_constant) uniform Params {
     uint mode;
@@ -43,7 +45,7 @@ void main() {
         const ivec2 motion_size = textureSize(motion, 0);
         const ivec2 at = min(source, motion_size - 1);
         const vec2 mv = texelFetch(motion, at, 0).rg;
-        const bool object = textureSize(objects, 0) == motion_size && texelFetch(objects, at, 0).b > 0.99;
+        const bool object = textureSize(objects, 0) == motion_size && ObjectMotion(texelFetch(objects, at, 0)).b > 0.99;
         const float luma = dot(color, vec3(0.3, 0.6, 0.1));
         color = vec3(luma * 0.3) + vec3(clamp(abs(mv) / 8.0, 0.0, 1.0), object ? 0.6 : 0.0);
     }
