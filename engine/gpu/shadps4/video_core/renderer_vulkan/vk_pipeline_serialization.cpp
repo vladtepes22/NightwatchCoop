@@ -700,6 +700,9 @@ void PipelineCache::WarmUp() {
     std::unordered_set<std::string> crashed;
     bool fill_crashed = false;
     std::filesystem::path guard_path;
+    // What warmup.off and permutations.off hold: the driver and engine build that crashed.
+    const std::string off_id = "driver " + std::to_string(instance.GetDriverVersion()) +
+                               ", engine built " + __DATE__ + " " + __TIME__;
     if (const auto folder = database.FolderPath(); !folder.empty()) {
         const char* guard_env = std::getenv("BB_WARMUP_GUARD");
         if (!(guard_env && guard_env[0] == '0')) {
@@ -715,6 +718,11 @@ void PipelineCache::WarmUp() {
                         crashed.insert(line);
                     }
                 }
+            }
+            if (fill_crashed) {
+                // Kept now: warmup.running is started afresh below, and a start that ends in the
+                // warm-up would forget the crash.
+                std::ofstream{folder / "permutations.off", std::ios::trunc} << off_id << '\n';
             }
             for (const auto& name : crashed) {
                 database.Remove(Storage::BlobType::PipelineKey, name);
@@ -732,8 +740,6 @@ void PipelineCache::WarmUp() {
     // engine build tries it again.
     if (!guard_path.empty()) {
         const auto off_path = guard_path.parent_path() / "warmup.off";
-        const std::string off_id = "driver " + std::to_string(instance.GetDriverVersion()) +
-                                   ", engine built " + __DATE__ + " " + __TIME__;
         bool off = !crashed.empty();
         if (off) {
             std::ofstream{off_path, std::ios::trunc} << off_id << '\n';
@@ -922,11 +928,8 @@ void PipelineCache::WarmUp() {
     bool fill_off = false;
     if (!guard_path.empty()) {
         const auto fill_off_path = guard_path.parent_path() / "permutations.off";
-        const std::string off_id = "driver " + std::to_string(instance.GetDriverVersion()) +
-                                   ", engine built " + __DATE__ + " " + __TIME__;
         std::error_code ignored;
         if (fill_crashed) {
-            std::ofstream{fill_off_path, std::ios::trunc} << off_id << '\n';
             fill_off = true;
         } else if (std::ifstream last{fill_off_path}; last) {
             std::string line;

@@ -275,6 +275,7 @@ Resource Image2d(vk::Image image, u32 format, u32 width, u32 height, u32 usage) 
     return {VkImage(image), {ResourceTexture2d, format, width, height, 1, 1, 0, usage}, StateCommon};
 }
 constexpr u32 ReturnOk = 0;
+constexpr u32 ReturnError = 1;
 
 using CreateContext = u32 (*)(void** context, Header* desc, const void* callbacks);
 using DestroyContext = u32 (*)(void** context, const void* callbacks);
@@ -293,7 +294,11 @@ VkQueue game_queue = VK_NULL_HANDLE;
 Dispatch dispatch_function = nullptr;
 
 u32 DispatchFrameGeneration(Header* params, void* user) {
-    return dispatch_function(static_cast<void**>(user), params);
+    void** context = static_cast<void**>(user);
+    if (!*context) { // ended and not made again (EnsureContext failed): the swapchain is still configured with it
+        return ReturnError;
+    }
+    return dispatch_function(context, params);
 }
 thread_local bool holding_submit = false;
 

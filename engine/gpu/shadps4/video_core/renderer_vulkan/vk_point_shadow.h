@@ -136,6 +136,7 @@ private:
     bool tried = false;
     bool failed = false;
     BbLightingRetry::State retry;
+    u32 skipped_frame = ~0u; ///< the frame_index whose pass a transient failure skipped
     void Retry(const char* why);
     u64 skipped_draws = 0;
     u64 skips_reported = 0;

@@ -171,6 +171,7 @@ PointShadow::PointShadow(const Instance& instance_, Scheduler& scheduler_,
 /// A transient failure skips this frame's pass and tries again on the next one; only kLimit in a row switch it
 /// off for the session (lighting_retry_rules.h; Lantern a4b92fcc6 keeps its lighting on the same way).
 void PointShadow::Retry(const char* why) {
+    skipped_frame = frame_index; // the frame's other light draws are left out too (OnLightDraw): one failure a frame
     switch (BbLightingRetry::Fail(retry)) {
     case BbLightingRetry::Verdict::SkipAndLog:
         std::printf("Point shadows: frame skipped, %s; point shadows stay on and try again\n", why);
@@ -397,6 +398,9 @@ void PointShadow::Drop() {
 
 void PointShadow::OnLightDraw(VideoCore::ImageId color0, VideoCore::ImageId color1,
                               const Inputs& inputs) {
+    if (skipped_frame == frame_index) {
+        return;
+    }
     const bool unknown = inputs.count == 0;
     if (unknown && game_lights && !frame_constants_valid) {
         if (tiles.empty() || data.size() < ConstantWords) {

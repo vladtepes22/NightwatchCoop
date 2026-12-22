@@ -214,7 +214,7 @@ std::optional<FrameGenerator::Job> FrameGenerator::Prepare(vk::Extent2D display,
     const bool builtin = BuiltInWanted();
     const int shown_setting = setting == BbSettings::FrameGenFsr && !sdk ? -2 : setting;
     if (shown_setting != last_setting) {
-        if (last_setting >= 0 || setting != BbSettings::FrameGenOff) {
+        if (last_setting != -1 || setting != BbSettings::FrameGenOff) {
             const char* problem = BbSettings::Get().fsr_fg_problem.load(std::memory_order_relaxed);
             if (setting == BbSettings::FrameGenFsr) {
                 std::printf("Frame generation: %s%s\n",
