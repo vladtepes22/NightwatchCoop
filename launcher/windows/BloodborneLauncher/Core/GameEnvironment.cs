@@ -148,9 +148,6 @@ namespace BloodborneLauncher.Core
 
         public static int CustomFps(LauncherSettings s) => s.Int("fps_custom") is var fps && ValidCustomFps(fps) ? fps : CustomFpsDefault;
 
-        public static string FpsLabel(LauncherSettings s) =>
-            Fps(s) == Choices.Custom ? $"{CustomFps(s)} FPS" : Choices.FpsModes.FirstOrDefault(c => c.Value == Fps(s))?.Label.Split(" (")[0] ?? Fps(s);
-
         /// <summary>This launch's answer about a region-changing patch while online ("keep" or
         /// "skip"; scripts/patches.py leaves it out unless "keep"), or null when none is on.</summary>
         public static string? RegionPatchOnline { get; set; }

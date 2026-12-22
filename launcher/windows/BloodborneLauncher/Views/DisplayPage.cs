@@ -60,9 +60,7 @@ namespace BloodborneLauncher.Views
             System.Text.RegularExpressions.Regex.IsMatch(hardware.Gpu, @"RTX\s*(PRO\s*)?[45]0\d\d", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         /// <summary>AMD FSR Frame Generation's DLLs in the engine's fsr_sdk folder (engine/tools/fetch_fsr_sdk.sh).</summary>
-        private static bool FsrFrameGenFound() =>
-            System.IO.File.Exists(System.IO.Path.Combine(Paths.EngineDir, "fsr_sdk", "amd_fidelityfx_loader_vk.dll")) &&
-            System.IO.File.Exists(System.IO.Path.Combine(Paths.EngineDir, "fsr_sdk", "amd_fidelityfx_framegeneration_vk.dll"));
+        private static bool FsrFrameGenFound() => GraphicsPage.FsrSdkHas("amd_fidelityfx_framegeneration_vk.dll");
 
         /// <summary>NVIDIA Streamline's runtime beside the engine (tools/fetch_streamline.sh): DLSS Frame Generation.</summary>
         private static bool StreamlineFound() =>

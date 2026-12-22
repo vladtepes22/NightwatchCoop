@@ -204,9 +204,12 @@ namespace BloodborneLauncher.Views
         private static bool Fsr4VkFound() =>
             File.Exists(Path.Combine(Paths.EngineDir, "fsr4vk", "amd_fidelityfx_upscaler_vk.dll"));
 
-        private static bool FsrSdkFound() =>
+        private static bool FsrSdkFound() => FsrSdkHas("amd_fidelityfx_upscaler_vk.dll");
+
+        /// <summary>The AMD FSR SDK's loader and one of its effects in the engine's fsr_sdk folder.</summary>
+        internal static bool FsrSdkHas(string effect) =>
             File.Exists(Path.Combine(Paths.EngineDir, "fsr_sdk", "amd_fidelityfx_loader_vk.dll")) &&
-            File.Exists(Path.Combine(Paths.EngineDir, "fsr_sdk", "amd_fidelityfx_upscaler_vk.dll"));
+            File.Exists(Path.Combine(Paths.EngineDir, "fsr_sdk", effect));
 
         private static bool Amd() => Hardware.Detect().Vendor == "AMD";
     }

@@ -32,7 +32,6 @@ internal static class FrameRateTests
         env = GameEnvironment.Build(s, applyMods: false);
         Check(GameEnvironment.Fps(s) == Choices.Custom && env["BB_FPS"] == "uncap" && env["BB_FPS_LIMIT"] == "45" && env["BB_VBLANK_HZ"] == "0",
             "a custom limit with no number yet is 45, uncapped timing");
-        Check(GameEnvironment.FpsLabel(s) == "45 FPS", "the label names the number");
         s.Set("fps_custom", 1000);
         Check(GameEnvironment.Build(s, applyMods: false)["BB_FPS_LIMIT"] == "1000", "1000 reaches the engine");
         foreach (var preset in new[] { 30, 60, 90, 120, 144 })

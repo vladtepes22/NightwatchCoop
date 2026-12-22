@@ -106,9 +106,6 @@ public sealed class RestartCover : Window
     /// <summary>The old game has closed: a game that runs from now on is the new one.</summary>
     public void OldGameGone() => _stoppedSeen = true;
 
-    /// <summary>The restart under the cover failed or was called off.</summary>
-    public static void EndAny() => Current?.End(false);
-
     private void Place() =>
         SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), (int)_place.X, (int)_place.Y, (int)_place.Width, (int)_place.Height, 0x0010 /* no activate */);
 
