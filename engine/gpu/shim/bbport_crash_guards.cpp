@@ -11,7 +11,10 @@
 //   BB_SF_MESH_GUARD=0     a UI mesh fill into a buffer with no memory (+0x10b3406, +0x11df6b) is not skipped
 //   BB_FACEGEN_LOCK=0      a face job's removal does not wait for FaceGenMan's worker (+0x184b921 tries the lock again)
 //   BB_FACEGEN_GUARD=0     a face job whose part data is released (+0x18562ba) is run again (null read at +0x18562dc)
+//   BB_ARENA_GUARD=0       a render command the frame arena had no memory for (+0x21d5b35, +0x2199303) is not dropped
+//   BB_ARENA_FAIL_TEST=N   test aid (off by default): every N-th pass of the +0x2199303 guard drops its command
 #include "bbport_crash_guards.h"
+#include "bbport_arena_guard_logic.h"
 #include "bbport_scaleform_logic.h"
 #include "bbport_fmod_logic.h"
 #include "bbport_facegen_logic.h"
@@ -1125,6 +1128,136 @@ bool InstallLaurenceGuard() {
     return true;
 }
 
+// ======================================================================================
+// 8. Render commands built in frame memory that could not be allocated (visy 08eb45856 and 231a0965f, his sections 3
+// and 3b; the host crash at +0x2199310 of the first co-op playtest, docs/party/playtest1_triage.md). A frame context's
+// arena (+0xe45560(frameCtx + 0x78, size, 16)) returns NULL once the frame's linear allocator is used up; that one is
+// 1 MiB here instead of the game's 256 KiB (start/patches.cpp, BB_RENDER_POOLS). BB_ARENA_GUARD=0: both guards off.
+//  a. +0x21d5a80 (a render command's copy) takes 0x4d0 bytes and copies the command into them with no NULL check. After
+//     the arena lock is released (+0x21d5b35, r13 = the allocation) a NULL skips the copy and the command's submission
+//     (+0x21b4b00, a tail call) and returns (the epilogue at +0x21d5aca, which the function's early exit uses as well).
+//  b. +0x2198fd0 (the frame flip / post-process command builder): +0x2199266 takes 0x20 bytes and checks them,
+//     +0x21992fb takes 0x10 and writes through them at once (`mov [r12 + 8], r13` after the unlock). The guard replaces
+//     the unlock's first two instructions (+0x2199303, 10 bytes): a NULL runs the unlock and skips the command's fill
+//     and submission to +0x2199346, the code after it.
+// The command is dropped for a frame, with a log line. BB_ARENA_FAIL_TEST=N (test aid, off by default): every N-th pass
+// of guard b drops its command as if the arena had returned NULL.
+// ======================================================================================
+constexpr u64 kGuardSite = 0x21d5b35;
+constexpr u64 kGuardNext = 0x21d5b3a;
+constexpr u64 kGuardExit = 0x21d5aca;
+std::atomic<u64> commands_dropped{0};
+
+BB_SYSV void CommandDropped(u64 frame_ctx, u64 command, u64 site) {
+    const u64 n = commands_dropped.fetch_add(1, std::memory_order_relaxed);
+    if (n < 8 || (n & 1023) == 0) {
+        std::printf("Stability: render command 0x%llx dropped (#%llu): frame context 0x%llx's arena returned NULL "
+                    "(guest +0x%llx)\n",
+                    ull(command), ull(n + 1), ull(frame_ctx), ull(site));
+        std::fflush(stdout);
+    }
+}
+
+bool InstallArenaGuard() {
+    // call 0xe45560; mov r13, rax; (unlock) mov rax, [r14 + 0xc8]; mov rdi, r12; call [rax + 0x28];
+    // mov edx, 0x398; mov rdi, r13; mov rsi, rbx; call memcpy - and the epilogue.
+    if (!Matches(0x21d5b20, {0xe8, 0x3b, 0xfa, 0xc6, 0xfe, 0x49, 0x89, 0xc5, 0x49, 0x8b, 0x86, 0xc8, 0x00, 0x00, 0x00,
+                             0x4c, 0x89, 0xe7, 0xff, 0x50, 0x28, 0xba, 0x98, 0x03, 0x00, 0x00, 0x4c, 0x89, 0xef, 0x48,
+                             0x89, 0xde, 0xe8, 0x33, 0x8a, 0x9e, 0x00}) ||
+        !Matches(kGuardExit, {0x48, 0x83, 0xc4, 0x08, 0x5b, 0x41, 0x5c, 0x41, 0x5d, 0x41, 0x5e, 0x41, 0x5f, 0x5d, 0xc3}) ||
+        !Matches(0x21d5a80, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x50})) {
+        std::printf("Stability: arena guard: guest +0x%llx is not the expected code; left alone\n", ull(kGuardSite));
+        return false;
+    }
+    Emitter e = NewStub();
+    e.Bytes({0x4d, 0x85, 0xed});                   // test r13, r13
+    e.Bytes({0x74, 0x0a});                         // jz .null
+    e.Bytes({0xba, 0x98, 0x03, 0x00, 0x00});       // mov edx, 0x398
+    e.JmpTo(reinterpret_cast<u64>(image) + kGuardNext);
+    // .null: the stack is as after the prologue (push rbp .. push rax); the epilogue returns.
+    e.SkipRedZone();
+    e.SaveVolatile();
+    e.Bytes({0x4c, 0x89, 0xf7}); // mov rdi, r14 (the frame context)
+    e.Bytes({0x48, 0x89, 0xde}); // mov rsi, rbx (the command)
+    e.Bytes({0xba});             // mov edx, the call site
+    e.U32(0x21d5b20);
+    e.CallAbs(reinterpret_cast<const void*>(&CommandDropped));
+    e.RestoreVolatile();
+    e.BackRedZone();
+    e.JmpTo(reinterpret_cast<u64>(image) + kGuardExit);
+    return WriteBranch(kGuardSite, 0xe9, PlaceStub(e), 0);
+}
+
+constexpr u64 kGuard2Site = 0x2199303;
+constexpr u64 kGuard2Call = 0x219930d; // call [rax + 0x28], the unlock
+constexpr u64 kGuard2Skip = 0x2199346; // mov byte [r15 + 0x3ab], 0: after the submission
+std::atomic<u64> fail_test_passes{0};
+u64 fail_test_every = 0;
+volatile u8 fail_test_now = 0;
+
+BB_SYSV void ArenaFailTest() {
+    const u64 n = fail_test_passes.fetch_add(1, std::memory_order_relaxed);
+    fail_test_now = BbStability::FailTestHit(n, fail_test_every) ? 1 : 0;
+}
+
+bool InstallArenaGuard2() {
+    // lea rdi, [rbx + 0x78]; mov esi, 0x10; mov edx, 0x10; call 0xe45560; mov r12, rax;
+    // mov rax, [rbx + 0xc8]; mov rdi, r14; call [rax + 0x28]; mov [r12 + 8], r13 ... mov rdx, r12;
+    // call 0x21b4b00; mov byte [r15 + 0x3ab], 0.
+    if (!Matches(0x21992ed, {0x48, 0x8d, 0x7b, 0x78, 0xbe, 0x10, 0x00, 0x00, 0x00, 0xba, 0x10, 0x00, 0x00, 0x00}) ||
+        !CallsTo(0x21992fb, 0xe45560) ||
+        !Matches(0x2199300, {0x49, 0x89, 0xc4, 0x48, 0x8b, 0x83, 0xc8, 0x00, 0x00, 0x00, 0x4c, 0x89, 0xf7, 0xff, 0x50,
+                             0x28, 0x4d, 0x89, 0x6c, 0x24, 0x08}) ||
+        !Matches(0x219933e, {0x4c, 0x89, 0xe2}) || !CallsTo(0x2199341, 0x21b4b00) ||
+        !Matches(kGuard2Skip, {0x41, 0xc6, 0x87, 0xab, 0x03, 0x00, 0x00, 0x00})) {
+        std::printf("Stability: arena guard: guest +0x%llx is not the expected code; left alone\n", ull(kGuard2Site));
+        return false;
+    }
+    if (const char* e = std::getenv("BB_ARENA_FAIL_TEST")) {
+        fail_test_every = std::strtoull(e, nullptr, 10);
+    }
+    Emitter e = NewStub();
+    std::size_t jz_null = 0, jnz_null = 0;
+    if (fail_test_every) {
+        e.SkipRedZone();
+        e.SaveVolatile();
+        e.CallAbs(reinterpret_cast<const void*>(&ArenaFailTest));
+        e.RestoreVolatile();
+        e.BackRedZone();
+        e.Bytes({0x49, 0xbb}); // movabs r11, &fail_test_now (r11 is dead here: between two calls)
+        e.U64(reinterpret_cast<u64>(&fail_test_now));
+        e.Bytes({0x41, 0x80, 0x3b, 0x00}); // cmp byte [r11], 0
+        e.Bytes({0x75, 0x00});             // jnz .null
+        jnz_null = e.size - 1;
+    }
+    e.Bytes({0x4d, 0x85, 0xe4}); // test r12, r12
+    e.Bytes({0x74, 0x00});       // jz .null
+    jz_null = e.size - 1;
+    e.Bytes({0x48, 0x8b, 0x83, 0xc8, 0x00, 0x00, 0x00}); // mov rax, [rbx + 0xc8]
+    e.Bytes({0x4c, 0x89, 0xf7});                         // mov rdi, r14
+    e.JmpTo(reinterpret_cast<u64>(image) + kGuard2Call);
+    // .null: unlock, log, skip the fill and the submission. The stack is the function's, as at the call.
+    const std::size_t null_at = e.size;
+    e.code[jz_null] = u8(null_at - (jz_null + 1));
+    if (jnz_null) {
+        e.code[jnz_null] = u8(null_at - (jnz_null + 1));
+    }
+    e.Bytes({0x48, 0x8b, 0x83, 0xc8, 0x00, 0x00, 0x00}); // mov rax, [rbx + 0xc8]
+    e.Bytes({0x4c, 0x89, 0xf7});                         // mov rdi, r14
+    e.Bytes({0xff, 0x50, 0x28});                         // call [rax + 0x28]
+    e.SkipRedZone();
+    e.SaveVolatile();
+    e.Bytes({0x48, 0x89, 0xdf}); // mov rdi, rbx (the frame context)
+    e.Bytes({0x4c, 0x89, 0xe6}); // mov rsi, r12 (the allocation: 0, or the fail test's)
+    e.Bytes({0xba});             // mov edx, the call site
+    e.U32(0x21992fb);
+    e.CallAbs(reinterpret_cast<const void*>(&CommandDropped));
+    e.RestoreVolatile();
+    e.BackRedZone();
+    e.JmpTo(reinterpret_cast<u64>(image) + kGuard2Skip);
+    return WriteBranch(kGuard2Site, 0xe9, PlaceStub(e), 10 - 5);
+}
+
 } // namespace
 
 void PatchImage(unsigned char* guest_image, std::uint64_t size) {
@@ -1155,6 +1288,10 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
          (face_guard && face_test_delay_ms ? " (race test " + std::to_string(face_test_delay_ms) + " ms)" : ""));
     const bool laurence_on = On("BB_LAURENCE_GUARD") && InstallLaurenceGuard();
     note(std::string("laurence-guard ") + (laurence_on ? "on" : "off"));
+    const bool arena_copy = On("BB_ARENA_GUARD") && stub_page && InstallArenaGuard();
+    const bool arena_flip = On("BB_ARENA_GUARD") && stub_page && InstallArenaGuard2();
+    note(std::string("arena-guard ") + (arena_copy && arena_flip ? "on" : arena_copy || arena_flip ? "partly on" : "off") +
+         (arena_flip && fail_test_every ? " (fail test 1/" + std::to_string(fail_test_every) + ")" : ""));
     if (sf_lock_on || sf_guard_on || fmod_ring || movie_wait_on || mesh_guard || batch_guard) {
         std::atexit([] {
             SfReport();
