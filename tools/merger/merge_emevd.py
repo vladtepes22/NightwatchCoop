@@ -108,15 +108,16 @@ def _combine(key, original, changes, report):
             if combined is not None:
                 return original[0], combined, original[2]
         if all(len(v[1]) == len(lines) for _, v in changes):
-            out = list(lines)
-            for i, old in enumerate(lines):
-                edits = [(m, v[1][i]) for m, v in changes if v[1][i] != old]
-                if edits:
-                    if len({line for _, line in edits}) > 1:
-                        report.conflict("event %d instruction %d" % (key, i),
-                                        [(m, "edits") for m, _ in edits], edits[-1][0])
-                    out[i] = edits[-1][1]
-            return original[0], tuple(out), original[2]
+            slots = [[(m, v[1][i]) for m, v in changes if v[1][i] != old] for i, old in enumerate(lines)]
+            clashes = [i for i, edits in enumerate(slots) if len({line for _, line in edits}) > 1]
+            # Where the mods disagree and one put another instruction, its lines may have moved (one taken out, one
+            # added): a line of the other mod would land in the wrong place, so the event is one mod's as a whole.
+            if all(line[:2] == lines[i][:2] for i in clashes for _, line in slots[i]):
+                for i in clashes:
+                    report.conflict("event %d instruction %d" % (key, i), [(m, "edits") for m, _ in slots[i]],
+                                    slots[i][-1][0])
+                out = tuple(edits[-1][1] if edits else old for old, edits in zip(lines, slots))
+                return original[0], out, original[2]
     report.conflict("event %d" % key, [(m, "changes" if v else "deletes") for m, v in changes], changes[-1][0])
     return winner
 

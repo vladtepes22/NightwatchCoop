@@ -11,6 +11,26 @@ from havok import Packfile, require
 CLIP_LIMIT = 8192
 
 
+def _only_names_added(base, pack):
+    """Whether `pack` is the game's file with a longer animation list and nothing else changed. The list is written
+    by hand here, so any other edit would be lost. Mods keep the game's data in place and put the longer list and its
+    strings behind it (or into free room), so everything up to the game's length has to match but the list itself."""
+    size = len(base.data.data)
+    if (pack.objects != base.objects or pack.cls != base.cls or len(pack.data.data) < size
+            or pack.data.tables[1] != base.data.tables[1]
+            or any(a.data != b.data for a, b in zip(base.sections, pack.sections) if a is not base.data)):
+        return False
+    _, field, target, count, *_ = base.animation_names()
+    _, own_field, own_target, own_count, *_ = pack.animation_names()
+    slots = {field, *range(target, target + 8 * count, 8), *range(own_target, own_target + 8 * own_count, 8)}
+
+    def rest(p):
+        data = bytearray(p.data.data[:size])
+        data[field + 8:field + 16] = bytes(8)  # the list's length and capacity
+        return data, {s: t for s, t in p.local.items() if s < size and s not in slots}
+    return own_field == field and rest(pack) == rest(base)
+
+
 def _registrations(label, base, versions, report):
     obj, _, _, _, _, names, values = base.animation_names()
     additions = {}
@@ -18,6 +38,8 @@ def _registrations(label, base, versions, report):
         other, _, _, _, _, keys, paths = pack.animation_names()
         require(base.cls[obj] == pack.cls[other] and paths[:len(values)] == values,
                 "animation list is not an extension of the game's list")
+        if not _only_names_added(base, pack):
+            raise MergeError("%s changes more than the animation list" % mod)
         for key, path in zip(keys[len(names):], paths[len(values):]):
             if key in additions and additions[key][1] != path:
                 report.conflict(label + " " + key, [additions[key], (mod, path)], mod)

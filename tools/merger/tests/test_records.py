@@ -47,6 +47,25 @@ class RecordTests(unittest.TestCase):
             self.assertEqual(out, script([3, 4], [3, 1, 2]))
         self.assertEqual(self.report.conflicts, 0)
 
+    def test_moved_instructions_are_not_mixed(self):
+        """A takes the first instruction out and adds one at the end: as many lines, each one slot up. B's edit of the
+        second must not land among A's moved lines: the event is the later mod's as a whole."""
+        def event(*lines):
+            meta = (b"EVD\0\0\xff\0\0\xcc\0\0\0", b"", bytes(8), bytes(8))
+            return write_events(meta, {7: (0, tuple((1, op, struct.pack("<i", v), 0xffffffff) for op, v in lines), b"")})
+        base = event((1, 10), (2, 20), (3, 30))
+        a, b = event((2, 20), (3, 30), (4, 40)), event((1, 10), (2, 25), (3, 30))
+        for mods in ([("A", a), ("B", b)], [("B", b), ("A", a)]):
+            report = Report("fixture")
+            self.assertEqual(merge_payload(report, "", "test.emevd", base, mods, None, {}), mods[-1][1])
+            self.assertEqual(report.conflicts, 1)
+        # Two values for one instruction that stayed in its place are still settled line by line.
+        c, d = event((1, 11), (2, 21), (3, 30)), event((1, 10), (2, 22), (3, 33))
+        report = Report("fixture")
+        self.assertEqual(merge_payload(report, "", "test.emevd", base, [("C", c), ("D", d)], None, {}),
+                         event((1, 11), (2, 22), (3, 33)))
+        self.assertEqual(report.conflicts, 1)
+
     def test_first_parameter_and_invalid_target(self):
         good = struct.pack("<QQQII", 0, 0, 0, 4, 0)
         data = script([2], bindings=good)

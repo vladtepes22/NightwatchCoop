@@ -55,9 +55,10 @@ def graph(*clips, value=0):
     return pack(data, local, links, virtual)
 
 
-def project(*extra):
+def project(*extra, value=0):
     names = ("a001_000001", *extra)
     data = bytearray(128)
+    data[48] = value
     struct.pack_into("<II", data, 24, len(names), len(names))
     local = [(16, 64)]
     for i, name in enumerate(names):
@@ -97,6 +98,19 @@ class Movesets(unittest.TestCase):
         output, count = merge_hkx("", project(), [("A", project(a)), ("B", project(a, b))], self.report)
         self.assertEqual(count, 2)
         self.assertEqual(Packfile(output).animation_names()[-2], ["a001_000001", a, b])
+
+    def test_project_list_with_another_edit_is_not_merged(self):
+        """The list is rebuilt on the game's file: a mod's other edit in it must not vanish without a word."""
+        plain, edited = ("A", project("a001_000002")), ("B", project("a002_000001", value=1))
+        for mods in ([plain, edited], [edited, plain], [("A", project(value=1)), plain]):
+            with self.assertRaisesRegex(MergeError, "changes more than the animation list"):
+                merge_hkx("", project(), mods, self.report)
+        # Our own output (the longer list and its strings behind the game's data) merges again.
+        once, _ = merge_hkx("", project(), [plain, ("C", project("a003_000001"))], self.report)
+        again, count = merge_hkx("", project(), [("AC", once), ("D", project("a004_000001"))], self.report)
+        self.assertEqual(count, 3)
+        self.assertEqual(Packfile(again).animation_names()[-2],
+                         ["a001_000001", "a001_000002", "a003_000001", "a004_000001"])
 
     def test_blocks(self):
         def sheet(s):
