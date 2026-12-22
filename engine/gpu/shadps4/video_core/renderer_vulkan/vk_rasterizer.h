@@ -31,6 +31,10 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/texture_cache/texture_cache.h"
 
+namespace BbCsm {
+struct ClearRect;
+}
+
 namespace AmdGpu {
 struct Liverpool;
 }
@@ -116,6 +120,8 @@ public:
     /// DmaWritesOnCpu said the GPU writes it; should the store be made on the CPU after all,
     /// they are made here first.
     void FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds, bool waited = true);
+    /// bbport BB_CSM_RATE: clears one rectangle of the sun's shadow atlas, the rest kept.
+    void ClearDepthRect(const BbCsm::ClearRect& rect);
     void CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, bool src_gds,
                     bool waited = true);
     /// bbport: whether FillBuffer/CopyBuffer into guest memory at `dst` may write it on the CPU
@@ -619,6 +625,7 @@ private:
     std::unique_ptr<SpatialAo> spatial_ao; // bbport: graphics_ao_quality=1 (High GTAO)
     std::unique_ptr<ContactShadow> contact_shadow; ///< contact shadows and soft sun shadows
     std::unique_ptr<PointShadow> point_shadow; ///< effect_point_shadows (vk_point_shadow.h)
+    u64 csm_atlas_uid = 0;                     ///< BB_CSM_RATE: the atlas image ClearDepthRect cleared last, 0 = off
     u32 shadow_frame = 0;                      ///< counts the sun shadow resolves (contact shadow noise)
     vk::Rect2D effect_tile{};                  ///< the lamp draw's EffectTile (EffectsBeforeBind)
     /// Improved reflections' temporal and full-size passes (effect_modern_ssr; null when it was off at start).

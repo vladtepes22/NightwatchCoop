@@ -1594,6 +1594,18 @@ ImageId TextureCache::FindImageLayer(VAddr address, size_t size, u32& layer) {
     return found;
 }
 
+ImageId TextureCache::FindDepthImageAt(VAddr address, u32 width, u32 height) {
+    ImageId found{};
+    ForEachImageInRegion(address, 1, [&](ImageId image_id, Image& image) {
+        const auto& info = image.info;
+        if (info.guest_address == address && info.props.is_depth && info.size.width == width &&
+            info.size.height == height) {
+            found = image_id;
+        }
+    });
+    return found;
+}
+
 ImageId TextureCache::FindImageFromRange(VAddr address, size_t size, bool ensure_valid) {
     ImageIds image_ids;
     ForEachImageWithAddress(address, size, [&](ImageId image_id, Image& image) {

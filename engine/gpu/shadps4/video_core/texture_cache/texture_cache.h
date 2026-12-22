@@ -181,6 +181,9 @@ public:
         return watched_pages.Any(addr, size);
     }
 
+    /// bbport BB_CSM_RATE: the depth image at exactly this address and size, if there is one.
+    [[nodiscard]] ImageId FindDepthImageAt(VAddr address, u32 width, u32 height);
+
     /// Marks an image as dirty if it exists at the provided address.
     void InvalidateMemoryFromGPU(VAddr address, size_t max_size);
 

@@ -828,6 +828,53 @@ void Runtime::ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRang
     dst->flags &= ~VideoCore::ImageFlagBits::Dirty;
 }
 
+void Runtime::ClearDepthRect(VideoCore::Image* dst, vk::ImageView view, const vk::Rect2D& area,
+                             float depth) {
+    scheduler.EndRendering();
+    const TransferMark mark{*this, "depth rectangle clear", *dst}; // its own GPU profile label
+    static constexpr auto Stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
+                                   vk::PipelineStageFlagBits2::eLateFragmentTests;
+    static constexpr auto Access = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
+                                   vk::AccessFlagBits2::eDepthStencilAttachmentRead;
+    const auto layout = dst->info.props.has_stencil ? vk::ImageLayout::eDepthStencilAttachmentOptimal
+                                                    : vk::ImageLayout::eDepthAttachmentOptimal;
+    if (Transit(dst, layout, Stages, Access)) {
+        FlushBarriers();
+    }
+    scheduler.Record([view, layout, area, depth](vk::CommandBuffer cmdbuf) {
+        // Transit makes no barrier between two depth passes in one layout: the clear waits for the
+        // draws before it and the draws after it wait for the clear.
+        const vk::MemoryBarrier2 order = {
+            .srcStageMask = Stages,
+            .srcAccessMask = Access,
+            .dstStageMask = Stages,
+            .dstAccessMask = Access,
+        };
+        const vk::DependencyInfo dependency = {
+            .memoryBarrierCount = 1,
+            .pMemoryBarriers = &order,
+        };
+        const vk::RenderingAttachmentInfo attachment = {
+            .imageView = view,
+            .imageLayout = layout,
+            .loadOp = vk::AttachmentLoadOp::eClear,
+            .storeOp = vk::AttachmentStoreOp::eStore,
+            .clearValue = vk::ClearValue{.depthStencil = vk::ClearDepthStencilValue{.depth = depth}},
+        };
+        const vk::RenderingInfo rendering = {
+            .renderArea = area, // the load op clears this area only
+            .layerCount = 1,
+            .pDepthAttachment = &attachment,
+        };
+        cmdbuf.pipelineBarrier2(dependency);
+        cmdbuf.beginRendering(rendering);
+        cmdbuf.endRendering();
+        cmdbuf.pipelineBarrier2(dependency);
+    });
+    dst->flags |= VideoCore::ImageFlagBits::GpuModified;
+    VideoCore::ImageTrace(*dst, "GPU modified (depth rectangle clear)");
+}
+
 void Runtime::SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool copy_backing) {
     BeforeImageAccess();
     auto& backing = image->backing;

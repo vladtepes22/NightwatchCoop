@@ -247,6 +247,8 @@ struct PM4CmdNop {
         /// bbport BB_NATIVE_CALLS=1: top half of a draw call's record (bbport_native_calls.h:
         /// kind in the low byte, checked payload); the decoder draws it as DRAW_INDEX_*.
         BbNativeDrawTag = 0xbb5d0000u,
+        /// bbport BB_CSM_RATE: clears one rectangle of the sun's shadow atlas (bbport_csm_clear.h).
+        BbCsmClearRect = 0xbbc50001u,
     };
 };
 

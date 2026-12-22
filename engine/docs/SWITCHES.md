@@ -26,6 +26,7 @@ The launcher sets most of these, so players normally never need to set them by h
 
 | Name | What it does | Values and default | Where read |
 |---|---|---|---|
+| `BB_CSM_RATE` | Draws the sun's far shadow cascades (2 and 3) at most this many times a second, one a frame, and at once when the camera turns about 2 degrees, moves 0.5 m, or the light, splits or atlas change. Turns itself off for the run (log line "Sun shadow cadence") when an assumption fails; not used with ray traced lighting. For measuring: picture and gain not judged yet. | Hz, e.g. 60; default unset / 0 = every frame, as the game | `engine/gpu/shim/engine/csm_cadence.cpp` |
 | `BB_COMPILE_LOG` | Names each shader and pipeline built after start-up with its cache-miss reason (visy 0.8.3). | 1 enables; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp:598` |
 | `BB_OBJECT_MOTION_FACE` | Faces get their own motion vectors: the small-skeleton gate also hashes the world matrix, the shared face palette counts as a skeleton (visy 0.8.3, issue #42). | 0 disables; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_object_motion.cpp:101` |
 | `BB_SFX_QUANT` | Under the Live FPS clock, the game's effects step in whole 1/60 s with the rest carried (visy 0.8.3, #39: Ebrietas's effects above 60 FPS). | 0 disables; default on | `engine/gpu/shim/engine/live_clock.cpp:469` |

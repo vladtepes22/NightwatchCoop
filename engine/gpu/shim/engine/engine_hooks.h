@@ -22,6 +22,8 @@ bool Prepare(Hook& hook, std::uint8_t* image, std::size_t size, std::size_t offs
              std::span<const std::uint8_t> expected, Callback callback);
 void Discard(Hook& hook);
 std::uint8_t* TailStub(Callback callback, std::uint64_t resume);
+/// Position-independent code of the caller's own on an executable page (freed with FreeStub).
+std::uint8_t* CodeStub(std::span<const std::uint8_t> code);
 void FreeStub(std::uint8_t* stub);
 void Commit(std::span<Hook> hooks);
 bool WriteCode(void* address, const void* bytes, std::size_t size);

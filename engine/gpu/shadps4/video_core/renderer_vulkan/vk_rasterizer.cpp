@@ -24,6 +24,7 @@
 #include "bbport_tex_prereg.h"
 #include "bbport_buf_prereg.h"
 #include "bbport_ce_stats.h"
+#include "bbport_csm_clear.h"
 #include "bbport_toggles.h"
 #include "bbport_write_log.h"
 #include "bbport_free_check.h"
@@ -5658,6 +5659,9 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
              regs.depth_control.depth_write_enable) ||
             texture_cache.IsMetaCleared(htile_address, slice);
         const bool is_stencil_clear = regs.depth_render_control.stencil_clear_enable;
+        if (csm_atlas_uid != 0 && is_depth_clear && image.image_uid == csm_atlas_uid) [[unlikely]] {
+            BbCsm::Shared().whole.fetch_add(1, std::memory_order_relaxed);
+        }
         texture_cache.TouchMeta(htile_address, slice, false);
         ASSERT(desc.view_info.range.extent.levels == 1 && !image.binding.needs_rebind);
 
@@ -5839,6 +5843,43 @@ void Rasterizer::Resolve() {
     runtime.ResolveImage(&mrt0_image, &mrt1_image, mrt0_desc.view_info.range,
                          mrt1_desc.view_info.range);
     ScopeMarkerEnd();
+}
+
+void Rasterizer::ClearDepthRect(const BbCsm::ClearRect& rect) {
+    if (BbHeadless::On()) return; // no draw makes the atlas
+    auto& status = BbCsm::Shared();
+    const auto image_id = texture_cache.FindDepthImageAt(rect.depth, rect.atlas_w, rect.atlas_h);
+    if (!image_id) {
+        // The first draw makes it, cleared whole; a cascade kept from before is gone.
+        csm_atlas_uid = 0;
+        status.lost.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    auto& image = texture_cache.GetImage(image_id);
+    if (image.info.num_samples != 1 || image.info.resources.layers != 1 ||
+        image.info.resources.levels != 1) {
+        status.bad.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    // A whole clear still waiting for its draw comes first. Expected once per image (the frames before the
+    // first rectangle, or a new image); later it means someone else clears the atlas.
+    const bool whole = texture_cache.IsMetaCleared(rect.htile, 0);
+    if (image.image_uid != csm_atlas_uid) {
+        csm_atlas_uid = image.image_uid;
+        status.lost.fetch_add(1, std::memory_order_relaxed);
+    } else if (whole) {
+        status.whole.fetch_add(1, std::memory_order_relaxed);
+    }
+    texture_cache.TouchMeta(rect.htile, 0, false);
+    const vk::Rect2D area =
+        whole ? vk::Rect2D{{0, 0}, {rect.atlas_w, rect.atlas_h}}
+              : vk::Rect2D{{s32(rect.x), s32(rect.y)}, {u32(rect.w), u32(rect.h)}};
+    VideoCore::ImageViewInfo view_info;
+    view_info.format = image.info.pixel_format;
+    view_info.is_storage = true; // as a depth target written to (ImageViewInfo of a DepthBuffer)
+    runtime.ClearDepthRect(&image, *image.FindView(view_info, false).image_view, area, rect.value);
+    status.cleared.fetch_add(1, std::memory_order_relaxed);
+    scheduler.KickRecording();
 }
 
 void Rasterizer::DepthStencilCopy(bool is_depth, bool is_stencil) {
