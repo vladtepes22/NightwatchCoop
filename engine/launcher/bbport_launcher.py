@@ -624,7 +624,7 @@ class LauncherWindow(Adw.ApplicationWindow):
             row = Adw.SwitchRow(title=tr(title),
                                 active=self.ini.get(key, "1" if default else "0") == "1")
             if key == "debug_menu":
-                row.set_subtitle(tr("Установите DbgFont14h.ccm и DbgFont14h.tpf в dvdroot_ps4/font "
+                row.set_subtitle(tr("Установите DbgFont14h.ccm и DbgFont14h.tpf в dvdroot_ps4/adhoc/font "
                                     "из мода Nexus #253"))
             self.effect_rows[key] = row
             effects.add(row)

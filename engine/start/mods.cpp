@@ -18,7 +18,7 @@
 namespace start {
 namespace {
 
-const std::set<std::wstring> kGameFolders{L"action", L"chr", L"event", L"facegen", L"font", L"map", L"menu",
+const std::set<std::wstring> kGameFolders{L"action", L"adhoc", L"chr", L"event", L"facegen", L"font", L"map", L"menu",
                                           L"movie", L"msg", L"mtd", L"obj", L"other", L"param", L"paramdef",
                                           L"parts", L"remo", L"script", L"sfx", L"shader", L"sound"};
 // The layer bb-start makes for the jump-on-L3 setting (JumpL3Layer): its name in the log. Not a mod: not in party_mods.txt,

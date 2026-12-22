@@ -303,8 +303,6 @@ def intel_tonemap_fix(env=os.environ, cpuinfo='/proc/cpuinfo'):
 # (Central Yharnam's corpses popped in close and vanished further away). A -2 saved before
 # settings_rev 2 applies nothing: the game turns it into 0 at its first start.
 MODEL_LOD={'-2':'Model LOD -2 (Highest)','1':'Model LOD 1 (Lower)','2':'Model LOD 1 (Lower)'}
-# Every model LOD patch stays the engine's to set, so a patch file cannot turn -2 or 2 on.
-MODEL_LOD_PATCHES=('Model LOD -2 (Highest)','Model LOD 1 (Lower)','Model LOD 2 (Lowest)')
 
 
 def validate_patch_requirements(names, game):
@@ -312,13 +310,13 @@ def validate_patch_requirements(names, game):
     if 'Restore Debug Camera' in names and 'Enemy Control' in names:
         raise ValueError('Restore Debug Camera conflicts with Enemy Control; enable only one')
     if 'Restore Debug Menu (READ NOTES)' in names:
-        font = game / 'dvdroot_ps4/font'
+        font = game / 'dvdroot_ps4/adhoc/font'  # adhoc:/font, as the patch reads it
         missing = [name for name in ('DbgFont14h.ccm', 'DbgFont14h.tpf')
                    if not (font / name).is_file() or (font / name).stat().st_size == 0]
         if missing:
             unpacked = (font / 'DbgFont14h-tpf-dcx').is_dir() or (font / 'DbgFont14h-tpf').is_dir()
             print('Patches: debug menu left out: it needs the font files '
-                  f'{", ".join(missing)} in dvdroot_ps4/font, in the game folder or in an '
+                  f'{", ".join(missing)} in dvdroot_ps4/adhoc/font, in the game folder or in an '
                   'enabled mod (Mods page).'
                   + (' The installed mod has the font unpacked (a DbgFont14h-tpf-dcx folder): '
                      'repack it with WitchyBND, or use the packed files.' if unpacked else '')

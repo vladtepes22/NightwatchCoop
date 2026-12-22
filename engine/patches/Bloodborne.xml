@@ -1011,7 +1011,7 @@
             <Line Type="bytes" Address="0x0486aabc" Value="0000803f"/>
         </PatchList>
     </Metadata>
-    <Metadata Title="Bloodborne" Name="Restore Debug Menu (READ NOTES)" Note="The developers' debug menu: left of the touchpad (Tab) opens it. It needs the debug font, DbgFont14h.ccm and DbgFont14h.tpf, in dvdroot_ps4/font (Nexus mod #253); the engine leaves the patch out without them." Author="Lantern Engine" PatchVer="1.0" AppVer="01.09" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Bloodborne" Name="Restore Debug Menu (READ NOTES)" Note="The developers' debug menu: left of the touchpad (Tab) opens it. It needs the debug font, DbgFont14h.ccm and DbgFont14h.tpf, in dvdroot_ps4/adhoc/font (Nexus mod #253); the engine leaves the patch out without them." Author="Lantern Engine" PatchVer="1.0" AppVer="01.09" AppElf="eboot.bin" isEnabled="false">
         <PatchList>
             <Line Type="bytes" Address="0x03abc010" Value="6100640068006f0063003a002f0066006f006e0074002f0044006200670046006f006e0074003100340068002e00630063006d00000000000000000000000000"/>
             <Line Type="bytes" Address="0x03abc050" Value="6100640068006f0063003a002f0066006f006e0074002f0044006200670046006f006e0074003100340068002e00740070006600000000000000000000000000"/>

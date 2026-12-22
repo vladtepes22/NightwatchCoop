@@ -137,7 +137,14 @@ class DebugPatchTests(unittest.TestCase):
                 self.assertEqual(validate_patch_requirements(names, game),
                                  [n for n in names if n != menu])
             self.assertRegex(note.getvalue(), 'debug menu left out.*DbgFont14h.ccm, DbgFont14h.tpf')
-            font = game / 'dvdroot_ps4/font'
+            # The game's own font folder is not where the patch looks (adhoc:/font/DbgFont14h.*).
+            plain = game / 'dvdroot_ps4/font'
+            plain.mkdir(parents=True)
+            for name in ('DbgFont14h.ccm', 'DbgFont14h.tpf'):
+                (plain / name).write_bytes(b'test')
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertNotIn(menu, validate_patch_requirements(names, game))
+            font = game / 'dvdroot_ps4/adhoc/font'
             font.mkdir(parents=True)
             (font / 'DbgFont14h.ccm').write_bytes(b'test')
             (font / 'DbgFont14h.tpf').touch()

@@ -25,7 +25,6 @@ const char* const kScaledBase = "90 FPS++";
 const char* const kSprint = "Sprint Fix (High FPS)";
 const char* const kIntelTonemap = "Intel Black Tonemap Fix";
 const char* const kSfxWorkaround = "Intel 12th Gen+ SFX workaround";
-const char* const kHeapPatch = "Increased Graphics Heap Sizes";
 // The game's MAIN heap size (heap budget table 0x4736d40, row 1, entry 0). See where it is written.
 constexpr std::uint64_t kMainHeap = 0x4736dc0;
 constexpr std::uint64_t kMainHeapPs4 = 0x20c00000, kMainHeapGrown = 0x40000000;
@@ -92,8 +91,6 @@ const std::vector<std::tuple<std::string, const char*, const char*>>& Effects() 
 // before settings_rev 2 applies nothing: the game turns it into 0 at its first start.
 const std::map<std::string, std::string> kModelLod{
     {"-2", "Model LOD -2 (Highest)"}, {"1", "Model LOD 1 (Lower)"}, {"2", "Model LOD 1 (Lower)"}};
-// Every model LOD patch stays the engine's to set, so a patch file cannot turn -2 or 2 on.
-const char* const kModelLodPatches[] = {"Model LOD -2 (Highest)", "Model LOD 1 (Lower)", "Model LOD 2 (Lowest)"};
 const std::set<std::string> kDefaultOff{"effect_chromatic_aberration", "effect_dof", "effect_motion_blur", "effect_game_aa"};
 const std::set<std::string> kBloodborneIds{"CUSA00207", "CUSA00208", "CUSA00299", "CUSA00900", "CUSA01363",
                                            "CUSA03014", "CUSA03023", "CUSA03173", "CUSA03179"};
@@ -930,7 +927,7 @@ PatchResult CompilePatches(const PatchRequest& request) {
     if (Env("BB_INTEL_TONEMAP_FIX", "") == "1" && !has(kIntelTonemap)) names.push_back(kIntelTonemap);
     if (Env("BB_SFX_WORKAROUND", "") == "1" && !has(kSfxWorkaround)) names.push_back(kSfxWorkaround);
     if (has("Restore Debug Menu (READ NOTES)")) {
-        const fs::path font = request.game / "dvdroot_ps4" / "font";
+        const fs::path font = request.game / "dvdroot_ps4" / "adhoc" / "font";  // adhoc:/font, as the patch reads it
         std::string missing;
         std::error_code error;
         for (const char* n : {"DbgFont14h.ccm", "DbgFont14h.tpf"})
@@ -942,7 +939,7 @@ PatchResult CompilePatches(const PatchRequest& request) {
         // the menu (as the patch note and the launcher's hint say), never a refused start. In co-op the party patch hash
         // then differs from players who have it, and the join refusal names the debug menu.
         if (!missing.empty()) {
-            Log("Patches: debug menu left out: it needs the font files %s in dvdroot_ps4\\font, in the game folder "
+            Log("Patches: debug menu left out: it needs the font files %s in dvdroot_ps4\\adhoc\\font, in the game folder "
                 "or in an enabled mod (Mods page).%s The fonts: https://www.nexusmods.com/bloodborne/mods/253",
                 missing.c_str(),
                 unpacked ? " The installed mod has the font unpacked (a DbgFont14h-tpf-dcx folder): repack it with "

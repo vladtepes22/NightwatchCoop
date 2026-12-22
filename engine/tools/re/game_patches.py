@@ -243,7 +243,7 @@ def utf16(text, size):
 def debug_menu(b):
     p = Patch('Restore Debug Menu (READ NOTES)', "The developers' debug menu: left of the touchpad (Tab) opens it. "
                                                  'It needs the debug font, DbgFont14h.ccm and DbgFont14h.tpf, in '
-                                                 'dvdroot_ps4/font (Nexus mod #253); the engine leaves the patch '
+                                                 'dvdroot_ps4/adhoc/font (Nexus mod #253); the engine leaves the patch '
                                                  'out without them.')
     ccm, tpf = FONT_PATHS
     spare(b, p, ccm, utf16('adhoc:/font/DbgFont14h.ccm', 0x40))

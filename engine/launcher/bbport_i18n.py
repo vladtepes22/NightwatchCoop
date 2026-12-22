@@ -201,8 +201,8 @@ EN = {
     "Пропуск заставок при запуске": "Skip the intro videos",
     "Свободная камера (Cross + L3 / Space + Z)": "Free camera (Cross + L3 / Space + Z)",
     "Debug menu (левый touchpad / Tab; нужны шрифты)": "Debug menu (left touchpad / Tab; needs fonts)",
-    "Установите DbgFont14h.ccm и DbgFont14h.tpf в dvdroot_ps4/font из мода Nexus #253":
-        "Install DbgFont14h.ccm and DbgFont14h.tpf into dvdroot_ps4/font from Nexus mod #253",
+    "Установите DbgFont14h.ccm и DbgFont14h.tpf в dvdroot_ps4/adhoc/font из мода Nexus #253":
+        "Install DbgFont14h.ccm and DbgFont14h.tpf into dvdroot_ps4/adhoc/font from Nexus mod #253",
     # Frame rate
     "Частота кадров": "Frame rate",
     "Режим": "Mode",
@@ -419,8 +419,8 @@ PT_BR = {
     "Пропуск заставок при запуске": "Pular vídeos de introdução",
     "Свободная камера (Cross + L3 / Space + Z)": "Câmera livre (Cross + L3 / Space + Z)",
     "Debug menu (левый touchpad / Tab; нужны шрифты)": "Menu de depuração (touchpad esquerdo / Tab; requer fontes)",
-    "Установите DbgFont14h.ccm и DbgFont14h.tpf в dvdroot_ps4/font из мода Nexus #253":
-        "Instale DbgFont14h.ccm e DbgFont14h.tpf em dvdroot_ps4/font a partir do mod #253 do Nexus",
+    "Установите DbgFont14h.ccm и DbgFont14h.tpf в dvdroot_ps4/adhoc/font из мода Nexus #253":
+        "Instale DbgFont14h.ccm e DbgFont14h.tpf em dvdroot_ps4/adhoc/font a partir do mod #253 do Nexus",
     # Frame rate
     "Частота кадров": "Taxa de quadros",
     "Режим": "Modo",

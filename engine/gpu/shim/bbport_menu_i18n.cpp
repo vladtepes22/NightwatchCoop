@@ -168,10 +168,10 @@ constexpr Entry kSpanish[] = {
      "(patches/Bloodborne.xml). El desenfoque de movimiento y las sombras de luces dinámicas "
      "cargan notablemente la GPU."},
     {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad "
-     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod "
+     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod "
      "#253. Right touchpad: Backspace.",
      "Cámara libre: mantén Cross y pulsa L3 (teclado: Space + Z). Menú de depuración: "
-     "touchpad izquierdo / Tab. Requiere DbgFont14h.ccm y DbgFont14h.tpf en dvdroot_ps4/font "
+     "touchpad izquierdo / Tab. Requiere DbgFont14h.ccm y DbgFont14h.tpf en dvdroot_ps4/adhoc/font "
      "del mod #253 de Nexus. Touchpad derecho: Backspace."},
     {"Changes apply after restarting the game",
      "Los cambios se aplican tras reiniciar el juego"},
@@ -473,10 +473,10 @@ constexpr Entry kPortugueseBrazil[] = {
      "(patches/Bloodborne.xml). Desfoque de movimento e sombras de luzes dinâmicas pesam "
      "bastante na GPU."},
     {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad "
-     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod "
+     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod "
      "#253. Right touchpad: Backspace.",
      "Câmera livre: segure Cross e pressione L3 (teclado: Space + Z). Menu de depuração: "
-     "touchpad esquerdo / Tab. Requer DbgFont14h.ccm e DbgFont14h.tpf em dvdroot_ps4/font, "
+     "touchpad esquerdo / Tab. Requer DbgFont14h.ccm e DbgFont14h.tpf em dvdroot_ps4/adhoc/font, "
      "do mod #253 do Nexus. Touchpad direito: Backspace."},
     {"Changes apply after restarting the game",
      "As alterações valem após reiniciar o jogo"},
@@ -780,11 +780,11 @@ constexpr Entry kFrench[] = {
      "(patches/Bloodborne.xml). Le flou de mouvement et les ombres des lumières dynamiques "
      "sollicitent fortement le GPU."},
     {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad "
-     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod "
+     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod "
      "#253. Right touchpad: Backspace.",
      "Caméra libre : maintenez Cross et appuyez sur L3 (clavier : Space + Z). Menu de "
      "débogage : pavé tactile gauche / Tab. Nécessite DbgFont14h.ccm et DbgFont14h.tpf dans "
-     "dvdroot_ps4/font, issus du mod Nexus #253. Pavé tactile droit : Backspace."},
+     "dvdroot_ps4/adhoc/font, issus du mod Nexus #253. Pavé tactile droit : Backspace."},
     {"Changes apply after restarting the game",
      "Les changements s'appliquent après le redémarrage du jeu"},
     {"Apply and restart game",
@@ -1087,10 +1087,10 @@ constexpr Entry kGerman[] = {
      "(patches/Bloodborne.xml). Bewegungsunschärfe und Schatten dynamischer Lichter belasten "
      "die GPU spürbar."},
     {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad "
-     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod "
+     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod "
      "#253. Right touchpad: Backspace.",
      "Freie Kamera: Cross halten und L3 drücken (Tastatur: Space + Z). Debug-Menü: linkes "
-     "Touchpad / Tab. Benötigt DbgFont14h.ccm und DbgFont14h.tpf in dvdroot_ps4/font aus "
+     "Touchpad / Tab. Benötigt DbgFont14h.ccm und DbgFont14h.tpf in dvdroot_ps4/adhoc/font aus "
      "Nexus-Mod #253. Rechtes Touchpad: Backspace."},
     {"Changes apply after restarting the game",
      "Änderungen gelten nach einem Neustart des Spiels"},
@@ -1394,11 +1394,11 @@ constexpr Entry kItalian[] = {
      "(patches/Bloodborne.xml). Sfocatura di movimento e ombre delle luci dinamiche pesano "
      "molto sulla GPU."},
     {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad "
-     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod "
+     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod "
      "#253. Right touchpad: Backspace.",
      "Telecamera libera: tieni premuto Cross e premi L3 (tastiera: Space + Z). Menu di "
      "debug: touchpad sinistro / Tab. Richiede DbgFont14h.ccm e DbgFont14h.tpf in "
-     "dvdroot_ps4/font dalla mod Nexus #253. Touchpad destro: Backspace."},
+     "dvdroot_ps4/adhoc/font dalla mod Nexus #253. Touchpad destro: Backspace."},
     {"Changes apply after restarting the game",
      "Le modifiche si applicano dopo il riavvio del gioco"},
     {"Apply and restart game",
@@ -1698,11 +1698,11 @@ constexpr Entry kPolish[] = {
      "(patches/Bloodborne.xml). Rozmycie ruchu i cienie od dynamicznych świateł wyraźnie "
      "obciążają GPU."},
     {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad "
-     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod "
+     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod "
      "#253. Right touchpad: Backspace.",
      "Wolna kamera: przytrzymaj Cross i naciśnij L3 (klawiatura: Space + Z). Menu "
      "debugowania: lewy touchpad / Tab. Wymaga DbgFont14h.ccm i DbgFont14h.tpf w "
-     "dvdroot_ps4/font z moda Nexus #253. Prawy touchpad: Backspace."},
+     "dvdroot_ps4/adhoc/font z moda Nexus #253. Prawy touchpad: Backspace."},
     {"Changes apply after restarting the game",
      "Zmiany zadziałają po ponownym uruchomieniu gry"},
     {"Apply and restart game",
@@ -2002,10 +2002,10 @@ constexpr Entry kTurkish[] = {
      "Efektler, başlangıçta oyun yamalarıyla açılıp kapatılır (patches/Bloodborne.xml). "
      "Hareket bulanıklığı ve dinamik ışıkların gölgeleri GPU'ya belirgin bir yük bindirir."},
     {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad "
-     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod "
+     "/ Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod "
      "#253. Right touchpad: Backspace.",
      "Serbest kamera: Cross'u basılı tutup L3'e basın (klavye: Space + Z). Hata ayıklama "
-     "menüsü: sol touchpad / Tab. Nexus mod #253'ten dvdroot_ps4/font içine DbgFont14h.ccm "
+     "menüsü: sol touchpad / Tab. Nexus mod #253'ten dvdroot_ps4/adhoc/font içine DbgFont14h.ccm "
      "ve DbgFont14h.tpf gerekir. Sağ touchpad: Backspace."},
     {"Changes apply after restarting the game",
      "Değişiklikler oyun yeniden başlatıldıktan sonra uygulanır"},
@@ -2242,7 +2242,7 @@ constexpr Entry kChinese[] = {
     {"Lowest (2)", "最低（2）"},
     {"Model detail", "模型细节"},
     {"Effects are enabled and disabled by game patches at startup (patches/Bloodborne.xml). Motion blur and shadows from dynamic lights place a significant load on the GPU.", "特效通过启动时的游戏补丁启用或关闭（patches/Bloodborne.xml）。运动模糊和动态光源阴影会显著增加显卡负载。"},
-    {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad / Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/font from Nexus mod #253. Right touchpad: Backspace.", "自由镜头：按住 × 键再按 L3，键盘为 Space + Z。调试菜单：触摸板左侧或 Tab。需要 Nexus 模组 #253 提供的 DbgFont14h.ccm 和 DbgFont14h.tpf，放入 dvdroot_ps4/font。触摸板右侧对应 Backspace。"},
+    {"Free camera: hold Cross and press L3 (keyboard: Space + Z). Debug menu: left touchpad / Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf in dvdroot_ps4/adhoc/font from Nexus mod #253. Right touchpad: Backspace.", "自由镜头：按住 × 键再按 L3，键盘为 Space + Z。调试菜单：触摸板左侧或 Tab。需要 Nexus 模组 #253 提供的 DbgFont14h.ccm 和 DbgFont14h.tpf，放入 dvdroot_ps4/adhoc/font。触摸板右侧对应 Backspace。"},
     {"Changes apply after restarting the game", "修改需重启游戏后生效"},
     {"Apply and restart game", "应用并重启游戏"},
     {"Cheats", "修改器"},

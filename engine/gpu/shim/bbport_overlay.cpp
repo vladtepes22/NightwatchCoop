@@ -1244,10 +1244,10 @@ void EffectsSection() {
             Hint(BbSettings::MenuText(
                 "Free camera: hold Cross and press L3 (keyboard: Space + Z). "
                 "Debug menu: left touchpad / Tab. Requires DbgFont14h.ccm and DbgFont14h.tpf "
-                "in dvdroot_ps4/font from Nexus mod #253. Right touchpad: Backspace.",
+                "in dvdroot_ps4/adhoc/font from Nexus mod #253. Right touchpad: Backspace.",
                 "Свободная камера: удерживайте Cross и нажимайте L3 (клавиатура: Space + Z). "
                 "Debug menu: левый touchpad / Tab. Нужны DbgFont14h.ccm и DbgFont14h.tpf "
-                "в dvdroot_ps4/font из мода Nexus #253. Правый touchpad: Backspace."));
+                "в dvdroot_ps4/adhoc/font из мода Nexus #253. Правый touchpad: Backspace."));
         } else if (std::strcmp(effect.key, "effect_contact_shadows") == 0) {
             Hint(BbSettings::MenuText(
                 "Adds fine shadows where things meet the ground and each other, on top of the sun's shadows. "
