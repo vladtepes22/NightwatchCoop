@@ -177,7 +177,7 @@ std::int64_t NowMs() {
         .count();
 }
 
-std::string TestState() {
+std::string TestState(bool hunter) {  // hunter: there is one the game's test (0x157f200) can ask about
     const u64 rec = Ptr(Ptr(Guest(kGameDataMan)) + 8), menu = Ptr(Guest(kMenuMan));
     const std::int32_t selected = Get<std::int32_t>(rec + kQuickSelected, -1);
     std::string text = "selected";
@@ -192,7 +192,7 @@ std::string TestState() {
             if (Get<std::int32_t>(rec + at, -1) == e.index)
                 text += (s < kSlots ? " quick" : " personal") + std::to_string(s % kSlots + 1) + "=" +
                         std::to_string(e.item & 0x0fffffffu) + "x" + std::to_string(e.count) +
-                        (reinterpret_cast<std::uint8_t(BB_COOP_SYSV*)(std::int32_t)>(Guest(kUsable))(e.index) ? "" : "(no)");
+                        (!hunter || reinterpret_cast<std::uint8_t(BB_COOP_SYSV*)(std::int32_t)>(Guest(kUsable))(e.index) ? "" : "(no)");
         }
     }
     return text + ", Square reads " + std::to_string(g_square_reads.load()) + ", use action frames " +
@@ -240,7 +240,7 @@ void RunTest(const char* script, const char* blocked) {
         g_use_frames += (Get<std::uint8_t>(Ptr(modules + 0x80) + 0x20, 0) & 0x80) != 0;
     if (now - t.said >= 100) {
         t.said = now;
-        std::string state = TestState() + (blocked ? std::string(", blocked: ") + blocked : std::string());
+        std::string state = TestState(!blocked) + (blocked ? std::string(", blocked: ") + blocked : std::string());
         if (state != t.last) host_log("item keys test: %.1f s %s", double(now - t.began) / 1000, state.c_str());
         t.last = std::move(state);
     }
