@@ -15,16 +15,10 @@ int main() {
     assert(F::CustomOr("29", 240) == 240 && F::CustomOr("1001", 240) == 240 && F::CustomOr("abc", 60) == 60);
     assert(F::CustomOr(nullptr, 240) == 240 && F::CustomOr("", 240) == 240);
 
-    // Every background choice is a limit the engine takes as it is; the new ones are in.
-    bool seen[] = {false, false, false, false};
-    const int wanted[] = {90, 120, 144, 240};
-    for (const int choice : F::BackgroundChoices) {
-        assert(choice >= 0 && choice <= F::BackgroundMax);
+    // Every choice of the launcher (EngineSwitches.cs, BB_BACKGROUND_FPS) is a limit the engine takes as it is.
+    for (const int choice : {10, 15, 30, 60, 90, 120, 144, 240, 0}) {
         assert(F::BackgroundLimit(std::to_string(choice).c_str(), false) == unsigned(choice));
-        for (int i = 0; i < 4; ++i) seen[i] |= choice == wanted[i];
     }
-    for (const bool s : seen) assert(s);
-    assert(F::BackgroundChoices[sizeof(F::BackgroundChoices) / sizeof(int) - 1] == 0);  // "No limit" stays last
     assert(F::BackgroundLimit(nullptr, false) == 30 && F::BackgroundLimit("", false) == 30);
     assert(F::BackgroundLimit("500", false) == 240 && F::BackgroundLimit("-5", false) == 0);
     assert(F::BackgroundLimit("60", true) == 0 && F::BackgroundLimit(nullptr, true) == 0);

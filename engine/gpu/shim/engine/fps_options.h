@@ -18,9 +18,8 @@ inline int CustomOr(const char* text, int fallback) {
     return ValidCustom(value) ? value : fallback;
 }
 
-/// BB_BACKGROUND_FPS: the rate while the window is in the background (0 = no limit). The launcher's list.
+/// BB_BACKGROUND_FPS: the rate while the window is in the background (0 = no limit).
 inline constexpr int BackgroundDefault = 30, BackgroundMax = 240;
-inline constexpr int BackgroundChoices[] = {10, 15, 30, 60, 90, 120, 144, 240, 0};
 
 /// The limit a BB_BACKGROUND_FPS text asks for; online play is never limited.
 inline unsigned BackgroundLimit(const char* text, bool online) {
