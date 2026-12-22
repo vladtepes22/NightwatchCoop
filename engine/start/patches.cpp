@@ -396,12 +396,11 @@ struct FrameTimeGroup {
 
 void FrameTimeCode(const Bytes& elf, const Segments& segments, const std::map<std::string, std::string>& settings,
                    Writes& writes, std::vector<std::string>& names, bool live) {
-    if (live) {
-        // The Deltatime base reads the measured frame time in the cloth, plant and motion code itself
-        // (it rewrites the jump drag's site too): ours on top would correct the same steps twice.
-        Log("Patches: steady cloth, plant sway and jump drag left out: the Live FPS base steps them");
-        return;
-    }
+    // The Deltatime base reads the measured frame time in the cloth, plant and motion code itself (it
+    // rewrites the jump drag's site too): ours on top would correct the same steps twice. Only the steady
+    // cloth time stays: the base hands the cloth each frame's raw time, so uneven frames kick it (a Verlet
+    // step moves a particle by its last frame's movement, whatever that frame's length).
+    if (live) Log("Patches: steady cloth, plant sway and jump drag left out: the Live FPS base steps them");
     const bool page_free =
         std::any_of(segments.ranges.begin(), segments.ranges.end(), [](const auto& r) { return r.second == kPatchCodeEnd; }) &&
         std::none_of(segments.ranges.begin(), segments.ranges.end(), [](const auto& r) {
@@ -413,6 +412,7 @@ void FrameTimeCode(const Bytes& elf, const Segments& segments, const std::map<st
     }
     bool cloth_time = false;
     for (const FrameTimeGroup& group : kFrameTimeGroups) {
+        if (live && std::string_view(group.env) != "BB_CLOTH_TIME") continue;
         if (Env(group.env, "") == "0" || (group.setting && Setting(settings, group.setting).value_or("1") == "0")) {
             Log("Patches: %s off (%s=0)", group.name, group.setting ? group.setting : group.env);
             continue;
@@ -433,6 +433,7 @@ void FrameTimeCode(const Bytes& elf, const Segments& segments, const std::map<st
         for (const FrameTimeSite& w : group.writes) writes.emplace_back(w.at, FromHex(w.hex));
         names.push_back(group.name);
         if (std::string_view(group.env) == "BB_CLOTH_TIME") cloth_time = true;
+        if (live) Log("Patches: %s on with the Live FPS base (%s=0 turns it off)", group.name, group.env);
     }
 }
 

@@ -93,6 +93,9 @@ int main() {
     assert(Near(ClothScale(1.0f / 60, 2.0f), 0.25f, 1e-5f) && Near(ClothScale(1.0f / 120, 2.0f), 0.0625f, 1e-5f));
     assert(Near(ClothScale(1.0f / 60, 1.0f), 0.5f, 1e-5f));
     assert(ClothScale(NAN, 2.0f) == 1.0f && ClothScale(0.0f, 2.0f) == 1.0f);
+    // The cloth's own steady step, once set; a stutter (1/30 s) does not give the full stiffness then.
+    assert(ClothStep(1.0f / 120, Frame30) == 1.0f / 120 && ClothStep(0.0f, 1.0f / 60) == 1.0f / 60);
+    assert(ClothStep(NAN, 1.0f / 60) == 1.0f / 60);
     // The hitbox velocity (Lantern a4b92fcc6): movement x PerSecond is the same speed a second at every rate.
     for (const int fps : {30, 60, 90, 120, 144, 240}) {
         const float dt = 1.0f / float(fps);

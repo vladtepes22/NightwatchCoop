@@ -139,4 +139,10 @@ inline float ClothScale(float dt, float power) {
     return power == 1.0f ? frames : std::pow(frames, power);
 }
 
+/// The step the cloth's stiffness goes by: the steady time the cloth itself steps with (scripts/cloth_time.py) once
+/// it is set, else the frame's. With the frame's own time a stutter gave the full stiffness for one short step.
+inline float ClothStep(float steady, float frame) {
+    return steady > 0.0f && std::isfinite(steady) ? steady : frame;
+}
+
 } // namespace BbEngine::LiveClock
