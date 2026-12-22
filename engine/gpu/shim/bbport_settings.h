@@ -519,8 +519,13 @@ struct Values {
     std::atomic<bool> jitter{true};
     std::atomic<bool> reactive{false};
     /// Small particles (snow, ash, sparks) an upscaler averaged away go back into the picture
-    /// (ini particle_mask, BB_PARTICLE_MASK; docs/upscaler.md). Off: not yet seen on a screen.
-    std::atomic<bool> particle_mask{false};
+    /// (ini particle_mask, BB_PARTICLE_MASK; docs/upscaler.md): 0 off, 1 on, -1 on where it was measured to
+    /// help (TAA, FSR 4). Read it through ParticleMaskOn().
+    std::atomic<int> particle_mask{-1};
+    [[nodiscard]] bool ParticleMaskOn() const {
+        const int v = particle_mask, u = upscaler;
+        return v < 0 ? u == UpscalerTaa || IsFsr4(u) : v != 0;
+    }
     std::atomic<bool> object_motion{true};
     std::atomic<float> reactive_scale{1.0f};
     std::atomic<float> reactive_threshold{0.2f};

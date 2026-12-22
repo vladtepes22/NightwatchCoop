@@ -383,7 +383,7 @@ ParticleMask::Mask TemporalUpscaler::MaskKind() const {
     if (BbToggle::Disabled(1u << 27)) {
         return ParticleMask::Mask::None;
     }
-    return ParticleMask::Choose(settings.reactive, settings.particle_mask,
+    return ParticleMask::Choose(settings.reactive, settings.ParticleMaskOn(),
                                 settings.upscaler == BbSettings::UpscalerTaa);
 }
 

@@ -114,8 +114,9 @@ TAA has not yet been tested on the tester's GTX 1060.
 
 ## Particle mask: snow, ash and sparks under an upscaler (2026-12-22)
 
-`particle_mask=1` / `BB_PARTICLE_MASK=1`, live in the overlay as "Keep small particles". Off by default: not yet
-seen on a screen. After bbhost 6b4b168e2, 72944e571 and 824655276.
+`particle_mask=1` / `BB_PARTICLE_MASK=1`, live in the overlay as "Keep small particles". The default, -1, turns
+it on under TAA and FSR 4. Snow light in Cainhurst against no upscaler: TAA 34 -> 77 %, FSR 4 85 -> 98 %, DLSS
+66 -> 69 % (noise); not measured under FSR 3.1. After bbhost 6b4b168e2, 72944e571 and 824655276.
 
 A flake lands on new pixels every frame. TAA finds the background in the history there, the 3x3 box around the
 flake contains that background too, so nothing is clipped, and the frame weighs 2 % (15 % in fast motion).

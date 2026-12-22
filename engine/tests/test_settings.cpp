@@ -945,6 +945,27 @@ int main() {
         assert(Read(path).find("bind.interact=E\n") != std::string::npos);
         BbInputConfig::RegisterBindings(nullptr);
     }
+    {   // Small particles: -1 (the default) is on under TAA and FSR 4 only; 0 and 1 hold under every upscaler.
+        using namespace BbSettings;
+        auto& d = Get();
+        const int kept = d.upscaler;
+        assert(Values{}.particle_mask == -1);
+        const auto on = [&](int mask, int upscaler) {
+            d.particle_mask = mask;
+            d.upscaler = upscaler;
+            return d.ParticleMaskOn();
+        };
+        for (const int u : {UpscalerTaa, UpscalerFsr4, UpscalerFsr411, UpscalerFsr}) assert(on(-1, u) && !on(0, u));
+        for (const int u : {UpscalerOff, UpscalerFsr3, UpscalerDlss}) assert(!on(-1, u) && on(1, u));
+        for (const char* line : {"particle_mask=-1\n", "particle_mask=0\n", "particle_mask=1\n"}) {
+            { std::ofstream file(path); file << line; }
+            Load();
+            Save();
+            assert(Read(path).find(line) != std::string::npos);
+        }
+        d.particle_mask = -1;
+        d.upscaler = kept;
+    }
     std::filesystem::remove(temporary);
     std::puts("PASS: settings save keeps other keys, menu position");
 }

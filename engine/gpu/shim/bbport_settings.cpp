@@ -374,7 +374,7 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "reactive") {
         v.reactive = i != 0;
     } else if (key == "particle_mask") {
-        v.particle_mask = i != 0;
+        v.particle_mask = std::clamp(i, -1, 1);
     } else if (key == "object_motion") {
         v.object_motion = i != 0;
     } else if (key == "reactive_scale") {
@@ -1280,7 +1280,7 @@ void Save() {
     put("sharpness", fixed(v.sharpness, 2));
     put("jitter", flag(v.jitter));
     put("reactive", flag(v.reactive));
-    put("particle_mask", flag(v.particle_mask));
+    put("particle_mask", std::to_string(v.particle_mask.load()));
     put("object_motion", flag(v.object_motion));
     put("reactive_scale", fixed(v.reactive_scale, 2));
     put("reactive_threshold", fixed(v.reactive_threshold, 2));
