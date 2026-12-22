@@ -7,6 +7,7 @@
 #include "effect_timing.h"
 #include "play_time.h"
 #include "engine_state.h"
+#include "eye_adapt.h"
 #include "frame_rate.h"
 #include "live_clock.h"
 #include "game_status.h"
@@ -146,6 +147,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const bool timing = EffectTiming::Install(image, size);
     LiveClock::Install(image, size); // before the native rate, which stands aside while it runs
     const bool frame_rate = FrameRate::Install(image, size);
+    EyeAdapt::Install(image, size); // after both: it looks at the frame-time code they leave
     const bool slots = JobSlots::Install(image, size);
     const bool status = GameStatus::Install(image, size);
     CameraTiming::Install(image, size);

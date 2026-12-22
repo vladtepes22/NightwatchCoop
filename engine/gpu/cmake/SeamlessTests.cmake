@@ -992,6 +992,13 @@ add_dependencies(seamless-tests fps-options-test)
 add_test(NAME live-clock-test COMMAND live-clock-test)
 add_dependencies(seamless-tests live-clock-test)
 
+# Eye adaptation's time a frame (shim/engine/eye_adapt_rules.h, BB_EYE_ADAPT).
+add_executable(eye-adapt-test EXCLUDE_FROM_ALL ../tests/test_eye_adapt.cpp)
+target_compile_options(eye-adapt-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(eye-adapt-test PRIVATE shim/engine)
+add_test(NAME eye-adapt-test COMMAND eye-adapt-test)
+add_dependencies(seamless-tests eye-adapt-test)
+
 # Loading screen pace rules (shim/engine/loading_rules.h; BB_LOADING_UNPACED, idea from Lantern a4b92fcc6).
 add_executable(loading-rules-test EXCLUDE_FROM_ALL ../tests/test_loading_rules.cpp)
 target_compile_options(loading-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

@@ -33,6 +33,7 @@ world actions) work as before.
 | `live_fps` (bbport.ini, default 1), `BB_LIVE_FPS` (wins) | on / off at the next start. Launcher: Graphics > Frame rate > Live FPS clock. Insert menu: Live FPS |
 | `target_fps` (bbport.ini, 30..239, `uncap`) | the target; the launcher's frame rate sets it at start, the Insert menu changes it at once (the vblank of the start's preset still limits it) |
 | `BB_CLOTH_TIME=0` | no steady cloth time: the cloth steps by the frame's raw time |
+| `BB_EYE_ADAPT=0` | the eye adaptation takes the game's fixed 1/60 s a frame again (2x the console's pace at 60 FPS, 4x at 120). On, it follows each frame's measured length, also with the native frame rate (`gpu/shim/engine/eye_adapt.cpp`); at 30 FPS nothing changes |
 | `max_dt_hz`, `BB_MAX_DT_HZ` | the step's upper clamp (30 = 1/30 s, as the game) |
 
 ## Party
