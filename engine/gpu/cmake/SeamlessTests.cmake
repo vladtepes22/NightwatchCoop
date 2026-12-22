@@ -988,6 +988,13 @@ target_compile_options(fps-options-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME fps-options-test COMMAND fps-options-test)
 add_dependencies(seamless-tests fps-options-test)
 
+# Speed classes of remote characters (shim/engine/remote_speed_rules.h, header only). ninja -C out/gpu remote-speed-test
+add_executable(remote-speed-test EXCLUDE_FROM_ALL ../tests/test_remote_speed.cpp)
+target_include_directories(remote-speed-test PRIVATE ..)
+target_compile_options(remote-speed-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME remote-speed-test COMMAND remote-speed-test)
+add_dependencies(seamless-tests remote-speed-test)
+
 # Live FPS clock rules (shim/engine/live_clock_rules.h; target in CMakeLists.txt).
 add_test(NAME live-clock-test COMMAND live-clock-test)
 add_dependencies(seamless-tests live-clock-test)
