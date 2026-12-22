@@ -14,7 +14,7 @@ change report says which layers ran and what stayed unproven.
 | Layer | Catches | Tool | When |
 |---|---|---|---|
 | `native` | logic in pure code: party rules, codes, NAT, lifts, menus, settings, shop gates (`*_rules.h`); the `gpu`-labelled shader tests on the real GPU | `ninja -C out/gpu seamless-tests` + `ctest -j8`; change level `ctest -j8 -LE gpu` (the 13 `gpu` tests run one at a time, `motion-shader-test` alone ~10 min: merge and release run them) | every engine change |
-| `python` | patch compiler, scripts, save tools, save editor, name filter, net_doctor, the test harness | `python -m pytest tests` in `engine/` (CLANG64 Python 3.12; unittest classes and plain `def test_` functions alike; `tests/conftest.py` leaves out visy's `test_native_tests.py`, ctest runs those exes) | scripts or tools touched |
+| `python` | patch compiler, scripts, save tools, save editor, name filter, net_doctor, the test harness | `python -m pytest tests` in `engine/` (CLANG64 Python, 3.12 or newer; unittest classes and plain `def test_` functions alike; `tests/conftest.py` leaves out visy's `test_native_tests.py`, ctest runs those exes) | scripts or tools touched |
 | `tools` | the tools' own Python: the area check (`tools/area_check.py`), the catalog intake, the game-data merger (its game round trip reads the game, skips without it) | `python -m pytest tools/test_area_check.py tools/test_catalog_intake.py tools/merger/tests` | those tools touched; merge; release |
 | `worker` | the online Worker (friends, presence, mailboxes, lobby) and its protocol vectors | `npm test` in `tools/online-worker` (vitest in the Workers pool + `vectors.mjs --check`; `npm ci` first when `node_modules` is missing; never deploys or starts `wrangler dev`) | `tools/online-worker` touched; merge; release |
 | `relay` | the relay of last resort's server (tokens, sessions, forwarding) | `npm test` in `tools/relay-server` (`node --test`, node >= 24) | `tools/relay-server` touched; merge; release |
@@ -107,7 +107,8 @@ saves), gives each its own chain and judges **log lines, in order, per role**. T
 ```
 
 - `fiverejoin` (four guests, the fourth Leaves and Rejoins) is run by hand only: five games need about 40 GB of free commit.
-- Rows today: `join` (session up), `core` (Leave / Rejoin, guest death + bloodstain + respawn, party lamp
+- The basic rows (every row: the JSON file; the release rows: section 1): `join` (session up), `core` (Leave / Rejoin,
+  guest death + bloodstain + respawn, party lamp
   travel), `deaths` (host and guest deaths outside a fight: revive at the lamp, session kept), `boss`
   (Gascoigne: the guest goes in first, the host dies in the fight and spectates, then the wipe). A row may
   carry `env` switches for both games (the boss row clears Gascoigne's progress flags).
@@ -142,7 +143,8 @@ Before a change is committed:
 Rules every change follows:
 
 - **New behaviour is a toggle**: a `bbport.ini` key, a row on the matching in-game page and in the launcher,
-  zh-CN strings (LocalizationChecks enforces them). Host-decided rules show read-only on guests. Fixes get
+  its texts in the launcher's 13 language files (a missing one falls back to English and LocalizationChecks does not
+  report it: it checks placeholders and file-dialog patterns). Host-decided rules show read-only on guests. Fixes get
   no player toggle, at most a `BB_*` switch for testing.
 - **New diagnostics are opt-in**: off by default, behind a `BB_*_LOG` switch, rate-limited.
 - **Correct over seamless**: if a seamless path glitches, use the game's own loading screen.
@@ -186,16 +188,17 @@ What visy has not run live is not claimed as tested here either: it goes on the 
 
 1. Freeze: everything planned is merged, or moved to the next version. Nothing half-merged.
 2. `cmake out/gpu` (re-hashes the party build ID), then `python tools/qa.py run --level release` on the
-   final commit. Triage every failure: regression (fix, rerun), flake (rerun once, write it down), stale
-   check (fix the check). To keep the co-op rows (up to ~47 min) off the critical path: once the release build
-   and the `smoke` layer are done, start `python tools/qa.py run --only coop` in the background and do
+   final commit (its `privacy` row fails here, there is no package yet: step 3 runs it). Triage every failure:
+   regression (fix, rerun), flake (rerun once, write it down), stale check (fix the check). To keep the co-op rows
+   (up to ~50 min) off the critical path: once the release build and the `smoke` layer are done, start
+   `python tools/qa.py run --level release --only coop` in the background (without the level only `join` runs) and do
    steps 3-5 meanwhile; the release waits only for its PASS (the rows run every release, never skipped).
 3. Package into a **fresh** folder (`tools/package-seamless.ps1 ... -Release`), never one a game ran from;
    rerun the `world` and `privacy` layers on it (`--only world,privacy --package <dir>`): the release level
    without `--package` proved the tree's generator, this proves the package's.
 4. `tools/release.ps1 -Package <dir> -Notes <notes> -DryRun`.
-5. Notes in player language (Added / Changed / Fixed / Known issues / Not played live yet), the Lantern
-   attribution line first, "update together" when the party build ID changed.
+5. Notes in player language (Added / Changed / Fixed / Known issues / Not played live yet),
+   with "Update together" first when the party build ID changed.
 6. Pre-release to testers first (`python tools/gofile-upload.py <zip>` prints the download page for the
    Discord post); publishing (tag, push, GitHub release) is a separate, explicit decision.
 7. One numbered visible checklist for the batch, after the headless layers are green.
