@@ -42,6 +42,7 @@ The launcher sets most of these, so players normally never need to set them by h
 | `BB_UPSCALER_HISTORY_CUT` | Resets upscaler history on a camera cut. | 0 disables; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp:64` |
 | `BB_UPSCALER_SKIPS` | Enables upscaler handling of skipped frames. | 0/1; default off | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp:71` |
 | `BB_VOLUMETRIC_STEADY` | Uses steady sunlight color behavior. | 0/1; default on | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_volumetric_light.cpp:372` |
+| `BB_ZONE_BLEND` | Whole-number graphics parameters (colour table, blur samples, environment map, shadow light) keep their value while the game blends between light zones; its own blend cuts 2.9999998 to 2 on single frames, so a value both zones share flashed (BB Vulkan d4e383155). Different values blend as the game does. | 0 = the game's; default on | `engine/gpu/shim/engine/zone_blend.cpp` |
 
 ## Memory
 
