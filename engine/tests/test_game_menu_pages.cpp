@@ -180,7 +180,7 @@ static void EverySettingSaved() {
         "camera_distance_scale", "camera_height_scale", "auto_hide_hud",
         // Picture, upscalers, frame rate, window and the FPS counter: the launcher's Graphics and Display pages and
         // the overlay menu.
-        "upscaler", "preset", "sharpen", "sharpness", "jitter", "object_motion", "reactive", "reactive_scale",
+        "upscaler", "preset", "sharpen", "sharpness", "jitter", "object_motion", "reactive", "particle_mask", "reactive_scale",
         "reactive_threshold", "reactive_max", "fsr4_auto_exposure", "fsr4_invert_jitter", "render_scale", "mip_bias",
         "model_lod", "texture_quality", "graphics_shadow_resolution", "graphics_local_shadow_resolution",
         "graphics_motion_blur_quality", "live_resolution", "live_fps", "target_fps", "ll_pacing", "reflex", "vrr",

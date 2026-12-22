@@ -3,6 +3,8 @@
 // exposure). Where the reactive mask marks the game's blended effects (fog, light shafts, water,
 // particles: no motion vectors fit them), its output is blended with this frame upscaled
 // bilinearly, so the effects do not drag history along (fog over the Cathedral Ward stairs).
+// With the particle mask (gain_only) it also follows TAA, after its sharpening: only light the
+// upscaler lost goes back, into the picture and never the history (after bbhost 6b4b168e2).
 #version 450
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D current_tex;  // FSR 4's input colour, render size
@@ -12,7 +14,13 @@ layout(push_constant) uniform Params {
     vec2 render_size;
     vec2 jitter;   // this frame's content shift in render pixels (x right, y down)
     float strength;
+    float gain_only; // 1: only where this frame is brighter than the output
 };
+
+float tone(vec3 c) {
+    const float l = dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+    return l / (1.0 + l);
+}
 
 void main() {
     const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -22,11 +30,19 @@ void main() {
     }
     // The output is unjittered: the content seen there sits at +jitter in this frame.
     const vec2 render_pos = (vec2(pixel) + 0.5) * render_size / vec2(size);
-    const float r = clamp(texture(reactive_tex, render_pos / render_size).r * strength, 0.0, 1.0);
+    float r = clamp(texture(reactive_tex, render_pos / render_size).r * strength, 0.0, 1.0);
     if (r <= 0.0) {
         return;
     }
-    const vec4 now = texture(current_tex, (render_pos + jitter) / render_size);
+    // The frame can fill only the top-left of the game's aligned target.
+    const vec4 now = texture(current_tex, (render_pos + jitter) / vec2(textureSize(current_tex, 0)));
     const vec4 upscaled = imageLoad(output_img, pixel);
+    if (gain_only > 0.0) {
+        const float lost = tone(now.rgb) - tone(upscaled.rgb);
+        if (!(lost > 0.0)) { // a NaN too
+            return;
+        }
+        r *= smoothstep(0.0, 0.01, lost);
+    }
     imageStore(output_img, pixel, vec4(mix(upscaled.rgb, now.rgb, r), upscaled.a));
 }

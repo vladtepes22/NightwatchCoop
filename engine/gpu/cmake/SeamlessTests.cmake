@@ -1063,7 +1063,7 @@ endif()
 add_test(NAME lds-barrier-test COMMAND lds-barrier-test)
 add_dependencies(seamless-tests lds-barrier-test)
 
-set(bb_gpu_tests scene-resolution-test taa-shader-test camera-motion-test indirect-clamp-test
+set(bb_gpu_tests scene-resolution-test taa-shader-test particle-mask-shader-test camera-motion-test indirect-clamp-test
     hdr-native-shader-test motion-shader-test motion-blur-shader-test effect-pipelines-test
     directional-shadow-test point-volumetric-test volumetric-tint-test rt-shadow-test gtao-test)
 foreach(target IN LISTS bb_engine_tests bb_gpu_tests)
@@ -1256,6 +1256,13 @@ target_compile_options(upscaler-skips-test PRIVATE -UNDEBUG -Wall -Wextra)
 target_compile_definitions(upscaler-skips-test PRIVATE LANTERN_UPSCALER_SKIPS_MUTANTS)
 add_test(NAME upscaler-skips-test COMMAND upscaler-skips-test)
 add_dependencies(seamless-tests upscaler-skips-test)
+
+# The particle mask's rules (renderer_vulkan/particle_mask.h, header only).
+add_executable(particle-mask-test EXCLUDE_FROM_ALL ../tests/test_particle_mask.cpp)
+target_include_directories(particle-mask-test PRIVATE shadps4)
+target_compile_options(particle-mask-test PRIVATE -UNDEBUG -Wall -Wextra)
+add_test(NAME particle-mask-test COMMAND particle-mask-test)
+add_dependencies(seamless-tests particle-mask-test)
 
 # AMD FSR Frame Generation (renderer_vulkan/vk_fsr_framegen_rules.h, header only; Lantern a4b92fcc6): the queue plan
 # for its queues, the frame ids, the debounce before it starts and the frames it is off for (menus, HDR, no inputs).

@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The particle mask: small bright spots (snow, ash, sparks) the frame's particles added to the
+// scene, from the scene before the first of them and the scene the upscaler reads. After bbhost
+// 6b4b168e2 / 824655276 (GPL-3.0): the light a pixel gained beyond what the ring two pixels out
+// gained, relative to the pixel. Theirs takes the ring's mean; here, of the ring's four opposite
+// pairs, the pair that gained least (by its brighter end). A haze or a light shaft gains as much
+// all round, and a fog card cut off by a silhouette still has a bright end in every pair, so both
+// stay out, while a spot or a thin streak has a pair with nothing.
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, rgba16f) uniform readonly image2D before_particles;
+layout(binding = 1, rgba16f) uniform readonly image2D scene;
+layout(binding = 2) uniform writeonly image2D mask;
+
+layout(push_constant) uniform Params {
+    float scale;
+    float max_value;
+    float threshold; // of the mask's value: noise in a fog drawn after the first particle
+};
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// Keeps a NaN or infinity out.
+vec3 finite(vec3 c) {
+    return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : max(c, vec3(0.0));
+}
+
+ivec2 bound;
+float gained(ivec2 p) {
+    p = clamp(p, ivec2(0), bound);
+    return luma(max(finite(imageLoad(scene, p).rgb) - finite(imageLoad(before_particles, p).rgb), vec3(0.0)));
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = min(imageSize(scene), imageSize(mask));
+    if (any(greaterThanEqual(pixel, size))) {
+        return;
+    }
+    bound = size - 1;
+    float value = 0.0;
+    const float own = gained(pixel);
+    const float light = max(luma(finite(imageLoad(scene, pixel).rgb)), 1e-4);
+    if (own * scale > threshold * light) {
+        const ivec2 pairs[4] = ivec2[](ivec2(2, 0), ivec2(0, 2), ivec2(2, 2), ivec2(2, -2));
+        float around = own;
+        for (int i = 0; i < 4; ++i) {
+            around = min(around, max(gained(pixel + pairs[i]), gained(pixel - pairs[i])));
+        }
+        value = (own - around) * scale / light;
+    }
+    imageStore(mask, pixel, vec4(value <= threshold ? 0.0 : min(value, max_value)));
+}

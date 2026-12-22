@@ -16,6 +16,7 @@
 #include <xxhash.h>
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "video_core/renderer_vulkan/ui_smooth.h"
+#include "video_core/renderer_vulkan/particle_mask.h"
 #include "bbport_timeline.h"
 #include "bbport_sections.h"
 #include "bbport_settings.h"
@@ -694,6 +695,13 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
             color.info.size.width == depth.info.size.width &&
             color.info.size.height == depth.info.size.height) {
             upscaler->OnSceneColor(cb_descs[0].first);
+            if (ParticleMask::Begins(regs.stage_enable.gs_en,
+                                     regs.primitive_type == AmdGpu::PrimitiveType::PatchPrimitive,
+                                     regs.blend_control[0].enable &&
+                                         !regs.color_buffers[0].info.blend_bypass,
+                                     regs.depth_control.depth_write_enable)) {
+                upscaler->OnParticleDraw();
+            }
             // Blended geometry without depth writes (not full-screen passes): transparents and
             // effects start. Blended layers writing depth (decals, wet/blood ground) are
             // surfaces and stay in the history.
