@@ -232,6 +232,8 @@ def main():
     parser.add_argument('--guest-env', action='append', default=[], metavar='NAME=VALUE')
     parser.add_argument('--guest-start-after', type=float, default=0,
                         help='Start the guests this many seconds after the host published its code (a late join).')
+    parser.add_argument('--host-fps', help='Frame-rate preset of the host (smoke-game --fps).')
+    parser.add_argument('--guest-fps', help='Frame-rate preset of every guest (smoke-game --fps).')
     parser.add_argument('--no-join', action='store_true', help='The run proves a refusal: nobody may join.')
     parser.add_argument('--guests', type=int, choices=[1, 2, 3, 4],
                         help='Guests to run (default: the scenario\'s "guests", else 1); all copy --seed-guest.')
@@ -327,6 +329,9 @@ def main():
                 mods = None if own.lower() == 'none' else Path(own)
             if mods:
                 command += ['--mods', str(mods.resolve())]
+            fps = args.host_fps if role == 'host' else args.guest_fps
+            if fps:
+                command += ['--fps', fps]
             if args.probe:
                 command += ['--probe', str(args.probe.resolve())]
             if role == 'host' and args.host_engine:
