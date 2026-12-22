@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Diagnostic, off unless BB_REMOTE_SPEED_LOG=1 (remote_speed.h). It only reads.
-//
 // A remote hunter is driven by a NetworkManipulator, an enemy whose AI runs on another PC by a NetAIManipulator
 // (docs/party/npc_peer.md 3.1). Both updates (vtable +0x48: 0x15247f0, 0x15229c0; xmm0 the update's step) keep the
 // way to the last packet's position over the time between packets, a velocity in m/s (+0x100, +0xe0), and hand
 // velocity x step (0x1525499, 0x15233b7), at most what is left to the target, to vtable +0x130 (0x15258f0, 0x1523980).
 // That one takes the horizontal length x 30 as the speed: 0.01 / 2 / 6 pick still, walk, run, sprint for a hunter (kept
 // at +0x140 with 0.2 s hysteresis), 2.5 the half or full stick for an enemy.
-// Once a second and per character: the step, the movement and the classes by x 30 and by the update's own step.
+// The update's step follows the frame rate, so x 30 is right at 30 FPS only. Measured at 105 FPS: a hunter running at
+// 3.3 m/s counted as 0.95 and was held at walk on every frame. BB Vulkan (lapothecary, f6407c147, bbport_frame_rate.cpp)
+// makes the two rates 1 / the frame's time. An enemy's update can cover several frames, so ours takes the update's own
+// step (Rate): the two multiplies jump to code that reads it from the calling update's frame. A snap onto the target
+// (too far, or 2 s without a packet) moves the whole way at once and keeps x 30.
+// It changes only how this PC animates them: nothing is sent, and each PC uses its own steps.
+//
+// BB_REMOTE_SPEED_LOG=1 (off by default, only reads): once a second and per character the step, the movement and the
+// classes by x 30 and by the update's own step.
 #include "remote_speed.h"
 #include "remote_speed_rules.h"
 #include "engine_hooks.h"
@@ -16,7 +22,16 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include <mutex>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+extern "C" void* runtime_low_map(std::size_t size, int prot); // src/runtime_memory.c
 
 namespace BbEngine::RemoteSpeed {
 namespace {
@@ -30,7 +45,33 @@ constexpr std::uint8_t kEnemyUpdateCode[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57,
 // vmovaps xmm0, [rsi]; vmovaps [rdi + 0x70], xmm0; vmovaps xmm0, [rsi]; vmovhlps xmm1, xmm0, xmm0
 constexpr std::uint8_t kMoveCode[] = {0xc5, 0xf8, 0x28, 0x06, 0xc5, 0xf8, 0x29, 0x47, 0x70,
                                       0xc5, 0xf8, 0x28, 0x06, 0xc5, 0xf8, 0x12, 0xc8};
+constexpr std::size_t kGlobalStep = 0x535a908;
 constexpr unsigned kSavedRsi = 4, kSavedRdi = 5;  // engine_hooks.cpp pushes rdi rsi rdx rcx r8 r9: saved[0] is r9
+
+// The two multiplies, and the return addresses of the calls that hand over velocity x step (the enemy's second one: what
+// is left to the target, when that is shorter).
+constexpr std::size_t kHunterRate = 0x1525982, kEnemyRate = 0x1523a12;
+constexpr std::size_t kHunterStepped = 0x15254b7, kEnemyStepped = 0x15233d5, kEnemyRest = 0x152339f;
+std::uint64_t g_hunter_stepped, g_enemy_stepped, g_enemy_rest, g_hunter_back, g_enemy_back;
+const float kThirty = kGameRate, kLong = kGameStep, kLeast = kLeastStep;
+
+/// Instead of vmulss xmm3, xmm3, [30.0] in the hunter's +0x130, which has no frame of its own: [rsp] is the return
+/// address and rbp the caller's. rax and xmm4 are written before they are read again. Rate() in assembly.
+__attribute__((naked, used)) void HunterRate() {
+    asm("movq %c0(%%rip), %%rax\n\tcmpq %%rax, (%%rsp)\n\tjne 1f\n\t"
+        "vmovss -0x120(%%rbp), %%xmm4\n\tvucomiss %c1(%%rip), %%xmm4\n\tjae 1f\n\t"
+        "vmaxss %c2(%%rip), %%xmm4, %%xmm4\n\tvdivss %%xmm4, %%xmm3, %%xmm3\n\tjmpq *%c4(%%rip)\n"
+        "1:\tvmulss %c3(%%rip), %%xmm3, %%xmm3\n\tjmpq *%c4(%%rip)" : :
+        "i"(&g_hunter_stepped), "i"(&kLong), "i"(&kLeast), "i"(&kThirty), "i"(&g_hunter_back));
+}
+/// The same for the enemy's (xmm0; rax and xmm1 are free there).
+__attribute__((naked, used)) void EnemyRate() {
+    asm("movq (%%rsp), %%rax\n\tcmpq %c0(%%rip), %%rax\n\tje 2f\n\tcmpq %c5(%%rip), %%rax\n\tjne 1f\n"
+        "2:\tvmovss -0xb0(%%rbp), %%xmm1\n\tvucomiss %c1(%%rip), %%xmm1\n\tjae 1f\n\t"
+        "vmaxss %c2(%%rip), %%xmm1, %%xmm1\n\tvdivss %%xmm1, %%xmm0, %%xmm0\n\tjmpq *%c4(%%rip)\n"
+        "1:\tvmulss %c3(%%rip), %%xmm0, %%xmm0\n\tjmpq *%c4(%%rip)" : :
+        "i"(&g_enemy_stepped), "i"(&kLong), "i"(&kLeast), "i"(&kThirty), "i"(&g_enemy_back), "i"(&g_enemy_rest));
+}
 
 struct Slot {
     std::uint64_t chr = 0;  ///< the manipulator
@@ -89,11 +130,68 @@ GUEST_ABI std::int64_t OnHunterMove(std::uint64_t, const std::uint64_t* saved) {
 GUEST_ABI std::int64_t OnEnemyMove(std::uint64_t, const std::uint64_t* saved) { Moved(false, saved); return 0; }
 }
 
+bool InstallRate(std::uint8_t* image, std::size_t size, bool stepped) {
+    if (!stepped) return false; // the game's own 30 FPS: x 30 is right
+    if (bbenv::EnvOffWord("BB_FRAMERATE_REMOTE")) {
+        host_log("Remote speed: other hunters and guests' enemies by the game's x 30 (BB_FRAMERATE_REMOTE=0)");
+        return false;
+    }
+    if (!image || size < kGlobalStep + 4) return false;
+    struct Check { std::size_t at; std::initializer_list<std::uint8_t> code; };
+    const Check checks[] = {
+        {kHunterRate, {0xc5, 0xe2, 0x59, 0x1d, 0xee, 0x0a, 0x40, 0x03}},  // vmulss xmm3, xmm3, [0x4926478]
+        {kEnemyRate, {0xc5, 0xfa, 0x59, 0x05, 0x26, 0x2a, 0x40, 0x03}},   // vmulss xmm0, xmm0, [0x4926440]
+        {0x4926478, {0x00, 0x00, 0xf0, 0x41}}, {0x4926440, {0x00, 0x00, 0xf0, 0x41}},  // 30.0
+        {0x1524807, {0xc5, 0xf8, 0x29, 0x85, 0xe0, 0xfe, 0xff, 0xff}},    // vmovaps [rbp - 0x120], xmm0: the step
+        {0x15229d7, {0xc5, 0xf8, 0x29, 0x85, 0x50, 0xff, 0xff, 0xff}},    // vmovaps [rbp - 0xb0], xmm0
+        {kHunterStepped - 2, {0xff, 0xd0}}, {kEnemyStepped - 2, {0xff, 0xd0}},  // call rax
+        {kEnemyRest - 6, {0xff, 0x90, 0x30, 0x01, 0x00, 0x00}},           // call [rax + 0x130]
+    };
+    for (const Check& c : checks)
+        if (std::memcmp(image + c.at, c.code.begin(), c.code.size()) != 0) {
+            host_log("Remote speed: the manipulators' code differs from 1.09 at 0x%zx: the game's x 30 stays", c.at);
+            return false;
+        }
+    const std::uint64_t base = reinterpret_cast<std::uint64_t>(image);
+    g_hunter_stepped = base + kHunterStepped;
+    g_enemy_stepped = base + kEnemyStepped;
+    g_enemy_rest = base + kEnemyRest;
+    g_hunter_back = base + kHunterRate + 8;
+    g_enemy_back = base + kEnemyRate + 8;
+    // jmp [rip + 0]; address, twice, on a page in reach of the game's code
+    auto* page = static_cast<std::uint8_t*>(runtime_low_map(4096, 3));
+    std::uint8_t jumps[2][8];
+    for (int i = 0; page && i < 2; ++i) {
+        std::uint8_t thunk[14] = {0xff, 0x25};
+        const std::uint64_t to = reinterpret_cast<std::uint64_t>(i ? &EnemyRate : &HunterRate);
+        std::memcpy(thunk + 6, &to, 8);
+        std::memcpy(page + 16 * i, thunk, sizeof thunk);
+        const std::int64_t rel = std::int64_t(reinterpret_cast<std::uint64_t>(page + 16 * i)) -
+                                 std::int64_t((i ? g_enemy_back : g_hunter_back) - 3);
+        if (rel != std::int32_t(rel)) page = nullptr;
+        const std::int32_t rel32 = std::int32_t(rel);
+        std::memset(jumps[i], 0xcc, 8);
+        jumps[i][0] = 0xe9;
+        std::memcpy(jumps[i] + 1, &rel32, 4);
+    }
+#ifdef _WIN32
+    DWORD unused = 0;
+    if (page && !VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &unused)) page = nullptr;
+#endif
+    if (!page) {
+        host_log("Remote speed: no memory next to the game's code: the game's x 30 stays");
+        return false;
+    }
+    const bool hunters = WriteCode(image + kHunterRate, jumps[0], 8), enemies = WriteCode(image + kEnemyRate, jumps[1], 8);
+    host_log("Remote speed: judged by each update's own step: other hunters %s, guests' enemies %s (BB_FRAMERATE_REMOTE=0 off)",
+             hunters ? "on" : "NOT (code not writable)", enemies ? "on" : "NOT (code not writable)");
+    return hunters && enemies;
+}
+
 bool Install(std::uint8_t* image, std::size_t size) {
     if (!bbenv::EnvOn("BB_REMOTE_SPEED_LOG", false)) return false;
-    constexpr std::size_t kGlobalDt = 0x535a908;
-    if (!image || size < kGlobalDt + 4) return false;
-    g_global_dt = reinterpret_cast<std::uint64_t>(image + kGlobalDt);
+    if (!image || size < kGlobalStep + 4) return false;
+    g_global_dt = reinterpret_cast<std::uint64_t>(image + kGlobalStep);
     std::array<Hook, 4> hooks;
     if (!Prepare(hooks[0], image, size, 0x15247f0, kHunterUpdateCode, OnUpdate) ||
         !Prepare(hooks[1], image, size, 0x15229c0, kEnemyUpdateCode, OnUpdate) ||

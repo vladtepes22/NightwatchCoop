@@ -150,6 +150,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const bool slots = JobSlots::Install(image, size);
     const bool status = GameStatus::Install(image, size);
     CameraTiming::Install(image, size);
+    RemoteSpeed::InstallRate(image, size, frame_rate);
     RemoteSpeed::Install(image, size);
     PlayTime::Install(image, size);
     if (!(editor || input || camera || wide || graphics || local_shadows || spot_shadows || sun_shadows || directional_shadows || menus ||

@@ -20,6 +20,14 @@ inline Class HunterClass(float speed) {
 /// NetAIManipulator (0x1523a12..0x1523a26): under 2.5 m/s the stick at half (walk), else full (run).
 inline Class EnemyClass(float speed) { return speed < kEnemyRun ? Walk : Run; }
 
+/// The rate for an update whose own step is `step` s: 1 / step above 30 FPS, the game's 30 for a step of 1/30 s or
+/// longer (an update the game skipped frames for covers more time at once; it takes that x 30 on the console too).
+inline constexpr float kGameStep = 0.0333f, kLeastStep = 0.001f;
+inline float Rate(float step) {
+    if (step >= kGameStep) return kGameRate;
+    return 1.0f / (step > kLeastStep ? step : kLeastStep);
+}
+
 /// One character's frames since its last log line.
 struct Window {
     int frames = 0;
