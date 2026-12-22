@@ -266,11 +266,17 @@ void Held(std::uint32_t mask, bool blocked) {
 
 void Tick() {
     if (!Ready()) return;
-    if (BbOverlay::CapturesInput()) g_overlay.store(true, std::memory_order_relaxed);
+    const bool captured = BbOverlay::CapturesInput();
+    if (captured) g_overlay.store(true, std::memory_order_relaxed);
     static const char* test = std::getenv("BB_ITEM_KEYS_TEST");
     if (test && *test) RunTest(test, Blocked());
     WatchAsk();
     const std::uint32_t fresh = g_fresh.exchange(0, std::memory_order_relaxed);
+    if (captured) { // the map or our menu opened on it: the pad is not read meanwhile, so the tap would wait and use the
+        std::scoped_lock lock(g_lock); // item when it closes
+        g_tap.Cancel();
+        return;
+    }
     bool tapping;
     {
         std::scoped_lock lock(g_lock);

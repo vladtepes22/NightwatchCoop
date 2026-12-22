@@ -217,6 +217,7 @@ static const int remap_inputs[]={IN_CROSS,IN_CIRCLE,IN_SQUARE,IN_TRIANGLE,IN_L1,
     IN_OPTIONS,IN_TOUCHPAD,IN_TOUCHPAD_RIGHT,IN_UP,IN_DOWN,IN_LEFT,IN_RIGHT,IN_PING,IN_GATHER};
 #define REMAP_ROWS ((int)(sizeof(remap_inputs)/sizeof(*remap_inputs)))
 static int remap_touched;
+static uint32_t remap_taken;  /* our own actions (from IN_DODGE) that lost their button to a row: their lines are saved too */
 /* Lantern 0.9.43: the controller's Dodge / Backstep / Sprint buttons (pad.dodge= ..., none by default) held on this
  * read, bits 1 / 2 / 4 (BbPcPad.actions): the PC controls make each from Circle as their keys
  * (shim/input/pad_actions_rules.h); without them each is Circle. */
@@ -532,6 +533,17 @@ static void remap_assign(int row, int button) {
                 memmove(&o->pad[i],&o->pad[i+1],sizeof(int)*(size_t)(o->pad_count-i-1));
                 --o->pad_count; --i;
             }
+        }
+    }
+    /* Dodge, Backstep, Sprint and the item buttons have no row here: the button is the game's now, not theirs too. */
+    for (int i=IN_DODGE;i<IN_COUNT;++i) {
+        Binding *o=&bindings[i];
+        for (int n=0;n<o->pad_count;++n) {
+            if (o->pad[n]!=button) continue;
+            memmove(&o->pad[n],&o->pad[n+1],sizeof(int)*(size_t)(o->pad_count-n-1));
+            --o->pad_count; --n;
+            remap_taken|=1u<<(i-IN_DODGE);
+            printf("Runtime: controller buttons: %s no longer on %s\n",input_names[i],remap_ini_name(button));
         }
     }
     t->pad_count=1; t->pad[0]=button;
@@ -1112,12 +1124,14 @@ void runtime_pad_remap_defaults(void) {
 }
 uint64_t runtime_pad_remap_serial(void) { return __atomic_load_n(&remap_serial,__ATOMIC_RELAXED); }
 int runtime_pad_remap_ini(int row, char *key, size_t key_size, char *value, size_t value_size) {
-    if (row<0 || row>=REMAP_ROWS || !key || !value || !key_size || !value_size) return 0;
+    _Static_assert(IN_COUNT-IN_DODGE==RUNTIME_PAD_OWN_ACTIONS,"the lines after the rows are our own actions'");
+    if (row<0 || row>=REMAP_ROWS+RUNTIME_PAD_OWN_ACTIONS || !key || !value || !key_size || !value_size) return 0;
     host_lock(&lock);
-    const int touched=bindings_ready && remap_touched;
+    const int input=row<REMAP_ROWS ? remap_inputs[row] : IN_DODGE+row-REMAP_ROWS;
+    const int touched=bindings_ready && (row<REMAP_ROWS ? remap_touched : (int)(remap_taken>>(input-IN_DODGE)&1));
     if (touched) {
-        const Binding *b=&bindings[remap_inputs[row]];
-        snprintf(key,key_size,"pad.%s",input_names[remap_inputs[row]]);
+        const Binding *b=&bindings[input];
+        snprintf(key,key_size,"pad.%s",input_names[input]);
         value[0]=0;
         for (int i=0;i<b->pad_count;++i) {
             const size_t used=strlen(value);

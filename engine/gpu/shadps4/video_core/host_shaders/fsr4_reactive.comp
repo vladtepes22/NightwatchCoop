@@ -35,7 +35,8 @@ void main() {
         return;
     }
     // The frame can fill only the top-left of the game's aligned target.
-    const vec4 now = texture(current_tex, (render_pos + jitter) / vec2(textureSize(current_tex, 0)));
+    const vec4 now = texture(current_tex, clamp(render_pos + jitter, vec2(0.5), render_size - 0.5) / // not past the scene
+                                              vec2(textureSize(current_tex, 0)));
     const vec4 upscaled = imageLoad(output_img, pixel);
     if (gain_only > 0.0) {
         const float lost = tone(now.rgb) - tone(upscaled.rgb);

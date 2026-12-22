@@ -412,6 +412,21 @@ int main(void) {
     PRESS(SDL_GAMEPAD_BUTTON_MISC6,false);
     PRESS(SDL_GAMEPAD_BUTTON_MISC5,false);
     runtime_pad_remap_defaults();
+    /* A row takes the button of one of our own actions (quick item 1 on a paddle): the action loses it, and only that
+     * action's line is saved after the rows. */
+    const int item_row=runtime_pad_remap_rows()+IN_QUICK_ITEM_1-IN_DODGE;
+    bindings[IN_QUICK_ITEM_1].pad_count=1; bindings[IN_QUICK_ITEM_1].pad[0]=SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1;
+    assert(!runtime_pad_remap_ini(item_row,remap_key,sizeof remap_key,remap_value,sizeof remap_value));
+    runtime_pad_remap_capture(0);
+    PRESS(SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1,true);
+    assert(runtime_pad_remap_capturing()<0 && bindings[IN_QUICK_ITEM_1].pad_count==0);
+    PRESS(SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1,false);
+    assert(runtime_pad_remap_ini(item_row,remap_key,sizeof remap_key,remap_value,sizeof remap_value));
+    assert(!strcmp(remap_key,"pad.quick_item_1") && !*remap_value);
+    assert(!runtime_pad_remap_ini(item_row+1,remap_key,sizeof remap_key,remap_value,sizeof remap_value));
+    assert(!runtime_pad_remap_ini(runtime_pad_remap_rows()+RUNTIME_PAD_OWN_ACTIONS,remap_key,sizeof remap_key,remap_value,
+                                  sizeof remap_value));
+    runtime_pad_remap_defaults();
     /* Gestures (row 11) and Personal Effects (row 12): the touchpad's halves by default, the fingers the game's. */
     assert(runtime_pad_remap_buttons(11,remap_buttons,4)==1 && remap_buttons[0]==PAD_TOUCH_LEFT);
     assert(runtime_pad_remap_buttons(12,remap_buttons,4)==1 && remap_buttons[0]==PAD_TOUCH_RIGHT);

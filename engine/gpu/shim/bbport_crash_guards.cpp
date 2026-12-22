@@ -1248,7 +1248,7 @@ bool InstallArenaGuard2() {
     e.SkipRedZone();
     e.SaveVolatile();
     e.Bytes({0x48, 0x89, 0xdf}); // mov rdi, rbx (the frame context)
-    e.Bytes({0x4c, 0x89, 0xe6}); // mov rsi, r12 (the allocation: 0, or the fail test's)
+    e.Bytes({0x31, 0xf6});       // xor esi, esi (no command: it got no memory; r12 is the saved stack here)
     e.Bytes({0xba});             // mov edx, the call site
     e.U32(0x21992fb);
     e.CallAbs(reinterpret_cast<const void*>(&CommandDropped));

@@ -217,7 +217,7 @@ constexpr const char16_t* kPadHelps[] = {
 static_assert(std::size(kPadNames) == std::size(kPadHelps));
 std::u16string g_pad_helps[std::size(kPadNames)];
 void AppendPadLines(BbInputConfig::Items& lines) {
-    for (int r = 0; r < runtime_pad_remap_rows(); ++r) {
+    for (int r = 0; r < runtime_pad_remap_rows() + RUNTIME_PAD_OWN_ACTIONS; ++r) {
         char key[64], value[128];
         if (runtime_pad_remap_ini(r, key, sizeof key, value, sizeof value)) lines.emplace_back(key, value);
     }

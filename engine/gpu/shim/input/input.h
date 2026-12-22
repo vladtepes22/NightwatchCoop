@@ -93,7 +93,9 @@ int runtime_pad_remap_capturing(void);   /* the row, or -1 */
 int runtime_pad_remap_blocking(void);    /* capturing, or the press that ended it still held */
 void runtime_pad_remap_defaults(void);
 uint64_t runtime_pad_remap_serial(void);
-/* bbport.ini's pad.<button>= line for a row (0: none to write, the rows never changed from the defaults). */
+/* bbport.ini's pad.<button>= line for a row (0: none to write, the rows never changed from the defaults). After the rows
+ * come our own actions (Dodge ... Personal effect 6), written when a row took their button. */
+#define RUNTIME_PAD_OWN_ACTIONS 15
 int runtime_pad_remap_ini(int row, char* key, size_t key_size, char* value, size_t value_size);
 
 #ifdef __cplusplus
