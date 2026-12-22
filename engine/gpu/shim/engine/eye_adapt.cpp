@@ -18,6 +18,7 @@
 #include "eye_adapt_rules.h"
 #include "engine_hooks.h"
 #include "engine_state.h"
+#include "frame_rate.h"
 #include "../bbport_env.h"
 #include <chrono>
 #include <cstring>
@@ -31,10 +32,7 @@ constexpr std::size_t kSetter = 0xbb2800, kEffect = 0x5465ed0, kElapsed = 0x6ac;
 // mov rax, [0x5465ed0]; vmovss [rax + 0x6ac], xmm0; xor eax, eax; ret. Never run from the stub: OnSet always answers.
 constexpr std::uint8_t kSetterCode[] = {0x48, 0x8b, 0x05, 0xc9, 0x36, 0x8b, 0x04, 0xc5, 0xfa,
                                         0x11, 0x80, 0xac, 0x06, 0x00, 0x00, 0x31, 0xc0, 0xc3};
-// The frame's measured step, stored each frame by the Live FPS clock or the FPS++ frame-time code at 0x2018e3d. The
-// game itself has neither the store nor any use of the address: with its own code there it runs at 30 FPS.
-constexpr std::size_t kFrameTime = 0x535a908, kFrameTimeCode = 0x2018e3d;
-constexpr std::uint8_t kGameCode[] = {0x48, 0x8d, 0x05, 0xcc, 0x76, 0x52, 0x03}; // lea rax, [0x5540510]
+constexpr std::size_t kFrameTime = 0x535a908; // the frame's measured step (FrameRate::StepsByFrame)
 
 std::uint8_t* g_image = nullptr;
 
@@ -78,7 +76,7 @@ bool Install(std::uint8_t* image, std::size_t size) {
         return false;
     }
     if (!image || size < kEffect + 8) return false;
-    if (std::memcmp(image + kFrameTimeCode, kGameCode, sizeof kGameCode) == 0) return false; // 30 FPS: the game's own
+    if (!FrameRate::StepsByFrame(image, size)) return false; // 30 FPS: the game's own
     Hook hook;
     if (!Prepare(hook, image, size, kSetter, kSetterCode, OnSet)) {
         host_log("Eye adaptation: the code at 0x%zx is not 1.09's: left at the game's fixed 1/60 s a frame", kSetter);

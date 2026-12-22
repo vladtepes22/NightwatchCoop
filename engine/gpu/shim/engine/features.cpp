@@ -159,7 +159,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const bool status = GameStatus::Install(image, size);
     CameraTiming::Install(image, size);
     HudBars::Install(image, size);
-    RemoteSpeed::InstallRate(image, size, frame_rate);
+    RemoteSpeed::InstallRate(image, size, FrameRate::StepsByFrame(image, size));
     RemoteSpeed::Install(image, size);
     PlayTime::Install(image, size);
     ZoneBlend::Install(image, size);

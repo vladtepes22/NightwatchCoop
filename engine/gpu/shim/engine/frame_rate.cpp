@@ -463,6 +463,12 @@ bool Install(std::uint8_t* image, std::size_t size) {
     }
     if (!Switch("LANTERN_FRAMERATE", true)) {
         host_log("Frame rate: native frame rate off (Engine switches); the start's frame-rate patches are used");
+        // They store the frame's step too: only the preview's turn follows it (g_follow stays off).
+        if (size >= kFrameTime + 4 && StepsByFrame(image, size)) {
+            g_image = image;
+            g_follow = false;
+            InstallTurn(image, size);
+        }
         return false;
     }
     g_target = TargetRate(g_uncapped);
@@ -528,6 +534,11 @@ std::atomic<float> g_last_dt{0.0f};
 
 std::uint64_t Steps() { return g_steps.load(std::memory_order_relaxed); }
 double GameSeconds() { return g_game_seconds.load(std::memory_order_relaxed); }
+bool StepsByFrame(const std::uint8_t* image, std::size_t size) {
+    constexpr std::size_t at = 0x2018e3d;
+    constexpr std::uint8_t game[] = {0x48, 0x8d, 0x05, 0xcc, 0x76, 0x52, 0x03}; // lea rax, [0x5540510]
+    return image && size >= at + sizeof game && std::memcmp(image + at, game, sizeof game) != 0;
+}
 float LastDt() { return g_last_dt.load(std::memory_order_relaxed); }
 
 void Tick() {
