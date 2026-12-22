@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "video_core/renderer_vulkan/motion_target.h"
 #include "video_core/renderer_vulkan/vk_ssgi.h"
 
 #include <algorithm>
@@ -479,6 +480,8 @@ void ScreenSpaceGI::OnOpaqueScene(VideoCore::ImageId color_id, VideoCore::ImageI
         return;
     }
     CameraMotion::ObjectMotionTarget motion{};
+    // Without vectors the ray pass still needs an integer image at its motion binding.
+    const vk::ImageView no_motion = use_rays ? camera_motion.EmptyObjectMotionView() : vk::ImageView{};
     if (use_rays && bounce_motion) {
         motion = camera_motion.ObjectMotionWritten(width, height);
         if (motion.layout == vk::ImageLayout::eUndefined) {
@@ -515,7 +518,7 @@ void ScreenSpaceGI::OnOpaqueScene(VideoCore::ImageId color_id, VideoCore::ImageI
          prep_pipeline = *prep.pipeline, prep_layout = *prep.layout,
          gather_pipeline = use_rays ? *gather_ray.pipeline : *gather.pipeline,
          gather_layout = use_rays ? *gather_ray.layout : *gather.layout, use_rays,
-         scene = rt_shadow.Scene(), motion,
+         scene = rt_shadow.Scene(), motion, no_motion,
          denoise_pipeline = *denoise.pipeline, denoise_layout = *denoise.layout,
          composite_pipeline = *composite.pipeline,
          composite_layout = *composite.layout](vk::CommandBuffer cmdbuf) mutable {
@@ -566,31 +569,15 @@ void ScreenSpaceGI::OnOpaqueScene(VideoCore::ImageId color_id, VideoCore::ImageI
                 if (use_rays) {
                     const vk::WriteDescriptorSetAccelerationStructureKHR scene_info{
                         .accelerationStructureCount = 1, .pAccelerationStructures = &scene};
-                    const auto motion_info = Info(motion.view ? motion.view : geo_view);
-                    const auto motion_barrier = [&](vk::ImageLayout from, vk::ImageLayout to,
-                                                    vk::PipelineStageFlags2 src,
-                                                    vk::AccessFlags2 src_access,
-                                                    vk::PipelineStageFlags2 dst,
-                                                    vk::AccessFlags2 dst_access) {
-                        const vk::ImageMemoryBarrier2 barrier{
-                            .srcStageMask = src,
-                            .srcAccessMask = src_access,
-                            .dstStageMask = dst,
-                            .dstAccessMask = dst_access,
-                            .oldLayout = from,
-                            .newLayout = to,
-                            .image = motion.image,
-                            .subresourceRange = ColorRange,
-                        };
+                    const auto motion_info = Info(motion.view ? motion.view : no_motion);
+                    const auto motion_barrier = [&](vk::ImageLayout from, vk::ImageLayout to) {
+                        const auto barrier = MotionTarget::Barrier(motion.image, from, to,
+                                                                   MotionTarget::NarrowBarriers());
                         cmdbuf.pipelineBarrier2(
                             {.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &barrier});
                     };
                     if (motion.image) {
-                        motion_barrier(motion.layout, vk::ImageLayout::eGeneral,
-                                       vk::PipelineStageFlagBits2::eAllCommands,
-                                       vk::AccessFlagBits2::eMemoryWrite,
-                                       vk::PipelineStageFlagBits2::eComputeShader,
-                                       vk::AccessFlagBits2::eShaderRead);
+                        motion_barrier(motion.layout, vk::ImageLayout::eGeneral);
                     }
                     const std::array ray_writes{
                         writes[0], writes[1], writes[2], writes[3], writes[4],
@@ -602,12 +589,7 @@ void ScreenSpaceGI::OnOpaqueScene(VideoCore::ImageId color_id, VideoCore::ImageI
                         Write(6, SampledImage, &motion_info)};
                     run(gather_pipeline, gather_layout, ray_writes, half_x, half_y);
                     if (motion.image) {
-                        motion_barrier(vk::ImageLayout::eGeneral, motion.layout,
-                                       vk::PipelineStageFlagBits2::eComputeShader,
-                                       vk::AccessFlagBits2::eShaderRead,
-                                       vk::PipelineStageFlagBits2::eAllCommands,
-                                       vk::AccessFlagBits2::eMemoryRead |
-                                           vk::AccessFlagBits2::eMemoryWrite);
+                        motion_barrier(vk::ImageLayout::eGeneral, motion.layout);
                     }
                 } else {
                     run(gather_pipeline, gather_layout, writes, half_x, half_y);

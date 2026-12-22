@@ -15,15 +15,19 @@
 
 static void CheckMetadata() {
     using namespace Shader;
-    const auto load = [](bool motion, u32 version) {
+    const auto load = [](bool motion, u32 version, bool vertex = true) {
         Info original{};
-        original.hw_stage = HwStage::Vertex;
-        original.sw_stage = SwStage::Vertex;
+        original.hw_stage = vertex ? HwStage::Vertex : HwStage::Fragment;
+        original.sw_stage = vertex ? SwStage::Vertex : SwStage::Fragment;
         original.pgm_hash = 0x123456;
         StageSpecialization spec{};
         spec.info = &original;
         spec.runtime_info.Initialize(original.hw_stage, original.sw_stage);
-        spec.runtime_info.hw.vs.motion_vectors = motion;
+        if (vertex) {
+            spec.runtime_info.hw.vs.motion_vectors = motion;
+        } else {
+            spec.runtime_info.hw.fs.motion_vectors = motion;
+        }
         const auto hash = HashCombine(original.pgm_hash, u64{2});
         Serialization::Archive output;
         Serialization::Writer writer{output};
@@ -48,17 +52,59 @@ static void CheckMetadata() {
         return loaded;
     };
     assert(!load(true, 7));
+    assert(load(true, 11));
+    assert(!load(true, 8)); // the four atomic exchanges
+    MotionVectors::plain_stores = false;
     assert(load(true, 8));
+    assert(!load(true, 11));
+    MotionVectors::plain_stores = true;
     assert(load(false, 7));
     assert(!load(false, 8));
+    assert(!load(false, 11));
     assert(!load(true, 99));
+    // Pixel shaders of the motion target: each format takes only its own stored code.
+    for (const bool packed : {true, false}) {
+        MotionVectors::packed = packed;
+        assert(load(true, 10, false) == packed);
+        assert(load(true, 7, false) == !packed);
+        assert(load(false, 7, false));
+        assert(!load(false, 10, false));
+    }
+    MotionVectors::packed = true;
 }
 
-static void CheckMotionInterface(const std::vector<u32>& code, bool vertex_motion) {
+// The type of the motion output: two u32 packed, else four floats; and one packHalf2x16.
+static void CheckMotionOutput(const std::vector<u32>& code, bool packed) {
+    std::unordered_map<u32, std::pair<u32, u32>> vectors, pointers; // id -> (component, count) / (class, type)
+    std::unordered_set<u32> uints, floats;
+    u32 output = 0, output_type = 0, packs = 0;
+    for (size_t i = 5; i < code.size(); i += code[i] >> 16) {
+        const u32* w = &code[i];
+        switch (static_cast<spv::Op>(w[0] & 0xffff)) {
+        case spv::Op::OpDecorate:
+            if (w[2] == u32(spv::Decoration::Location) && w[3] == Shader::MotionVectors::Output) output = w[1];
+            break;
+        case spv::Op::OpTypeInt: if (w[2] == 32 && w[3] == 0) uints.insert(w[1]); break;
+        case spv::Op::OpTypeFloat: if (w[2] == 32) floats.insert(w[1]); break;
+        case spv::Op::OpTypeVector: vectors[w[1]] = {w[2], w[3]}; break;
+        case spv::Op::OpTypePointer: pointers[w[1]] = {w[2], w[3]}; break;
+        case spv::Op::OpVariable: if (output && w[2] == output) output_type = w[1]; break;
+        case spv::Op::OpExtInst: packs += w[4] == 58; break; // GLSL.std.450 PackHalf2x16
+        default: break;
+        }
+    }
+    assert(output && output_type);
+    const auto [component, count] = vectors.at(pointers.at(output_type).second);
+    assert(packed ? uints.contains(component) && count == 2 : floats.contains(component) && count == 4);
+    assert(packs == (packed ? 1u : 0u));
+}
+
+static void CheckMotionInterface(const std::vector<u32>& code, bool vertex_motion, bool plain_stores) {
     using namespace Shader;
     std::unordered_map<u32, u32> sets, bindings, storage;
     std::unordered_set<u32> int64_types;
-    unsigned atomic_stores = 0;
+    std::unordered_set<u32> physical; // pointers into the parameter and position buffers
+    unsigned atomic_stores = 0, plain = 0;
     for (size_t i = 5; i < code.size();) {
         const u32 count = code[i] >> 16;
         assert(count && count <= code.size() - i);
@@ -81,6 +127,10 @@ static void CheckMotionInterface(const std::vector<u32>& code, bool vertex_motio
             assert(count == 5 && code[i + 4] == 0 && code[i + 3] <= 32);
         }
         atomic_stores += op == spv::Op::OpAtomicExchange;
+        if (op == spv::Op::OpConvertUToPtr) {
+            physical.insert(code[i + 2]);
+        }
+        plain += op == spv::Op::OpStore && physical.contains(code[i + 1]);
         i += count;
     }
     unsigned motion_descriptors = 0;
@@ -92,7 +142,8 @@ static void CheckMotionInterface(const std::vector<u32>& code, bool vertex_motio
         }
     }
     assert(motion_descriptors == (vertex_motion ? 1u : 0u));
-    assert(atomic_stores == (vertex_motion ? 4u : 0u));
+    assert(atomic_stores == (vertex_motion && !plain_stores ? 4u : 0u));
+    assert(plain == (vertex_motion && plain_stores ? 1u : 0u));
     static_assert(sizeof(PushData) == 176); // 128 + Native+'s bb_hdr words (resource.h)
 }
 
@@ -102,7 +153,10 @@ int main(int argc, char** argv) {
     const std::filesystem::path dir = argc > 1 ? argv[1] : ".";
     std::filesystem::create_directories(dir);
     for (bool vertex : {true, false}) {
-        for (bool motion : {false, true}) {
+        for (int variant = 0; variant < 3; ++variant) {
+            const bool motion = variant != 0;
+            // The third build has the older format or stores: BB_OBJECT_MOTION_PACKED=0, _PLAIN_STORES=0.
+            MotionVectors::packed = MotionVectors::plain_stores = variant != 2;
             Info info{};
             info.hw_stage = vertex ? HwStage::Vertex : HwStage::Fragment;
             info.sw_stage = vertex ? SwStage::Vertex : SwStage::Fragment;
@@ -138,9 +192,12 @@ int main(int argc, char** argv) {
             profile.support_int64 = true;
             Backend::Bindings bindings{};
             const auto code = Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
-            CheckMotionInterface(code, vertex && motion);
+            CheckMotionInterface(code, vertex && motion, MotionVectors::plain_stores);
+            if (!vertex && motion) {
+                CheckMotionOutput(code, MotionVectors::packed);
+            }
             const auto path = dir / (std::string(vertex ? "vertex" : "fragment") +
-                                      (motion ? "-motion.spv" : "-plain.spv"));
+                                      (variant == 2 ? "-motion-before.spv" : motion ? "-motion.spv" : "-plain.spv"));
             std::ofstream out(path, std::ios::binary);
             out.write(reinterpret_cast<const char*>(code.data()), code.size() * sizeof(u32));
             if (!out) { return 1; }

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdlib>
 #include <algorithm>
 #include <span>
 #include "common/types.h"
@@ -81,6 +82,12 @@ struct SwVertexRuntimeInfo {
 /// bbport: object motion vectors for temporal upscaling. G-buffer vertex shaders store their
 /// clip-space positions per referenced vertex and read the previous frame's; the
 /// fragment shader writes the screen-space difference to an extra color attachment.
+/// An environment switch that is on unless its value starts with '0'.
+inline bool MotionSwitchOn(const char* name) {
+    const char* value = std::getenv(name);
+    return !(value && value[0] == '0');
+}
+
 struct MotionVectors {
     static constexpr u32 CurrentLocation = 30;  ///< varying: current clip position
     static constexpr u32 PreviousLocation = 31; ///< varying: previous clip position, z = valid
@@ -101,6 +108,20 @@ struct MotionVectors {
     // for ray traced lighting (vk_rt_shadow.cpp) and exists only while that is running.
     static constexpr u32 ParamsCapacity = 1 + 4 * 8192;
     static constexpr u32 CaptureParamsCapacity = 1 + 4 * 8192;
+    // bbport (after lapothecary/bloodborne-pc-vulkan dc61966d9): the motion target is RG32UI, 8 bytes
+    // a pixel: r = the vector as two half floats (packHalf2x16), g = the exact bits of the depth, or
+    // one of the two negative numbers below. The vector ends in an RG16F image anyway; the depth
+    // must stay exact (camera_motion.comp compares it within 2e-7). Read back by
+    // host_shaders/object_motion.glsl. BB_OBJECT_MOTION_PACKED=0: RGBA32F as before (vector, valid,
+    // depth). The switch is in the stored shaders' binary version, not in their specialization.
+    static inline bool packed = MotionSwitchOn("BB_OBJECT_MOTION_PACKED");
+    // bbport (same commit): the vertex shader stores its position with one 16-byte store instead of
+    // four atomic exchanges; EmitVertexMotion says why that is enough. In the stored shaders'
+    // binary version as well. BB_OBJECT_MOTION_PLAIN_STORES=0: the atomics.
+    static inline bool plain_stores = MotionSwitchOn("BB_OBJECT_MOTION_PLAIN_STORES");
+    static constexpr float DepthCleared = -1.0f;   ///< no motion draw wrote this pixel
+    static constexpr float DepthNoHistory = -2.0f; ///< written, but without a usable vector
+    static constexpr float LargestHalf = 65504.0f;
     static constexpr u8 VertexOutputs = 1;
     static constexpr u8 VertexCapture = 2;
     static constexpr u8 VertexBoth = 3;

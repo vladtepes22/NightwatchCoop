@@ -19,6 +19,7 @@
 #include "shader_recompiler/frontend/fetch_shader.h"
 #include "shader_recompiler/info.h"
 #include "video_core/cache_storage.h"
+#include "video_core/renderer_vulkan/motion_target.h"
 #include "video_core/renderer_vulkan/vk_camera_motion.h"
 #include "video_core/renderer_vulkan/vk_effect_shaders.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -32,11 +33,41 @@ namespace Serialization {
 static constexpr u32 ShaderBinaryVersion = 7u; // bbport: interpolated integer fix (Pascal)
 static constexpr u32 MotionShaderBinaryVersion = 8u; // runtime address descriptor, set 1
 static constexpr u32 CaptureShaderBinaryVersion = 9u; // bbport: + position capture (ray traced lighting)
+static constexpr u32 PackedMotionShaderBinaryVersion = 10u; // pixel shaders writing the RG32UI motion target
+static constexpr u32 PlainMotionShaderBinaryVersion = 11u; // motion vertex shaders with one plain store
+static constexpr u32 PlainMotionCaptureShaderBinaryVersion = 12u; // the same with position capture
 static constexpr u32 ShaderMetaVersion = 8u; // bbport: HwFragmentRuntimeInfo::depth_first
 static constexpr u32 PipelineKeyVersion = 6u; // pointer-free pipeline state + generated fragment
 } // namespace Serialization
 
 namespace Vulkan {
+
+namespace {
+
+/// The version a shader's stored SPIR-V must carry. bbport: pixel shaders of the RGBA32F motion
+/// target (BB_OBJECT_MOTION_PACKED=0) keep the version they always had; the packed ones have their
+/// own, so neither is ever used for the other's attachment. Not part of the specialization: the
+/// cache recompile and the catalog seed (bb-shader-lab) turn old records into today's by themselves.
+u32 BinaryVersion(Shader::HwStage stage, const Shader::RuntimeInfo& runtime) {
+    using Shader::MotionVectors;
+    if (stage == Shader::HwStage::Vertex && runtime.hw.vs.motion_vectors) {
+        // Capture alone stores no motion positions: one version whatever the switch says.
+        const bool capture = runtime.hw.vs.motion_vectors & MotionVectors::VertexCapture;
+        if (MotionVectors::plain_stores &&
+            (runtime.hw.vs.motion_vectors & MotionVectors::VertexOutputs)) {
+            return capture ? Serialization::PlainMotionCaptureShaderBinaryVersion
+                           : Serialization::PlainMotionShaderBinaryVersion;
+        }
+        return capture ? Serialization::CaptureShaderBinaryVersion
+                   : Serialization::MotionShaderBinaryVersion;
+    }
+    if (stage == Shader::HwStage::Fragment && runtime.hw.fs.motion_vectors && MotionVectors::packed) {
+        return Serialization::PackedMotionShaderBinaryVersion;
+    }
+    return Serialization::ShaderBinaryVersion;
+}
+
+} // namespace
 
 void RegisterPipelineData(const ComputePipelineKey& key,
                           ComputePipeline::SerializationSupport& sdata) {
@@ -82,12 +113,7 @@ std::vector<u8> SerializeShaderMeta(const Shader::Info& info, const Shader::Stag
     Serialization::Writer meta{ar};
 
     meta.Write(Serialization::ShaderMetaVersion);
-    const bool vertex_motion = info.hw_stage == Shader::HwStage::Vertex &&
-                               spec.runtime_info.hw.vs.motion_vectors;
-    const bool vertex_capture = vertex_motion && (spec.runtime_info.hw.vs.motion_vectors & 2) != 0;
-    meta.Write(vertex_capture  ? Serialization::CaptureShaderBinaryVersion
-               : vertex_motion ? Serialization::MotionShaderBinaryVersion
-                               : Serialization::ShaderBinaryVersion);
+    meta.Write(BinaryVersion(info.hw_stage, spec.runtime_info));
     meta.Write(perm_hash);
     meta.Write(perm_idx);
     spec.Serialize(ar);
@@ -122,12 +148,7 @@ void RegisterShaderMeta(const Shader::Info& info,
     Serialization::Writer meta{ar};
 
     meta.Write(Serialization::ShaderMetaVersion);
-    const bool vertex_motion = info.hw_stage == Shader::HwStage::Vertex &&
-                               spec.runtime_info.hw.vs.motion_vectors;
-    const bool vertex_capture = vertex_motion && (spec.runtime_info.hw.vs.motion_vectors & 2) != 0;
-    meta.Write(vertex_capture  ? Serialization::CaptureShaderBinaryVersion
-               : vertex_motion ? Serialization::MotionShaderBinaryVersion
-                               : Serialization::ShaderBinaryVersion);
+    meta.Write(BinaryVersion(info.hw_stage, spec.runtime_info));
 
     meta.Write(perm_hash);
     meta.Write(perm_idx);
@@ -162,9 +183,8 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
 
     u32 binary_version{};
     meta.Read(binary_version);
-    if (binary_version != Serialization::ShaderBinaryVersion &&
-        binary_version != Serialization::MotionShaderBinaryVersion &&
-        binary_version != Serialization::CaptureShaderBinaryVersion) {
+    if (binary_version < Serialization::ShaderBinaryVersion ||
+        binary_version > Serialization::PlainMotionCaptureShaderBinaryVersion) {
         return false;
     }
 
@@ -180,14 +200,9 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
         return false;
     }
 
-    // Only old motion vertex binaries embed process-local addresses. Other v7 shaders remain
-    // reusable; v8 motion binaries load the current addresses from a renderer-owned descriptor.
-    const bool vertex_motion = info.hw_stage == Shader::HwStage::Vertex &&
-                               spec.runtime_info.hw.vs.motion_vectors;
-    const bool vertex_capture = vertex_motion && (spec.runtime_info.hw.vs.motion_vectors & 2) != 0;
-    if (binary_version != (vertex_capture  ? Serialization::CaptureShaderBinaryVersion
-                           : vertex_motion ? Serialization::MotionShaderBinaryVersion
-                                           : Serialization::ShaderBinaryVersion)) {
+    // v7 motion vertex binaries embed process-local addresses; later ones load them from a
+    // renderer-owned descriptor. Other v7 shaders remain reusable.
+    if (binary_version != BinaryVersion(info.hw_stage, spec.runtime_info)) {
         return false;
     }
 
@@ -316,6 +331,11 @@ bool GraphicsPipeline::SerializationSupport::Deserialize(Serialization::Archive&
 
 bool PipelineCache::LoadGraphicsPipeline(Serialization::Archive& ar, bool legacy) {
     sel.graphics_key.Deserialize(ar);
+    // bbport: a key stored with the other motion target format (an older engine, the catalog,
+    // BB_OBJECT_MOTION_PACKED the other way) builds the pipeline this run draws with.
+    if (sel.graphics_key.motion_vectors & Shader::MotionVectors::VertexOutputs) {
+        MotionTarget::SetAttachment(sel.graphics_key, Shader::MotionVectors::packed);
+    }
     if (sel.graphics_key.motion_vectors &&
         !instance.GetPhysicalDevice().getFeatures().vertexPipelineStoresAndAtomics) {
         return false;

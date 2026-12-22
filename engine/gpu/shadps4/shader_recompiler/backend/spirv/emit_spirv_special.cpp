@@ -139,15 +139,24 @@ static void EmitVertexMotion(EmitContext& ctx) {
     ctx.AddLabel(store_label);
     const Id store_address = address(positions_address,
                                      ctx.OpIAdd(u32_type, store_base, slot), 16);
-    // Indexed draws may invoke the same vertex more than once. Atomic component stores
-    // avoid write/write races; all these invocations produce the same clip position.
-    const Id scalar_ptr = ctx.TypePointer(spv::StorageClass::PhysicalStorageBuffer, u32_type);
-    const Id scope = ctx.ConstU32(static_cast<u32>(spv::Scope::Device));
-    for (u32 i = 0; i < 4; ++i) {
-        const Id ptr = ctx.OpConvertUToPtr(scalar_ptr,
-            ctx.OpIAdd(ctx.U64, store_address, ctx.Constant(ctx.U64, u64(i * 4))));
-        const Id bits = ctx.OpBitcast(u32_type, ctx.OpCompositeExtract(ctx.F32[1], position, i));
-        ctx.OpAtomicExchange(u32_type, ptr, scope, ctx.u32_zero_value, bits);
+    // Every draw has its own range of the buffer (Motion::History::Prepare) and every vertex of
+    // every instance its own element, so the only writers that can meet are repeated invocations of
+    // one vertex of one draw. They run the same code on the same inputs and store the same bits,
+    // and nothing reads the element before the next frame's barrier: any order, and any mix of
+    // their words, leaves the right value. The memory model still calls it a race (only atomics
+    // are exempt); the position capture below has always stored this way.
+    if (MotionVectors::plain_stores) {
+        ctx.OpStore(ctx.OpConvertUToPtr(f32x4_ptr, store_address), position,
+                    spv::MemoryAccessMask::Aligned, 16u);
+    } else {
+        const Id scalar_ptr = ctx.TypePointer(spv::StorageClass::PhysicalStorageBuffer, u32_type);
+        const Id scope = ctx.ConstU32(static_cast<u32>(spv::Scope::Device));
+        for (u32 i = 0; i < 4; ++i) {
+            const Id ptr = ctx.OpConvertUToPtr(scalar_ptr,
+                ctx.OpIAdd(ctx.U64, store_address, ctx.Constant(ctx.U64, u64(i * 4))));
+            const Id bits = ctx.OpBitcast(u32_type, ctx.OpCompositeExtract(ctx.F32[1], position, i));
+            ctx.OpAtomicExchange(u32_type, ptr, scope, ctx.u32_zero_value, bits);
+        }
     }
     ctx.OpBranch(store_merge);
     ctx.AddLabel(store_merge);
@@ -233,7 +242,8 @@ static void EmitVertexCapture(EmitContext& ctx) {
     ctx.AddLabel(store_merge);
 }
 
-// Screen-space motion (previous minus current, pixels) through the viewport scale; z = valid.
+// Screen-space motion (previous minus current, pixels) through the viewport scale, whether it is
+// valid and the depth it belongs to (MotionVectors::packed: how they are stored).
 static void EmitFragmentMotion(EmitContext& ctx) {
     const Id f32_type = ctx.F32[1];
     const Id current = ctx.OpLoad(ctx.F32[4], ctx.motion_in_cur);
@@ -262,6 +272,29 @@ static void EmitFragmentMotion(EmitContext& ctx) {
     // written. Preserve depth so the compose pass can reject an occluded vector.
     const Id depth = ctx.OpCompositeExtract(f32_type,
                                             ctx.OpLoad(ctx.F32[4], ctx.frag_coord), 2u);
+    if (MotionVectors::packed) {
+        // The readers' own test (valid > 0.99, neither NaN nor infinite) is made here: what fails
+        // it has no vector. The clamp keeps a finite vector finite as a half float.
+        const Id length = ctx.OpFAdd(f32_type, ctx.OpFAbs(f32_type, dx), ctx.OpFAbs(f32_type, dy));
+        const Id good = ctx.OpLogicalAnd(
+            ctx.U1[1], ctx.OpFOrdGreaterThan(ctx.U1[1], valid, ctx.Constant(f32_type, 0.99f)),
+            ctx.OpFOrdLessThan(ctx.U1[1], length, ctx.Constant(f32_type, 3e38f)));
+        const Id low = ctx.Constant(f32_type, -MotionVectors::LargestHalf);
+        const Id high = ctx.Constant(f32_type, MotionVectors::LargestHalf);
+        const auto component = [&](Id value) {
+            return ctx.OpFClamp(f32_type, ctx.OpSelect(f32_type, good, value, zero), low, high);
+        };
+        const Id x = component(dx);
+        const Id y = component(dy);
+        const Id vector = ctx.OpPackHalf2x16(
+            ctx.U32[1], ctx.OpCompositeConstruct(ctx.F32[2], std::array<Id, 2>{x, y}));
+        const Id depth_bits = ctx.OpBitcast(
+            ctx.U32[1], ctx.OpSelect(f32_type, good, depth,
+                                     ctx.Constant(f32_type, MotionVectors::DepthNoHistory)));
+        ctx.OpStore(ctx.motion_frag_out,
+                    ctx.OpCompositeConstruct(ctx.U32[2], std::array<Id, 2>{vector, depth_bits}));
+        return;
+    }
     ctx.OpStore(ctx.motion_frag_out,
                 ctx.OpCompositeConstruct(ctx.F32[4], std::array<Id, 4>{
                     ctx.OpSelect(f32_type, front, dx, zero),

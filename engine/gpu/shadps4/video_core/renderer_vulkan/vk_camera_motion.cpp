@@ -246,7 +246,11 @@ std::array<std::array<float, 4>, 3> CameraMotion::TaaDepthParameters() const noe
 }
 
 vk::ImageView CameraMotion::ObjectMotionView() const noexcept {
-    return object_motion && object_motion->Enabled() ? object_motion->View() : vk::ImageView{};
+    return object_motion ? object_motion->View() : vk::ImageView{};
+}
+
+vk::ImageView CameraMotion::EmptyObjectMotionView() {
+    return object_motion->EmptyView();
 }
 
 CameraMotion::ObjectMotionTarget CameraMotion::ObjectMotionWritten(u32 width, u32 height) const noexcept {
@@ -266,8 +270,9 @@ void CameraMotion::RecordMotion(vk::ImageView depth_view, vk::ImageView motion_v
                                 u32 height, vk::ImageView color_view) {
     CommitFrameCamera();
     bool object_valid = false;
-    const vk::ImageView object_view = object_motion && object_motion->Enabled()
-        ? object_motion->PrepareRead(width, height, object_valid) : depth_view;
+    // With object motion off it has no image and binds its empty one: the shader reads integers,
+    // so the depth cannot stand in for it.
+    const vk::ImageView object_view = object_motion->PrepareRead(width, height, object_valid);
     const PushConstants push{
         .reproject = Multiply(previous.view, current.inv_view),
         .proj = current.proj,

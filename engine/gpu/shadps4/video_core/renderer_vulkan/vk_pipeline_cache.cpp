@@ -12,6 +12,7 @@
 
 #include "common/hash.h"
 #include "common/thread.h"
+#include "video_core/renderer_vulkan/motion_target.h"
 #include "video_core/renderer_vulkan/vk_effect_shaders.h"
 #include "video_core/renderer_vulkan/vk_hdr_channel.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
@@ -1009,12 +1010,7 @@ bool PipelineCache::RefreshGraphicsKey(PipelineSelection& sel) {
         key.motion_vectors |= 1;
         key.mrt_mask |= 1u << mv;
         key.num_color_attachments = mv + 1;
-        auto& color_buffer = key.color_buffers[mv];
-        color_buffer.data_format = AmdGpu::DataFormat::Format32_32_32_32;
-        color_buffer.num_format = AmdGpu::NumberFormat::Float;
-        color_buffer.swizzle = AmdGpu::IdentityMapping;
-        key.write_masks[mv] = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                              vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+        MotionTarget::SetAttachment(key, Shader::MotionVectors::packed);
         key.color_samples[mv] = 1;
     }
 

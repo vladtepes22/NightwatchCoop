@@ -36,8 +36,11 @@ public:
     void SetObjectMotion(ObjectMotion* motion) noexcept {
         object_motion = motion;
     }
-    /// This frame's object motion image (after RecordMotion), for the debug view; or null.
+    /// The object motion image RecordMotion bound last (the empty one without vectors), for the
+    /// debug view; null only before the first RecordMotion.
     vk::ImageView ObjectMotionView() const noexcept;
+    /// A 1x1 image to bind where a pass has no object vectors (ObjectMotion::EmptyView).
+    vk::ImageView EmptyObjectMotionView();
     vk::Image ObjectMotionImage(u32 width, u32 height) const noexcept;
     /// bbport (upstream v0.9.43): this frame's object vectors at that size, or nothing.
     struct ObjectMotionTarget {
