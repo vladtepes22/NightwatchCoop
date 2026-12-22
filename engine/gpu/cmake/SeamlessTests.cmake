@@ -1006,6 +1006,13 @@ target_include_directories(hud-bars-test PRIVATE shim/engine)
 set_target_properties(hud-bars-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME hud-bars-test COMMAND hud-bars-test)
 add_dependencies(seamless-tests hud-bars-test)
+# Effect emitters at the 30 FPS pace (shim/engine/effect_pace_rules.h; BB_SFX_PACE).
+add_executable(effect-pace-test EXCLUDE_FROM_ALL ../tests/test_effect_pace.cpp)
+target_compile_options(effect-pace-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(effect-pace-test PRIVATE shim/engine)
+set_target_properties(effect-pace-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME effect-pace-test COMMAND effect-pace-test)
+add_dependencies(seamless-tests effect-pace-test)
 
 # Loading screen pace rules (shim/engine/loading_rules.h; BB_LOADING_UNPACED, idea from Lantern a4b92fcc6).
 add_executable(loading-rules-test EXCLUDE_FROM_ALL ../tests/test_loading_rules.cpp)
