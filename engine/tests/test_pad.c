@@ -418,6 +418,7 @@ int main(void) {
     bindings[IN_QUICK_ITEM_1].pad_count=1; bindings[IN_QUICK_ITEM_1].pad[0]=SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1;
     assert(!runtime_pad_remap_ini(item_row,remap_key,sizeof remap_key,remap_value,sizeof remap_value));
     runtime_pad_remap_capture(0);
+    assert(pad_read_state(1,&data)==0); /* the capture's first read: what is held then is not taken */
     PRESS(SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1,true);
     assert(runtime_pad_remap_capturing()<0 && bindings[IN_QUICK_ITEM_1].pad_count==0);
     PRESS(SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1,false);
