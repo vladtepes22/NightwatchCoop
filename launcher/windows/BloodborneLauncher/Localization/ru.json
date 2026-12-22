@@ -3216,5 +3216,12 @@
   "All files": "Все файлы",
   "The appearance file could not be written.": "Не удалось записать файл внешности.",
   "This is not an appearance file: one is exactly {0} bytes.": "Это не файл внешности: он должен быть ровно {0} байт.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Ожидающая концовка у Куклы (очистите её, чтобы снова сразиться с последними боссами)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Ожидающая концовка у Куклы (очистите её, чтобы снова сразиться с последними боссами)",
+  "Quick item {0}": "Быстрый предмет {0}",
+  "Personal effect {0}": "Личная вещь {0}",
+  "Selects this quick item slot": "Выбирает эту ячейку быстрых предметов",
+  "Uses the item in this slot, as the menu does": "Использует предмет из этой ячейки, как в меню",
+  "Quick item keys use the item": "Клавиши быстрых предметов используют предмет",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Клавиша или кнопка «Быстрый предмет» 1–6 выбирает ячейку и сразу использует предмет. Выкл.: только выбирает, а использует его «Использовать предмет»",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Отдельная кнопка контроллера для этой ячейки. Работает и при выключенном управлении ПК. Нажмите здесь, затем нажмите кнопку на контроллере."
 }

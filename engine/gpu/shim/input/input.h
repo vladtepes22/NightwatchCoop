@@ -61,11 +61,16 @@ typedef struct {
     struct { uint16_t x, y; uint8_t id; } touch[2];
     /* the controller's pad.dodge / pad.backstep / pad.sprint buttons held: bits 1 / 2 / 4 (pad_actions_rules.h) */
     uint8_t actions;
+    /* the pad.quick_item_1 .. 6 and pad.personal_effect_1 .. 6 buttons held: bits 0 .. 11 (item_keys_rules.h) */
+    uint16_t items;
 } BbPcPad;
 
 int bbgpu_pc_input(BbPcPad* pad, const bool* keys, int nkeys, int gamepad_present);
 /* After it returned 0 (the PC controls are off): our screens' share of the pad (LastPad, HoldScreenInput). */
 void bbgpu_screen_input(BbPcPad* pad);
+
+/* The read's end: the buttons for the game, with Square while an item key uses its quick item (item_keys.cpp). */
+uint32_t bbgpu_item_keys_buttons(uint32_t buttons);
 
 int bbgpu_menu_buttons(uint32_t* confirm, uint32_t* back);
 

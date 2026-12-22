@@ -22,9 +22,10 @@ constexpr std::uint32_t kResetArmed = 119210, kResetDone = 119211, kResetIdle = 
 constexpr std::uint32_t kAwaitKey = 119213, kUnbound = 119214, kHowTo = 119215, kResetCaption = 119216;
 // Nightwatch: Ping, Gather, Dodge / Backstep / Sprint and the menus' shoulder keys sit between L3 and the Debug Menu
 // and have no message of their own (English label); the Debug Menu keeps Lantern's id 119129. They fill the Other
-// page, so the last shoulder keys and Restore Defaults (and the Debug Menu) are a sixth page, which has no message
-// either (English name).
-static_assert(kBindCount == 39 && kBindPages == 6 && kBindPerPage == 7 && kBindDebugMenu == kBindMenuR2 + 1 &&
+// page; the last shoulder keys, the item keys and Restore Defaults (and the Debug Menu) are three pages more, which
+// have no message either (English names).
+static_assert(kBindCount == 51 && kBindPages == 8 && kBindPerPage == 7 && kBindDebugMenu == kBindPersonal6 + 1 &&
+                  kBindQuickItem1 == kBindMenuR2 + 1 && kBindPersonal1 == kBindQuickItem6 + 1 &&
                   kBindMenuL1 == kBindSprint + 1 && kBindDodge == kBindGather + 1 && kBindGather == kBindPing + 1 &&
                   kBindPing == 29,
               "pc_option_messages.tsv has a caption for each action and page; update ActionText");
@@ -34,7 +35,8 @@ std::uint32_t ActionText(int action) {
     return kActionText + (action == kBindDebugMenu ? 29 : action);
 }
 constexpr const char* kPageNames[kBindPages] = {"Movement",         "Combat", "Items and Gestures",
-                                                "Camera and Menus", "Other",  "Menus and Defaults"};
+                                                "Camera and Menus", "Other",  "Menus and Quick Items",
+                                                "Personal Effects", "Defaults"};
 constexpr int kRows = 1 + kBindPerPage;
 constexpr std::uint32_t kPadRight = 0x20, kPadLeft = 0x80;
 constexpr auto kResetWindow = std::chrono::seconds(4);

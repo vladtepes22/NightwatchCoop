@@ -3216,5 +3216,12 @@
   "All files": "Alle Dateien",
   "The appearance file could not be written.": "Die Aussehensdatei konnte nicht geschrieben werden.",
   "This is not an appearance file: one is exactly {0} bytes.": "Das ist keine Aussehensdatei: Eine ist genau {0} Bytes groß.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Wartendes Ende bei der Puppe (löschen, um die letzten Bosse erneut zu bekämpfen)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Wartendes Ende bei der Puppe (löschen, um die letzten Bosse erneut zu bekämpfen)",
+  "Quick item {0}": "Schnellgegenstand {0}",
+  "Personal effect {0}": "Persönlicher Gegenstand {0}",
+  "Selects this quick item slot": "Wählt diesen Schnellgegenstand-Platz",
+  "Uses the item in this slot, as the menu does": "Benutzt den Gegenstand auf diesem Platz, wie im Menü",
+  "Quick item keys use the item": "Schnellgegenstand-Tasten benutzen den Gegenstand",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Eine Taste für Schnellgegenstand 1 bis 6 wählt den Platz und benutzt den Gegenstand sofort. Aus: Sie wählt nur, und „Gegenstand benutzen“ benutzt ihn",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Eigene Controllertaste für diesen Platz. Funktioniert auch bei ausgeschalteter PC-Steuerung. Klicken, dann eine Taste am Controller drücken."
 }

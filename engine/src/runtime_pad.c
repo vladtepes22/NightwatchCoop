@@ -188,12 +188,15 @@ enum {
     IN_CROSS, IN_CIRCLE, IN_SQUARE, IN_TRIANGLE, IN_L1, IN_R1, IN_L2, IN_R2, IN_L3, IN_R3,
     IN_OPTIONS, IN_TOUCHPAD, IN_TOUCHPAD_RIGHT, IN_UP, IN_DOWN, IN_LEFT, IN_RIGHT, IN_PING, IN_GATHER,
     IN_MOVE_UP, IN_MOVE_DOWN, IN_MOVE_LEFT, IN_MOVE_RIGHT, IN_LOOK_UP, IN_LOOK_DOWN, IN_LOOK_LEFT,
-    IN_LOOK_RIGHT, IN_MENU_CONFIRM, IN_MENU_BACK, IN_MAP, IN_DODGE, IN_BACKSTEP, IN_SPRINT, IN_COUNT
+    IN_LOOK_RIGHT, IN_MENU_CONFIRM, IN_MENU_BACK, IN_MAP, IN_DODGE, IN_BACKSTEP, IN_SPRINT,
+    IN_QUICK_ITEM_1, IN_PERSONAL_EFFECT_6=IN_QUICK_ITEM_1+11, IN_COUNT
 };
 static const char *const input_names[IN_COUNT]={
     "cross","circle","square","triangle","l1","r1","l2","r2","l3","r3","options","touchpad",
     "touchpad_right","up","down","left","right","ping","gather","move_up","move_down","move_left","move_right",
     "look_up","look_down","look_left","look_right","menu_confirm","menu_back","map","dodge","backstep","sprint",
+    "quick_item_1","quick_item_2","quick_item_3","quick_item_4","quick_item_5","quick_item_6",
+    "personal_effect_1","personal_effect_2","personal_effect_3","personal_effect_4","personal_effect_5","personal_effect_6",
 };
 static const uint32_t input_buttons[IN_COUNT]={
     BTN_CROSS,BTN_CIRCLE,BTN_SQUARE,BTN_TRIANGLE,BTN_L1,BTN_R1,BTN_L2,BTN_R2,BTN_L3,BTN_R3,
@@ -218,6 +221,9 @@ static int remap_touched;
  * read, bits 1 / 2 / 4 (BbPcPad.actions): the PC controls make each from Circle as their keys
  * (shim/input/pad_actions_rules.h); without them each is Circle. */
 static uint8_t pad_actions;
+/* Nightwatch: the controller's quick item and personal effect buttons (pad.quick_item_1= ..., none by default) held on
+ * this read, bits 0 .. 11 (BbPcPad.items; shim/input/item_keys.cpp). They work with the PC controls off too. */
+static uint16_t pad_items;
 static int remap_row_of(int input) {
     for (int r=0;r<REMAP_ROWS;++r) if (remap_inputs[r]==input) return r;
     return -1;
@@ -568,6 +574,7 @@ static void sample_host(PadData *d, int captured) {
     if (headless<0) { const char *value=getenv("BB_HEADLESS"); headless=value && value[0]=='1'; }
     if (headless) return;
     pad_actions=0;
+    pad_items=0;
     SDL_Gamepad *g=current_gamepad();
     if (!bindings_ready) { load_bindings(); bindings_ready=1; }
     if (captured) { map_hold_reset_due=1; return; } /* settings menu or map open: neutral input */
@@ -608,6 +615,8 @@ static void sample_host(PadData *d, int captured) {
         if (gestures) d->buttons|=BTN_TOUCHPAD;
         for (int i=IN_DODGE;i<=IN_SPRINT;++i)
             if (pad_value(g,i,in_menu || menu_held)>30) pad_actions|=(uint8_t)(1u<<(i-IN_DODGE));
+        for (int i=IN_QUICK_ITEM_1;i<=IN_PERSONAL_EFFECT_6;++i)
+            if (pad_value(g,i,in_menu || menu_held)>30) pad_items|=(uint16_t)(1u<<(i-IN_QUICK_ITEM_1));
         if (in_menu) {
             if (menu_down&1) d->buttons|=menu_confirm;
             if (menu_down&2) d->buttons|=menu_back;
@@ -657,7 +666,7 @@ static void sample_host(PadData *d, int captured) {
     }
     int nk=0; if(k) SDL_GetKeyboardState(&nk);
     BbPcPad pc={.buttons=d->buttons,.lx=d->left_x,.ly=d->left_y,.rx=d->right_x,.ry=d->right_y,
-        .l2=d->l2,.r2=d->r2,.touch_count=d->touch_count,.actions=pad_actions};
+        .l2=d->l2,.r2=d->r2,.touch_count=d->touch_count,.actions=pad_actions,.items=pad_items};
     for(int i=0;i<d->touch_count && i<2;i++) {pc.touch[i].x=d->touches[i].x;pc.touch[i].y=d->touches[i].y;pc.touch[i].id=d->touches[i].id;}
     if (remap_hold) k=NULL, nk=0; /* the keys too (input.cpp holds them as well: runtime_pad_remap_blocking) */
     if(bbgpu_pc_input(&pc,k,nk,g!=NULL)) {
@@ -932,6 +941,7 @@ static void sample(PadData *d) {
         const int value=__atomic_load_n(&director_axes[i],__ATOMIC_RELAXED);
         if (value>=0) *axes[i]=(uint8_t)value;
     }
+    d->buttons=bbgpu_item_keys_buttons(d->buttons);
     if ((d->buttons & BTN_CROSS) && !(last_sample_buttons & BTN_CROSS))
         __atomic_add_fetch(&cross_presses,1,__ATOMIC_RELAXED);
     if (d->buttons & ~last_sample_buttons & (BTN_CROSS|BTN_CIRCLE))

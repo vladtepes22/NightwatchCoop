@@ -113,6 +113,11 @@ namespace BloodborneLauncher.Views
                 () => double.TryParse(Ini.Get("pad_deadzone", "0"), out var v) ? v : 0,
                 v => Ini.Set("pad_deadzone", ((int)Math.Round(v)).ToString()), format: "0'%'");
 
+            Group(L.T("Items"));
+            IniToggle(SymbolRegular.Flash24, L.T("Quick item keys use the item"),
+                L.T("A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it"),
+                "item_keys_use");
+
             // ==================== Bindings ====================
             var header = new Grid { Margin = new Thickness(2, 24, 0, 8) };
             header.ColumnDefinitions.Add(new ColumnDefinition());
@@ -535,6 +540,8 @@ namespace BloodborneLauncher.Views
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 ToolTip = split ? PadMap.SplitTip(input)
+                    : PadMap.IsItem(input)
+                    ? L.T("A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.")
                     : input == "ping"
                     ? L.T("A controller button of its own for Ping (Touchpad + R3 always works too). Click, then press a button on the pad.")
                     : input == "gather"

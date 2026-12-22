@@ -3216,5 +3216,12 @@
   "All files": "Усі файли",
   "The appearance file could not be written.": "Не вдалося записати файл зовнішності.",
   "This is not an appearance file: one is exactly {0} bytes.": "Це не файл зовнішності: він має бути рівно {0} байт.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Очікуване завершення в Ляльки (очистьте, щоб знову битися з останніми босами)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Очікуване завершення в Ляльки (очистьте, щоб знову битися з останніми босами)",
+  "Quick item {0}": "Швидкий предмет {0}",
+  "Personal effect {0}": "Особиста річ {0}",
+  "Selects this quick item slot": "Вибирає цю комірку швидких предметів",
+  "Uses the item in this slot, as the menu does": "Використовує предмет із цієї комірки, як у меню",
+  "Quick item keys use the item": "Клавіші швидких предметів використовують предмет",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Клавіша або кнопка «Швидкий предмет» 1–6 вибирає комірку й одразу використовує предмет. Вимкнено: лише вибирає, а використовує його «Використати предмет»",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Окрема кнопка контролера для цієї комірки. Працює й з вимкненим керуванням ПК. Клацніть, а потім натисніть кнопку на контролері."
 }

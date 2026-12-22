@@ -3216,5 +3216,12 @@
   "All files": "Tüm dosyalar",
   "The appearance file could not be written.": "Görünüm dosyası yazılamadı.",
   "This is not an appearance file: one is exactly {0} bytes.": "Bu bir görünüm dosyası değil: tam olarak {0} bayt olmalı.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Bebek'te bekleyen son (son patronlarla yeniden savaşmak için temizle)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Bebek'te bekleyen son (son patronlarla yeniden savaşmak için temizle)",
+  "Quick item {0}": "Hızlı eşya {0}",
+  "Personal effect {0}": "Kişisel eşya {0}",
+  "Selects this quick item slot": "Bu hızlı eşya yuvasını seçer",
+  "Uses the item in this slot, as the menu does": "Bu yuvadaki eşyayı menüdeki gibi kullanır",
+  "Quick item keys use the item": "Hızlı eşya tuşları eşyayı kullansın",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Hızlı eşya 1-6 için bir tuş veya düğme yuvayı seçer ve eşyayı hemen kullanır. Kapalı: yalnızca seçer, eşyayı Eşya kullan kullanır",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Bu yuva için ayrı bir kumanda tuşu. PC kontrolleri kapalıyken de çalışır. Tıklayın, ardından kumandada bir tuşa basın."
 }

@@ -558,6 +558,8 @@ struct Values {
     std::atomic<bool> camera_controls{false};
     std::atomic<bool> widescreen{true},pc_controls{true},mouse_camera{true},mouse_menu{true};
     std::atomic<bool> menu_move{false};
+    /// A quick item key (bind.quick_item_1 .., pad.quick_item_1 ..) also uses the item it selects (input/item_keys.cpp).
+    std::atomic<bool> item_keys_use{false};
     std::atomic<bool> mouse_invert_x{false},mouse_invert_y{false},mouse_auto_rotation{false};
     std::atomic<bool> pc_menus{true};
     /// The pause menu's Settings screen (bbport_settings_screen.cpp) instead of the System list with the PC pages;

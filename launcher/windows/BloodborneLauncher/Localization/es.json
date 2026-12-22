@@ -3216,5 +3216,12 @@
   "All files": "Todos los archivos",
   "The appearance file could not be written.": "No se pudo escribir el archivo de apariencia.",
   "This is not an appearance file: one is exactly {0} bytes.": "Este no es un archivo de apariencia: debe medir exactamente {0} bytes.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Final en espera con la Muñeca (bórralo para volver a luchar contra los últimos jefes)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Final en espera con la Muñeca (bórralo para volver a luchar contra los últimos jefes)",
+  "Quick item {0}": "Objeto rápido {0}",
+  "Personal effect {0}": "Efecto personal {0}",
+  "Selects this quick item slot": "Selecciona este espacio de objeto rápido",
+  "Uses the item in this slot, as the menu does": "Usa el objeto de este espacio, como el menú",
+  "Quick item keys use the item": "Las teclas de objeto rápido usan el objeto",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Una tecla o un botón de Objeto rápido 1 a 6 selecciona el espacio y usa el objeto al momento. Desactivado: solo lo selecciona, y Usar objeto lo usa",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Un botón propio del mando para este espacio. Funciona también con los controles de PC desactivados. Haz clic y pulsa un botón del mando."
 }

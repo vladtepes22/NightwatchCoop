@@ -879,6 +879,14 @@ target_compile_options(pad-actions-rules-test PRIVATE -UNDEBUG -Wall -Wextra -We
 add_test(NAME pad-actions-rules-test COMMAND pad-actions-rules-test)
 add_dependencies(seamless-tests pad-actions-rules-test)
 
+# Quick item and personal effect keys: one request per press, Square's tap, the game's menu test
+# (shim/input/item_keys_rules.h).
+add_executable(item-keys-rules-test EXCLUDE_FROM_ALL ../tests/test_item_keys_rules.cpp)
+target_include_directories(item-keys-rules-test PRIVATE shim)
+target_compile_options(item-keys-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME item-keys-rules-test COMMAND item-keys-rules-test)
+add_dependencies(seamless-tests item-keys-rules-test)
+
 # visy builds everything with WIN32_LEAN_AND_MEAN: without it <windows.h> brings in winsock, whose
 # h_addr macro breaks shim/net/party_route.cpp (Router::Client::h_addr, 0.7.1). The test targets
 # compiling it get the define here.

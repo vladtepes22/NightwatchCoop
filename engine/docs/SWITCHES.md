@@ -77,6 +77,7 @@ The launcher sets most of these, so players normally never need to set them by h
 |---|---|---|---|
 | `BB_CONFIG` | Selects the settings INI path. | path; default launcher-provided | `engine/gpu/shim/bbport_settings.cpp:125` |
 | `BB_OUT_DIR` | Selects the output directory used by party runtime files. | path; default derived by code | `engine/gpu/shim/party/party_runtime.cpp:282` |
+| `BB_ITEM_KEYS` | The keys and controller buttons for quick items 1-6 and personal effects 1-6 (`bind.` / `pad.` `quick_item_1` .., `personal_effect_1` .. in bbport.ini, none by default; `item_keys_use=1`: a quick item key also uses the item). | 0 disables; default on | `engine/gpu/shim/input/item_keys.cpp` |
 | `BB_REBIRTH_ASSETS` | The folder with Rebirth's prepared talk scripts (the Doll's, the Altar of Despair's); set by the starter. | path; default unset | `engine/gpu/shim/engine/rebirth.cpp` |
 | `BB_SETTINGS_SCREEN` | Chooses the port Settings screen; 0 uses the game's System list. | 0/other; default on | `engine/gpu/shim/bbport_settings_screen.cpp:911` |
 | `BB_USER_NAME` | Supplies the online ID fallback name. | text; default `Hunter` | `engine/gpu/shim/net/bbnet_glue.cpp:78` |
@@ -89,6 +90,7 @@ The launcher sets most of these, so players normally never need to set them by h
 | `BB_AUTO_HUD_TEST` | Schedules HUD test actions after the world is up. | action list with seconds; default unset | `engine/gpu/shim/party/auto_hud.cpp:235` |
 | `BB_CHALICE_GLYPH_BROWSER` | Enables the chalice glyph browser setting. | 0/1; default off | `engine/gpu/shim/bbport_settings.cpp:61` |
 | `BB_DRIVER_CACHE_SAVE` | Controls saving the driver pipeline cache. | 0 disables; otherwise enabled; default (unclear) | `engine/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp:632` |
+| `BB_ITEM_KEYS_TEST` | Presses item keys on a schedule and logs the selection and the counts: `3:setquick2=1230x5,6:quick2,8:use=1,9:setpersonal1=1510x3,12:personal1` (seconds since the hunter first took buttons). | action list; default unset | `engine/gpu/shim/input/item_keys.cpp` |
 | `BB_READBACK_LOG` | Writes a log of GPU buffer readbacks to the given path. | path; default off | `engine/gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp:138` |
 | `BB_FACEGEN_GUARD` | Skips a FaceGenMan face job whose part data was released (crash at guest +0x18562dc; visy 0.8.3). | 0 disables; default on | `engine/gpu/shim/bbport_crash_guards.cpp:1068` |
 | `BB_FACEGEN_LOCK` | A face job's removal waits for FaceGenMan's worker instead of only trying its lock (+0x184b921; visy 0.8.3). | 0 disables; default on | `engine/gpu/shim/bbport_crash_guards.cpp:1067` |
