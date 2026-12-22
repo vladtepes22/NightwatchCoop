@@ -11,6 +11,7 @@ Ported on 3 Nov 2026 from visy's 0.7.8 (18907808, 13a35bbb), which took it from 
 | Step | fixed per rate, data sites retuned while the game holds a lower rate | the measured frame time, clamped to [1/240 s, 1/`max_dt_hz`]; +-1.5% jitter locked to the target with the rest carried |
 | Code | `gpu/shim/engine/frame_rate.cpp` | `gpu/shim/engine/live_clock.cpp`, rules in `live_clock_rules.h` (`live-clock-test`) |
 | Steady cloth time (`start/frame_time_code.inc`, `scripts/cloth_time.py`) | on | on: the base hands the cloth each frame's raw time, and uneven frames kick it. The stiffness (`BB_CLOTH_FIX`, 0 = the game's) goes by the same steady time: x 60 dt, as the game takes 60 cloth steps a second |
+| A cutscene's hidden pre-roll (`remo_preroll.h`) | 1 / the rate a tick | the game runs a cut ahead unseen before its first picture (10 frames; the opening's first cut 297), with no wait and no drawing. Such a tick steps the game's 1/30 s, not its measured time (1/240 s at least: 8 times the ticks, a frozen picture); the cloth takes it in steps of its usual length. Shown frames are not touched. The log counts the first 40 |
 | Steady cloth, plant sway, jump drag (`start/frame_time_code.inc`) | on | left out: the Deltatime base handles the same code (it rewrites the drag site too) |
 | HUD bars, the yellow part (`hud_bars.cpp`, `hud-bars-test`) | by the frame's step | by the frame's step: the game takes 1/45 of the maximum off each frame, a 30 FPS value |
 | Plants' wind force | from the frame-time code | fixed at 1/30 (`GrassWind`, visy 0.7.8 af45a20a: the Deltatime base used the live step as the force, so plants shook); the wave time keeps the live step. The 1/30 lives in the stub page: the Deltatime patch sets the game's own 1/30 (0x4926364) to 1/60 |
@@ -39,6 +40,7 @@ world actions) work as before.
 | `BB_CLOTH_TIME=0` | no steady cloth time: the cloth steps by the frame's raw time |
 | `BB_HUD_BARS=0` | the yellow part of the HP, stamina, enemy and boss bars drains by a fixed amount a frame, as before (twice too fast at 60 FPS); `log` reports the bars' updates every 10 s |
 | `BB_EYE_ADAPT=0` | the eye adaptation takes the game's fixed 1/60 s a frame again (2x the console's pace at 60 FPS, 4x at 120). On, it follows each frame's measured length, also with the native frame rate (`gpu/shim/engine/eye_adapt.cpp`); at 30 FPS nothing changes |
+| `BB_REMO_PREROLL=0` | a cutscene's hidden pre-roll ticks step by their measured time, as before |
 | `max_dt_hz`, `BB_MAX_DT_HZ` | the step's upper clamp (30 = 1/30 s, as the game) |
 
 ## Party
