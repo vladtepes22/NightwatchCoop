@@ -992,6 +992,14 @@ add_dependencies(seamless-tests fps-options-test)
 add_test(NAME live-clock-test COMMAND live-clock-test)
 add_dependencies(seamless-tests live-clock-test)
 
+# Effect emitters at the 30 FPS pace (shim/engine/effect_pace_rules.h; BB_SFX_PACE).
+add_executable(effect-pace-test EXCLUDE_FROM_ALL ../tests/test_effect_pace.cpp)
+target_compile_options(effect-pace-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(effect-pace-test PRIVATE shim/engine)
+set_target_properties(effect-pace-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME effect-pace-test COMMAND effect-pace-test)
+add_dependencies(seamless-tests effect-pace-test)
+
 # Loading screen pace rules (shim/engine/loading_rules.h; BB_LOADING_UNPACED, idea from Lantern a4b92fcc6).
 add_executable(loading-rules-test EXCLUDE_FROM_ALL ../tests/test_loading_rules.cpp)
 target_compile_options(loading-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)

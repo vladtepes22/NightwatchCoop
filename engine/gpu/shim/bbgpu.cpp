@@ -18,6 +18,7 @@
 #include "map/map_page.h"
 #include "bbport_settings.h"
 #include "bbport_latency.h"
+#include "bbport_effect_pace.h"
 #include "bbport_hifps.h"
 #include "bbport_crash_guards.h"
 #include "core/libraries/videoout/video_out.h"
@@ -647,6 +648,7 @@ extern "C" void bbgpu_patch_image(unsigned char* image, uint64_t size) {
     BbCrashGuards::PatchImage(image, size);  // visy 0.8.0: Scaleform HUD lock + text-layout guard, FMOD sound-ring guard
     coop::HooksInit(image, size);
     BbHiFps::Install();  // visy 0.8.0: high-FPS fixes from droogie/bbhost (lights' blink, water wakes, boxes' OK); after the Live clock and HooksInit
+    BbEffectPace::Install();  // effects that count updates, at 30's pace (BB_SFX_PACE) and counted (BB_SFX_COUNT); both off by default
     BbGxQueryGuard::Install();  // every mode: an occlusion query without a handle is skipped (visy CL-9666e3)
     BbGameMenu::PatchImage(image, size);
     BbGlyphScreen::Install();  // the community Chalice glyph list as the altar's native item-list screen
