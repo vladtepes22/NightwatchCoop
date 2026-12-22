@@ -94,19 +94,29 @@ bool Ready() {
     return state == 1;
 }
 
-/// Why the hunter does not take buttons now, or null: what PadManipulator (0x1527979 .. 0x1527a4a) asks before it reads
-/// them, and a dead hunter or a cutscene.
-const char* Blocked() {
+/// Why no quick item can be selected now, or null: no hunter, a menu, a cutscene, dead. Switch Item is the HUD's, not the
+/// hunter's, so it works while the hunter takes no buttons (the second after a throw).
+const char* SelectBlocked() {
     const u64 menu = Ptr(Guest(kMenuMan)), player = Ptr(Ptr(Guest(kWorldChrMan)) + 0x60);
     if (!menu || !player || !Ptr(Ptr(Guest(kGameDataMan)) + 8)) return "no world";
     if (coop::CutscenePlaying()) return "a cutscene";
     const auto bits = reinterpret_cast<std::uint32_t(BB_COOP_SYSV*)()>(Guest(kMenuBits))();
     if (!MenusClear(bits, Get<int>(menu + 0x78, -1))) return "a menu or a loading screen";
-    if (const u64 talk = Ptr(Guest(kWorldTalkMan)); talk && Get<float>(talk + 0x400c, 0.0f) > 0.0f) return "a talk";
     const u64 modules = Ptr(player + 0x3b0);
-    const u64 data = modules ? Ptr(modules + 0x20) : 0, thrown = modules ? Ptr(modules + 0x88) : 0;
-    if (!data || !thrown) return "no hunter";
+    const u64 data = modules ? Ptr(modules + 0x20) : 0;
+    if (!data || !Ptr(modules + 0x88)) return "no hunter";
     if (Get<int>(data + 0xf8, 0) <= 0) return "the hunter is dead";
+    return nullptr;
+}
+
+/// Why the hunter takes no buttons now, or null: with the above all that PadManipulator (0x1527979 .. 0x1527a4a) asks
+/// before it reads them.
+const char* Blocked() {
+    if (const char* why = SelectBlocked()) return why;
+    const u64 modules = Ptr(Ptr(Ptr(Guest(kWorldChrMan)) + 0x60) + 0x3b0);
+    const u64 data = Ptr(modules + 0x20), thrown = Ptr(modules + 0x88);
+    if (const u64 talk = Ptr(Guest(kWorldTalkMan)); talk && Get<float>(talk + 0x400c, 0.0f) > 0.0f)
+        return "the buttons are held back";
     if (Get<std::uint16_t>(data + 0x200, 0xffff) & 0x20) return "the buttons are off";
     if (const u64 pair = Ptr(thrown + 0x28)) {
         const std::uint8_t kind = Get<std::uint8_t>(pair + 0x20, 0);
@@ -275,11 +285,9 @@ void Tick() {
     }
     const Action a = First(fresh);
     if (a.slot < 0) return;
-    const char* why = blocked;
-    const bool use = BbSettings::Get().item_keys_use;
-    if (!why) {
-        why = a.personal ? Personal(a.slot) : Quick(a.slot, use);
-    }
+    const bool use = !a.personal && BbSettings::Get().item_keys_use && !blocked;
+    const char* why = a.personal ? blocked : SelectBlocked();
+    if (!why) why = a.personal ? Personal(a.slot) : Quick(a.slot, use);
     static int told = 0;
     if (told < 40) {
         ++told;
