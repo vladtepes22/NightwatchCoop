@@ -492,6 +492,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.mouse_menu=i!=0;
     } else if (key == "menu_move") {
         v.menu_move=i!=0;
+    } else if (key == "item_keys_use") {
+        v.item_keys_use=i!=0;
     } else if (key == "mouse_invert_x") {
         v.mouse_invert_x=i!=0;
     } else if (key == "mouse_invert_y") {
@@ -1399,6 +1401,7 @@ void Save() {
     put("mouse_camera",flag(v.mouse_camera));
     put("mouse_menu",flag(v.mouse_menu));
     put("menu_move",flag(v.menu_move));
+    put("item_keys_use",flag(v.item_keys_use));
     put("mouse_invert_x",flag(v.mouse_invert_x));
     put("mouse_invert_y",flag(v.mouse_invert_y));
     put("mouse_auto_rotation",flag(v.mouse_auto_rotation));

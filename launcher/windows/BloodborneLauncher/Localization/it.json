@@ -3218,5 +3218,12 @@
   "All files": "Tutti i file",
   "The appearance file could not be written.": "Impossibile scrivere il file di aspetto.",
   "This is not an appearance file: one is exactly {0} bytes.": "Questo non è un file di aspetto: deve essere di esattamente {0} byte.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Fine in attesa dalla Bambola (cancellala per combattere di nuovo gli ultimi boss)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Fine in attesa dalla Bambola (cancellala per combattere di nuovo gli ultimi boss)",
+  "Quick item {0}": "Oggetto rapido {0}",
+  "Personal effect {0}": "Effetto personale {0}",
+  "Selects this quick item slot": "Seleziona questo slot oggetto rapido",
+  "Uses the item in this slot, as the menu does": "Usa l'oggetto in questo slot, come il menu",
+  "Quick item keys use the item": "I tasti degli oggetti rapidi usano l'oggetto",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Un tasto o pulsante per Oggetto rapido da 1 a 6 seleziona lo slot e usa subito l'oggetto. Disattivato: lo seleziona soltanto, e Usa oggetto lo usa",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Un pulsante del controller dedicato a questo slot. Funziona anche con i controlli PC disattivati. Fai clic, poi premi un pulsante del controller."
 }

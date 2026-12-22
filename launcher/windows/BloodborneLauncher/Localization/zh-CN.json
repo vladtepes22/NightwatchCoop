@@ -3219,5 +3219,12 @@
   "All files": "所有文件",
   "The appearance file could not be written.": "无法写入外观文件。",
   "This is not an appearance file: one is exactly {0} bytes.": "这不是外观文件：文件必须恰好为 {0} 字节。",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "在人偶处等待的结局（清除后可再次挑战最后的首领）"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "在人偶处等待的结局（清除后可再次挑战最后的首领）",
+  "Quick item {0}": "快捷物品 {0}",
+  "Personal effect {0}": "个人物品 {0}",
+  "Selects this quick item slot": "选中此快捷物品栏位",
+  "Uses the item in this slot, as the menu does": "使用此栏位的物品，与菜单中相同",
+  "Quick item keys use the item": "快捷物品按键直接使用物品",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "快捷物品 1 至 6 的按键会选中栏位并立即使用物品。关闭：只选中，用“使用物品”来使用",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "此栏位专用的手柄按键。关闭 PC 操作时也有效。点击后，按下手柄上的按键。"
 }

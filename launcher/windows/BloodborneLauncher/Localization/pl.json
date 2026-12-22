@@ -3218,5 +3218,12 @@
   "All files": "Wszystkie pliki",
   "The appearance file could not be written.": "Nie udało się zapisać pliku wyglądu.",
   "This is not an appearance file: one is exactly {0} bytes.": "To nie jest plik wyglądu: musi mieć dokładnie {0} bajtów.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Oczekujące zakończenie przy Lalce (wyczyść, by znów walczyć z ostatnimi bossami)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "Oczekujące zakończenie przy Lalce (wyczyść, by znów walczyć z ostatnimi bossami)",
+  "Quick item {0}": "Szybki przedmiot {0}",
+  "Personal effect {0}": "Rzecz osobista {0}",
+  "Selects this quick item slot": "Wybiera to miejsce szybkiego przedmiotu",
+  "Uses the item in this slot, as the menu does": "Używa przedmiotu z tego miejsca, tak jak menu",
+  "Quick item keys use the item": "Klawisze szybkich przedmiotów używają przedmiotu",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Klawisz lub przycisk dla Szybkiego przedmiotu 1–6 wybiera miejsce i od razu używa przedmiotu. Wyłączone: tylko wybiera, a używa go „Użyj przedmiotu”",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Osobny przycisk kontrolera dla tego miejsca. Działa też przy wyłączonym sterowaniu PC. Kliknij, a potem naciśnij przycisk na kontrolerze."
 }

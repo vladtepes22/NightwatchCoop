@@ -3218,5 +3218,12 @@
   "All files": "すべてのファイル",
   "The appearance file could not be written.": "外見ファイルを書き込めませんでした。",
   "This is not an appearance file: one is exactly {0} bytes.": "外見ファイルではありません: 正確に {0} バイトである必要があります。",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "人形での待機中のエンディングを終える（消去すると最後のボスに再び挑めます）"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "人形での待機中のエンディングを終える（消去すると最後のボスに再び挑めます）",
+  "Quick item {0}": "クイックアイテム {0}",
+  "Personal effect {0}": "持ち物 {0}",
+  "Selects this quick item slot": "このクイックアイテム枠を選択",
+  "Uses the item in this slot, as the menu does": "この枠のアイテムをメニューと同じように使用",
+  "Quick item keys use the item": "クイックアイテムのキーでアイテムを使用",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "クイックアイテム 1～6 のキーやボタンで、枠の選択と同時にアイテムを使用します。オフ：選択のみで、使用は「アイテム使用」で行います",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "この枠専用のコントローラーボタン。PC 操作がオフでも使えます。クリックしてから、コントローラーのボタンを押してください。"
 }

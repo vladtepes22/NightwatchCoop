@@ -28,6 +28,7 @@
 #include "widescreen.h"
 #include "zone_blend.h"
 #include "../input/input.h"
+#include "../input/item_keys.h"
 #include "../party/lamp_travel.h"
 #include "../party/party_director.h"
 #include "../party/party_isz_chalice.h"
@@ -77,6 +78,7 @@ std::int64_t __attribute__((sysv_abi)) OnFrame(std::uint64_t, const std::uint64_
     coop::iszchalice::Tick();  // every player, solo included (bbport.ini isz_chalice_fix)
     Options::Tick();
     BbInput::Tick();
+    ItemKeys::Tick();
     Camera::Tick();
     Widescreen::Tick();
     Cheats::Tick();

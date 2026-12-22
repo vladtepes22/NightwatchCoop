@@ -2,6 +2,7 @@
 #include "input.h"
 #include "bindings.h"
 #include "ini_bindings.h"
+#include "item_keys.h"
 #include "menu_pointer.h"
 #include "mouse_camera.h"
 #include "overlay_hold.h"
@@ -128,6 +129,14 @@ void WatchSprint(const bool held[kBindCount]) {
                  held[kBindMoveR] ? "R" : "");
     }
     was_sprinting = sprinting;
+}
+
+// The quick item / personal effect keys down on this read (item_keys_rules.h bits), for ItemKeys::Held.
+std::uint32_t g_item_keys = 0;
+std::uint32_t ItemKeyBits(const bool held[kBindCount]) {
+    std::uint32_t mask = 0;
+    for (int a = kBindQuickItem1; a <= kBindPersonal6; ++a) mask |= std::uint32_t(held[a]) << (a - kBindQuickItem1);
+    return mask;
 }
 
 void ApplyMouseBindings(std::uint32_t inputs, bool keyboard_strong, PadState& pad) {
@@ -268,6 +277,7 @@ void AddKeyboardAndMouse(PadState& pad, const bool* keys, int nkeys, const Mouse
         const bool gather = held[kBindGather] || mh[kBindGather];
         if (gather && !gather_held && coop::gather::HotkeyAvailable()) coop::gather::RequestFromHotkey("Gather key");
         gather_held = gather;
+        g_item_keys = ItemKeyBits(held) | ItemKeyBits(mh);
     }
 
     if (g_turning_hunter) {
@@ -544,6 +554,7 @@ extern "C" int bbgpu_pc_input(BbPcPad* d, const bool* keys, int nkeys, int gamep
     const auto& s = BbSettings::Get();
     if (!g_active.load(std::memory_order_relaxed) || !s.pc_controls) {
         g_wants_relative = false;
+        ItemKeys::Held(d->items, runtime_pad_remap_blocking() != 0);  // the controller's item buttons need no PC controls
         return 0;
     }
     PadState pad;
@@ -579,12 +590,14 @@ extern "C" int bbgpu_pc_input(BbPcPad* d, const bool* keys, int nkeys, int gamep
         if (g_text_entry) held_from_text = ~0u;
         pad = PadState{};
         g_wants_relative = false;
+        ItemKeys::Held(0, true);
     } else {
         // The controller's Dodge / Backstep / Sprint buttons (pad.dodge=...): made from Circle as their keys are; in a
         // menu they are Circle (back), as on the game's own button.
         host_bindings_pad_actions(d->actions);
         if (menu && d->actions) pad.buttons |= PadBits::kCircle;
         AddKeyboardAndMouse(pad, keys, nkeys, mouse, menu, keys_move_hunter, camera);
+        ItemKeys::Held(g_item_keys | d->items, menu);
         held_from_text &= pad.buttons;
         pad.buttons &= ~held_from_text;
     }

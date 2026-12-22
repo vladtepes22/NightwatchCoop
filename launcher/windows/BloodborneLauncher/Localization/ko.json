@@ -3218,5 +3218,12 @@
   "All files": "모든 파일",
   "The appearance file could not be written.": "외형 파일을 쓸 수 없었습니다.",
   "This is not an appearance file: one is exactly {0} bytes.": "외형 파일이 아닙니다: 정확히 {0}바이트여야 합니다.",
-  "Ending waiting at the Doll (clear it to fight the last bosses again)": "인형과의 대기 중인 엔딩 끝내기 (지우면 마지막 보스들과 다시 싸울 수 있습니다)"
+  "Ending waiting at the Doll (clear it to fight the last bosses again)": "인형과의 대기 중인 엔딩 끝내기 (지우면 마지막 보스들과 다시 싸울 수 있습니다)",
+  "Quick item {0}": "퀵 아이템 {0}",
+  "Personal effect {0}": "소지품 {0}",
+  "Selects this quick item slot": "이 퀵 아이템 칸을 선택",
+  "Uses the item in this slot, as the menu does": "이 칸의 아이템을 메뉴에서처럼 사용",
+  "Quick item keys use the item": "퀵 아이템 키로 아이템 사용",
+  "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "퀵 아이템 1~6의 키나 버튼이 칸을 선택하고 바로 아이템을 사용합니다. 끔: 선택만 하며, 사용은 아이템 사용으로 합니다",
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "이 칸 전용 컨트롤러 버튼입니다. PC 조작이 꺼져 있어도 작동합니다. 클릭한 다음 컨트롤러의 버튼을 누르세요."
 }

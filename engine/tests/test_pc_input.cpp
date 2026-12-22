@@ -335,6 +335,31 @@ void PadActionKeys() {
     host_bindings_load_defaults();
     g_in_menu = true;
 }
+
+// Quick item and personal effect keys (bind.quick_item_1 .., none by default): held as actions, never a pad press.
+void ItemKeyBindings() {
+    host_bindings_load_defaults();
+    g_in_menu = false;
+    for (int a = kBindQuickItem1; a <= kBindPersonal6; ++a)
+        assert(host_binding_key(a) == 0 && host_binding_mouse(a) == 0 && host_binding_info(a).button == 0 &&
+               !host_binding_menu_only(a));
+    assert(kBindPersonal6 - kBindQuickItem1 == 11);
+    for (int i = 0; i < 6; ++i) {
+        assert(std::string(host_binding_info(kBindQuickItem1 + i).key) == "quick_item_" + std::to_string(i + 1));
+        assert(std::string(host_binding_info(kBindPersonal1 + i).key) == "personal_effect_" + std::to_string(i + 1));
+    }
+    assert(host_bindings_parse("quick_item_3", "3") && host_bindings_parse("personal_effect_1", "Shift+3"));
+    Keyboard k;
+    k.Down(SDL_SCANCODE_3);
+    assert(k.held[kBindQuickItem1 + 2] && !k.held[kBindPersonal1]);
+    PadState p;
+    host_bindings_apply(k.held, false, p);
+    assert(p.buttons == 0);
+    k.Down(SDL_SCANCODE_LSHIFT);
+    assert(!k.held[kBindQuickItem1 + 2] && k.held[kBindPersonal1]);
+    host_bindings_load_defaults();
+    g_in_menu = true;
+}
 }
 
 int main() {
@@ -350,6 +375,7 @@ int main() {
     MenuKeys();
     MouseCameraTurn();
     PadActionKeys();
+    ItemKeyBindings();
     std::puts("PC input: PASS (defaults, movement and walking, buttons and touchpad, bbport.ini values, modifiers, "
-              "rebinding, the menus' shoulder keys, the mouse camera's turn, dodge/backstep/sprint keys and buttons)");
+              "rebinding, the menus' shoulder keys, the mouse camera's turn, dodge/backstep/sprint keys and buttons, item keys)");
 }

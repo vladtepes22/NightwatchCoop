@@ -66,6 +66,20 @@ constexpr BindingInfo kActions[kBindCount] = {
     {"menu_r1", "Menu R1", "R1 in menus only: the next tab. Its key may be a world action's key too.", kR1, nullptr, 0},
     {"menu_l2", "Menu L2", "L2 in menus only. Its key may be a world action's key too.", kL2, nullptr, 0},
     {"menu_r2", "Menu R2", "R2 in menus only. Its key may be a world action's key too.", kR2, nullptr, 0},
+    // Nightwatch: a quick item slot or a personal effect on a key of its own (item_keys.cpp), none by default. Not a pad
+    // press: input.cpp hands them over (bbport.ini item_keys_use: a quick item key also uses the item).
+    {"quick_item_1", "Quick Item 1", "Selects quick item slot 1.", 0, nullptr, 0},
+    {"quick_item_2", "Quick Item 2", "Selects quick item slot 2.", 0, nullptr, 0},
+    {"quick_item_3", "Quick Item 3", "Selects quick item slot 3.", 0, nullptr, 0},
+    {"quick_item_4", "Quick Item 4", "Selects quick item slot 4.", 0, nullptr, 0},
+    {"quick_item_5", "Quick Item 5", "Selects quick item slot 5.", 0, nullptr, 0},
+    {"quick_item_6", "Quick Item 6", "Selects quick item slot 6.", 0, nullptr, 0},
+    {"personal_effect_1", "Personal Effect 1", "Uses the item in personal effects slot 1.", 0, nullptr, 0},
+    {"personal_effect_2", "Personal Effect 2", "Uses the item in personal effects slot 2.", 0, nullptr, 0},
+    {"personal_effect_3", "Personal Effect 3", "Uses the item in personal effects slot 3.", 0, nullptr, 0},
+    {"personal_effect_4", "Personal Effect 4", "Uses the item in personal effects slot 4.", 0, nullptr, 0},
+    {"personal_effect_5", "Personal Effect 5", "Uses the item in personal effects slot 5.", 0, nullptr, 0},
+    {"personal_effect_6", "Personal Effect 6", "Uses the item in personal effects slot 6.", 0, nullptr, 0},
     {"debug_menu", "Debug Menu", "Opens and closes the developers' debug menu (the Debug Menu plugin).", 0, "`", 0},
 };
 

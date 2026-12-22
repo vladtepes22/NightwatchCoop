@@ -301,6 +301,18 @@ PadMap.Assign(splitIni, "dodge", "paddle2");
 PadMap.Assign(splitIni, "map", "paddle2");
 Check(splitIni.Raw("pad.dodge") == "paddle2" && PadMap.First(splitIni, "circle") == "b" && !PadMap.MapButtonShared(splitIni),
       "A Dodge button moved Circle, or reads as a game button shared with the map");
+// Quick items 1-6 and personal effects 1-6 (bind. / pad. quick_item_1 ..): a key and a controller button of their own,
+// none by default; a button on one never reads as the map's shared game button.
+foreach (var name in Enumerable.Range(1, 6).SelectMany(i => new[] { $"quick_item_{i}", $"personal_effect_{i}" }))
+{
+    var row = InputMap.Controls.Single(c => c.Name == name);
+    Check(row.Default == "" && row.Label.EndsWith(name[^1]) && PadMap.InputFor(row) == name && PadMap.IsItem(name) && !PadMap.IsSplit(name)
+          && PadMap.First(padIni, name) == "", $"The {name} row has no unbound key and controller input of its own");
+}
+var itemIni = new IniFile();
+PadMap.Assign(itemIni, "quick_item_2", "paddle3");
+PadMap.Assign(itemIni, "map", "paddle3");
+Check(itemIni.Raw("pad.quick_item_2") == "paddle3" && !PadMap.MapButtonShared(itemIni), "A quick item button reads as a game button shared with the map");
 var menuNames = new[] { "confirm", "back", "menu_l1", "menu_r1", "menu_l2", "menu_r2" };
 Check(InputMap.Controls.Where(InputMap.MenuOnly).Select(c => c.Name).Order().SequenceEqual(menuNames.Order()), "Menu-only actions changed");
 Check(new[] { "menu_l1", "menu_r1", "menu_l2", "menu_r2" }.All(n => InputMap.Controls.Any(c => c.Name == n)), "A menu shoulder action is missing");

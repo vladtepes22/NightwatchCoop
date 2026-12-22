@@ -22,10 +22,12 @@ enum BindAction : int {
     // Nightwatch: the shoulder buttons in menus only (a tab back and on, a list's page), as Confirm / Back
     // (host_binding_menu_only)
     kBindMenuL1, kBindMenuR1, kBindMenuL2, kBindMenuR2,
+    // Nightwatch: a quick item slot and a personal effect each on a key of its own (item_keys.cpp); unbound by default
+    kBindQuickItem1, kBindQuickItem6 = kBindQuickItem1 + 5, kBindPersonal1, kBindPersonal6 = kBindPersonal1 + 5,
     kBindDebugMenu,
     kBindCount,
 };
-constexpr int kBindPages = 6, kBindPerPage = 7;
+constexpr int kBindPages = 8, kBindPerPage = 7;
 static_assert((kBindPages - 1) * kBindPerPage < kBindCount && kBindCount <= kBindPages * kBindPerPage,
               "the pages hold every action and none is empty");
 
