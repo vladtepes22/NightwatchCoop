@@ -21,7 +21,7 @@ namespace BloodborneLauncher.Core
             new("dodge", L.T("Dodge"), L.T("Movement"), L.T("Dodges even while the sprint key is held"), "", "Circle"),
             new("backstep", L.T("Backstep"), L.T("Movement"), L.T("Steps back at once, also while moving or sprinting"), "", "Circle"),
             new("sprint", L.T("Sprint"), L.T("Movement"), L.T("Sprints at once while held, and never dodges"), "", "Circle"),
-            new("l3", L.T("Left stick click"), L.T("Movement"), "", "Left Ctrl", "L3"),
+            new("l3", L.T("Left stick click"), L.T("Movement"), L.T("Jumps while sprinting when Jump on L3 is on"), "Left Ctrl", "L3"),
             new("attack", L.T("Attack"), L.T("Combat"), L.T("With the strong modifier held: strong attack"), "Mouse1", "R1"),
             new("strong_attack", L.T("Strong attack"), L.T("Combat"), L.T("Hold to charge"), "V", "R2"),
             new("strong_modifier", L.T("Strong attack modifier"), L.T("Combat"), L.T("Held with Attack"), "Left Shift", null),
