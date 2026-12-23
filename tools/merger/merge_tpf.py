@@ -7,6 +7,7 @@ entry order, then the data from the next 16-byte boundary, each texture on a 16-
 import struct
 
 from common import MergeError
+from merge_icons import icon_list, is_icon_sheet, merge_icons
 
 
 def tpf_read(data):
@@ -139,9 +140,18 @@ def _blocks(label, base, values, report):
         header = entry[1]
         if header[4:24] != row[4:24] or header[28:] != row[28:]:
             return None
-    result = bytearray(original)
+    result, settled = bytearray(original), ()
+    if is_icon_sheet(name, row, len(original)):
+        result, settled, icons, notes = merge_icons(name, original, row, [(mod, e[2]) for mod, e in values])
+        for sources, ids in icons:
+            report.conflict("%s texture %s %s" % (label, name, icon_list(ids)),
+                            [(mod, "redraws") for mod in sources], sources[-1])
+        for note in notes:
+            report.info(("%s texture %s" % (label, note)).strip())
     conflicts = {}
     for start in range(0, len(original), width):
+        if start in settled:
+            continue
         end = start + width
         old = original[start:end]
         changes = [(mod, e[2][start:end]) for mod, e in values if e[2][start:end] != old]

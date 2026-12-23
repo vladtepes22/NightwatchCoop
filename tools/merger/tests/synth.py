@@ -6,6 +6,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from common import containers  # noqa: E402
+from merge_gparam import write_gparam  # noqa: E402
 from merge_tpf import tpf_write  # noqa: E402
 
 
@@ -77,6 +78,43 @@ def tpf(textures):
         entry[8] = 0x66
         entries.append([name, bytes(entry), payload])
     return tpf_write({"header": bytes(head), "entries": entries, "wide": True})
+
+
+def bc7(red, green, blue, alpha, salt=0):
+    """One BC7 block (mode 6) of a single colour, values 0-127; another `salt` gives other bytes for the same pixels."""
+    bits, at = 1 << 6, 7
+    for value in (red, green, blue, alpha):
+        bits |= (value | value << 7) << at
+        at += 14
+    return (bits | salt << 65).to_bytes(16, "little")
+
+
+def icon_sheet(name, blocks, height=512):
+    """A TPF with one BC7 icon sheet 1024 wide. blocks = {(x, y): block}; the rest is see-through."""
+    from merge_icons import tiled
+    data = bytearray(bc7(0, 0, 0, 0) * (1024 * height // 16))
+    for (x, y), block in blocks.items():
+        at = tiled(x, y, 256) * 16
+        data[at:at + 16] = block
+    entry = bytearray(0x24)
+    struct.pack_into("<4B2H", entry, 8, 0x66, 0, 1, 0, 1024, height)
+    head = bytearray(b"TPF\0" + bytes(8) + b"\x04\x03\x01\x00")
+    return tpf_write({"header": bytes(head), "entries": [[name, bytes(entry), bytes(data)]], "wide": True})
+
+
+def gparam(groups, block=b"", lists=None, notes=None):
+    """A lighting file. groups = {name: {param name: (type, {id: value bytes})}}; lists = {number: ids};
+    notes = {(group name, id): text}."""
+    out = []
+    for name, params in groups.items():
+        ids = max((list(values) for _, values in params.values()), key=len)
+        out.append({"names": (name + " Editor", name), "comments": {(i, 0): (notes or {}).get((name, i), "")
+                                                                   for i in ids},
+                    "params": [{"names": (name + " " + param, param), "type": kind,
+                                "values": {(i, 0): value for i, value in values.items()}}
+                               for param, (kind, values) in params.items()]})
+    return write_gparam({"flag": 0, "block": block, "groups": out,
+                         "lists": {(number, 0): tuple(ids) for number, ids in (lists or {}).items()}})
 
 
 def tae(anims):

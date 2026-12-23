@@ -26,7 +26,7 @@ Every change is compared 3-way against the game's file. A file that only one mod
 | PARAM (in `gameparam.parambnd` etc.) | a row field | Field layout from the game's paramdefs; each bitfield bit range is its own unit. The weapon gem segment mask also merges bit by bit. Other numbers are one unit each, so two mods that change different bits of one number conflict and do not mix. Without a paramdef that fits the row size, 4-byte words. Rows are keyed (id, nth occurrence); duplicates pair by equal content first. A new row goes after the last row with the next-lower id; the table is never re-sorted. ShopLineupParam: when mods add different new rows at one id, the later mod keeps the id and each earlier row moves to the next unused id in the same hundred (a shop lists every row of its range), with one `INFO` line naming each item; with no free id it is a CONFLICT that names the items. A row size that differs from the game's makes the table later-wins with one `NOT MERGED` line. Row names merge too (later wins); rows two mods name differently (often a translation) get one `INFO` line per table, not a CONFLICT each, as the game does not use row names. A new row two mods add differently is one CONFLICT naming the fields that differ (with each mod's values when three or fewer). A row one mod deletes and another changes: the later of them decides, with a CONFLICT line. |
 | FMG | a text id | All output IDs and translations are read back and checked. Long texts in the log are cut near the first difference. |
 | BND4 (format 0x74) | an inner file | Matched by file name when names are unique (a mod's engGB msgbnd may say engUS inside), else by path; the game's path is kept. Inner PARAM, FMG, TPF, TAE, HKX, hks, luainfo, luagnl, talk scripts and BND4 merge by content. Others: later mod wins with a CONFLICT line. |
-| TPF | a texture or compressed block | For PS4 BC1, BC3, BC4, BC5 and BC7 textures with matching metadata and length, edits merge per block in tiled storage order, including mipmaps. Overlapping edits use the later block and report a count. Other layouts, replacements and deletions resolve per texture. |
+| TPF | a texture or compressed block | For PS4 BC1, BC3, BC4, BC5 and BC7 textures with matching metadata and length, edits merge per block in tiled storage order, including mipmaps. Overlapping edits use the later block and report a count. The item icon sheets merge per icon: "How the icon sheets merge" below. Other layouts, replacements and deletions resolve per texture. |
 | HKX (64-bit Havok 2014.1) | a behaviour object or animation registration | Original objects must still match in order by class and name. The merger combines appended children, copies their referenced objects, and checks the graph after writing it. Conflicting edits to one object use the later version. Character and project lists accept appended animation names and paths. A graph reaching 8,192 clips, an ambiguous layout or a failed check keeps the later file whole and reports why. This fallback can still exceed the game's limit. |
 | EMEVD | event ID, then instruction | Constructors (events 0 and 50) merge like text, 3-way: edits, insertions and deletions at different places all stay, insertions at one place follow each other in merge order, and what two mods add alike appears once. Where two mods edit the same instruction, the later mod's run of edited lines wins; where both start one event in one slot with different arguments, the later call stays; each with a CONFLICT line. The result is taken only if every line still runs for the same reasons as in the mod it came from: the skips (which count lines), gotos and conditions before it. If not, or if a mod's constructor waits, ends early or has parameter bindings, the later mod's whole event wins. Two mods whose additions depend on each other's flags are not detected. In other events, independent edits to fixed instruction slots merge if flags and parameter bindings agree; different event shapes resolve per event. An event one mod edits and another no longer starts gets a CONFLICT line. Incompatible file metadata keeps the later file. |
 | MSB | a map record (model, event, region, part), then a field | Additions, removals, renames and field edits of all mods merge; every reference between records follows the record it names. The file is written fresh, read back and checked. Rules and limits: "How a map merges" below. |
@@ -35,6 +35,7 @@ Every change is compared 3-way against the game's file. A file that only one mod
 | luainfo (in `script\*.luabnd`) | a goal entry: ID, battle or logic | The map's list of AI goals. New goals of every mod are kept, each after the entry it follows in its mod; the list is never sorted. An entry's flags and names stay together: two mods that change one entry differently, or one deletes it, give a CONFLICT and the later mod's entry. The result is read back and checked. |
 | luagnl (in `script\*.luabnd`) | a name | The list of the map scripts' globals. New names of every mod are kept and a name any mod takes out is taken out; nothing can conflict. Read back and checked. |
 | Talk script (`t*.esd` in `script\talk\*.talkesdbnd`) | a state's condition or command | State machines (groups) by id, states by what they hold. Additions of all mods stay, new states and groups under one id get numbers of their own, and transitions follow the state they name. Menu rows are checked to lead where they led. The result is read back and checked. Rules and limits: "How a talk script merges" below. |
+| Lighting (`.gparam` in `param\drawparam`, loose and in `.gparambnd`) | a value of a set | A set is an id within a group (light, fog, bloom...); every value of it is its own unit, a colour is one. New sets of every mod stay, sorted by id. The result is read back and checked. Rules: "How a lighting file merges" below. |
 | `nightwatch\*.json` | a row key | Same rules as the engine: hit_effects (attacker_speffect, base_fx / sp_attribute), weapon_clip_groups (weapon), sounds (event; WAVs copied, a name clash goes under `merged/<mod>/`), animated_attachments (the whole row, part in any case). Rows are checked as the engine checks them: a bad row is left out alone (the engine would drop that mod's whole table), a key listed twice in one table keeps the later row, and the merged table keeps the engine's limits (rows, 1 MiB) by leaving out the earliest mods' rows first; each with an `INFO` line. `nightwatch.json` is written: requires = the highest input, features = the union. |
 
 DCX files are unpacked, merged and re-packed as DFLT, zlib level 9 (files on a thread pool), with the game file's
@@ -151,6 +152,43 @@ What the menu commands mean was read from the game's scripts. 109 states compare
 rows that this copy of a shared script never lists, and 10 stand in lists with computed numbers. A state never runs more
 than one group, and no register is read before its own state sets it.
 
+## How the icon sheets merge
+
+`MENU_Icon_GGSSS` in `menu\common.tpf.dcx` (BC7, 1024 wide, one mip level) is a grid of 80 x 80 icons, 12 a row, 144 a
+sheet; icon id = GG * 1000 + (SSS - 1) * 144 + place. An editor that adds one icon re-encodes the whole sheet, so most
+blocks get other bytes for the same picture. `merge_icons.py` therefore decides per icon, wherever two mods' bytes differ:
+
+- **Redrawn or re-encoded.** The blocks are decoded (with the save editor's `bc7.py`) and compared with the game's: the
+  largest difference of a block's 16 points, in 255ths, colour weighted by alpha. An icon with 16 blocks or more that are
+  16 or more off is redrawn. Measured on 389 changed icons of two released mods: re-encoding alone is at most 14 off in 99 %
+  of the blocks and gives at most 9 blocks over 16 in one icon; every redrawn icon, a mere recolouring too, has at least 63.
+- **Whole icons.** The icon is the last mod's that redraws it, all 400 blocks, so two drawings never mix. When several mods
+  redraw it, a `CONFLICT` line gives the icon ids, unless they drew the same.
+- **Running over.** Blocks within 4 of a border do not count when the same mod's drawing goes on across that border: an icon
+  drawn too large does not take its neighbour from another mod.
+- **What gives way** beside another mod's new icon gets an `INFO` line: the icons and the largest difference, or the number of
+  blocks. When no mod redraws an icon, or only one mod changes its bytes, the merge per block applies and faint edits stay.
+
+Not covered: other menu pictures and other formats (merged per block; a mod that re-encoded the whole picture and is last still
+wins every block), and two mods that use one icon id for different items: only one picture can stand there.
+
+## How a lighting file merges
+
+`merge_gparam.py` reads and writes the format (layout in its header). All 128 lighting files of the game write back
+byte-identical. Ids are what the maps and cutscenes name, so they never change.
+
+- **Values.** A value only one mod changed is taken; for two different ones the later mod's wins with a `CONFLICT` line naming
+  group, set and field. A float up to 8 steps of the last bit off is an editor's rounding: it gives way to a real edit and is
+  no conflict (measured: at most 6, the next larger change over 1,000).
+- **Sets.** One new id from two mods with different values: the later mod's whole set (`CONFLICT`). A set one mod removes and
+  another edits: the later of them decides for the whole set (`CONFLICT`).
+- **Types.** A mod may correct a field's type byte (the game's files mark `CCD-Size`, a float, as a whole number). When the mod
+  changes that field's values as well and another mod does too, the file is not merged.
+- **Editor data** (the notes per set, the list of ids behind them, an unknown block) merges the same way; notes that differ
+  get an `INFO` line.
+- **Refused**, the later mod's whole file wins: a file with other groups or fields than the game's (a few mods ship files in
+  an older layout), a value type the game does not use, another version.
+
 ## What does not merge
 
 The later mod's whole file wins, with a `NOT MERGED` line: unsupported
@@ -165,9 +203,9 @@ C:/msys64/clang64/bin/python.exe -I -B -m unittest discover -s tools/merger/test
 ```
 
 `tests/test_merger.py`, `tests/test_records.py`, `tests/test_constructors.py`, `tests/test_maps.py`,
-`tests/test_movesets.py`, `tests/test_talk.py`, `tests/test_together.py` and `tests/test_ailist.py` use synthetic files
+`tests/test_movesets.py`, `tests/test_talk.py`, `tests/test_together.py`, `tests/test_ailist.py`,
+`tests/test_icons.py` and `tests/test_gparam.py` use synthetic files
 (`test_maps.py` also reads a sample of the game's maps when they are here). `tests/test_game_roundtrip.py` runs
 `roundtrip.py` over the game (`BB_QA_GAME` or `C:\Games\CUSA03173`; skipped without it, a few minutes): every BND4, PARAM,
-FMG, TPF, TAE, AI list and talk script must write back byte-identical, every map must come byte-identical out of a merge
-without changes, and every TAE animation must copy and
-read back the same. Event files and behaviour graphs must read, and write back with the same content.
+FMG, TPF, TAE, AI list, talk script and lighting file must write back byte-identical, every map must come
+byte-identical out of a merge without changes, and every TAE animation must copy and read back the same. Event files and behaviour graphs must read, and write back with the same content.
