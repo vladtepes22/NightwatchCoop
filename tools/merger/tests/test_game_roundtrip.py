@@ -17,7 +17,7 @@ class GameRoundTrip(unittest.TestCase):
     def test_every_merged_type_writes_back_the_same(self):
         problems, counts, files = roundtrip.run(GAME)
         self.assertEqual(problems, [])
-        for kind in ("bnd", "param", "fmg", "tpf", "tae", "emevd", "msb", "hkx"):
+        for kind in ("bnd", "param", "fmg", "tpf", "tae", "luainfo", "luagnl", "emevd", "msb", "hkx"):
             self.assertGreater(counts.get(kind, 0), 0, kind)
         print("\nround trip: %d files: %s" % (files, ", ".join("%s %d" % kv for kv in sorted(counts.items()))))
 
