@@ -145,10 +145,38 @@ internal static class Program
                 Require(Descendants(root).OfType<TextBlock>().Any(b => b.Text.StartsWith("Already in your save") && b.Parent is Border { Visibility: Visibility.Visible }), "Add item: the held-item note is not shown");
                 Render(root, 600, 660, 1, Path.Combine(args[0], "moon-600x660-add-item.png")); shots++; dialog.Close();
             }
+            CheckCountLimits();
             Console.WriteLine($"PASS: {shots} off-screen PNGs; fixtures, dirty state, validation, filtering, gem effects and write protection checked.");
             app.Shutdown(); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+    }
+    // 600 Blood Vials and Quicksilver Bullets fit the storage box; everything else, and the inventory, takes 99.
+    private static void CheckCountLimits()
+    {
+        foreach (var (kind, number, section, most) in new[] { ("goods", 1000, SaveEditor.StorageSection, "600"), ("goods", 900, SaveEditor.StorageSection, "600"),
+            ("goods", 1000, 0, "99"), ("goods", 3000, SaveEditor.StorageSection, "99") })
+        {
+            var row = new ItemRow(new SaveEditor.Item { Kind = kind, Number = number, Section = section, Count = 1 }, () => { }) { Count = "5000" };
+            Require(row.Count == most, $"Count of {number} in section {section}: {row.Count}, not {most}");
+        }
+        foreach (var storage in new[] { true, false })
+        {
+            var json = JsonSerializer.Serialize(new[] { 1000, 3000 }.Select(n => new { Number = n, Name = "Item " + n, Icon = (string?)null, Category = 4, Shape = 1 }), SaveEditor.Json);
+            var dialog = new SaveEditorAddDialog((category, _) => Task.FromResult(category == 4 ? json : "[]"), [], storage: storage);
+            var root = (FrameworkElement)dialog.Content; dialog.Content = null;
+            var load = (Task)typeof(SaveEditorAddDialog).GetMethod("Load", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(dialog, null)!;
+            while (!load.IsCompleted) System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Layout(root, 600, 660);
+            var list = Descendants(root).OfType<ListBox>().First();
+            var count = (TextBox)typeof(SaveEditorAddDialog).GetField("_count", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(dialog)!;
+            var add = Descendants(root).OfType<Button>().Single(b => b.Content as string == "Add");
+            list.SelectedItems.Add(list.Items[0]); count.Text = "5000";
+            Require(count.Text == (storage ? "600" : "99") && add.IsEnabled, "Add item: Blood Vial limit, storage " + storage + ": " + count.Text);
+            list.SelectedItems.Add(list.Items[1]);
+            Require(count.Text == "99" && add.IsEnabled, "Add item: a mixed pick takes the lowest limit, not " + count.Text);
+            dialog.Close();
+        }
     }
     private static void CoopShots(string output)
     {
@@ -610,7 +638,7 @@ internal static class Program
         {
             var count = nodes.OfType<TextBox>().First(b => AutomationProperties.GetName(b) == "Count");
             var before = count.Text;
-            var edited = before == "12" ? "13" : "12";  // within the 99 a row takes (0.2.9: a count over 99 becomes 99)
+            var edited = before == "12" ? "13" : "12";  // within what every row takes
             count.Text = edited; Require(apply.IsEnabled, "Inventory change must enable Apply");
             search.Text = "no-match"; WaitSearchPause(root);
             Require(!Descendants(root).OfType<TextBox>().Any(b => AutomationProperties.GetName(b) == "Count"), "Search did not filter the list");

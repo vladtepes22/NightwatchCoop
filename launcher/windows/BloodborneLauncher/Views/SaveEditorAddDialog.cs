@@ -69,6 +69,7 @@ internal sealed class SaveEditorAddDialog : Window
         return brush;
     }
     private readonly HashSet<(int, int)> _held;
+    private readonly bool _storage;
     private int _run;
     // Decoded once per file: a search shows mostly the icons the last one did.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ImageSource?> Icons = new();
@@ -76,10 +77,11 @@ internal sealed class SaveEditorAddDialog : Window
 
     /// <param name="catalog">Asks the save editor's worker for the items of a category matching a text (JSON rows).</param>
     /// <param name="held">(category, number) the open save already holds as goods: those are edited in the list, not added.</param>
+    /// <param name="storage">The items go to the storage box, which takes more of some goods.</param>
     public SaveEditorAddDialog(Func<int, string, Task<string>> catalog, IEnumerable<(int Category, int Number)> held,
-        Func<Task<SaveEditor.GemEffect[]>>? effects = null)
+        Func<Task<SaveEditor.GemEffect[]>>? effects = null, bool storage = false)
     {
-        _catalog = catalog; _held = held.ToHashSet(); _effects = effects;
+        _catalog = catalog; _held = held.ToHashSet(); _effects = effects; _storage = storage;
         Title = L.T("Add item"); Width = 600; Height = 660; MinWidth = 460; MinHeight = 460;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "DialogBackgroundBrush");
@@ -179,11 +181,6 @@ internal sealed class SaveEditorAddDialog : Window
         };
         _count.TextChanged += (_, _) =>
         {
-            // Over 99 becomes 99, the most Add item gives.
-            if (int.TryParse(_count.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 99)
-            {
-                _count.Text = "99"; _count.CaretIndex = 2; return;  // the change raises TextChanged again
-            }
             Update();
         };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
@@ -205,7 +202,10 @@ internal sealed class SaveEditorAddDialog : Window
     private bool IsGem => Category == 2;
     // Goods the list already holds and gestures already learned are not picked again.
     private bool Held(Row r) => RowCategory(r) is 4 or Gestures && _held.Contains((RowCategory(r), r.Number));
-    private int? CountNumber => int.TryParse(_count.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 99 ? n : null;
+    private int? CountNumber => int.TryParse(_count.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= MaxCount ? n : null;
+    // One count for every goods item picked: the lowest of their limits. Nothing picked yet: the highest the list shown takes.
+    private int MaxCount => _list.SelectedItems.Cast<Row>().Where(r => RowCategory(r) == 4)
+        .Select(r => SaveEditor.MaxCount(true, r.Number, _storage)).DefaultIfEmpty(_storage ? SaveEditor.MaxStoredRefills : 99).Min();
 
     private static DataTemplate RowTemplate() => (DataTemplate)XamlReader.Parse(
         "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
@@ -257,6 +257,12 @@ internal sealed class SaveEditorAddDialog : Window
     private void Update()
     {
         if (_ok == null) return;
+        // Over the limit becomes the limit, when typing and when another item is picked.
+        if (int.TryParse(_count.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var typed) && typed > MaxCount)
+        {
+            _count.Text = MaxCount.ToString(CultureInfo.InvariantCulture); _count.CaretIndex = _count.Text.Length;
+            return;  // the change raises TextChanged, which comes back here
+        }
         _countLabel.Visibility = _count.Visibility = IsGoods ? Visibility.Visible : Visibility.Collapsed;
         _gemPanel.Visibility = IsGem ? Visibility.Visible : Visibility.Collapsed;
         _host.Visibility = _search.Visibility = IsGem ? Visibility.Collapsed : Visibility.Visible;

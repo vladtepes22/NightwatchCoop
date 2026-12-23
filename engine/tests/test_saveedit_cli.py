@@ -488,6 +488,22 @@ class SaveEditorCliTests(unittest.TestCase):
         self.assertEqual([after.flag(f) for f in waiting + [other]], [False] * len(waiting) + [True])
         self.assertNotIn(12100730, [f["id"] for f in self.call("show")[1]["flags"]])
 
+    def test_storage_takes_600_vials_and_bullets(self):
+        self.file.write_bytes(test_saveedit.full_save(name="Tester"))
+        goods = {900: "Quicksilver Bullets", 1000: "Blood Vial", 3000: "Blood Stone Shard"}
+        catalogue = names.Catalogue({"names": {"goods": goods}, "ids": {"goods": list(goods)}})
+        with patch.object(names.Catalogue, "load", return_value=catalogue):
+            revision = self.call("show")[1]["revision"]
+            for number, count, storage in ((900, 601, True), (1000, 601, True), (3000, 100, True), (900, 100, False), (1000, 100, False)):
+                with self.subTest(number=number, count=count, storage=storage):
+                    self.assertEqual(self.call("apply", dict(revision=revision, add=[
+                        dict(category=4, number=number, count=count, storage=storage)]))[0], 1)
+            code, reply = self.call("apply", dict(revision=revision, add=[
+                dict(category=4, number=n, count=c, storage=True) for n, c in ((900, 600), (1000, 600), (3000, 99))]))
+            self.assertEqual(code, 0, reply)
+            stored = [(r["number"], r["count"]) for r in self.call("show")[1]["items"] if r["section"] == model.STORAGE]
+        self.assertEqual(stored, [(900, 600), (1000, 600), (3000, 99)])
+
     def test_add_items_refuses_what_is_not_offered(self):
         bad = ([dict(category=4, number=999)], [dict(category=4, number=1000, count=100)],
                [dict(category=4, number=1000, count=0)], [dict(category=0, number=4000100)],

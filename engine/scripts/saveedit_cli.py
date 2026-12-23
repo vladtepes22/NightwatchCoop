@@ -89,7 +89,14 @@ MOD_CATEGORY = 9  # catalog only: the items the Nocturne mod adds (each row name
 GESTURE_CATEGORY = 10  # catalog only: the game's gestures; one is learned through "gestures", never added as an item
 ADD_CATEGORIES = (0, 1, 4)  # weapons, armour, goods: what "add item" offers (gems and runes are copied: copy_gems)
 ADD_MAX_COUNT = 99
+# The storage box takes 600 (EquipParamGoods.maxRepositoryNum) of the two goods the game refills from it.
+STORED_REFILLS = (900, 1000)  # Quicksilver Bullets, Blood Vials
+STORED_REFILLS_MAX = 600
 LISTED = (0, 1, 2, STORAGE)  # the item lists the editor shows: inventory, the two key lists, the storage box
+
+
+def add_max_count(number, storage):
+    return STORED_REFILLS_MAX if storage and number in STORED_REFILLS else ADD_MAX_COUNT
 
 
 def is_gesture(category, number):
@@ -438,8 +445,9 @@ def execute(args, edit=None, running=running_games, catalogues=None):
             raise ValueError("add a weapon at +0; raise its level afterwards")
         if category == 4:
             count = change.get("count", 1)
-            if type(count) is not int or not 1 <= count <= ADD_MAX_COUNT:
-                raise ValueError(f"the count is 1 to {ADD_MAX_COUNT}")
+            most = add_max_count(number, section == STORAGE)
+            if type(count) is not int or not 1 <= count <= most:
+                raise ValueError(f"the count is 1 to {most}")
             model.add_goods(number, count, catalogue.goods_sort(number), section)
         else:
             model.add_gear(category, number, catalogue.weapon_slots(number), section)
