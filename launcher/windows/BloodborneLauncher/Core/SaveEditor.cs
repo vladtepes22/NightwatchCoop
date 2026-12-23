@@ -19,6 +19,10 @@ internal static class SaveEditor
     internal const int FaceBytes = 235;
     // The item section of the storage box's list (0 inventory, 1 and 2 key items, 3 a gem in a weapon slot).
     internal const int StorageSection = 4;
+    /// <summary>The most of an item the editor writes: 99, but the storage box takes the game's 600 Quicksilver Bullets (900) and
+    /// Blood Vials (1000). The same rule as add_max_count in saveedit_cli.py.</summary>
+    internal static int MaxCount(bool goods, int number, bool storage) => storage && goods && number is (900 or 1000) ? MaxStoredRefills : 99;
+    internal const int MaxStoredRefills = 600;
     internal sealed class Item
     {
         public int Section { get; set; }

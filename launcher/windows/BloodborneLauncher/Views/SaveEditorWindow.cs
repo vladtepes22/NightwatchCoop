@@ -584,7 +584,7 @@ public sealed partial class SaveEditorWindow : Window
             .Concat(_added.Where(a => a.Category == 4 && a.Storage == storage).Select(a => (4, a.Number)))
             .Concat(_items.Where(r => r.IsGesture).Select(r => (SaveEditorAddDialog.Gestures, r.Item.Number)));
         var gemsToInventory = false;
-        var dialog = new SaveEditorAddDialog((category, text) => _source.Run("catalog", Kind, edit: new { category, text }), held, GemEffects) { Owner = this };
+        var dialog = new SaveEditorAddDialog((category, text) => _source.Run("catalog", Kind, edit: new { category, text }), held, GemEffects, storage) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         foreach (var picked in dialog.Result)
         {

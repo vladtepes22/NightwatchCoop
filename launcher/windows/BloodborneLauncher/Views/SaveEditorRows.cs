@@ -162,13 +162,13 @@ internal sealed class ItemRow : RowBase
     public bool CountEnabled => !_removed;
     public string RemoveText => _removed ? L.T("Undo") : IsGesture && !IsPending ? L.T("Forget") : L.T("Remove");
 
-    private const int MaxCount = 99;
+    private int MaxCount => SaveEditor.MaxCount(Item.Kind == "goods", Item.Number, InStorage);
     public string Count
     {
         get => _count;
         set
         {
-            // Over 99 becomes 99 (the most the editor writes).
+            // Over the most the editor writes becomes that.
             _count = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n > MaxCount ? MaxCount.ToString(CultureInfo.InvariantCulture) : value;
             Raise(nameof(Count), nameof(CountValid), nameof(Changed)); _changed();
         }
