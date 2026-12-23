@@ -1,9 +1,9 @@
 """Round trip of the game's files through the merger's readers and writers: every file of a merged type (BND4 and what
-it holds: PARAM, FMG, TPF, TAE, AI lists, nested BND4) must write back byte-identical (decompressed), and a merge in which no
-mod changes anything must give the game's bytes. TAE animations are also each replaced by a copy of themselves (the
-merge's way of taking a mod's animation), which must read back equal. Event files and maps must come out of a merge
-without changes with the same content, behaviour graphs out of a full rewrite; Havok files of other kinds (animations,
-collision, cloth) are never merged and not read here.
+it holds: PARAM, FMG, TPF, TAE, AI lists, talk scripts, nested BND4) must write back byte-identical (decompressed), and
+a merge in which no mod changes anything must give the game's bytes. TAE animations are also each replaced by a copy of
+themselves (the merge's way of taking a mod's animation), which must read back equal. Event files and maps must come out
+of a merge without changes with the same content, behaviour graphs out of a full rewrite; Havok files of other kinds
+(animations, collision, cloth) are never merged and not read here.
 
   python -I -B -X utf8 roundtrip.py <game folder> [--jobs N]
 """
@@ -17,6 +17,7 @@ from common import MergeError, Report, containers  # noqa: E402
 from merge_ailist import read_goals, read_names, write_goals, write_names  # noqa: E402
 from merge_any import bnd_write, kind_of, merge_bnd  # noqa: E402
 from merge_emevd import merge_emevd, read_events  # noqa: E402
+from merge_esd import merge_esd  # noqa: E402
 from merge_hkx import Packfile, _nodes, _write  # noqa: E402
 from merge_msb import merge_msb  # noqa: E402
 from merge_tae import Layout, anim_table, arg_sizes, copy_anim, read_anims, write_table  # noqa: E402
@@ -65,6 +66,9 @@ def check_payload(name, data, problems, counts):
         elif kind == "luagnl":
             if write_names(read_names(data)) != data:
                 problems.append("%s: luagnl does not write back the same" % name)
+        elif kind == "esd":
+            if merge_esd("", data, [], Report(name))[0] != data:
+                problems.append("%s: a merge without changes is not the game's talk script" % name)
         elif kind == "emevd":
             if read_events(merge_emevd(data, [], Report(name))[0]) != read_events(data):
                 problems.append("%s: EMEVD does not write back with the same events" % name)

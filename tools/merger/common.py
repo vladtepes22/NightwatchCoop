@@ -31,6 +31,7 @@ class Report:
         self.label = label
         self.lines = []
         self.conflicts = 0
+        self.written = True  # False: nothing is left of the file, the result does not have it
 
     def conflict(self, place, values, winner):
         """`values`: [(mod, shown value)] of every mod that changed this place, in merge order."""

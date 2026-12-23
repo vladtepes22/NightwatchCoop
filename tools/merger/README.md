@@ -10,7 +10,8 @@ python -I -B -X utf8 merger.py merge --game <game dir> --out <new mod folder> --
   the merge.
 - `--out` must not exist. The merge writes into `<out>.tmp`, renames it at the end and deletes it on failure.
 - Each log line goes to the log file and to stdout (UTF-8). Prefixes: `CONFLICT`, `NOT MERGED`, `MERGED` (one per
-  merged file), `COPIED`, `INFO`. The last line is `DONE <n> files, <n> conflicts, <n> not merged`. Exit 0 on success; otherwise
+  merged file), `COPIED`, `LEFT OUT` (a texture file the game does not have, when nothing in it fits the merged model),
+  `INFO`. The last line is `DONE <n> files, <n> conflicts, <n> not merged`. Exit 0 on success; otherwise
   `ERROR <message>` on stderr and a non-zero exit.
 - Base: the game's update folder first, then the game. The game is only read.
 - Item names and param field names in the log are read from the game (and the mods) at merge time. The repo holds no
@@ -24,7 +25,7 @@ Every change is compared 3-way against the game's file. A file that only one mod
 |---|---|---|
 | PARAM (in `gameparam.parambnd` etc.) | a row field | Field layout from the game's paramdefs; each bitfield bit range is its own unit. The weapon gem segment mask also merges bit by bit. Other numbers are one unit each, so two mods that change different bits of one number conflict and do not mix. Without a paramdef that fits the row size, 4-byte words. Rows are keyed (id, nth occurrence); duplicates pair by equal content first. A new row goes after the last row with the next-lower id; the table is never re-sorted. ShopLineupParam: when mods add different new rows at one id, the later mod keeps the id and each earlier row moves to the next unused id in the same hundred (a shop lists every row of its range), with one `INFO` line naming each item; with no free id it is a CONFLICT that names the items. A row size that differs from the game's makes the table later-wins with one `NOT MERGED` line. Row names merge too (later wins); rows two mods name differently (often a translation) get one `INFO` line per table, not a CONFLICT each, as the game does not use row names. A new row two mods add differently is one CONFLICT naming the fields that differ (with each mod's values when three or fewer). A row one mod deletes and another changes: the later of them decides, with a CONFLICT line. |
 | FMG | a text id | All output IDs and translations are read back and checked. Long texts in the log are cut near the first difference. |
-| BND4 (format 0x74) | an inner file | Matched by file name when names are unique (a mod's engGB msgbnd may say engUS inside), else by path; the game's path is kept. Inner PARAM, FMG, TPF, TAE, HKX, hks, luainfo, luagnl and BND4 merge by content. Others: later mod wins with a CONFLICT line. |
+| BND4 (format 0x74) | an inner file | Matched by file name when names are unique (a mod's engGB msgbnd may say engUS inside), else by path; the game's path is kept. Inner PARAM, FMG, TPF, TAE, HKX, hks, luainfo, luagnl, talk scripts and BND4 merge by content. Others: later mod wins with a CONFLICT line. |
 | TPF | a texture or compressed block | For PS4 BC1, BC3, BC4, BC5 and BC7 textures with matching metadata and length, edits merge per block in tiled storage order, including mipmaps. Overlapping edits use the later block and report a count. Other layouts, replacements and deletions resolve per texture. |
 | HKX (64-bit Havok 2014.1) | a behaviour object or animation registration | Original objects must still match in order by class and name. The merger combines appended children, copies their referenced objects, and checks the graph after writing it. Conflicting edits to one object use the later version. Character and project lists accept appended animation names and paths. A graph reaching 8,192 clips, an ambiguous layout or a failed check keeps the later file whole and reports why. This fallback can still exceed the game's limit. |
 | EMEVD | event ID, then instruction | Constructors (events 0 and 50) merge like text, 3-way: edits, insertions and deletions at different places all stay, insertions at one place follow each other in merge order, and what two mods add alike appears once. Where two mods edit the same instruction, the later mod's run of edited lines wins; where both start one event in one slot with different arguments, the later call stays; each with a CONFLICT line. The result is taken only if every line still runs for the same reasons as in the mod it came from: the skips (which count lines), gotos and conditions before it. If not, or if a mod's constructor waits, ends early or has parameter bindings, the later mod's whole event wins. Two mods whose additions depend on each other's flags are not detected. In other events, independent edits to fixed instruction slots merge if flags and parameter bindings agree; different event shapes resolve per event. An event one mod edits and another no longer starts gets a CONFLICT line. Incompatible file metadata keeps the later file. |
@@ -33,6 +34,7 @@ Every change is compared 3-way against the game's file. A file that only one mod
 | hks (text) | a top-level statement (function), then a line | Change detection uses `hks_base.json`: hashes of the community decompile (per statement and per code line) and its env/act name table, generated by `gen_hks_base.py` (the decompile is not shipped). A game string the table names (`"アクションリクエスト"`) reads as its name (`ActionRequest`) and a named constant (`Arm_R2`, `TRUE`) as its number, so a mod written either way compares the same, and a mod that leaves out those assignments does not delete them. Independent weapon category checks added on the same line combine when undoing each expansion recovers the original line hash. Otherwise a function two mods change differently merges line by line. Where both change the same or touching lines, the later mod's lines win with one CONFLICT line each (function, line in the merged function, each side's first line). A function one mod deletes and another changes: later wins. Comments and white space are no change. For a file not in the table, the first mod's text is the base (INFO line). |
 | luainfo (in `script\*.luabnd`) | a goal entry: ID, battle or logic | The map's list of AI goals. New goals of every mod are kept, each after the entry it follows in its mod; the list is never sorted. An entry's flags and names stay together: two mods that change one entry differently, or one deletes it, give a CONFLICT and the later mod's entry. The result is read back and checked. |
 | luagnl (in `script\*.luabnd`) | a name | The list of the map scripts' globals. New names of every mod are kept and a name any mod takes out is taken out; nothing can conflict. Read back and checked. |
+| Talk script (`t*.esd` in `script\talk\*.talkesdbnd`) | a state's condition or command | State machines (groups) by id, states by what they hold. Additions of all mods stay, new states and groups under one id get numbers of their own, and transitions follow the state they name. Menu rows are checked to lead where they led. The result is read back and checked. Rules and limits: "How a talk script merges" below. |
 | `nightwatch\*.json` | a row key | Same rules as the engine: hit_effects (attacker_speffect, base_fx / sp_attribute), weapon_clip_groups (weapon), sounds (event; WAVs copied, a name clash goes under `merged/<mod>/`), animated_attachments (the whole row, part in any case). Rows are checked as the engine checks them: a bad row is left out alone (the engine would drop that mod's whole table), a key listed twice in one table keeps the later row, and the merged table keeps the engine's limits (rows, 1 MiB) by leaving out the earliest mods' rows first; each with an `INFO` line. `nightwatch.json` is written: requires = the highest input, features = the union. |
 
 DCX files are unpacked, merged and re-packed as DFLT, zlib level 9 (files on a thread pool), with the game file's
@@ -114,6 +116,41 @@ of the Object parts. So the game's objects keep their numbers: a new object goes
 place; when a removal still shifts them, an `INFO` line says so. A mod that ships its own breakobj file for a map
 where it inserted objects between the game's is not supported: the merged map numbers those objects differently.
 
+## How a talk script merges
+
+`esd_layout.py` reads and writes the format, `merge_esd.py` merges. A script is a set of groups (state machines); a state
+runs its entry commands, then tests its conditions in order, and the first that holds leads to the next state. All 271
+talk scripts of the game write back byte-identical.
+
+- **What is a change.** Text compilers write every test another way (no registers, no nested transitions, other number
+  codes) and number the states anew when one is taken out. Tests are compared by what they compute, states are paired by
+  what they hold and then by id, so a mod that went through such a tool only counts with its real edits.
+- **States.** A state one mod changed is taken as it is. In a state both changed, conditions and commands merge like
+  lines. One line changed in two ways: the later mod's, with a `CONFLICT` line naming script, group, state and both mods.
+  States are numbered 0, 1, 2... again: the game's, then the later mod's new ones, then the earlier mods'.
+- **Conditions.** Where both mods add one and both can hold at once, a `CONFLICT` line says which is tested first (the
+  later mod's when they stand at one place). A test that reads a register another mod's version does not set gets the
+  value itself.
+- **Commands.** Menu rows, flags and debug labels stand side by side. Of anything else (a dialog, a shop, a group call) one
+  mod may add to a list; when both do, the list is the later mod's (`CONFLICT`).
+- **One transition through states of both mods** (`rows -> A's gate -> menu` and `rows -> B's gate -> menu`, how a menu row
+  behind a flag is added): it leads through both, one after the other, when each mod's states only lead back to where the
+  transition led. The mod that moves Leave behind its row comes last.
+- **Menu rows.** `c1_20()` empties the list, `c1_19(number, text, flag)` adds a row, `f23()` is the picked row's number. When
+  two mods add different rows under one number to one menu, the earlier mod's row and its tests get the next free number
+  (`INFO`). Two new rows with one text id: the later mod's stays (`CONFLICT`), as only one mod's text can be shown.
+- **Checks.** After the merge every row that can stand in a menu must lead where it led in its mod, no two mods' rows may
+  share a number, no row may be listed twice, every change of the later mod must be reachable, and a group must get the
+  values it reads. If not, or if one mod takes out a state that the other changes, the later mod's whole group wins, and
+  when that does not help its whole script, with a `CONFLICT` line and an `INFO` line that says why.
+- **Not detected.** Two mods that use one new flag for different things, and new text ids of dialogs that two mods share (a
+  `CONFLICT` line of the text file names those).
+
+What the menu commands mean was read from the game's scripts. 109 states compare `f23()` with row numbers, 433 times. For
+365 of them exactly one row with that number can be in the list by then, for 18 one of two rows that take turns, 40 name
+rows that this copy of a shared script never lists, and 10 stand in lists with computed numbers. A state never runs more
+than one group, and no register is read before its own state sets it.
+
 ## What does not merge
 
 The later mod's whole file wins, with a `NOT MERGED` line: unsupported
@@ -128,8 +165,9 @@ C:/msys64/clang64/bin/python.exe -I -B -m unittest discover -s tools/merger/test
 ```
 
 `tests/test_merger.py`, `tests/test_records.py`, `tests/test_constructors.py`, `tests/test_maps.py`,
-`tests/test_movesets.py`, `tests/test_together.py` and `tests/test_ailist.py` use synthetic files (`test_maps.py` also
-reads a sample of the game's maps when they are here). `tests/test_game_roundtrip.py` runs `roundtrip.py` over the game (`BB_QA_GAME` or
-`C:\Games\CUSA03173`; skipped without it, a few minutes): every BND4, PARAM, FMG, TPF, TAE and AI list must write back
-byte-identical, every map must come byte-identical out of a merge without changes, and every TAE animation must copy and
+`tests/test_movesets.py`, `tests/test_talk.py`, `tests/test_together.py` and `tests/test_ailist.py` use synthetic files
+(`test_maps.py` also reads a sample of the game's maps when they are here). `tests/test_game_roundtrip.py` runs
+`roundtrip.py` over the game (`BB_QA_GAME` or `C:\Games\CUSA03173`; skipped without it, a few minutes): every BND4, PARAM,
+FMG, TPF, TAE, AI list and talk script must write back byte-identical, every map must come byte-identical out of a merge
+without changes, and every TAE animation must copy and
 read back the same. Event files and behaviour graphs must read, and write back with the same content.

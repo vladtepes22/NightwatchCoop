@@ -192,6 +192,10 @@ def merge_one(key, game, mods, ctx, tmp):
     contents = [(name, read(path)) for name, (_, path) in shippers]
     contents = settle(report, key, vanilla, contents, lambda other: (
         game.read(other), {name: read(files[other][1]) for name, files in mods if other in files}, [n for n, _ in mods]))
+    if not contents:
+        report.lines.append("LEFT OUT %s: nothing in it fits the merged model" % label)
+        report.written = False
+        return report
     settled = len(report.lines), report.conflicts
     changed = [(n, d) for n, d in contents if vanilla is None or d != vanilla]
     if len(changed) > 1:
@@ -326,7 +330,7 @@ def run(args):
                 report = job.result()
                 for line in report.lines:
                     log(line)
-                files += 1
+                files += report.written
         folders = [(name, os.path.abspath(folder)) for (name, _), folder in zip(mods, args.mod)]
         merge_tables(folders, tmp, os.path.basename(out), log)
         merge_host_only(folders, tmp, log)

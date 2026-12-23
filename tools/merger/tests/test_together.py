@@ -86,6 +86,29 @@ class ModelTests(Folder):
         second = self.merge(key, game, ("B", {key: b}), ("A", {key: a}))
         return first, second
 
+    def test_a_texture_file_the_game_does_not_have(self):
+        """Nothing in it fits the other mod's model: the file goes, the rest merges."""
+        model = character(materials=[body(shader="NEW.mtd"), fur(), eyes()])
+        extra = character(extra=[("extra.tpf", synth.tpf([("body_a", b"a" * 32)]))])
+        merged, lines = self.merge(KEY, {KEY: character()}, ("A", {KEY: extra}), ("B", {KEY: model}))
+        self.assertEqual(content(merged), content(model))
+        self.assertNotIn("extra.tpf", " ".join(e[2] for e in containers.bnd4_read(merged)["entries"]))
+        self.assertEqual(1, sum(x.startswith("CONFLICT") for x in lines), lines)
+
+    def test_a_loose_texture_file_the_game_does_not_have(self):
+        model = character(materials=[body(shader="NEW.mtd"), fur(), eyes()])
+        loose = "chr/c1_2.tpf.dcx"
+        root = os.path.join(self.dir, "loose")
+        for name, rel, data in (("CUSA03173", KEY, character()), ("A", loose, synth.tpf([("body_a", b"a" * 32)])),
+                                ("B", KEY, model)):
+            synth.write(os.path.join(root, name, "dvdroot_ps4", rel), synth.dcx(data))
+        mods = [(n, merger.game_files(os.path.join(root, n))) for n in ("A", "B")]
+        report = merger.merge_one(loose, merger.Game(os.path.join(root, "CUSA03173")), mods, Context(None),
+                                  os.path.join(root, "out"))
+        self.assertFalse(report.written)
+        self.assertFalse(os.path.exists(os.path.join(root, "out")))
+        self.assertTrue(report.lines[-1].startswith("LEFT OUT "), report.lines)
+
     def test_harmless_model_changes_merge_as_before(self):
         paint = character(textures=ALL_B)
         for what in ({"dummies": (1, 2, 3)}, {"bones": ("root", "new")}, {"shift": 0.5},

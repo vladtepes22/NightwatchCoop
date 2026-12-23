@@ -221,7 +221,8 @@ class _Models:
         for name in changed:
             if self.models[name]:
                 self._drop(name)
-        return [(mod, self._rebuilt(mod, data)) for mod, data in self.contents]
+        rebuilt = [(mod, self._rebuilt(mod, data)) for mod, data in self.contents]
+        return [(mod, data) for mod, data in rebuilt if data is not None]
 
     def _unfit(self, name, mod):
         """The texture keys of `mod` that do not fit model `name` of the merge: those of a material `mod` did not know,
@@ -287,7 +288,8 @@ class _Models:
                                      "%s's model with the textures it was made with" % owner)
 
     def _rebuilt(self, mod, data):
-        """`mod`'s file without what was taken out: there it holds what the game's file holds."""
+        """`mod`'s file without what was taken out: there it holds what the game's file holds. None when the game has no
+        such file and nothing is left of the mod's."""
         drop, back = self.dropped[mod], self.reverted.get(mod, set())
         if not self.is_binder:
             drop = {t for where, t in drop if not where}
@@ -297,12 +299,11 @@ class _Models:
             game = unpack(self.vanilla)[0] if self.vanilla is not None else None
             left = _without(payload, game, drop)
             if left == game:
-                return self.vanilla
+                return self.vanilla  # None without a game file
             return containers.dcx_write(left, header) if header else left
         if not back and not any(where for where, _ in drop):
             return data
         binder, files = _binder(data)
-        same = len(files) == len(self.game.files)
         for name, entry in files.items():
             base = self.game.files.get(name)
             if name in back:
@@ -310,12 +311,16 @@ class _Models:
             gone = {t for where, t in drop if where == name}
             if gone:
                 entry[3] = _without(entry[3], base and base[3], gone)
-            same = same and base is not None and entry[1] == base[1] and entry[3] == base[3]
+        # None: a texture file the game does not have, with nothing left in it.
+        binder["entries"] = [e for e in binder["entries"] if e[3] is not None]
+        left = {n: (e[1], e[3]) for n, e in files.items() if e[3] is not None}
+        same = left == {n: (e[1], e[3]) for n, e in self.game.files.items()}
         return self.vanilla if same else _packed(binder, data)
 
 
 def _without(payload, game, names):
-    """A mod's TPF with the game's version of the textures in `names` (none where the game has none)."""
+    """A mod's TPF with the game's version of the textures in `names` (none where the game has none); None when that
+    leaves nothing and the game has no such file."""
     tpf = tpf_read(payload)
     base = tpf_read(game)["entries"] if game is not None else []
     by_name = {texture_key(e): e for e in base}
