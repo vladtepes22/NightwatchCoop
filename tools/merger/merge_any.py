@@ -1,12 +1,14 @@
 """One file's merge: DCX unwrap, the type by its content, BND4 per inner file (recursing), and the fallback to the later
 mod's whole file when a type cannot be merged."""
+import contextlib
 import hashlib
 import os
 import re
 import struct
+import threading
 import zlib
 
-from common import MergeError, containers
+from common import MergeError, containers, dcx_write
 from merge_ailist import merge_luagnl, merge_luainfo
 from merge_emevd import merge_emevd
 from merge_esd import merge_esd
@@ -30,14 +32,33 @@ def is_dcx(data):
     return data is not None and data[:4] == b"DCX\0"
 
 
+_kept = threading.local()
+
+
+@contextlib.contextmanager
+def keep_unpacked():
+    """While one file is merged, unpack() unpacks the same bytes object once: several steps look at each mod's file."""
+    _kept.files = {}
+    try:
+        yield
+    finally:
+        _kept.files = None
+
+
 def unpack(data):
     """(payload, DCX header or None). The engine reads a file under a .dcx name that is not DCX as it is."""
     if not is_dcx(data):
         return data, None
+    files = getattr(_kept, "files", None)
+    if files and id(data) in files:
+        return files[id(data)][1]
     try:
-        return containers.dcx_read(data)
+        found = containers.dcx_read(data)
     except (ValueError, struct.error, zlib.error) as error:
         raise MergeError("DCX cannot be unpacked: %s" % error)
+    if files is not None and len(data) > 1 << 20:
+        files[id(data)] = data, found  # `data` is held too, so its id stays its own
+    return found
 
 
 def kind_of(name, payload):
@@ -321,7 +342,7 @@ def merge_inner(report, place, name, vanilla, mods, ctx, counts):
         return mods[-1][1]
     counts["merged inner files"] = counts.get("merged inner files", 0) + 1
     header = base_header or next((h for _, (_, h) in reversed(payloads) if h), None)
-    return containers.dcx_write(merged, header) if header else merged
+    return dcx_write(merged, header) if header else merged
 
 
 def describe(counts):

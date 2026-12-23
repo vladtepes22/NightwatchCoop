@@ -38,7 +38,7 @@ Every change is compared 3-way against the game's file. A file that only one mod
 | Lighting (`.gparam` in `param\drawparam`, loose and in `.gparambnd`) | a value of a set | A set is an id within a group (light, fog, bloom...); every value of it is its own unit, a colour is one. New sets of every mod stay, sorted by id. The result is read back and checked. Rules: "How a lighting file merges" below. |
 | `nightwatch\*.json` | a row key | Same rules as the engine: hit_effects (attacker_speffect, base_fx / sp_attribute), weapon_clip_groups (weapon), sounds (event; WAVs copied, a name clash goes under `merged/<mod>/`), animated_attachments (the whole row, part in any case). Rows are checked as the engine checks them: a bad row is left out alone (the engine would drop that mod's whole table), a key listed twice in one table keeps the later row, and the merged table keeps the engine's limits (rows, 1 MiB) by leaving out the earliest mods' rows first; each with an `INFO` line. `nightwatch.json` is written: requires = the highest input, features = the union. |
 
-DCX files are unpacked, merged and re-packed as DFLT, zlib level 9 (files on a thread pool), with the game file's
+DCX files are unpacked, merged and re-packed as DFLT, zlib level 4 (see Speed), with the game file's
 DCX header (the last mod's for a file the game has not). Two DCX files with the same content count as the same file.
 
 ## Pieces that belong together
@@ -151,6 +151,18 @@ What the menu commands mean was read from the game's scripts. 109 states compare
 365 of them exactly one row with that number can be in the list by then, for 18 one of two rows that take turns, 40 name
 rows that this copy of a shared script never lists, and 10 stand in lists with computed numbers. A state never runs more
 than one group, and no register is read before its own state sets it.
+
+## Speed
+
+Two mods of 870 files (3.3 GB) merge in 10 s on 8 cores and 26 s on 4, most of the rest being the disk. What keeps it so:
+
+- Files several mods ship are merged in other processes (`merge_files`, the largest first), as Python runs one thread at a time.
+  Below 32 MB of such files threads do it, as a process takes half a second to start. If a process dies, its files are merged
+  in the main one. Files of one mod are copied in threads, without reading the game's file unless the sizes agree.
+- The icon moves run while the other files merge; only `common.tpf`, the gameparam and the large pictures wait for them.
+- Merged files are packed with zlib level 4 (`common.dcx_write`), 1 to 5 % larger than level 9, and from 8 MB on in chunks side by
+  side that join into one ordinary zlib stream. A file rewritten only to be read again is stored, not packed.
+- `unpack` keeps what it unpacked while one file merges (`keep_unpacked`).
 
 ## How the icon sheets merge
 

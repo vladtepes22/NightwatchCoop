@@ -8,6 +8,7 @@ Exit 0 on success; otherwise "ERROR <message>" on stderr and a non-zero exit. Wh
 """
 import argparse
 import concurrent.futures
+import concurrent.futures.process
 import os
 import shutil
 import struct
@@ -15,12 +16,12 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import MergeError, Report, containers, plural  # noqa: E402
-from merge_any import Context, describe, merge_payload, unpack  # noqa: E402
+from common import MergeError, Report, containers, dcx_write, plural  # noqa: E402
+from merge_any import Context, describe, keep_unpacked, merge_payload, unpack  # noqa: E402
 from merge_param import Paramdefs  # noqa: E402
 from merge_tables import HOST_ONLY, merge_host_only, merge_tables  # noqa: E402
-from move_icons import move_icons  # noqa: E402
-from together import settle  # noqa: E402
+from move_icons import SHEETS, icon_files, move_icons  # noqa: E402
+from together import beside, settle  # noqa: E402
 
 SERIALS = ("CUSA03173", "CUSA00900", "CUSA00207", "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03014",
            "CUSA03023")
@@ -147,6 +148,12 @@ class ItemNames:
         self.lock = threading.Lock()
         self.fmgs = None
 
+    def __getstate__(self):  # for another process: the lock stays here
+        return {"sources": self.sources, "game": self.game}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state, lock=threading.Lock(), fmgs=None)
+
     def _load(self):
         layers = []
         for loader in [lambda p=p: read(p) for p in self.sources] + [lambda: self.game.read(ITEM_MSG)]:
@@ -180,17 +187,30 @@ class ItemNames:
 
 
 def merge_one(key, game, mods, ctx, tmp):
+    with keep_unpacked():
+        return _merge_one(key, game, mods, ctx, tmp)
+
+
+def _merge_one(key, game, mods, ctx, tmp):
     """Merges or copies one game file into the output; returns (lines, conflicts)."""
     shippers = [(name, files[key]) for name, files in mods if key in files]
     shown = shippers[-1][1][0]
     label = shown.replace("/", "\\")
     report = Report(label)
     game_path = game.path(key)
-    vanilla = read(game_path) if game_path else None
     if game_path:
         shown = os.path.relpath(game_path, next(r for r in game.roots if game_path.startswith(r))).replace("\\", "/")
     target = os.path.join(tmp, "dvdroot_ps4", shown.replace("/", os.sep))
+    mod, (_, path) = shippers[-1]
+    if len(shippers) == 1 and not path.startswith(tmp) and not any(beside(key) in files for _, files in mods) and not (
+            game_path and os.path.getsize(game_path) == os.path.getsize(path)):
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(path, target)
+        report.lines.append("COPIED %s from %s" % (label, mod))
+        return report
+    vanilla = read(game_path) if game_path else None
     contents = [(name, read(path)) for name, (_, path) in shippers]
+    shipped = [data for (_, data), (_, (_, path)) in zip(contents, shippers) if not path.startswith(tmp)]
     contents = settle(report, key, vanilla, contents, lambda other: (
         game.read(other), {name: read(files[other][1]) for name, files in mods if other in files}, [n for n, _ in mods]))
     if not contents:
@@ -220,7 +240,7 @@ def merge_one(key, game, mods, ctx, tmp):
         report.lines.append("COPIED %s from %s%s" % (label, winner[0], (" (%s ship%s the same file)" % (
             ", ".join(others), "s" if len(others) == 1 else "")) if others else ""))
     if winner is not None:
-        _write(target, winner[1])
+        _write(target, winner[1] if any(winner[1] is d for d in shipped) else repacked(winner[1]))
         return report
     counts = {}
     try:
@@ -228,18 +248,88 @@ def merge_one(key, game, mods, ctx, tmp):
         base, base_header = unpack(vanilla) if vanilla is not None else (None, None)
         merged = merge_payload(report, "", key, base, [(n, p) for n, (p, _) in payloads], ctx, counts)
         header = base_header or next((h for _, (_, h) in reversed(payloads) if h), None)
-        data = containers.dcx_write(merged, header) if header else merged
+        data = dcx_write(merged, header) if header else merged
     except MergeError as error:
         # The failed attempt's lines (NOT MERGED of inner tables included) go.
         del report.lines[settled[0]:]
         report.conflicts = settled[1]
         report.not_merged("", [n for n, _ in changed], changed[-1][0], str(error))
-        _write(target, changed[-1][1])
+        _write(target, changed[-1][1] if any(changed[-1][1] is d for d in shipped) else repacked(changed[-1][1]))
         return report
     _write(target, data)
     report.lines.insert(0, "MERGED %s from %d mods: %s, %s" % (
         label, len(changed), describe(counts), plural(report.conflicts, "conflict")))
     return report
+
+
+def repacked(data):
+    """A file the merger rewrote before the merge (stored, not compressed), as it goes into the result."""
+    payload, header = unpack(data)
+    return dcx_write(payload, header) if header else data
+
+
+# --- the files of a merge, side by side ------------------------------------------------------------------------------
+
+WORKERS = max(1, min(8, os.cpu_count() or 4))
+WORTH = 32 << 20  # bytes of files to merge from which other processes pay off (each takes about half a second to start)
+_worker_args = None
+
+
+def _start_worker(*args):
+    global _worker_args
+    _worker_args = args
+
+
+def _merge_in_worker(key, mods):
+    game, ctx, tmp = _worker_args
+    return merge_one(key, game, mods, ctx, tmp)
+
+
+def merge_files(game, mods, ctx, tmp, move):
+    """Merges every file and yields the log lines of each, in the order of the file names. `move()`: (the mods after
+    their icons moved, log lines); the files it does not touch do not wait for it.
+
+    Python runs one thread at a time, so files several mods ship are merged in other processes, the largest first; files
+    of one mod are only copied, in threads. A process that dies (out of memory) or cannot start leaves its files to this
+    one."""
+    def only(key):
+        return [(name, {k: files[k] for k in (key, beside(key)) if k in files}) for name, files in mods]
+
+    keys = {key for _, files in mods for key in files}
+    waiting = {key for key in keys if icon_files(key)}
+    sizes = {key: sum(os.path.getsize(files[key][1]) for _, files in mods if key in files) for key in keys - waiting
+             if sum(key in files for _, files in mods) > 1}
+    jobs, processes, pools = {}, None, []
+    threads = concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS)
+    pools.append(threads)
+    try:
+        if WORKERS > 1 and sum(sizes.values()) >= WORTH:
+            processes = concurrent.futures.ProcessPoolExecutor(min(WORKERS, len(sizes)), initializer=_start_worker,
+                                                               initargs=(game, ctx, tmp))
+            pools.append(processes)
+        for key in sorted(sizes, key=lambda k: (-sizes[k], k)):
+            try:
+                jobs[key] = processes.submit(_merge_in_worker, key, only(key)) if processes else \
+                    threads.submit(merge_one, key, game, mods, ctx, tmp)
+            except (OSError, concurrent.futures.BrokenExecutor):
+                processes = None
+                jobs[key] = threads.submit(merge_one, key, game, mods, ctx, tmp)
+        for key in sorted(keys - waiting - set(sizes)):
+            jobs[key] = threads.submit(merge_one, key, game, mods, ctx, tmp)
+        moved, lines = move()
+        yield lines, 0
+        waiting = {key for _, files in moved for key in files if icon_files(key)}
+        for key in sorted(waiting, key=lambda k: (k != SHEETS, k)):
+            jobs[key] = threads.submit(merge_one, key, game, moved, ctx, tmp)
+        for key in sorted(jobs):
+            try:
+                report = jobs.pop(key).result()
+            except concurrent.futures.process.BrokenProcessPool:
+                report = merge_one(key, game, mods, ctx, tmp)
+            yield report.lines, report.written
+    finally:
+        for pool in pools:
+            pool.shutdown(cancel_futures=True)
 
 
 class Payloads:
@@ -324,19 +414,12 @@ def run(args):
         item_names = ItemNames(game, mods)
         ctx = Context(paramdefs, item_names)
         moved = os.path.join(tmp, ".moved-icons")
-        mods, lines = move_icons(game, mods, paramdefs, moved, read, item_names)
-        for line in lines:
-            log(line)
-        keys = sorted({key for _, files in mods for key in files})
         files = 0
-        workers = max(1, min(8, os.cpu_count() or 4))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            jobs = [pool.submit(merge_one, key, game, mods, ctx, tmp) for key in keys]
-            for job in jobs:
-                report = job.result()
-                for line in report.lines:
-                    log(line)
-                files += report.written
+        for lines, written in merge_files(game, mods, ctx, tmp, lambda: move_icons(
+                game, mods, paramdefs, moved, read, item_names)):
+            for line in lines:
+                log(line)
+            files += written
         folders = [(name, os.path.abspath(folder)) for (name, _), folder in zip(mods, args.mod)]
         merge_tables(folders, tmp, os.path.basename(out), log)
         merge_host_only(folders, tmp, log)

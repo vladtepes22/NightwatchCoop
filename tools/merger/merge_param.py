@@ -179,9 +179,11 @@ def row_name(param, ref):
     names = param.names
     if ref < 0 or ref >= len(names):
         return ""
-    end = ref
-    while end + 1 < len(names) and names[end:end + 2] != b"\0\0":
-        end += 2
+    end = names.find(b"\0\0", ref)
+    while end >= 0 and (end - ref) % 2:
+        end = names.find(b"\0\0", end + 1)
+    if end < 0:
+        end = ref + (len(names) - ref) // 2 * 2
     return names[ref:end].decode("utf-16-le", "replace")
 
 

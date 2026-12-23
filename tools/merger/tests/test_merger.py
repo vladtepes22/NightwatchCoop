@@ -2,6 +2,8 @@
 
   C:/msys64/clang64/bin/python.exe -I -B -m unittest discover -s tools/merger/tests
 """
+import concurrent.futures
+import concurrent.futures.process
 import io
 import json
 import os
@@ -10,11 +12,13 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import synth  # noqa: E402
-from common import MergeError, Report, containers  # noqa: E402
+from common import CHUNK, PACKED, STORED, MergeError, Report, containers, dcx_write  # noqa: E402
 import merger  # noqa: E402
 from merge_any import Context, merge_bnd  # noqa: E402
 from merge_fmg import merge_fmg  # noqa: E402
@@ -693,6 +697,51 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(rows[-10:], [{"speffect": i, "part": "b_%d" % i} for i in range(1, 11)])
         self.assertIn("INFO nightwatch\\animated_attachments.json: more than the game takes (64 rows, 1 MiB): 6 rows "
                       "of the earliest mods left out (Mod A 6)", lines)
+
+    def test_other_processes_merge_the_same(self):
+        """Files merged in other processes, in threads, and here after a process died: the same mod and the same log."""
+        class Dies:
+            def __init__(self, *args, **kwargs):
+                self.left = 1
+
+            def submit(self, *args):
+                if not self.left:
+                    raise concurrent.futures.process.BrokenProcessPool("gone")
+                self.left -= 1
+                future = concurrent.futures.Future()
+                future.set_exception(concurrent.futures.process.BrokenProcessPool("died"))
+                return future
+
+            def shutdown(self, cancel_futures):
+                pass
+
+        def result(folder, worth, pool=concurrent.futures.ProcessPoolExecutor):
+            out = os.path.join(self.dir, folder, "Merged")
+            with mock.patch.object(merger, "WORTH", worth), mock.patch.object(
+                    concurrent.futures, "ProcessPoolExecutor", pool):
+                code, lines, err = self.run_merge(out)
+            self.assertEqual(code, 0, err)
+            files = {}
+            for rel, (_, path) in merger.game_files(out).items():
+                with open(path, "rb") as f:
+                    files[rel] = f.read()
+            return files, lines
+
+        threads = result("w1", 1 << 40)
+        self.assertEqual(result("w2", 0), threads)
+        self.assertEqual(result("w3", 0, Dies), threads)
+
+    def test_large_files_are_packed_in_chunks(self):
+        header = synth.dcx(b"")[:0x4c]
+        block = bytes(range(256)) * 16 + os.urandom(4096)
+        for size in (0, 5, 2 * CHUNK - 1, 2 * CHUNK, 2 * CHUNK + 1, 3 * CHUNK + 777):
+            payload = (block * (size // len(block) + 1))[:size]
+            for level in (PACKED, STORED):
+                packed = dcx_write(payload, header, level)
+                self.assertEqual(containers.dcx_read(packed)[0], payload)
+                stream = zlib.decompressobj()  # one stream with nothing behind it
+                stream.decompress(packed[0x4c:])
+                self.assertTrue(stream.eof and not stream.unused_data)
 
     def test_log_inside_the_output_is_refused(self):
         out = os.path.join(self.dir, "o5", "Merged")

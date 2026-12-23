@@ -13,7 +13,7 @@ never change. An id the game's own items use is never moved: there two mods redr
 import os
 import re
 
-from common import MergeError
+from common import MergeError, PACKED, STORED, dcx_write
 from merge_icons import CELL, PER_ROW, PER_SHEET, REDRAWN, _Sheet, is_icon_sheet
 from merge_param import param_type, read_param
 from merge_tpf import tpf_read, tpf_write
@@ -79,11 +79,10 @@ class _Pictures:
         self.data, self.tpf = data, tpf_read(unpack(data)[0])
         self.sheets = {e[0].lower(): e for e in self.tpf["entries"] if is_icon_sheet(e[0], e[1], len(e[2]))}
 
-    def packed(self):
-        from common import containers
+    def packed(self, level):
         header = unpack(self.data)[1]
         payload = tpf_write(self.tpf)
-        return containers.dcx_write(payload, header) if header else payload
+        return dcx_write(payload, header, level) if header else payload
 
 
 def _slot(icon):
@@ -94,6 +93,11 @@ def _slot(icon):
 
 def _large(icon):
     return "menu/menu_knowledge_%05d.tpf.dcx" % icon
+
+
+def icon_files(key):
+    """Whether moving icons can touch this game file."""
+    return key in (SHEETS, PARAMS) or key.startswith("menu/menu_knowledge_")
 
 
 class _Plan:
@@ -236,7 +240,7 @@ class _Plan:
                     sheets[name][at:at + 16] = old[at:at + 16]
             for name, data in sheets.items():
                 pictures.sheets[name][2] = bytes(data)
-            new[SHEETS] = files[SHEETS][0], pictures.packed()
+            new[SHEETS] = files[SHEETS][0], pictures.packed(STORED)
         if moves and mod in self.tables:
             new[PARAMS] = files[PARAMS][0], self.tables[mod].renumbered(moves)
         for icon, target in moves.items():
@@ -247,7 +251,7 @@ class _Plan:
                 if [e[0].lower() for e in large.tpf["entries"]] != ["menu_knowledge_" + old]:
                     raise MergeError("%s names its picture otherwise" % shown)
                 large.tpf["entries"][0][0] = large.tpf["entries"][0][0][:-5] + number
-                new[_large(target)] = re.sub(old + r"(?=\.tpf)", number, shown), large.packed()
+                new[_large(target)] = re.sub(old + r"(?=\.tpf)", number, shown), large.packed(PACKED)
         return new, gone
 
 

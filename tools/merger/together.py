@@ -10,7 +10,7 @@ import re
 import struct
 import zlib
 
-from common import MergeError, containers
+from common import MergeError, STORED, containers, dcx_write
 from havok import Packfile
 from merge_any import bnd_write, unpack
 from merge_tae import arg_sizes, read_anims, real_changes, slot_edits
@@ -135,7 +135,7 @@ def _binder(data):
 def _packed(binder, like):
     header = unpack(like)[1]
     payload = bnd_write(binder)
-    return containers.dcx_write(payload, header) if header else payload
+    return dcx_write(payload, header, STORED) if header else payload
 
 
 def beside(key):
@@ -300,7 +300,7 @@ class _Models:
             left = _without(payload, game, drop)
             if left == game:
                 return self.vanilla  # None without a game file
-            return containers.dcx_write(left, header) if header else left
+            return dcx_write(left, header, STORED) if header else left
         if not back and not any(where for where, _ in drop):
             return data
         binder, files = _binder(data)
