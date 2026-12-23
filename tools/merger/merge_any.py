@@ -6,6 +6,7 @@ import struct
 import zlib
 
 from common import MergeError, containers
+from merge_ailist import merge_luagnl, merge_luainfo
 from merge_emevd import merge_emevd
 from merge_msb import merge_msb
 from merge_fmg import merge_fmg
@@ -17,7 +18,8 @@ from merge_tpf import merge_tpf
 
 # What each type counts in the MERGED line.
 UNIT = {"param": "rows", "fmg": "texts", "tpf": "textures", "tae": "animations", "hks": "functions",
-        "emevd": "events", "msb": "map records", "hkx": "Havok entries", "bnd": "inner files"}
+        "emevd": "events", "msb": "map records", "hkx": "Havok entries", "bnd": "inner files",
+        "luainfo": "AI goals", "luagnl": "AI names"}
 
 
 def is_dcx(data):
@@ -54,6 +56,8 @@ def kind_of(name, payload):
         return "hkx"
     if low.endswith(".hks"):
         return "hks"
+    if low.endswith((".luainfo", ".luagnl")):
+        return low.rsplit(".", 1)[1]
     return None
 
 
@@ -125,6 +129,10 @@ def merge_payload(report, place, name, vanilla, mods, ctx, counts):
                 data, taken = merge_tpf(place, vanilla, mods, report)
             elif kind == "tae":
                 data, taken = merge_tae(place, vanilla, mods, report)
+            elif kind == "luainfo":
+                data, taken = merge_luainfo(place, vanilla, mods, report)
+            elif kind == "luagnl":
+                data, taken = merge_luagnl(vanilla, mods)
             else:
                 data, taken = merge_hks(place, os.path.basename(name.replace("\\", "/")), vanilla, mods, report)
         except (ValueError, struct.error, IndexError, KeyError, UnicodeDecodeError, OverflowError) as error:
@@ -311,7 +319,8 @@ def describe(counts):
     if files:
         merged = counts.get("merged inner files", 0)
         parts.append("%d inner file%s changed (%d merged by content)" % (files, "" if files == 1 else "s", merged))
-    for unit in ("rows", "texts", "textures", "animations", "functions", "Havok entries", "events", "map records"):
+    for unit in ("rows", "texts", "textures", "animations", "functions", "Havok entries", "events", "map records",
+                 "AI goals", "AI names"):
         n = counts.get(unit, 0)
         if n:
             singular = "Havok entry" if unit == "Havok entries" else unit[:-1]
