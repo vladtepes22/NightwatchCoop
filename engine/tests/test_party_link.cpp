@@ -1084,6 +1084,7 @@ static void test_identity() {
         CHECK(host_world_hook_name("hifps: water wakes update"));  // presentation fixes are not part of the party identity
         CHECK(host_world_hook_name("load speed: inflate"));  // load speed hooks change no game state
         CHECK(host_world_hook_name("pool guard: walk"));  // this PC's graphics memory
+        CHECK(host_world_hook_name("glyph screen: OK on the search bar @+0x1ba80f0"));  // this PC's menu
         CHECK(!host_world_hook_name("travel funnel (SessionWorldTransition)"));
         CHECK(!host_world_hook_name("lamp multiplayer gate +0x49 (party lamps)"));
         // 0.7.8: a known option is named in plain words with both values.
