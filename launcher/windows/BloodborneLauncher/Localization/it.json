@@ -3226,5 +3226,6 @@
   "Uses the item in this slot, as the menu does": "Usa l'oggetto in questo slot, come il menu",
   "Quick item keys use the item": "I tasti degli oggetti rapidi usano l'oggetto",
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Un tasto o pulsante per Oggetto rapido da 1 a 6 seleziona lo slot e usa subito l'oggetto. Disattivato: lo seleziona soltanto, e Usa oggetto lo usa",
-  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Un pulsante del controller dedicato a questo slot. Funziona anche con i controlli PC disattivati. Fai clic, poi premi un pulsante del controller."
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Un pulsante del controller dedicato a questo slot. Funziona anche con i controlli PC disattivati. Fai clic, poi premi un pulsante del controller.",
+  "Conflicts: {0}. Not merged: {1}.": "Conflitti: {0}. Non uniti: {1}."
 }

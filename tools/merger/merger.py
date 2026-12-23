@@ -3,8 +3,8 @@
   python -I -B -X utf8 merger.py merge --game <game dir> --out <new mod folder> --log <log file> --mod <dir> [--mod ...]
 
 `--mod` order is the merge order: when two mods change the same thing, the later one wins. Every log line is printed
-too: CONFLICT, NOT MERGED, MERGED, COPIED, INFO, and DONE <files> files, <conflicts> conflicts last. Exit 0 on success;
-otherwise "ERROR <message>" on stderr and a non-zero exit. What merges: README.md beside this file.
+too: CONFLICT, NOT MERGED, MERGED, COPIED, INFO, and last DONE with the counts of files, conflicts and NOT MERGED lines.
+Exit 0 on success; otherwise "ERROR <message>" on stderr and a non-zero exit. What merges: README.md beside this file.
 """
 import argparse
 import concurrent.futures
@@ -261,11 +261,11 @@ class Log:
         folder = os.path.dirname(os.path.abspath(path))
         os.makedirs(folder, exist_ok=True)
         self.file = open(path, "w", encoding="utf-8", newline="\n")
-        self.conflicts = 0
+        self.conflicts = self.not_merged = 0
 
     def __call__(self, line):
-        if line.startswith("CONFLICT "):
-            self.conflicts += 1
+        self.conflicts += line.startswith("CONFLICT ")
+        self.not_merged += line.startswith("NOT MERGED ")
         self.file.write(line + "\n")
         self.file.flush()
         sys.stdout.write(line + "\n")
@@ -335,7 +335,7 @@ def run(args):
                 log("INFO %s: not copied (beside its game files): %s" % (name, ", ".join(extra)))
         os.remove(os.path.join(tmp, TMP_MARK))
         os.rename(tmp, out)
-        log("DONE %d files, %d conflicts" % (files, log.conflicts))
+        log("DONE %d files, %s, %d not merged" % (files, plural(log.conflicts, "conflict"), log.not_merged))
     except BaseException:
         log.close()
         shutil.rmtree(tmp, ignore_errors=True)

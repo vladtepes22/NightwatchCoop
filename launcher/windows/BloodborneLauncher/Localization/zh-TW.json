@@ -3226,5 +3226,6 @@
   "Uses the item in this slot, as the menu does": "使用此欄位的道具，與選單中相同",
   "Quick item keys use the item": "快捷道具按鍵直接使用道具",
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "快捷道具 1 至 6 的按鍵會選擇欄位並立即使用道具。關閉：只選擇，用「使用道具」來使用",
-  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "此欄位專用的控制器按鈕。關閉 PC 操作時也有效。點擊後，按下控制器上的按鈕。"
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "此欄位專用的控制器按鈕。關閉 PC 操作時也有效。點擊後，按下控制器上的按鈕。",
+  "Conflicts: {0}. Not merged: {1}.": "衝突：{0}。未合併：{1}。"
 }

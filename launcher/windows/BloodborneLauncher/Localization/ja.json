@@ -3226,5 +3226,6 @@
   "Uses the item in this slot, as the menu does": "この枠のアイテムをメニューと同じように使用",
   "Quick item keys use the item": "クイックアイテムのキーでアイテムを使用",
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "クイックアイテム 1～6 のキーやボタンで、枠の選択と同時にアイテムを使用します。オフ：選択のみで、使用は「アイテム使用」で行います",
-  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "この枠専用のコントローラーボタン。PC 操作がオフでも使えます。クリックしてから、コントローラーのボタンを押してください。"
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "この枠専用のコントローラーボタン。PC 操作がオフでも使えます。クリックしてから、コントローラーのボタンを押してください。",
+  "Conflicts: {0}. Not merged: {1}.": "競合: {0}。未マージ: {1}。"
 }

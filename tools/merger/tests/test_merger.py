@@ -564,7 +564,7 @@ class EndToEndTests(unittest.TestCase):
         # Both mods' rows for s000000001 read the same, but their sound/x.wav differ: a conflict too.
         self.assertIn('CONFLICT nightwatch\\sounds.json event s000000001: Mod A {"event": "s000000001", "file": '
                       '"sound/x.wav"}, Mod B {"event": "s000000001", "file": "sound/x.wav"} -> Mod B wins', text)
-        self.assertEqual(lines[-1], "DONE 4 files, 3 conflicts")
+        self.assertEqual(lines[-1], "DONE 4 files, 3 conflicts, 1 not merged")
         payload = containers.dcx_read(open(os.path.join(out, "dvdroot_ps4", "param", "gameparam",
                                                         "gameparam.parambnd.dcx"), "rb").read())[0]
         param = containers.bnd4_read(payload)["entries"][0][3]

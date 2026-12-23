@@ -1,6 +1,6 @@
-"""Byte-identical round trip of every game file of a merged type (roundtrip.py), when the game is here.
+"""Round trip of every game file of a merged type (roundtrip.py), when the game is here.
 
-The game folder: BB_QA_GAME, else C:\\Games\\CUSA03173; skipped when it has no dvdroot_ps4. About a minute.
+The game folder: BB_QA_GAME, else C:\\Games\\CUSA03173; skipped when it has no dvdroot_ps4. One to two minutes.
 """
 import os
 import sys
@@ -17,7 +17,7 @@ class GameRoundTrip(unittest.TestCase):
     def test_every_merged_type_writes_back_the_same(self):
         problems, counts, files = roundtrip.run(GAME)
         self.assertEqual(problems, [])
-        for kind in ("bnd", "param", "fmg", "tpf", "tae"):
+        for kind in ("bnd", "param", "fmg", "tpf", "tae", "emevd", "msb", "hkx"):
             self.assertGreater(counts.get(kind, 0), 0, kind)
         print("\nround trip: %d files: %s" % (files, ", ".join("%s %d" % kv for kv in sorted(counts.items()))))
 

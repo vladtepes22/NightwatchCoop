@@ -3226,5 +3226,6 @@
   "Uses the item in this slot, as the menu does": "Использует предмет из этой ячейки, как в меню",
   "Quick item keys use the item": "Клавиши быстрых предметов используют предмет",
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Клавиша или кнопка «Быстрый предмет» 1–6 выбирает ячейку и сразу использует предмет. Выкл.: только выбирает, а использует его «Использовать предмет»",
-  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Отдельная кнопка контроллера для этой ячейки. Работает и при выключенном управлении ПК. Нажмите здесь, затем нажмите кнопку на контроллере."
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Отдельная кнопка контроллера для этой ячейки. Работает и при выключенном управлении ПК. Нажмите здесь, затем нажмите кнопку на контроллере.",
+  "Conflicts: {0}. Not merged: {1}.": "Конфликты: {0}. Не объединено: {1}."
 }

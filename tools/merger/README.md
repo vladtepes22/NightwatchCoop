@@ -10,7 +10,7 @@ python -I -B -X utf8 merger.py merge --game <game dir> --out <new mod folder> --
   the merge.
 - `--out` must not exist. The merge writes into `<out>.tmp`, renames it at the end and deletes it on failure.
 - Each log line goes to the log file and to stdout (UTF-8). Prefixes: `CONFLICT`, `NOT MERGED`, `MERGED` (one per
-  merged file), `COPIED`, `INFO`. The last line is `DONE <n> files, <n> conflicts`. Exit 0 on success; otherwise
+  merged file), `COPIED`, `INFO`. The last line is `DONE <n> files, <n> conflicts, <n> not merged`. Exit 0 on success; otherwise
   `ERROR <message>` on stderr and a non-zero exit.
 - Base: the game's update folder first, then the game. The game is only read.
 - Item names and param field names in the log are read from the game (and the mods) at merge time. The repo holds no
@@ -50,5 +50,6 @@ C:/msys64/clang64/bin/python.exe -I -B -m unittest discover -s tools/merger/test
 ```
 
 `tests/test_merger.py`, `tests/test_records.py` and `tests/test_movesets.py` use synthetic files. `tests/test_game_roundtrip.py` runs `roundtrip.py` over the game
-(`BB_QA_GAME` or `C:\Games\CUSA03173`; skipped without it, about a minute): every BND4, PARAM, FMG, TPF and TAE must
-write back byte-identical, and every TAE animation must copy and read back the same.
+(`BB_QA_GAME` or `C:\Games\CUSA03173`; skipped without it, one to two minutes): every BND4, PARAM, FMG, TPF and TAE must
+write back byte-identical, and every TAE animation must copy and read back the same. Event files, maps and behaviour
+graphs must read, and write back with the same content.

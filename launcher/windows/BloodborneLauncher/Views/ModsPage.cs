@@ -759,17 +759,24 @@ namespace BloodborneLauncher.Views
             SetHint(_mergeStatus, L.T("Merging…"));
             _lines.Inlines.Clear();
             _shown = 0;
+            int conflicts = 0, notMerged = 0;
             string? error;
             try
             {
-                error = await Merger.Merge(S, name, mods, line => AddLine(line));
+                error = await Merger.Merge(S, name, mods, line =>
+                {
+                    if (line.StartsWith("CONFLICT ", StringComparison.Ordinal)) conflicts++;
+                    else if (line.StartsWith("NOT MERGED ", StringComparison.Ordinal)) notMerged++;
+                    AddLine(line);
+                });
             }
             catch (Exception e)
             {
                 error = e.Message; // never takes the launcher down
             }
             _busy = false;
-            var done = L.F($"Merged into {name}. It is in the Mods folder: turn it on in the Mods tab.");
+            var done = L.F($"Merged into {name}. It is in the Mods folder: turn it on in the Mods tab.") + " " +
+                L.F($"Conflicts: {conflicts}. Not merged: {notMerged}.");
             if (error == null)
             {
                 AddLine("");

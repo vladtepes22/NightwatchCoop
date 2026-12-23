@@ -252,7 +252,7 @@ internal static class Program
             "INFO 3 mods, game files read from the game folder", "MERGED param/GameParam/EquipParamWeapon.parambnd.dcx: 214 rows from 2 mods",
             "CONFLICT param/GameParam/EquipParamWeapon.parambnd.dcx EquipParamWeapon row 100000 (Hunter Axe) field attackBasePhysics: Nocturne 120, Param tweaks 95; Param tweaks wins",
             "CONFLICT msg/engUS/item.msgbnd.dcx text id 9000: Nocturne \"Pebble\", Vacuous Rite \"Stone\"; Vacuous Rite wins",
-            "NOT MERGED event/m24_01_00_00.emevd.dcx (EMEVD): taken whole from Vacuous Rite", "COPIED chr/c2090.anibnd.dcx", "DONE 52 files, 2 conflicts",
+            "NOT MERGED event/m24_01_00_00.emevd.dcx (EMEVD): taken whole from Vacuous Rite", "COPIED chr/c2090.anibnd.dcx", "DONE 52 files, 2 conflicts, 1 not merged",
         }) add.Invoke(page, new object[] { line });
         var content = (UIElement)page.Content; page.Content = null;
         var root = new Border { Child = content, Width = 860, Height = 1000 };

@@ -3226,5 +3226,6 @@
   "Uses the item in this slot, as the menu does": "Використовує предмет із цієї комірки, як у меню",
   "Quick item keys use the item": "Клавіші швидких предметів використовують предмет",
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Клавіша або кнопка «Швидкий предмет» 1–6 вибирає комірку й одразу використовує предмет. Вимкнено: лише вибирає, а використовує його «Використати предмет»",
-  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Окрема кнопка контролера для цієї комірки. Працює й з вимкненим керуванням ПК. Клацніть, а потім натисніть кнопку на контролері."
+  "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Окрема кнопка контролера для цієї комірки. Працює й з вимкненим керуванням ПК. Клацніть, а потім натисніть кнопку на контролері.",
+  "Conflicts: {0}. Not merged: {1}.": "Конфлікти: {0}. Не об'єднано: {1}."
 }
