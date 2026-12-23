@@ -19,6 +19,7 @@ from common import MergeError, Report, containers, plural  # noqa: E402
 from merge_any import Context, describe, merge_payload, unpack  # noqa: E402
 from merge_param import Paramdefs  # noqa: E402
 from merge_tables import HOST_ONLY, merge_host_only, merge_tables  # noqa: E402
+from together import settle  # noqa: E402
 
 SERIALS = ("CUSA03173", "CUSA00900", "CUSA00207", "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03014",
            "CUSA03023")
@@ -189,6 +190,9 @@ def merge_one(key, game, mods, ctx, tmp):
         shown = os.path.relpath(game_path, next(r for r in game.roots if game_path.startswith(r))).replace("\\", "/")
     target = os.path.join(tmp, "dvdroot_ps4", shown.replace("/", os.sep))
     contents = [(name, read(path)) for name, (_, path) in shippers]
+    contents = settle(report, key, vanilla, contents, lambda other: (
+        game.read(other), {name: read(files[other][1]) for name, files in mods if other in files}, [n for n, _ in mods]))
+    settled = len(report.lines), report.conflicts
     changed = [(n, d) for n, d in contents if vanilla is None or d != vanilla]
     if len(changed) > 1:
         # Files that differ only in their DCX packing hold the same content.
@@ -221,8 +225,9 @@ def merge_one(key, game, mods, ctx, tmp):
         header = base_header or next((h for _, (_, h) in reversed(payloads) if h), None)
         data = containers.dcx_write(merged, header) if header else merged
     except MergeError as error:
-        report.lines = []  # the failed attempt's lines (NOT MERGED of inner tables included) go
-        report.conflicts = 0
+        # The failed attempt's lines (NOT MERGED of inner tables included) go.
+        del report.lines[settled[0]:]
+        report.conflicts = settled[1]
         report.not_merged("", [n for n, _ in changed], changed[-1][0], str(error))
         _write(target, changed[-1][1])
         return report

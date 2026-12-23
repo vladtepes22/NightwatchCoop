@@ -291,13 +291,26 @@ def write_table(out, rows, base_rows):
     struct.pack_into("<i", out, 0x0c, len(out))
 
 
-def _merge_events(out, vanilla, original, values, place, report):
-    """Combine stable event slots. Retain the source argument storage, including
-    padding that is intentionally left out of comparison signatures."""
-    file_block, events, groups, times, flags = original.signature
+def _sorted_content(anim):
+    # The type an event group is labelled with is left out: an editor writes that of the group's first event, where the
+    # game has 128 for groups of 129.
+    file_block, events, groups, _, flags = anim.signature
+    return file_block, sorted(events), sorted(sorted(events[i] for i in members) for members, _ in groups), flags
+
+
+def real_changes(original, values):
+    """`values` [(mod, x, Anim or None)] of the mods that changed one animation, without those that only store the
+    game's events in another order (an editor sorts them when it saves); all of them when nobody did more than that."""
+    real = [v for v in values if v[2] is None or _sorted_content(v[2]) != _sorted_content(original)]
+    return real or values
+
+
+def slot_edits(original, anims):
+    """{event slot: indices of the `anims` that edit it} when the edits can be combined slot by slot, else None."""
+    file_block, events, groups, _, flags = original.signature
     if len(events) < 2:
         return None
-    for _, _, anim in values:
+    for anim in anims:
         if anim is None:
             return None
         block, other, grouping, _, z = anim.signature
@@ -305,11 +318,20 @@ def _merge_events(out, vanilla, original, values, place, report):
             return None
     edits = {}
     for i, old in enumerate(events):
-        changed = [(m, a) for m, _, a in values if a.signature[1][i] != old]
+        changed = [k for k, a in enumerate(anims) if a.signature[1][i] != old]
         if changed:
             edits[i] = changed
-    if len(edits) < 2:
+    return edits if len(edits) >= 2 else None
+
+
+def _merge_events(out, vanilla, original, values, place, report):
+    """Combine stable event slots. Retain the source argument storage, including
+    padding that is intentionally left out of comparison signatures."""
+    file_block, events, groups, times, flags = original.signature
+    slots = slot_edits(original, [a for _, _, a in values])
+    if slots is None:
         return None
+    edits = {i: [(values[k][0], values[k][2]) for k in changed] for i, changed in slots.items()}
     selected = list(events)
     for i, changes in edits.items():
         if len({a.signature[1][i] for _, a in changes}) > 1:
@@ -366,7 +388,7 @@ def merge_tae(label, vanilla, mods, report):
     rows = dict(base_rows)
     final_source = {}
     for anim_id in sorted(changes):
-        values = changes[anim_id]
+        values = real_changes(base[anim_id], changes[anim_id]) if anim_id in base else changes[anim_id]
         distinct = []
         for _, _, anim in values:
             sig = anim.signature if anim else None

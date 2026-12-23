@@ -138,6 +138,53 @@ def tae(anims):
     return bytes(out)
 
 
+def flver(materials, dummies=(), bones=("root",), shift=0.0):
+    """A FLVER2 with one mesh per material. materials = [(shader, [(slot, texture name)], glow strength, [(u, v)])] with
+    UVs in 1/2048 steps; dummies = reference ids; `shift` moves the vertices."""
+    slots = [slot for _, own, _, _ in materials for slot in own]
+    counts = len(dummies), len(materials), len(bones), len(materials), len(materials), len(slots)
+    at = [0x80]
+    for count, size in zip((counts[0], counts[1], counts[2], counts[3], counts[4], 1, counts[5]),
+                           (64, 32, 128, 48, 32, 16, 32)):
+        at.append(at[-1] + count * size)
+    dummy_at, material_at, bone_at, mesh_at, buffer_at, layout_at, texture_at, end = at
+    out = bytearray(end)
+
+    def put(blob):
+        out.extend(bytes(-len(out) % 4))
+        where = len(out)
+        out.extend(blob)
+        return where
+
+    def text(value):
+        return put(value.encode("utf-16-le") + b"\0\0")
+
+    for i, reference in enumerate(dummies):
+        struct.pack_into("<h", out, dummy_at + i * 64 + 28, reference)
+    for i, name in enumerate(bones):
+        struct.pack_into("<I", out, bone_at + i * 128 + 12, text(name))
+    for i, (kind, name) in enumerate(slots):
+        struct.pack_into("<2I", out, texture_at + i * 32, text("N:\\x\\tex\\%s.tif" % name if name else ""), text(kind))
+    members = put(struct.pack("<10I", 0, 0, 2, 0, 0, 0, 12, 0x15, 5, 0))
+    struct.pack_into("<4I", out, layout_at, 2, 0, 0, members)
+    vertices, first = bytearray(), 0
+    for i, (shader, own, glow, uvs) in enumerate(materials):
+        params = put(b"GX03" + struct.pack("<2if", 100, 16, glow) + struct.pack("<3i", -1, 0, 12))
+        struct.pack_into("<6I", out, material_at + i * 32, text("m%d" % i), text("N:\\mtd\\" + shader), len(own), first,
+                         0, params)
+        first += len(own)
+        struct.pack_into("<12i", out, mesh_at + i * 48, 0, i, 0, 0, 0, 0, 0, 0, 0, 0, 1, put(struct.pack("<i", i)))
+        data = b"".join(struct.pack("<3f2h", k + shift, 0, 0, u, v) for k, (u, v) in enumerate(uvs))
+        struct.pack_into("<8I", out, buffer_at + i * 32, 0, 0, 16, len(uvs), 0, 0, len(data), len(vertices))
+        vertices += data
+    start = put(b"")
+    out[0:8] = b"FLVER\0L\0"
+    struct.pack_into("<9I", out, 8, 0x20014, start, len(vertices), *counts[:5], 0)
+    out[0x48:0x4a] = b"\x10\x01"
+    struct.pack_into("<3I", out, 0x50, 0, 1, counts[5])
+    return bytes(out + vertices)
+
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     mode = "w" if isinstance(data, str) else "wb"
