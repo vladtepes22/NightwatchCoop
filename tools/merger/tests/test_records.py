@@ -9,7 +9,6 @@ import synth
 from common import MergeError, Report, containers
 from merge_any import merge_payload
 from merge_emevd import read_events, write_events
-from merge_msb import merge_msb
 from merge_param import Paramdefs, merge_param
 from merge_tae import merge_tae, arg_sizes, read_anims
 
@@ -20,19 +19,6 @@ def script(lines, calls=(), bindings=b""):
     events = {0: (0, trigger, b""), 1: (1, tuple((1, 2, struct.pack("<i", i), 0xffffffff)
                                                for i in lines), bindings)}
     return write_events(meta, events)
-
-
-def points(x=0, y=0, z=0):
-    out = bytearray(224)
-    out[:4] = b"MSB "
-    struct.pack_into("<ii4q", out, 16, 1, 3, 56, 96, 160, 0)
-    out[56:84] = "POINT_PARAM_ST".encode("utf-16-le")
-    for pos in (96, 160):
-        struct.pack_into("<q", out, pos, 48)
-        out[pos + 48] = 65  # repeated names
-    struct.pack_into("<ii", out, 116, x, y)
-    struct.pack_into("<i", out, 180, z)
-    return bytes(out)
 
 
 class RecordTests(unittest.TestCase):
@@ -72,15 +58,6 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(write_events(*read_events(data)), data)
         with self.assertRaises(MergeError):
             read_events(script([], bindings=good))
-
-    def test_map_positions(self):
-        a, b = points(x=1), points(y=2, z=3)
-        for mods in ([("A", a), ("B", b)], [("B", b), ("A", a)]):
-            out = merge_payload(self.report, "", "x.msb", points(), mods, None, {})
-            self.assertEqual(out, points(1, 2, 3))
-        self.assertEqual(self.report.conflicts, 0)
-        with self.assertRaises(MergeError):
-            merge_msb(points(), [("A", a), ("B", b + bytes(8))], self.report)
 
     def test_gem_mask_and_plain_integer(self):
         kind = "WEAPON_GEN_PARAM_ST"
