@@ -19,6 +19,7 @@ from common import MergeError, Report, containers, plural  # noqa: E402
 from merge_any import Context, describe, merge_payload, unpack  # noqa: E402
 from merge_param import Paramdefs  # noqa: E402
 from merge_tables import HOST_ONLY, merge_host_only, merge_tables  # noqa: E402
+from move_icons import move_icons  # noqa: E402
 from together import settle  # noqa: E402
 
 SERIALS = ("CUSA03173", "CUSA00900", "CUSA00207", "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03014",
@@ -320,7 +321,12 @@ def run(args):
         paramdefs = Paramdefs(unpack(defs)[0] if defs else None)
         if not paramdefs.defs:
             log("INFO the game's paramdefs cannot be read: param fields are named by their offsets")
-        ctx = Context(paramdefs, ItemNames(game, mods))
+        item_names = ItemNames(game, mods)
+        ctx = Context(paramdefs, item_names)
+        moved = os.path.join(tmp, ".moved-icons")
+        mods, lines = move_icons(game, mods, paramdefs, moved, read, item_names)
+        for line in lines:
+            log(line)
         keys = sorted({key for _, files in mods for key in files})
         files = 0
         workers = max(1, min(8, os.cpu_count() or 4))
@@ -342,6 +348,7 @@ def run(args):
                            os.path.isfile(os.path.join(folder, e)))
             if extra:
                 log("INFO %s: not copied (beside its game files): %s" % (name, ", ".join(extra)))
+        shutil.rmtree(moved, ignore_errors=True)
         os.remove(os.path.join(tmp, TMP_MARK))
         os.rename(tmp, out)
         log("DONE %d files, %s, %d not merged" % (files, plural(log.conflicts, "conflict"), log.not_merged))

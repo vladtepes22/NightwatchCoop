@@ -19,6 +19,7 @@ REDRAWN = 16  # an icon with this many such blocks is redrawn
 EDGE = 4      # an icon drawn over its border reaches at most this many blocks into the next one
 
 _decode = None
+_pixels, _apart = {}, {}  # decoded blocks and differences of two: move_icons.py and the merge look at the same ones
 
 
 def _decoder():
@@ -68,15 +69,14 @@ class _Sheet:
         self.original = original
         self.across = int.from_bytes(row[12:14], "little") // 4
         self.down = int.from_bytes(row[14:16], "little") // 4
-        self.pixels, self.apart = {}, {}
 
     def at(self, x, y):
         return tiled(x, y, self.across) * 16
 
     def decoded(self, block):
-        if block not in self.pixels:
-            self.pixels[block] = _decoder()(block)
-        return self.pixels[block]
+        if block not in _pixels:
+            _pixels[block] = _decoder()(block)
+        return _pixels[block]
 
     def block_off(self, data, x, y, base=None):
         """How far block (x, y) of `data` is from the one of `base` (the game's sheet)."""
@@ -86,9 +86,9 @@ class _Sheet:
         old, new = (self.original if base is None else base)[at:at + 16], data[at:at + 16]
         if old == new:
             return 0
-        if (old, new) not in self.apart:
-            self.apart[old, new] = difference(self.decoded(old), self.decoded(new))
-        return self.apart[old, new]
+        if (old, new) not in _apart:
+            _apart[old, new] = difference(self.decoded(old), self.decoded(new))
+        return _apart[old, new]
 
     def cell(self, data, column, line, base=None):
         """(largest difference, strong blocks, strong blocks without what runs over from the next icons)."""

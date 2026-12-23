@@ -170,7 +170,20 @@ blocks get other bytes for the same picture. `merge_icons.py` therefore decides 
   blocks. When no mod redraws an icon, or only one mod changes its bytes, the merge per block applies and faint edits stay.
 
 Not covered: other menu pictures and other formats (merged per block; a mod that re-encoded the whole picture and is last still
-wins every block), and two mods that use one icon id for different items: only one picture can stand there.
+wins every block).
+
+### Two mods' new icons in one slot
+
+`move_icons.py` runs before the merge. When two mods draw an icon id the game's items do not use, for different items, the last
+one keeps the id and the earlier mod's icon goes to a free slot, with its large picture (`menu_knowledge_<id>.tpf.dcx`, renamed)
+and the `iconId` of its items; item ids never change. Only the item tables name these ids. One `INFO` line per icon.
+
+- Mods that give the id to the same item, or drew the same picture, move together. Two drawings for one item, one of the game's
+  icons, and a mod without item tables (a repaint) stay a clash: the later mod wins.
+- A drawing none of its mod's items uses (left over from a removed item) gives way to a used one.
+- A free slot is on a sheet of the same group (goods, weapons, armour), empty in the game, without a large picture, and used by
+  no item of the game or a mod; the first place of a group is never taken. Without one the later mod wins. Rune and gem icons
+  are named by an offset and do not move.
 
 ## How a lighting file merges
 
@@ -204,7 +217,7 @@ C:/msys64/clang64/bin/python.exe -I -B -m unittest discover -s tools/merger/test
 
 `tests/test_merger.py`, `tests/test_records.py`, `tests/test_constructors.py`, `tests/test_maps.py`,
 `tests/test_movesets.py`, `tests/test_talk.py`, `tests/test_together.py`, `tests/test_ailist.py`,
-`tests/test_icons.py` and `tests/test_gparam.py` use synthetic files
+`tests/test_icons.py`, `tests/test_move_icons.py` and `tests/test_gparam.py` use synthetic files
 (`test_maps.py` also reads a sample of the game's maps when they are here). `tests/test_game_roundtrip.py` runs
 `roundtrip.py` over the game (`BB_QA_GAME` or `C:\Games\CUSA03173`; skipped without it, a few minutes): every BND4, PARAM,
 FMG, TPF, TAE, AI list, talk script and lighting file must write back byte-identical, every map must come
