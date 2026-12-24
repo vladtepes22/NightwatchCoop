@@ -1,16 +1,17 @@
 """Pieces that only work together: a model and the textures painted for it, an animation clip and the events timed for
-it. Runs before a file is merged and takes out of the mods' versions what would split such a pair; everything else goes
+it, the files of a sound bank. Runs before a file is merged and takes out of the mods' versions what would split such a pair; everything else goes
 on to the merge unchanged.
 
 A model (FLVER2) draws a texture through its materials. What a texture has to fit is a material's shader and texture
 list, the strength of its glow map, and the UVs of its meshes. A mod's texture fits the model of the merge when every
 material that draws it is also in the model that mod ships (the game's, if it ships none). Bones, dummy points, moved
 vertices, normals and removed meshes do not matter for that."""
+import filecmp
 import re
 import struct
 import zlib
 
-from common import MergeError, STORED, containers, dcx_write
+from common import MergeError, Report, STORED, containers, dcx_write
 from havok import Packfile
 from merge_any import bnd_write, unpack
 from merge_tae import arg_sizes, read_anims, real_changes, slot_edits
@@ -158,6 +159,54 @@ def settle(report, key, vanilla, contents, read_beside):
     except UNREADABLE as error:
         report.info("not checked for pieces that belong together: %s" % error)
         return contents
+
+
+# --- sound banks ------------------------------------------------------------------------------------------------------
+
+# <bank>.fev holds a hash of its <bank>.fsb, or of each <bank>_<language>.fsb (all 254 banks of the game are so).
+BANK = re.compile(r"(sound/.+?)(?:_(?:ded|eng|esa|ese|frf|iti|jaj|ptb))?\.(fev|fsb)$")
+
+
+def settle_banks(game, mods):
+    """`mods`: [(mod, {key: (path as spelled, file)})]. A bank's files come from the last mod that changes one of them:
+    what earlier mods changed and that mod did not goes, so the game's own is used. Returns (the mods, log lines)."""
+    banks = {}
+    for mod, files in mods:
+        for key in files:
+            match = BANK.match(key)
+            if match:
+                banks.setdefault(match[1], {}).setdefault(mod, []).append(key)
+    files, lines, gone = dict(mods), [], {mod: set() for mod, _ in mods}
+    for _, shipped in sorted(banks.items()):
+        if len(shipped) < 2:
+            continue
+        changed = {mod: [key for key in sorted(keys) if not _is_games(game, key, files[mod][key][1])]
+                   for mod, keys in shipped.items()}
+        changed = {mod: keys for mod, keys in changed.items() if keys}
+        # With the game's .fev every .fsb stands for itself.
+        if len(changed) < 2 or not any(key.endswith(".fev") for keys in changed.values() for key in keys):
+            continue
+        owner = list(changed)[-1]
+        out = [(mod, key) for mod, keys in changed.items() for key in keys if key not in changed[owner]]
+        if not out:
+            continue
+        for mod, key in out:
+            gone[mod].add(key)
+        names = sorted({key for _, key in out})
+        spelled = {key: files[mod][key][0].replace("/", "\\") for mod, key in out}
+        report = Report(spelled[names[0]])
+        report.conflict("%sleft out%s, a sound bank's files must come from one mod" % (
+            "and %s " % ", ".join(spelled[n].rsplit("\\", 1)[-1] for n in names[1:]) if names[1:] else "",
+            " for the game's own" if all(map(game.path, names)) else ""),
+            [(mod, "changes " + ", ".join(files[mod][key][0].rsplit("/", 1)[-1] for key in keys))
+             for mod, keys in changed.items() if mod == owner or gone[mod] & set(names)], owner)
+        lines += report.lines
+    return [(mod, {k: v for k, v in own.items() if k not in gone[mod]}) for mod, own in mods], lines
+
+
+def _is_games(game, key, path):
+    own = game.path(key)
+    return own is not None and filecmp.cmp(own, path, shallow=False)
 
 
 # --- models and textures ---------------------------------------------------------------------------------------------

@@ -21,7 +21,7 @@ from merge_any import Context, describe, keep_unpacked, merge_payload, unpack  #
 from merge_param import Paramdefs  # noqa: E402
 from merge_tables import HOST_ONLY, merge_host_only, merge_tables  # noqa: E402
 from move_icons import SHEETS, icon_files, move_icons  # noqa: E402
-from together import beside, settle  # noqa: E402
+from together import beside, settle, settle_banks  # noqa: E402
 
 SERIALS = ("CUSA03173", "CUSA00900", "CUSA00207", "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03014",
            "CUSA03023")
@@ -414,6 +414,9 @@ def steps(args):
             f.write("a merge in progress; removed when it ends\n")
         log("INFO merging %d mods in this order (a later mod wins a conflict): %s" % (
             len(mods), ", ".join(n for n, _ in mods)))
+        mods, lines = settle_banks(game, mods)
+        for line in lines:
+            log(line)
         defs = game.read("paramdef/paramdef.paramdefbnd.dcx")
         paramdefs = Paramdefs(unpack(defs)[0] if defs else None)
         if not paramdefs.defs:

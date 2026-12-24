@@ -619,6 +619,62 @@ class EndToEndTests(unittest.TestCase):
         with open(os.path.join(out2, "party_host_only.txt"), encoding="utf-8") as f:
             self.assertEqual([x for x in f.read().splitlines() if not x.startswith("#")], ["12104900", "12204900"])
 
+    def test_the_files_of_a_sound_bank_come_from_one_mod(self):
+        """A bank's .fev holds the hash of its .fsb files: the last mod that changes one of them brings them all."""
+        def merge(number, *mods, game=("x.fev", "x.fsb")):
+            """What the result has of the bank, and the lines about it. mods = {file: bytes}, None for the game's."""
+            root = os.path.join(self.dir, "banks%d" % number)
+            shutil.copytree(self.game, os.path.join(root, "CUSA03173"))
+            for name in game:
+                synth.write(os.path.join(root, "CUSA03173", "dvdroot_ps4", "sound", name), b"game " + name.encode())
+            folders = []
+            for name, files in zip("ABC", mods):
+                folders.append(os.path.join(root, name))
+                synth.write(os.path.join(folders[-1], "dvdroot_ps4", "chr", name + ".bin"), b"x")
+                for file, data in files.items():
+                    synth.write(os.path.join(folders[-1], "dvdroot_ps4", "Sound", file),
+                                b"game " + file.encode() if data is None else data)
+            out = os.path.join(root, "Merged")
+            with mock.patch.object(self, "game", os.path.join(root, "CUSA03173")):
+                code, lines, err = self.run_merge(out, folders)
+            self.assertEqual(code, 0, err)
+            got = {k[6:]: v[1] for k, v in merger.game_files(out).items() if k.startswith("sound/")}
+            for name, path in got.items():
+                with open(path, "rb") as f:
+                    got[name] = f.read()
+            self.assertEqual(lines[-1].split(",")[0], "DONE %d files" % (len(got) + len(mods)))
+            return got, [line for line in lines if line.startswith(("CONFLICT", "NOT MERGED"))]
+
+        both = {"x.fev": b"A fev", "x.fsb": b"A fsb"}
+        left = ("CONFLICT Sound\\x.fev left out for the game's own, a sound bank's files must come from one mod: A changes "
+                "x.fev, x.fsb, B changes x.fsb -> B wins")
+        whole = "NOT MERGED Sound\\x.fsb: A, B -> B wins"
+        got, lines = merge(1, both, {"x.fsb": b"B fsb"})
+        self.assertEqual(got, {"x.fsb": b"B fsb"})
+        self.assertEqual([lines[0], lines[1][:len(whole)], len(lines)], [left, whole, 2])
+        # The last mod ships the game's own .fev beside its .fsb: that one stays, not the earlier mod's.
+        got, lines = merge(2, both, {"x.fsb": b"B fsb", "x.fev": None})
+        self.assertEqual((got, lines[0]), ({"x.fsb": b"B fsb", "x.fev": b"game x.fev"}, left))
+        # One half each.
+        got, lines = merge(3, {"x.fsb": b"A fsb"}, {"x.fev": b"B fev"})
+        self.assertEqual((got, len(lines)), ({"x.fev": b"B fev"}, 1))
+        # The last one ships both; a mod with the game's own files changes nothing.
+        self.assertEqual(merge(4, {"x.fsb": b"A fsb"}, both)[0], both)
+        self.assertEqual(merge(5, both, {"x.fsb": None}), (both, []))
+        self.assertEqual(merge(6, both, {"x.fsb": b"B fsb"}, {"x.fsb": None, "x.fev": None})[0],
+                         {"x.fsb": b"B fsb", "x.fev": b"game x.fev"})
+        # Languages belong to one .fev; without one they do not touch each other.
+        voices = ("x.fev", "x_eng.fsb", "x_jaj.fsb")
+        got, lines = merge(7, {"x.fev": b"A fev", "x_eng.fsb": b"A eng"}, {"x_jaj.fsb": b"B jaj"}, game=voices)
+        self.assertEqual((got, len(lines)), ({"x_jaj.fsb": b"B jaj"}, 1))
+        self.assertIn("x.fev and x_eng.fsb left out", lines[0])
+        got = merge(8, {"x_eng.fsb": b"A eng"}, {"x_jaj.fsb": b"B jaj", "x.fev": None}, game=voices)
+        self.assertEqual(got, ({"x_eng.fsb": b"A eng", "x_jaj.fsb": b"B jaj", "x.fev": b"game x.fev"}, []))
+        # A bank the game does not have.
+        got, lines = merge(9, both, {"x.fsb": b"B fsb"}, game=())
+        self.assertEqual(got, {"x.fsb": b"B fsb"})
+        self.assertIn("x.fev left out, a sound", lines[0])
+
     def test_sound_file_outside_the_mod_is_not_copied(self):
         synth.write(os.path.join(self.dir, "mods", "secret.wav"), b"not the mod's")
         synth.write(os.path.join(self.mods[0], "nightwatch", "sounds.json"), json.dumps(

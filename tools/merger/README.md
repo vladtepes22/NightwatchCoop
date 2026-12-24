@@ -71,6 +71,10 @@ whole, the clip is the later mod's too (the game's, if it changed none), with an
 event, and clips of the same length, stay as they are. The player's animations (`c0000`, events and clips in different
 files) and weapon animations inside a part are not covered.
 
+**A sound bank** (`sound\<bank>.fev` and its `<bank>.fsb`, or its `<bank>_<language>.fsb` files; the `.fev` holds their hashes).
+They all come from the last mod that changes one of them; what only an earlier mod changed is left out, so the game's own is
+used, with one `CONFLICT` line.
+
 ## How a map merges
 
 `msb_layout.py` reads and writes the format, `merge_msb.py` merges. Editors renumber a map's lists when they add or remove
