@@ -16,6 +16,8 @@ C:/msys64/clang64/bin/python.exe -I -B -X utf8 tools/merger/web/build.py <its pa
 - Number 1 in the page wins; the merger's order is the other way round (the last mod wins), so the page reverses the list.
 - A merge that stops or fails removes the folder it made, once its last open file is closed. While it runs the folder holds a
   file that says so; the page does not offer such a folder as a mod.
+- The page keeps the folders, ticks and order in the browser (IndexedDB) for the next visit; the browser asks the player again
+  before it opens them.
 - The page's Content Security Policy blocks every connection.
 
 `check.mjs` drives the built page in a headless Edge or Chrome on tiny made-up mods, in about a minute: folders, order, the merge

@@ -167,7 +167,7 @@ async function addMods(folder) {
   let twin = "";
   for (const mod of found) {
     const known = state.mods.find((m) => m.name.toLowerCase() === mod.name.toLowerCase());
-    if (!known) { state.mods.push({ ...mod, on: !!own }); state.result = null; }
+    if (!known) { state.mods.push({ ...mod, source: folder, on: !!own }); state.result = null; }
     else if (!await known.from.isSameEntry(mod.from)) twin = mod.name;
   }
   if (twin) throw new Error(`Another mod in the list is named "${twin}" too. Rename one of the two folders and add it again.`);
@@ -186,6 +186,51 @@ function nameProblem(name) {
   return "";
 }
 
+// --- the folders of last time -------------------------------------------------------------------------------------------
+let last = null; // {base, update, sources, target, mods: [{name, on}]}: folders the browser keeps for the page
+/** Runs one request on the page's own store in the browser. */
+const stored = (mode, ask) => new Promise((done, fail) => {
+  const open = indexedDB.open("nightwatch-mod-merger", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("last");
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => {
+    const db = open.result, work = db.transaction("last", mode);
+    let asked;
+    work.oncomplete = () => { db.close(); done(asked?.result); };
+    work.onabort = () => { db.close(); fail(work.error); };
+    try { asked = ask(work.objectStore("last")); } catch (error) { fail(error); } // something it cannot keep
+  };
+});
+/** Keeps the folders and ticks for the next visit; what is not chosen yet stays as it was. */
+async function remember() {
+  const { game, mods, target } = state;
+  if (!game) return;
+  const now = { ...last, base: game.base, update: game.update };
+  if (mods.length) Object.assign(now, { sources: [...new Set(mods.map((m) => m.source))], mods: mods.map(({ name, on }) => ({ name, on })), target });
+  await stored("readwrite", (store) => store.put(now, "folders"));
+  last = now;
+}
+/** Takes the folders of last time again. The browser asks the player first. */
+async function useLast() {
+  const { base, update, sources = [], target, mods = [] } = last;
+  const asks = [[base, "read"], [update, "read"], [target, "readwrite"]];
+  for (const source of sources) if (!await target?.isSameEntry(source)) asks.push([source, "read"]);
+  // All at once, while the click still counts for the browser.
+  const answers = await Promise.all(asks.filter(([folder]) => folder).map(([folder, mode]) => folder.requestPermission({ mode })));
+  if (answers[0] !== "granted") throw new DOMException("", "NotAllowedError");
+  await useGame(base);
+  if (update) await useUpdate(update);
+  if (!sources.length) return;
+  state.step = 1;
+  let first = null; // a folder that is gone does not keep out the others
+  for (const source of sources) await addMods(source).catch((error) => (first ??= error));
+  const at = (mod) => { const i = mods.findIndex((m) => m.name === mod.name); return i < 0 ? mods.length : i; };
+  for (const mod of state.mods) mod.on = !!mods[at(mod)]?.on;
+  state.mods.sort((a, b) => at(a) - at(b));
+  state.target = target ?? state.target;
+  if (first) throw first;
+}
+
 /** Runs something that can fail, with its error on the page. */
 async function attempt(busy, work) {
   if (state.busy) return;
@@ -195,6 +240,7 @@ async function attempt(busy, work) {
   try { await work(); } catch (error) {
     if (error?.name !== "AbortError") state.error = plain(error);
   }
+  remember().catch(() => {}); // a browser that keeps nothing merges all the same
   state.busy = "";
   draw();
 }
@@ -425,6 +471,7 @@ function rail() {
 function gameScreen() {
   const { game } = state, old = game?.version && parseFloat(game.version) < 1.09;
   const choose = () => attempt("Reading the folder…", async () => useGame(await pick("game")));
+  const again = !game && last;
   return [
     el("h2", {}, "Where is your game?"),
     el("p.lead", {}, "Pick the folder of your own game dump, usually named CUSA followed by five digits. Every mod is compared with these original files. They are only read, never changed."),
@@ -433,12 +480,13 @@ function gameScreen() {
       old && el("p.bad.soft", {}, icon("warning"), el("span", {}, `This is version ${game.version}, and mods are made for 1.09. If the 1.09 update is in a folder of its own, add it. `)),
       old && el("p.note", {}, button("Add the update's folder", () => attempt("Reading the folder…", async () => useUpdate(await pick("update"))))),
       problem()),
-    actions(game ? button("Next", () => go(1), { go: true }) : button(state.busy || "Choose the game folder", choose, { go: true }), !game && el("span.hint", {}, "You can also drop the folder here.")),
+    actions(again && button(state.busy || "Use last time's folders", () => attempt("Reading the folders…", useLast), { go: true }),
+      game ? button("Next", () => go(1), { go: true }) : button(again ? "Choose the game folder" : state.busy || "Choose the game folder", choose, { go: !again }), !game && el("span.hint", {}, "You can also drop the folder here.")),
   ];
 }
 
 function modsScreen() {
-  const add = () => attempt("Looking for mods…", async () => addMods(await pick("mods")));
+  const add = () => attempt("Looking for mods…", async () => addMods(await pick("mods", "readwrite")));
   const ticked = picked().length;
   return [
     el("h2", {}, "Which mods do you want to merge?"),
@@ -538,7 +586,7 @@ function mergeScreen() {
       el("label.field", {}, el("span", {}, "Name"), el("input", { type: "text", value: state.name, maxLength: 60, spellcheck: false, autocomplete: "off", oninput: (e) => { state.name = e.target.value; state.named = true; }, onkeydown: (e) => { if (e.key === "Enter") start.click(); } })),
       el("div.field", {}, el("span", {}, "Saved in"), el("div.row", {}, state.target && el("span.where", {}, state.target.name), button(state.target ? "Change" : "Choose a folder", change))),
       problem()),
-    actions(button("Back", () => go(2)), start, el("span.hint", {}, "The browser will ask if it may save there.")),
+    actions(button("Back", () => go(2)), start, el("span.hint", {}, "The browser may ask if it may save there.")),
   ];
 }
 function runScreen() {
@@ -617,6 +665,7 @@ addEventListener("beforeunload", (e) => { if (state.run) e.preventDefault(); });
 
 if ("showDirectoryPicker" in window) {
   draw();
+  stored("readonly", (store) => store.get("folders")).then((found) => { if (found && !last) { last = found; if (!state.busy) draw(); } }).catch(() => {});
   setTimeout(() => (spare ??= engine()), 300);
 } else {
   rail();

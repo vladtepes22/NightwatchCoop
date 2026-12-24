@@ -470,6 +470,25 @@ try {
     await b.drop(at("games/CUSA03173"));
     await b.run("go(1)");
     await b.drop(at("mods/Mod"), at("mods/Mod 2"));
+    // The next visit. Only a person can answer the browser's question, so the folders are allowed again by dropping them.
+    await b.run("state.mods.reverse(); state.mods[0].on = false; attempt('', async () => {})");
+    await b.until("last?.mods?.length === 2 && !last.mods[0].on");
+    await b.send("Page.reload");
+    await sleep(500);
+    await b.until("!!document.querySelector('.actions .go')?.textContent.startsWith('Use last')");
+    await b.run(`(${INSIDE})()`);
+    await b.run("FileSystemHandle.prototype.requestPermission = async function ({ mode }) { (globalThis.asked ??= []).push(this.name + ' ' + mode); return 'granted'; }");
+    await b.run("globalThis.kept = last; 0");
+    await b.drop(at("games/CUSA03173"));
+    await b.run("go(1)");
+    await b.drop(at("mods/Mod"), at("mods/Mod 2"));
+    await sleep(300); // the page keeps these too
+    await b.run("last = kept; state.game = null; state.mods = []; go(0)");
+    await b.click("Use last time's folders");
+    await b.until("!state.busy");
+    check("the folders of last time", await b.run("[state.error, state.step, state.game?.base.name, state.mods.map((m) => m.name + ' ' + m.on), asked]"),
+      ["", 1, "CUSA03173", ["Mod 2 false", "Mod true"], ["CUSA03173 read", "Mod 2 read", "Mod read"]]);
+    await b.run("state.mods.reverse(); for (const m of state.mods) m.on = true");
     await b.run('FileSystemDirectoryHandle.prototype.resolve = async () => null; state.target = T.memory("disk"); go(3); T.name("Merged")');
     await b.click("Merge 2 mods");
     await over();
