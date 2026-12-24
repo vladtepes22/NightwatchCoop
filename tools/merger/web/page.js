@@ -217,14 +217,16 @@ const packed = (id) => fetch("data:application/octet-stream;base64," + $(id).tex
 let spare = null;
 /** A worker with the merger loaded; one is kept warm. */
 function engine() {
-  const worker = new Worker(URL.createObjectURL(new Blob([$("worker").textContent], { type: "text/javascript" })), { type: "module" });
+  // A classic worker: a page opened from the disk may not start a module worker.
+  const worker = new Worker(URL.createObjectURL(new Blob([$("worker").textContent], { type: "text/javascript" })));
+  const up = new Promise((done, fail) => { // listens from the start: a worker that is refused says so at once
+    worker.onmessage = ({ data }) => data.ready ? done() : fail(new Error(data.crash));
+    worker.onerror = (e) => fail(new Error(e.message || "The merger could not start in this browser."));
+  });
+  up.catch(() => {});
   const ready = (async () => {
     const parts = {};
     for (const node of document.querySelectorAll("script[data-part]")) parts[node.dataset.part] = { type: node.dataset.type, bytes: await packed(node.id) };
-    const up = new Promise((done, fail) => {
-      worker.onmessage = ({ data }) => data.ready ? done() : fail(new Error(data.crash));
-      worker.onerror = (e) => fail(new Error(e.message || "The merger could not start in this browser."));
-    });
     worker.postMessage({ boot: { parts, sources: JSON.parse($("sources").textContent), driver: $("driver").textContent } }, Object.values(parts).map((p) => p.bytes));
     await up;
     return worker;

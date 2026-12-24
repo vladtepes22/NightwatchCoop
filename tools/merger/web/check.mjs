@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 
 const [page, exe, work] = process.argv.slice(2).map((p) => resolve(p));
@@ -169,6 +169,16 @@ const INSIDE = () => {
         else out[at + name] = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await (await h.getFile()).arrayBuffer()))].map((v) => v.toString(16).padStart(2, "0")).join("");
       }
       return out;
+    },
+    /** An empty folder in memory: a page opened from the disk has no private storage. */
+    memory(name) {
+      const has = new Map(), gone = () => { throw new DOMException("", "NotFoundError"); };
+      const get = (key, create, make) => { if (!has.has(key)) has.set(key, create ? make() : gone()); return has.get(key); };
+      const file = (key) => { let data = new Blob([]); return { kind: "file", name: key, getFile: async () => new File([data], key),
+        createWritable: async () => { const parts = []; return { write: async (p) => { parts.push(p); }, close: async () => { data = new Blob(parts); }, abort: async () => {} }; } }; };
+      return { kind: "directory", name, resolve: async () => null, isSameEntry: async () => false, async *entries() { yield* has; },
+        getDirectoryHandle: async (key, { create } = {}) => get(key, create, () => T.memory(key)), getFileHandle: async (key, { create } = {}) => get(key, create, () => file(key)),
+        removeEntry: async (key) => { if (!has.delete(key)) gone(); } };
     },
     name(name) { state.name = name; state.named = true; draw(); },
     /** A folder that is not there: {name: text or {...}}. `apart`: its disk tells upper from lower case. */
@@ -448,6 +458,24 @@ try {
     const files = ["dvdroot_ps4/chr/c1000.chrbnd.dcx", "dvdroot_ps4/menu/menu_knowledge_00007.tpf.dcx", "dvdroot_ps4/param/gameparam/gameparam.parambnd.dcx"];
     check("the game's files, however they are spelled", got.slice(0, 3), [files, files, files]);
     check("folders that differ only in case", got[3], ["CHR/A.bin", "Chr/b.bin", "chr/a.bin"]);
+  });
+
+  // Players open the page from the disk, where a browser allows less than on a server.
+  await part("the page opened as a file", async () => {
+    const served = b.trouble;
+    await b.close();
+    b = await open(pathToFileURL(page).href, 9000 + Math.floor(Math.random() * 900));
+    b.trouble.push(...served);
+    await b.run(`(${INSIDE})()`);
+    await b.drop(at("games/CUSA03173"));
+    await b.run("go(1)");
+    await b.drop(at("mods/Mod"), at("mods/Mod 2"));
+    await b.run('FileSystemDirectoryHandle.prototype.resolve = async () => null; state.target = T.memory("disk"); go(3); T.name("Merged")');
+    await b.click("Merge 2 mods");
+    await over();
+    check("it merges", await b.run("(async () => [state.error, !!state.result, Object.keys(await T.files()).length > 80])()"), ["", true, true]);
+    check("a worker that cannot start is an error, not a wait", await b.run(`(async () => { const real = Worker; Worker = function (url) { return new real(url, { type: "module" }); };
+      try { return await Promise.race([engine().ready.then(() => "ready", (e) => e.message), new Promise((r) => setTimeout(r, 10000, "waits"))]); } finally { Worker = real; } })()`), "The merger could not start in this browser.");
   });
 
   check("no error behind the page's back and no network", b.trouble, []);
