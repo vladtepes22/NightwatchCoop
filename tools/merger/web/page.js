@@ -288,9 +288,9 @@ async function mergeNow() {
     const files = (mod) => walk(mod.handle).then((all) => Promise.all(all.map(async ([path, h]) => [path, await about(path, h.getFile())])));
     // The merger lets the last mod win; the page's number 1 is that one.
     const mods = await or(Promise.all([...order].reverse().map(async (mod) => {
-      const now = await about(mod.name, readMod(mod.from));
+      const now = await about(mod.name, readMod(mod.handle));
       if (!now) throw new Error(`"${mod.name}" has no game files any more. Take it out of the list.`);
-      Object.assign(mod, now);
+      mod.keys = now.keys;
       return { name: mod.name, files: await files(mod) };
     })));
     const update = game.update && [...await or(gameFor(game.update, order)), ["eboot.bin", new Blob([])]];

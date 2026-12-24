@@ -421,6 +421,21 @@ try {
     check("a file that goes away during the merge", [/^"[^"]*o0001\.objbnd\.dcx" (is gone|could not be read)/.test(await b.run("state.error")), await left()], [true, {}]);
   });
 
+  await part("many mods, and a folder with one mod", async () => {
+    await b.run("go(1)");
+    await b.drop(at("one"));
+    // As after a merge that was saved into the folder the one mod is in.
+    mkdirSync(at("one/Merged/dvdroot_ps4/chr"), { recursive: true });
+    writeFileSync(at("one/Merged/dvdroot_ps4/chr/a.bin"), "x");
+    await ready("one");
+    await b.run("for (const m of state.mods) m.on = ['one', 'Mod'].includes(m.name); draw()");
+    await b.click("Merge 2 mods");
+    await over();
+    check("a second merge of the one mod in a folder", await b.run("[state.error, state.result?.order.length]"), ["", 2]);
+    check("300 mods", await b.run(`(async () => { go(1); await addMods(T.fake("many", Object.fromEntries([...Array(300)].map((_, i) => ["m" + i, { chr: { ["c" + i]: "x" } }])))); state.error = ""; for (const m of state.mods) m.on = true; go(2);
+      return [document.querySelectorAll(".order li").length, picked().length === state.mods.length]; })()`), [303 + 1, true]);
+  });
+
   await part("a disk that tells upper from lower case", async () => {
     const got = await b.run(`(async () => {
       const game = { Dvdroot_PS4: { PARAM: { GameParam: { "gameparam.parambnd.dcx": "g" } }, Menu: { "MENU_Knowledge_00007.tpf.dcx": "m" }, chr: { "C1000.chrbnd.dcx": "c" } } };
