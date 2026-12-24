@@ -144,10 +144,12 @@ async function useGame(folder) {
   if (!await child(base, "dvdroot_ps4/param/gameparam/gameparam.parambnd.dcx", "file"))
     throw new Error(`"${base.name}" has a dvdroot_ps4 folder, but its game files are missing or still packed.`);
   state.game = { base, update, version: await version(update ?? base) };
+  state.result = null;
 }
 async function useUpdate(folder) {
   if (!await child(folder, "dvdroot_ps4", "directory")) throw new Error(`No game files in "${folder.name}". Pick the update's folder that has dvdroot_ps4 inside.`);
   state.game = { ...state.game, update: folder, version: await version(folder) };
+  state.result = null;
 }
 async function addMods(folder) {
   const found = [], own = await readMod(folder);
@@ -165,7 +167,7 @@ async function addMods(folder) {
   let twin = "";
   for (const mod of found) {
     const known = state.mods.find((m) => m.name.toLowerCase() === mod.name.toLowerCase());
-    if (!known) state.mods.push({ ...mod, on: !!own });
+    if (!known) { state.mods.push({ ...mod, on: !!own }); state.result = null; }
     else if (!await known.from.isSameEntry(mod.from)) twin = mod.name;
   }
   if (twin) throw new Error(`Another mod in the list is named "${twin}" too. Rename one of the two folders and add it again.`);
@@ -399,7 +401,8 @@ function results(run, order, name, target) {
 // --- the screens -------------------------------------------------------------------------------------------------------
 const button = (label, onclick, more = {}) => el("button.b" + (more.go ? ".go" : ""), { type: "button", onclick, disabled: !!(more.disabled || state.busy) }, label);
 const go = (step) => { state.step = step; state.error = ""; draw(true); };
-const problem = () => state.error && el("p.bad", { role: "alert" }, icon("warning"), el("span", {}, state.error));
+const problem = () => state.error && (state.error === STOPPED.message ? el("p.bad.soft", {}, icon("warning"), el("span", {}, state.error))
+  : el("p.bad", { role: "alert" }, icon("warning"), el("span", {}, state.error)));
 const actions = (...children) => el("div.actions", {}, ...children);
 
 const STEPS = [
@@ -411,7 +414,7 @@ const STEPS = [
 function rail() {
   const open = STEPS.findIndex((s) => !s.done());
   $("rail").replaceChildren(...STEPS.map((step, i) => el("li", {}, (() => {
-    const node = el("button", { type: "button", disabled: !!state.run || !!state.busy || i > (open < 0 ? 3 : open), onclick: () => { if (i < 3) state.result = null; go(i); } }, step.title, el("span", {}, step.answer()));
+    const node = el("button", { type: "button", disabled: !!state.run || !!state.busy || i > (open < 0 ? 3 : open), onclick: () => go(i) }, step.title, el("span", {}, step.answer()));
     if (i === state.step) node.setAttribute("aria-current", "step");
     return node;
   })())));
@@ -440,8 +443,8 @@ function modsScreen() {
     el("p.lead", {}, state.mods.length ? "Tick two or more. The mods themselves are not changed." : "Pick the folder your mods are in, or one mod at a time. The mods themselves are not changed."),
     el("div.body", {},
       state.mods.length > 0 && el("ul.mods", {}, ...state.mods.map((mod) => el("li.card", {},
-        el("label", {}, el("input", { type: "checkbox", checked: mod.on, onchange: (e) => { mod.on = e.target.checked; refresh(); } }), el("span", {}, el("span.name", {}, mod.name), el("small", {}, count(mod.keys.size, "file")))),
-        el("div.end", {}, el("button.icon", { type: "button", ariaLabel: `Remove ${mod.name} from the list`, title: "Remove from the list", onclick: () => { state.mods = state.mods.filter((m) => m !== mod); draw(); } }, icon("remove")))))),
+        el("label", {}, el("input", { type: "checkbox", checked: mod.on, onchange: (e) => { mod.on = e.target.checked; state.result = null; refresh(); } }), el("span", {}, el("span.name", {}, mod.name), el("small", {}, count(mod.keys.size, "file")))),
+        el("div.end", {}, el("button.icon", { type: "button", ariaLabel: `Remove ${mod.name} from the list`, title: "Remove from the list", onclick: () => { state.mods = state.mods.filter((m) => m !== mod); state.result = null; draw(); } }, icon("remove")))))),
       problem()),
     state.mods.length ? actions(button("Back", () => go(0)), button("Next", () => go(2), { go: true, disabled: ticked < 2 }), button(state.busy || "Add more mods", add), el("span.hint", { id: "need" }, ticked < 2 ? "Tick at least two mods." : ""))
       : actions(button("Back", () => go(0)), button(state.busy || "Choose the mods folder", add, { go: true }), el("span.hint", {}, "You can also drop folders here.")),
@@ -463,6 +466,7 @@ function orderScreen() {
     if (to < 0 || to >= mods.length) return;
     mods.splice(to, 0, ...mods.splice(from, 1));
     state.mods = [...mods, ...state.mods.filter((m) => !m.on)];
+    state.result = null;
     fill();
     rail();
     say(`${mod.name} is now number ${to + 1} of ${mods.length}.`);
@@ -500,6 +504,7 @@ function orderScreen() {
       removeEventListener("pointerup", drop);
       removeEventListener("pointercancel", drop);
       const names = [...order.children].map((r) => r.querySelector("b").textContent);
+      if (picked().some((m, i) => m.name !== names[i])) state.result = null;
       state.mods = [...names.map((n) => state.mods.find((m) => m.name === n)), ...state.mods.filter((m) => !m.on)];
       fill();
       rail();
@@ -539,7 +544,7 @@ function runScreen() {
     el("h2", {}, "Merging"),
     el("p.lead", {}, "Big mods take a few minutes. Keep this page open until it is done."),
     el("div.body", {}, el("progress", { id: "bar", ariaLabel: "Merge progress" }), el("div.now", {}, el("span", { id: "doing" }, "Reading the mods"), el("span", { id: "far" }))),
-    actions(el("button.b", { type: "button", onclick: () => state.run.halt(STOPPED) }, "Stop")),
+    actions(el("button.b", { type: "button", onclick: (e) => { state.run.halt(STOPPED); e.target.disabled = true; e.target.textContent = "Stopping…"; $("panel").focus({ preventScroll: true }); } }, "Stop")),
   ];
 }
 function progress() {
@@ -551,9 +556,11 @@ function progress() {
   $("doing").textContent = run.file ? kindOf(run.file) : "Comparing the icons";
   $("far").textContent = `${run.at.toLocaleString("en")} of ${run.of.toLocaleString("en")} files`;
 }
+/** A text with its file names and paths in the fixed-width type, where 0 and o differ. */
+const typed = (text) => text.split(/(\S*(?:[\\/_]|\.[a-z])[^\s,]*)/i).map((part, i) => i % 2 ? el("code", {}, part) : part);
 function group(title, side, items) {
   return el("details", {}, el("summary", {}, icon("down"), title, el("span", {}, side)), el("ul", {}, ...items.slice(0, 300).map((item) =>
-    el("li", {}, item.what || item.file, item.winner && [": ", el("em", {}, item.winner), " won"], el("small", {}, item.what ? item.file : item.sides))),
+    el("li", {}, typed(item.what || item.file), ...(item.winner ? [": ", el("em", {}, item.winner), " won"] : []), el("small", {}, item.what ? el("code", {}, item.file) : item.sides))),
     items.length > 300 && el("li", {}, `${items.length - 300} more are in the full log.`)));
 }
 function resultScreen() {
@@ -563,25 +570,28 @@ function resultScreen() {
     el("h2", {}, `${r.name} is ready`),
     el("p.lead", {}, `It is in ${r.target}, with ${count(r.files, "file")}. Turn it on in your launcher and turn off ${r.order.length === 2 ? "the two mods" : `the ${r.order.length} mods`} it was made from.`),
     el("div.body", {},
+      r.whole.length > 0 && el("h3.warn", {}, icon("warning"), `${count(r.whole.length, "file")} could not be combined`),
+      r.whole.length > 0 && group("Taken whole from one mod", String(r.whole.length), r.whole),
       (r.clashes > 0 || !r.whole.length) && el("h3", {}, r.clashes ? `${count(r.clashes, "clash", "clashes")} where mods changed the same thing` : "No clashes: every change of every mod is in it"),
       ...r.groups.map(([kind, items]) => {
         const wins = new Map();
         for (const i of items) if (i.winner) wins.set(i.winner, (wins.get(i.winner) ?? 0) + 1);
         const top = [...wins].sort((a, b) => b[1] - a[1]);
-        return group(kind, `${items.length}` + (top.length === 1 ? `, ${top[0][0]} won` : ""), items);
-      }),
-      r.whole.length > 0 && el("h3", {}, `${count(r.whole.length, "file")} could not be combined`),
-      r.whole.length > 0 && group("Taken whole from one mod", String(r.whole.length), r.whole)),
+        const all = top.length === 1 && top[0][1] === items.length;
+        return group(kind, all ? `${items.length}, ${top[0][0]} won` : `${items.length}${top.length ? ": " : ""}${top.map(([n, won]) => `${n} won ${won}`).join(", ")}`, items);
+      })),
     actions(button("Save the full log", save), button("Merge other mods", () => { state.result = null; state.named = false; go(1); })),
   ];
 }
 
 const SCREENS = [gameScreen, modsScreen, orderScreen, mergeScreen];
 function draw(moved) {
+  const held = document.activeElement;
   rail();
   $("panel").replaceChildren(...SCREENS[state.step]().flat().filter(Boolean));
   if (state.run) progress();
-  if (moved === true) { scrollTo(0, 0); $("panel").focus({ preventScroll: true }); }
+  if (moved === true) scrollTo(0, 0);
+  if (moved === true || held && !held.isConnected) $("panel").focus({ preventScroll: true }); // the keyboard goes on from here
 }
 
 // --- start -------------------------------------------------------------------------------------------------------------

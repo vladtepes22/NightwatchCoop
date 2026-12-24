@@ -42,7 +42,7 @@ button.b:disabled{background:var(--card);border-color:var(--rule);color:var(--fa
 button.icon{all:unset;box-sizing:border-box;width:40px;height:40px;display:grid;place-items:center;border-radius:6px;color:var(--faint);cursor:pointer}
 button.icon:hover:not(:disabled){background:var(--control);color:var(--bone)}
 button.icon:disabled{opacity:.35;cursor:default}
-:focus-visible{outline:2px solid var(--ochre)!important;outline-offset:2px!important}
+:focus-visible:not(#panel){outline:2px solid var(--ochre)!important;outline-offset:2px!important}
 
 .card{display:flex;align-items:center;gap:18px;min-height:76px;padding:12px 14px 12px 24px;border:1px solid var(--rule);border-radius:8px;background:var(--card)}
 .card b,.name{font-size:21px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
@@ -71,7 +71,8 @@ input[type=text]::placeholder{color:var(--faint)}
 .row{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
 .bad{display:flex;gap:12px;margin-top:22px;max-width:66ch;color:var(--bone)}
 .bad svg{color:var(--danger);margin-top:3px}
-.bad.soft svg{color:var(--ochre)}
+.bad.soft svg,.warn svg{color:var(--ochre)}
+.warn{display:flex;align-items:center;gap:12px}
 .drop{outline:2px dashed var(--ochre);outline-offset:-16px}
 
 progress{appearance:none;display:block;width:100%;height:14px;border:1px solid var(--rule-strong);border-radius:7px;overflow:hidden;background:var(--deep)}
@@ -93,6 +94,7 @@ details ul{list-style:none;padding:4px 4px 20px 40px;display:grid;gap:12px;max-h
 details li{font-size:16px;overflow-wrap:anywhere}
 details li small{display:block;font-size:15px;color:var(--dim)}
 details em{font-style:normal;color:var(--ochre)}
+code{font:.88em "Cascadia Mono",Consolas,"Courier New",monospace}
 .where{font-size:19px;overflow-wrap:anywhere}
 
 @media (max-width:900px){
@@ -109,4 +111,12 @@ h2{font-size:30px}
 .order .wins{margin-right:4px}
 .actions{padding:28px 0 24px}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:560px){
+.order li:first-child .end .wins{display:none}
+.order li:first-child small::after{content:"wins a clash";display:block;color:var(--ochre)}
+}
+@media (prefers-reduced-motion:reduce){
+*{transition:none!important;animation:none!important}
+progress::-webkit-progress-value{transition:none}
+progress:not([value])::-webkit-progress-bar{width:100%;opacity:.5;animation:none}
+}
