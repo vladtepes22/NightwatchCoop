@@ -442,6 +442,9 @@ try {
     await b.click("Merge 2 mods");
     await over();
     check("a second merge of the one mod in a folder", await b.run("[state.error, state.result?.order.length]"), ["", 2]);
+    check("more animations than the game has room for", await b.run(`(() => { const old = state.result, seen = () => $("panel").textContent.includes("Play this mod in Nightwatch");
+      const show = (...lines) => { state.result = results({ lines, of: 1, started: 0 }, picked(), "x", { name: "y" }); go(3); return seen(); };
+      const got = [show("INFO c0000.hkx: NEEDS NIGHTWATCH: 9023 clips, and", "DONE 1 files"), show("INFO c0000.hkx: 8000 clips, 3 added objects", "DONE 1 files")]; state.result = old; return got; })()`), [true, false]);
     check("300 mods", await b.run(`(async () => { go(1); await addMods(T.fake("many", Object.fromEntries([...Array(300)].map((_, i) => ["m" + i, { chr: { ["c" + i]: "x" } }])))); state.error = ""; for (const m of state.mods) m.on = true; go(2);
       return [document.querySelectorAll(".order li").length, picked().length === state.mods.length]; })()`), [303 + 1, true]);
   });

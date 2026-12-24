@@ -8,7 +8,8 @@ from common import MergeError
 from havok import Packfile, require
 
 
-CLIP_LIMIT = 8192
+GAME_ROOM = 8192     # clips the game has room for in the player's graph; it leaves out the rest without a word
+CLIP_LIMIT = 16384   # the same in Nightwatch 0.3.0 and later (weapon_clip_groups.cpp)
 
 
 def _only_names_added(base, pack):
@@ -62,8 +63,10 @@ class Node:
 
 def _identify(base, pack):
     """Match original objects in order. A binding's member path isn't a node name.
+    A mod may add several objects of one name: the second and later ones are numbered in file order.
     Identify anonymous children by the named root and pointer path that own them."""
     ids = {}
+    seen = Counter()
     index = 0
     for obj in pack.objects:
         cls = pack.cls[obj]
@@ -75,7 +78,8 @@ def _identify(base, pack):
                 index += 1
                 continue
         if name and cls.endswith(("Generator", "Modifier", "TransitionEffect", "StateInfo", "StateMachine")):
-            ids[obj] = (cls, name)
+            seen[cls, name] += 1
+            ids[obj] = (cls, name) if seen[cls, name] == 1 else (cls, name, seen[cls, name])
     require(index == len(base.objects), "original graph objects removed, renamed or reordered")
     pending = deque(o for o in ids if isinstance(ids[o], tuple))
     while pending:
@@ -130,6 +134,12 @@ def _nodes(base, pack):
             require(not _range(pack.local_sources, limit, end),
                     "unknown extra fields in graph string table")
             end = limit
+        if not isinstance(key, tuple):
+            # A longer child list kept inside the object makes it longer: that room is storage, not an edit.
+            limit = obj + base.ends[key] - key
+            if (end > limit and not any(raw[limit:end]) and not _range(pack.local_sources, limit, end)
+                    and slots.issuperset(_range(pack.global_sources, limit, end))):
+                end = limit
         body = bytearray(raw[obj:end])
         local = {}
         for p in _range(pack.local_sources, obj, end):
@@ -152,13 +162,35 @@ def _nodes(base, pack):
     return nodes
 
 
-def _appends(original, node):
+def _new_children(original, node, name):
+    """{field: children `node` adds} when it only adds children to `original`, else None. `name(key)`: an object's name."""
     if replace(node, arrays=original.arrays) != original or node.arrays.keys() != original.arrays.keys():
-        return False
-    return all(node.arrays[f][:len(items)] == items for f, items in original.arrays.items())
+        return None
+    out = {}
+    for field, items in original.arrays.items():
+        own = node.arrays[field]
+        if own[:len(items)] == items:
+            out[field] = own[len(items):]
+            continue
+        # The game looks for a clip in this class by the start of its name (a157_041000) and falls back to the first
+        # child, so a new clip between the game's may go behind them unless it is the first or hides one of them.
+        if original.cls != "CustomManualSelectorGenerator" or own[:1] != items[:1]:
+            return None
+        rest, added = iter(own), []
+        for item in items:
+            for child in rest:
+                if child == item:
+                    break
+                added.append(child)
+            else:
+                return None
+        if {name(k)[:11] for k in added} & {name(k)[:11] for k in items}:
+            return None
+        out[field] = (*added, *rest)
+    return out
 
 
-def _combine(label, original, versions, report):
+def _combine(label, original, versions, report, name):
     edits = defaultdict(list)
     for mod, nodes in versions:
         for key, node in nodes.items():
@@ -167,16 +199,16 @@ def _combine(label, original, versions, report):
     result = original.copy()
     for key, changes in edits.items():
         winner, last = changes[-1]
-        if key in original and all(_appends(original[key], n) for _, n in changes):
+        added = [_new_children(original[key], n, name) for _, n in changes] if key in original else [None]
+        if None not in added:
             arrays = {}
             for field, start in original[key].arrays.items():
                 # Preserve repeated slots within one mod, but take shared additions once.
                 merged = list(start)
                 seen = Counter()
-                for _, node in changes:
-                    tail = node.arrays[field][len(start):]
+                for children in added:
                     used = Counter()
-                    for target in tail:
+                    for target in children[field]:
                         used[target] += 1
                         if used[target] > seen[target]:
                             merged.append(target)
@@ -242,9 +274,13 @@ def merge_hkx(label, vanilla, mods, report):
     if "hkbBehaviorGraph" not in base.cls.values():
         return _registrations(label, base, versions, report)
     original = _nodes(base, base)
-    nodes = _combine(label, original, [(m, _nodes(base, p)) for m, p in versions], report)
+    nodes = _combine(label, original, [(m, _nodes(base, p)) for m, p in versions], report,
+                     lambda key: key[1] if isinstance(key, tuple) else base.name(key))
     clips = sum(n.cls == "hkbClipGenerator" for n in nodes.values())
     if clips >= CLIP_LIMIT:
         raise MergeError("NOT MERGED: %d clips, requires fewer than %d" % (clips, CLIP_LIMIT))
     report.info("%s: %d clips, %d added objects" % (label, clips, len(nodes) - len(original)))
+    if clips > GAME_ROOM:
+        report.info("%s: NEEDS NIGHTWATCH: %d clips, and the game itself has room for %d (Nightwatch 0.3.0 or later: %d)" % (
+            label, clips, GAME_ROOM, CLIP_LIMIT))
     return _write(base, nodes), sum(n != original.get(k) for k, n in nodes.items())

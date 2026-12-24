@@ -440,9 +440,10 @@ function results(run, order, name, target) {
       whole.push({ file, what: "", sides, winner: winner(sides.match(/ -> (.*?) wins \(/)?.[1] ?? "") });
     }
   }
+  const clips = Number(run.lines.join("\n").match(/NEEDS NIGHTWATCH: (\d+) clips/)?.[1] ?? 0);
   const files = Number(run.lines.at(-1)?.match(/^DONE (\d+)/)?.[1] ?? run.of);
   const sorted = [...groups].sort((a, b) => b[1].length - a[1].length);
-  return { name, target: target.name, files, groups: sorted, clashes: sorted.reduce((n, g) => n + g[1].length, 0), whole, order: order.map((m) => m.name),
+  return { name, target: target.name, files, clips, groups: sorted, clashes: sorted.reduce((n, g) => n + g[1].length, 0), whole, order: order.map((m) => m.name),
     seconds: Math.round((performance.now() - run.started) / 1000), log: run.lines.join("\r\n") + "\r\n" };
 }
 
@@ -620,6 +621,7 @@ function resultScreen() {
     el("h2", {}, `${r.name} is ready`),
     el("p.lead", {}, `It is in ${r.target}, with ${count(r.files, "file")}. Turn it on in your launcher and turn off ${r.order.length === 2 ? "the two mods" : `the ${r.order.length} mods`} it was made from.`),
     el("div.body", {},
+      r.clips > 0 && el("p.bad.soft", {}, icon("warning"), el("span", {}, `Play this mod in Nightwatch Co-op. It has ${r.clips.toLocaleString("en")} player animations, and the game itself has room for 8,192. Anywhere else some attacks freeze or play the wrong swing.`)),
       r.whole.length > 0 && el("h3.warn", {}, icon("warning"), `${count(r.whole.length, "file")} could not be combined`),
       r.whole.length > 0 && group("Taken whole from one mod", String(r.whole.length), r.whole),
       (r.clashes > 0 || !r.whole.length) && el("h3", {}, r.clashes ? `${count(r.clashes, "clash", "clashes")} where mods changed the same thing` : "No clashes: every change of every mod is in it"),

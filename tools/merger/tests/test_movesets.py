@@ -11,7 +11,7 @@ from common import MergeError, Report
 from havok import Packfile
 from merge_any import Context, merge_inner
 from merge_hks import line_hash, merge_lines, norm
-from merge_hkx import merge_hkx
+from merge_hkx import Node, _new_children, merge_hkx
 from merge_tae import merge_tae, read_anims, arg_sizes
 from merge_tpf import merge_tpf
 
@@ -40,10 +40,10 @@ def pack(data, local, links, virtual):
     return bytes(header + classes + blob)
 
 
-def graph(*clips, value=0):
-    data = bytearray(128)
+def graph(*clips, value=0, room=128):
+    data = bytearray(room)
     local, links, virtual = [(16, 64)], [], [(0, "hkbBehaviorGraph")]
-    struct.pack_into("<II", data, 24, 1 + len(clips), 0x80000007)
+    struct.pack_into("<II", data, 24, 1 + len(clips), 0x80000000 | max(7, 1 + len(clips)))
     data[48] = value
     for name in ("default", *clips):
         obj = len(data)
@@ -92,6 +92,48 @@ class Movesets(unittest.TestCase):
         self.assertEqual(self.report.conflicts, 1)
         with patch("merge_hkx.CLIP_LIMIT", 3), self.assertRaisesRegex(MergeError, "3 clips"):
             merge_hkx("", graph(), [("A", graph("one")), ("B", graph("two"))], self.report)
+
+    def test_several_new_clips_of_one_name(self):
+        def names(data):
+            model = Packfile(data)
+            _, target, size, _ = next(model.pointer_arrays(0))
+            return [model.name(model.global_[target + i * 8][1]) for i in range(size)]
+        for mods, wanted in (([("A", graph("x", "x", "one")), ("B", graph("two"))], ["default", "x", "x", "one", "two"]),
+                             ([("A", graph("x")), ("B", graph("x", "x"))], ["default", "x", "x"]),
+                             ([("A", graph("default", "x")), ("B", graph("x", "x", "x"))], ["default", "default", "x", "x", "x"])):
+            merged, _ = merge_hkx("", graph(), mods, self.report)
+            self.assertEqual(names(merged), wanted)
+            again, _ = merge_hkx("", graph(), [("AB", merged), mods[0]], self.report)
+            self.assertEqual(again, merged)
+        self.assertEqual(self.report.conflicts, 0)
+
+    def test_a_child_list_that_made_its_object_longer(self):
+        many = ["n%d" % i for i in range(9)]  # ten children need 80 bytes from 64 on: past the game's 128
+        merged, _ = merge_hkx("", graph(), [("A", graph(*many, room=144)), ("B", graph("two"))], self.report)
+        model = Packfile(merged)
+        _, target, size, _ = next(model.pointer_arrays(0))
+        self.assertEqual([model.name(model.global_[target + i * 8][1]) for i in range(size)], ["default", *many, "two"])
+        self.assertEqual(self.report.conflicts, 0)
+
+    def test_a_new_clip_between_the_games(self):
+        def node(*children, cls="CustomManualSelectorGenerator"):
+            return Node(cls, b"", {}, {}, {8: children})
+        def new(*children, **kind):
+            return _new_children(node("a112_1", "a158_1", **kind), node(*children, **kind), str)
+        self.assertEqual(new("a112_1", "a157_1", "a158_1", "a159_1"), {8: ("a157_1", "a159_1")})
+        self.assertIsNone(new("a157_1", "a112_1", "a158_1"))             # the first one is what the game falls back to
+        self.assertIsNone(new("a112_1", "a157_1"))                       # one of the game's is gone
+        self.assertIsNone(new("a112_1", "a157_1", "a158_1", cls="hkbManualSelectorGenerator"))  # chosen by its place
+        same = _new_children(node("a112_041000_0", "a158_041000_0"), node("a112_041000_0", "a158_041000_1", "a158_041000_0"), str)
+        self.assertIsNone(same)                                          # it would come before the game's of that name
+
+    def test_more_clips_than_the_game_has_room_for(self):
+        mods = [("A", graph("one")), ("B", graph("two"))]
+        merge_hkx("", graph(), mods, self.report)
+        self.assertNotIn("NEEDS NIGHTWATCH", "".join(self.report.lines))
+        with patch("merge_hkx.GAME_ROOM", 2):
+            merge_hkx("", graph(), mods, self.report)
+        self.assertIn("NEEDS NIGHTWATCH: 3 clips", self.report.lines[-1])
 
     def test_project_list(self):
         a, b = "a001_000002", "a002_000001"
