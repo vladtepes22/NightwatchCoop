@@ -376,6 +376,13 @@ class Log:
 
 
 def run(args):
+    for _ in steps(args):
+        pass
+
+
+def steps(args):
+    """The merge, stopping after each file: yields (files done, files in all). The web page (web\\driver.py) takes each
+    file out of the output folder in between."""
     out = os.path.abspath(args.out)
     if os.path.exists(out):
         raise Failure("the output folder exists already: %s" % out)
@@ -414,12 +421,15 @@ def run(args):
         item_names = ItemNames(game, mods)
         ctx = Context(paramdefs, item_names)
         moved = os.path.join(tmp, ".moved-icons")
-        files = 0
+        files = seen = 0
+        total = len({key for _, own in mods for key in own}) + 1  # the icons are a step of their own
         for lines, written in merge_files(game, mods, ctx, tmp, lambda: move_icons(
                 game, mods, paramdefs, moved, read, item_names)):
             for line in lines:
                 log(line)
             files += written
+            seen += 1
+            yield min(seen, total), total
         folders = [(name, os.path.abspath(folder)) for (name, _), folder in zip(mods, args.mod)]
         merge_tables(folders, tmp, os.path.basename(out), log)
         merge_host_only(folders, tmp, log)
