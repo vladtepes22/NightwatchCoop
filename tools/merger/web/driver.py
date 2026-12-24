@@ -111,6 +111,8 @@ def step():
         state["done"] = True
     except merger.Failure as error:
         state["error"] = str(error)
+    except MemoryError:
+        state["error"] = "The merge needs more memory than the browser gives it. Merge fewer mods at a time."
     except Exception as error:  # noqa: BLE001  (shown on the page)
         state["error"] = "%s: %s" % (type(error).__name__, error)
     state.update(_take())

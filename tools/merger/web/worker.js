@@ -61,6 +61,6 @@ self.onmessage = async ({ data }) => {
     else if (data.merge) await merge(data.merge);
     else if ("saved" in data) { waiting -= data.saved; wake?.(); }
   } catch (error) {
-    postMessage({ crash: String(error?.message || error).slice(-600) });
+    postMessage({ crash: String(error?.message || error).slice(-600), name: error instanceof DOMException ? error.name : "" });
   }
 };

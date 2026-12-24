@@ -30,13 +30,15 @@ const GAME_FOLDERS = new Set("action adhoc chr event facegen font map menu movie
 const SERIALS = "CUSA03173 CUSA00900 CUSA00207 CUSA00208 CUSA00299 CUSA01363 CUSA03179 CUSA03014 CUSA03023".split(" ");
 const LOOSE = /\.(txt|md|jpg|png|ini)$/i;
 
-const listings = new WeakMap();
-/** {name in lower case: handle} of a folder, read once. */
+let listings = new WeakMap();
+/** {name in lower case: handle} of a folder, read once. `all`: every handle, as names on some disks differ only in case. */
 async function list(folder) {
   if (!listings.has(folder)) {
-    const found = new Map();
-    for await (const [name, handle] of folder.entries()) found.set(name.toLowerCase(), handle);
-    listings.set(folder, found);
+    const found = new Map(), all = [];
+    for await (const [, handle] of folder.entries()) all.push(handle);
+    all.sort((a, b) => a.name < b.name ? -1 : 1);
+    for (const handle of all) if (!found.has(handle.name.toLowerCase())) found.set(handle.name.toLowerCase(), handle);
+    listings.set(folder, Object.assign(found, { all }));
   }
   return listings.get(folder);
 }
@@ -51,7 +53,8 @@ async function child(folder, path, kind) {
 /** Finds files of a big folder by name. Listing the game's folders (27,000 files) takes over a minute; where the disk does
  * not tell upper from lower case, as on Windows, a name in lower case is asked for as it is. */
 async function finder(root) {
-  if (!await root.getDirectoryHandle("DVDROOT_PS4").catch(() => null)) return (path) => child(root, path, "file");
+  const { name } = await child(root, "dvdroot_ps4", "directory"), low = name.toLowerCase();
+  if (!await root.getDirectoryHandle(name === low ? name.toUpperCase() : low).catch(() => null)) return (path) => child(root, path, "file");
   const folders = new Map([["", Promise.resolve(root)]]);
   const folder = (path) => {
     if (!folders.has(path)) {
@@ -66,33 +69,35 @@ async function finder(root) {
     return up && up.getFileHandle(path.slice(cut + 1)).catch(absent);
   };
 }
-/** Where a mod's game files start, as merger.py's content_root finds it: {folder, prefix} or null. */
+/** Where a mod's game files start, as merger.py's content_root finds it: {mod, folder, prefix} or null. `mod`: the folder
+ * itself, or the one it wraps; the mod's own tables (nightwatch.json) are there. */
 async function contentRoot(folder) {
+  if ((await list(folder)).has(UNFINISHED.toLowerCase())) return null; // left by a page that was closed during a merge
   for (const wrapper of ["", "app0", ...SERIALS]) {
     const base = wrapper ? await child(folder, wrapper, "directory") : folder;
-    if (base && await child(base, "dvdroot_ps4", "directory")) return { folder: base, prefix: "" };
+    if (base && await child(base, "dvdroot_ps4", "directory")) return { mod: folder, folder: base, prefix: "" };
   }
-  const entries = [...await list(folder)].filter(([name]) => !name.startsWith("."));
-  const folders = entries.filter(([, h]) => h.kind === "directory");
-  if (folders.length && folders.every(([name]) => GAME_FOLDERS.has(name))) return { folder, prefix: "dvdroot_ps4/" };
-  if (folders.length === 1 && entries.every(([name, h]) => h.kind === "directory" || LOOSE.test(name))) return contentRoot(folders[0][1]);
+  const entries = (await list(folder)).all.filter((h) => !h.name.startsWith("."));
+  const folders = entries.filter((h) => h.kind === "directory");
+  if (folders.length && folders.every((h) => GAME_FOLDERS.has(h.name.toLowerCase()))) return { mod: folder, folder, prefix: "dvdroot_ps4/" };
+  if (folders.length === 1 && entries.every((h) => h.kind === "directory" || LOOSE.test(h.name))) return contentRoot(folders[0]);
   return null;
 }
 /** Every file under a folder: [[path, handle]]. */
 async function walk(folder, at = "") {
-  const parts = await Promise.all([...await list(folder)].map(([, h]) => h.kind === "file" ? [[at + h.name, h]] : walk(h, at + h.name + "/")));
+  const parts = await Promise.all((await list(folder)).all.map((h) => h.kind === "file" ? [[at + h.name, h]] : walk(h, at + h.name + "/")));
   return parts.flat();
 }
-/** The game files of a mod, lower case under dvdroot_ps4. */
-async function gameFiles(folder) {
-  const root = await contentRoot(folder);
+/** A mod: {from: the folder picked, handle: the mod in it, name, keys: its game files, lower case under dvdroot_ps4}, or null. */
+async function readMod(from) {
+  const root = await contentRoot(from);
   if (!root) return null;
   const keys = new Set();
   for (const [path] of await walk(root.folder)) {
     const full = (root.prefix + path).toLowerCase();
     if (full.startsWith("dvdroot_ps4/")) keys.add(full.slice(12));
   }
-  return keys.size ? keys : null;
+  return keys.size ? { from, handle: root.mod, name: from.name, keys } : null;
 }
 /** The version in sce_sys\param.sfo ("01.09"), or "". */
 async function version(folder) {
@@ -124,14 +129,14 @@ async function useGame(folder) {
   let base = folder, update = null;
   if (!await child(folder, "dvdroot_ps4", "directory")) {
     // The folder that holds the game's folder, and its update's beside it.
-    const inside = [...await list(folder)].filter(([, h]) => h.kind === "directory").map(([name]) => name);
+    const inside = (await list(folder)).all.filter((h) => h.kind === "directory").map((h) => h.name.toLowerCase());
     const named = SERIALS.map((s) => s.toLowerCase()).find((s) => inside.includes(s));
     base = named && await child(folder, named);
     if (!base || !await child(base, "dvdroot_ps4", "directory")) {
       if (folder.name.toLowerCase() === "dvdroot_ps4") throw new Error("That is the dvdroot_ps4 folder itself. Pick the folder it is in.");
       throw new Error(`No game files in "${folder.name}". Pick the folder that has dvdroot_ps4 inside.`);
     }
-    for (const name of [named + "-update", named + "-patch"]) {
+    for (const name of [named + "-patch", named + "-update"]) { // in the merger's order
       const beside = await child(folder, name, "directory");
       if (beside && await child(beside, "eboot.bin", "file") && await child(beside, "dvdroot_ps4", "directory")) { update = beside; break; }
     }
@@ -145,25 +150,26 @@ async function useUpdate(folder) {
   state.game = { ...state.game, update: folder, version: await version(folder) };
 }
 async function addMods(folder) {
-  const found = [];
-  const own = await gameFiles(folder);
-  if (own) found.push({ handle: folder, keys: own });
+  const found = [], own = await readMod(folder);
+  if (own) found.push(own);
   else {
-    const inside = [...await list(folder)].filter(([name, h]) => h.kind === "directory" && !name.startsWith(".") && !name.endsWith(".tmp"));
-    for (const [, handle] of inside) {
-      const keys = await gameFiles(handle);
-      if (keys) found.push({ handle, keys });
+    for (const inside of (await list(folder)).all) {
+      if (inside.kind !== "directory" || inside.name.startsWith(".") || inside.name.toLowerCase().endsWith(".tmp")) continue;
+      const mod = await readMod(inside);
+      if (mod) found.push(mod);
     }
     if (found.length) state.target ??= folder;
   }
   if (!found.length) throw new Error(`No mods in "${folder.name}". A mod is a folder with dvdroot_ps4 inside, or with folders like chr, param or parts.`);
-  const fresh = [];
+  const before = state.mods.length;
+  let twin = "";
   for (const mod of found) {
-    if (state.mods.some((m) => m.handle.name.toLowerCase() === mod.handle.name.toLowerCase())) continue;
-    fresh.push({ ...mod, name: mod.handle.name, on: !!own });
+    const known = state.mods.find((m) => m.name.toLowerCase() === mod.name.toLowerCase());
+    if (!known) state.mods.push({ ...mod, on: !!own });
+    else if (!await known.from.isSameEntry(mod.from)) twin = mod.name;
   }
-  if (!fresh.length) throw new Error(own ? `"${folder.name}" is already in the list.` : `Every mod in "${folder.name}" is already in the list.`);
-  state.mods.push(...fresh);
+  if (twin) throw new Error(`Another mod in the list is named "${twin}" too. Rename one of the two folders and add it again.`);
+  if (state.mods.length === before) throw new Error(own ? `"${folder.name}" is already in the list.` : `Every mod in "${folder.name}" is already in the list.`);
 }
 /** How many files more than one ticked mod ships. */
 function shared() {
@@ -173,7 +179,7 @@ function shared() {
 }
 function nameProblem(name) {
   if (!name) return "Type a name for the new mod.";
-  if (/[<>:"/\\|?*\x00-\x1f]/.test(name) || /^\.|\.$|\.tmp$/i.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) return "That cannot be a folder name.";
+  if (/[<>:"/\\|?*\x00-\x1f]/.test(name) || /^\.|\.$|\.(tmp|lnk|local|scf|url)$/i.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) return "That cannot be a folder name.";
   if (name.length > 60) return "That name is too long.";
   return "";
 }
@@ -190,13 +196,18 @@ async function attempt(busy, work) {
   state.busy = "";
   draw();
 }
+/** An error for the player; `file` on it is the file it was about. */
 const plain = (error) => ({
+  AbortError: `The browser refused to save ${error?.file ? `"${error.file}"` : "a file"}. Choose another folder and try again.`,
   NotAllowedError: "The browser was not allowed to use that folder. Try again and choose Allow, or Save changes, when it asks.",
   SecurityError: "The browser does not open that folder. Move your files out of system folders such as Program Files.",
-  NotFoundError: "A file or folder is gone. It may have been moved or renamed. Pick it again.",
+  NotFoundError: `${error?.file ? `"${error.file}"` : "A file or folder"} is gone. It may have been moved or renamed. Pick it again.`,
   QuotaExceededError: "The disk is full. Free some space and merge again.",
-  NotReadableError: "A file could not be read. Close the game and other programs that use it, then try again.",
+  NotReadableError: `${error?.file ? `"${error.file}"` : "A file"} could not be read. Close the game and other programs that use it, then try again.`,
+  NoModificationAllowedError: `${error?.file ? `"${error.file}"` : "A file"} is in use. Close other programs that use the folder, then try again.`,
 }[error?.name] ?? error?.message ?? String(error));
+/** Notes on an error which file it was about. */
+const about = (file, work) => work.catch((error) => { error.file ??= file; throw error; });
 const pick = (id, mode = "read") => showDirectoryPicker({ id, mode });
 
 // --- the merge ---------------------------------------------------------------------------------------------------------
@@ -233,32 +244,56 @@ async function gameFor(root, mods) {
   const find = await finder(root);
   const files = await Promise.all([...keys].map(async (key) => {
     const handle = await find("dvdroot_ps4/" + key);
-    return handle && ["dvdroot_ps4/" + key, await handle.getFile()];
+    return handle && ["dvdroot_ps4/" + key, await about(key, handle.getFile())];
   }));
   return files.filter(Boolean);
 }
 
 const UNFINISHED = "UNFINISHED MERGE - delete this folder.txt";
+const STOPPED = new Error("Merge stopped. Nothing was saved.");
+/** Removes a file or folder this merge made. A virus scanner can hold a new file for a moment. */
+async function discard(from, name) {
+  for (let tries = 10; tries--;) {
+    try { await from.removeEntry(name, { recursive: true }); return true; } catch (error) { if (error.name === "NotFoundError") return true; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
+}
 async function mergeNow() {
-  const name = state.name.trim(), order = picked(), target = state.target;
+  const name = state.name.trim(), order = picked(), { target, game } = state;
   // Asked first, while the click still counts for the browser.
   if ((await target.requestPermission?.({ mode: "readwrite" }) ?? "granted") !== "granted") throw new DOMException("", "NotAllowedError");
-  listings.delete(target);
-  if ((await list(target)).has(name.toLowerCase())) throw new Error(`"${target.name}" already has a folder named "${name}". Type another name.`);
-  const run = state.run = { at: 0, of: 0, file: "", lines: [], stopped: false, started: performance.now() };
+  for (const [folder, what] of [[game.base, "your game"], [game.update, "your game's update"], ...order.map((m) => [m.handle, `the mod "${m.name}"`])])
+    if (await folder?.resolve(target)) throw new Error(`"${target.name}" is inside ${what}, which is never changed. Choose another folder for the new mod.`);
+  const free = async () => {
+    listings.delete(target);
+    if ((await list(target)).has(name.toLowerCase())) throw new Error(`"${target.name}" already has a folder named "${name}". Type another name.`);
+  };
+  await free();
+  const run = state.run = { at: 0, of: 0, file: "", lines: [], started: performance.now() };
+  // Whatever ends the merge early, Stop included, goes through run.halt, and what the merge waits for ends with it.
+  const halted = new Promise((_, fail) => (run.halt = fail)), or = (work) => Promise.race([work, halted]);
+  halted.catch(() => {});
   state.step = 3;
   draw();
   const { worker, ready } = spare ?? engine();
   spare = null;
-  let made = null;
+  const saves = [];
+  let made = null, over = false, failed = null;
   try {
-    await ready;
-    const files = (mod) => walk(mod.handle).then((all) => Promise.all(all.map(async ([path, h]) => [path, await h.getFile()])));
-    const update = state.game.update && [...await gameFor(state.game.update, order), ["eboot.bin", new Blob([])]];
+    await or(ready);
+    listings = new WeakMap(); // the folders may have changed since they were picked
+    const files = (mod) => walk(mod.handle).then((all) => Promise.all(all.map(async ([path, h]) => [path, await about(path, h.getFile())])));
     // The merger lets the last mod win; the page's number 1 is that one.
-    const mods = await Promise.all([...order].reverse().map(async (mod) => ({ name: mod.name, files: await files(mod) })));
-    const game = await gameFor(state.game.base, order);
-    if (run.stopped) return;
+    const mods = await or(Promise.all([...order].reverse().map(async (mod) => {
+      const now = await about(mod.name, readMod(mod.from));
+      if (!now) throw new Error(`"${mod.name}" has no game files any more. Take it out of the list.`);
+      Object.assign(mod, now);
+      return { name: mod.name, files: await files(mod) };
+    })));
+    const update = game.update && [...await or(gameFor(game.update, order)), ["eboot.bin", new Blob([])]];
+    const base = await or(gameFor(game.base, order));
+    await or(free()); // another program may have made that folder meanwhile, and the page removes only its own
     const out = made = await target.getDirectoryHandle(name, { create: true });
     const folders = new Map([["", Promise.resolve(out)]]);
     const folder = (path) => { // by lower-case path: mods spell a folder in different ways
@@ -269,61 +304,90 @@ async function mergeNow() {
       }
       return folders.get(key);
     };
-    const save = async (path, data) => {
-      const cut = path.lastIndexOf("/");
-      const file = await (await folder(path.slice(0, Math.max(cut, 0)))).getFileHandle(path.slice(cut + 1), { create: true });
+    const write = async (path, data) => {
+      if (over) return;
+      const cut = path.lastIndexOf("/"), up = await folder(path.slice(0, Math.max(cut, 0)));
+      if (over) return;
+      const file = await up.getFileHandle(path.slice(cut + 1), { create: true });
       const stream = await file.createWritable();
-      await stream.write(data);
-      await stream.close();
+      try {
+        if (over) return;
+        await stream.write(data);
+        await stream.close();
+      } finally { await stream.abort().catch(() => {}); } // an open stream keeps the folder from being removed
     };
-    await save(UNFINISHED, "This merge did not finish. Delete this folder and merge again.\r\n");
-    await new Promise((done, fail) => {
+    const save = (path, data) => { const saved = about(path, write(path, data)); saves.push(saved); return saved; };
+    await or(save(UNFINISHED, "This merge did not finish. Delete this folder and merge again.\r\n"));
+    await or(new Promise((done) => {
       let open = 0, last = false;
-      run.stop = () => fail(new DOMException("", "AbortError"));
-      worker.onerror = (e) => fail(new Error(e.message));
+      worker.onerror = (e) => run.halt(new Error(`The merger stopped with an error: ${e.message || "unknown"}`));
       worker.onmessage = async ({ data }) => {
-        if (data.crash) return fail(new Error(data.crash));
+        if (data.crash) return run.halt(data.name ? new DOMException("", data.name) : new Error(`The merger stopped with an error: ${data.crash}`));
         const { step } = data;
         open++;
         run.lines.push(...step.lines);
-        if (step.error) return fail(new Error(step.error));
+        if (step.error) return run.halt(new Error(step.error));
         if (step.of) [run.at, run.of] = [step.at, step.of];
         run.file = [...step.files, ...step.copies].at(-1)?.[0].replace("dvdroot_ps4/", "") ?? run.file;
         last ||= step.done;
         progress();
         try {
           await Promise.all([...step.files, ...step.copies].map(([path, bytes]) => save(path, bytes)));
-        } catch (error) { return fail(error); }
+        } catch (error) { return run.halt(error); }
         worker.postMessage({ saved: step.size });
         if (!--open && last) done();
       };
-      worker.postMessage({ merge: { game, update, mods, name } });
-    });
-    await out.removeEntry(UNFINISHED);
+      worker.postMessage({ merge: { game: base, update, mods, name } });
+    }));
+    if (!await discard(out, UNFINISHED)) throw new DOMException("", "NoModificationAllowedError");
     made = null;
     state.result = results(run, order, name, target);
     say(`${name} is ready.`);
-  } finally {
-    worker.terminate();
-    if (made) await target.removeEntry(name, { recursive: true }).catch(() => {});
-    listings.delete(target);
-    state.run = null;
-    spare = engine();
+  } catch (error) { failed = error; }
+  worker.terminate();
+  // The browser does not remove a folder while one of its files is still open.
+  over = true;
+  await Promise.allSettled(saves);
+  let left = "";
+  if (made && !await discard(target, name)) {
+    left = ` The unfinished folder "${name}" is still there: delete it yourself.`;
+    // The note that says so may be gone already.
+    await made.getFileHandle(UNFINISHED, { create: true }).then((f) => f.createWritable()).then(async (s) => { await s.write("This merge did not finish. Delete this folder.\r\n"); await s.close(); }).catch(() => {});
+  }
+  listings.delete(target);
+  state.run = null;
+  spare = engine();
+  if (failed) {
+    const text = left ? (failed === STOPPED ? "Merge stopped." : plain(failed)) + left : plain(failed);
+    if (failed === STOPPED) say(text);
+    throw new Error(text);
   }
 }
 
-/** The log as the result page shows it. */
+/** The log as the result page shows it. A line: "CONFLICT <file> <what>: <mod> <what it does>, <mod> ... -> <winner> wins". */
 function results(run, order, name, target) {
   const groups = new Map(), whole = [];
+  const longest = (test) => order.map((m) => m.name).filter(test).sort((a, b) => b.length - a.length)[0] ?? "";
+  // The winner is a mod, "<mod>'s model with ..." or "the game's model with <mod>'s textures"; one name may be in another.
+  const winner = (text) => longest((n) => text === n) || longest((n) => text.startsWith(n + "'s ") || text.endsWith(` with ${n}'s textures`)) || longest((n) => text.includes(n));
+  /** [what stands before the mods' part, that part]. Names and texts of the game may hold ": " too. */
+  const split = (text) => {
+    const at = order.flatMap((m) => [text.indexOf(`: ${m.name} `), text.indexOf(`: ${m.name},`)]).filter((i) => i >= 0), cut = at.length ? Math.min(...at) : text.indexOf(": ");
+    return cut < 0 ? [text, ""] : [text.slice(0, cut), text.slice(cut + 2)];
+  };
+  /** The file a line starts with: up to the first space, or a longer name if a mod ships that. */
+  const fileOf = (text) => {
+    const ends = [...text.matchAll(/ |$/g)].map((m) => text.slice(0, m.index));
+    return ends.find((f) => order.some((m) => m.keys.has(f.toLowerCase().replaceAll("\\", "/")))) ?? ends[0];
+  };
   for (const line of run.lines) {
-    const clash = line.match(/^CONFLICT (\S+) (.*?): (.*) -> (.*) wins$/) ?? line.match(/^CONFLICT (\S+)()(.*)$/);
-    if (clash) {
-      const kind = kindOf(clash[1]);
+    if (line.startsWith("CONFLICT ")) {
+      const [place, sides] = split(line.slice(9)), file = fileOf(place), cut = sides.lastIndexOf(" -> "), kind = kindOf(file);
       if (!groups.has(kind)) groups.set(kind, []);
-      groups.get(kind).push({ file: clash[1], what: clash[2], sides: clash[3], winner: order.find((m) => (clash[4] ?? "").includes(m.name))?.name ?? "" });
+      groups.get(kind).push({ file, what: place.slice(file.length + 1), sides: sides.slice(0, Math.max(cut, 0)), winner: cut < 0 ? "" : winner(sides.slice(cut + 4).replace(/ wins$/, "")) });
     } else if (line.startsWith("NOT MERGED ")) {
-      const [, file, rest] = line.match(/^NOT MERGED (.*?): (.*)$/) ?? [, line.slice(11), ""];
-      whole.push({ file, what: "", sides: rest, winner: rest.match(/-> (.*?) wins/)?.[1] ?? "" });
+      const [file, sides] = split(line.slice(11));
+      whole.push({ file, what: "", sides, winner: winner(sides.match(/ -> (.*?) wins \(/)?.[1] ?? "") });
     }
   }
   const files = Number(run.lines.at(-1)?.match(/^DONE (\d+)/)?.[1] ?? run.of);
@@ -419,15 +483,15 @@ function orderScreen() {
     let from = start.clientY;
     row.classList.add("held");
     const onmove = (e) => {
-      const next = e.clientY > from ? row.nextElementSibling : row.previousElementSibling;
-      if (next) {
-        const box = next.getBoundingClientRect(), down = next === row.nextElementSibling;
-        if (down ? e.clientY > box.top + box.height / 2 : e.clientY < box.top + box.height / 2) {
-          const before = row.offsetTop;
-          down ? next.after(row) : next.before(row);
-          from += row.offsetTop - before;
-          [...order.children].forEach((r, i) => (r.querySelector(".n").textContent = i + 1));
-        }
+      for (;;) { // a quick move passes several mods at once
+        const next = e.clientY > from ? row.nextElementSibling : row.previousElementSibling;
+        if (!next) break;
+        const box = next.getBoundingClientRect(), down = next === row.nextElementSibling, middle = box.top + box.height / 2;
+        if (down ? e.clientY <= middle : e.clientY >= middle) break;
+        const before = row.offsetTop;
+        down ? next.after(row) : next.before(row);
+        from += row.offsetTop - before;
+        [...order.children].forEach((r, i) => (r.querySelector(".n").textContent = i + 1));
       }
       row.style.transform = `translateY(${e.clientY - from}px)`;
     };
@@ -475,7 +539,7 @@ function runScreen() {
     el("h2", {}, "Merging"),
     el("p.lead", {}, "Big mods take a few minutes. Keep this page open until it is done."),
     el("div.body", {}, el("progress", { id: "bar", ariaLabel: "Merge progress" }), el("div.now", {}, el("span", { id: "doing" }, "Reading the mods"), el("span", { id: "far" }))),
-    actions(el("button.b", { type: "button", onclick: () => { state.run.stopped = true; state.run.stop?.(); } }, "Stop")),
+    actions(el("button.b", { type: "button", onclick: () => state.run.halt(STOPPED) }, "Stop")),
   ];
 }
 function progress() {
@@ -499,7 +563,7 @@ function resultScreen() {
     el("h2", {}, `${r.name} is ready`),
     el("p.lead", {}, `It is in ${r.target}, with ${count(r.files, "file")}. Turn it on in your launcher and turn off ${r.order.length === 2 ? "the two mods" : `the ${r.order.length} mods`} it was made from.`),
     el("div.body", {},
-      el("h3", {}, r.clashes ? `${count(r.clashes, "clash", "clashes")} where mods changed the same thing` : "No clashes: every change of every mod is in it"),
+      (r.clashes > 0 || !r.whole.length) && el("h3", {}, r.clashes ? `${count(r.clashes, "clash", "clashes")} where mods changed the same thing` : "No clashes: every change of every mod is in it"),
       ...r.groups.map(([kind, items]) => {
         const wins = new Map();
         for (const i of items) if (i.winner) wins.set(i.winner, (wins.get(i.winner) ?? 0) + 1);
@@ -532,7 +596,9 @@ addEventListener("drop", (e) => {
     const folders = (await Promise.all(handles)).filter((h) => h?.kind === "directory");
     if (!folders.length) throw new Error("Drop folders, not files. Unpack a mod's zip first.");
     if (state.step === 0) return useGame(folders[0]);
-    for (const folder of folders) await addMods(folder);
+    let first = null; // one that cannot be added does not keep out the others
+    for (const folder of folders) await addMods(folder).catch((error) => (first ??= error));
+    if (first) throw first;
   });
 });
 addEventListener("beforeunload", (e) => { if (state.run) e.preventDefault(); });

@@ -141,6 +141,24 @@ def _version_tuple(text):
     return tuple(int(p) for p in parts.group(1).split(".")) if parts else ()
 
 
+def file_at(folder, rel):
+    """Where a mod's file is, however it is spelled: some disks (and the web page) tell upper from lower case, Windows and
+    the game do not."""
+    path = os.path.join(folder, rel.replace("/", os.sep).replace("\\", os.sep))
+    if os.path.exists(path):
+        return path
+    here = folder
+    for part in rel.replace("\\", "/").split("/"):
+        try:
+            names = sorted(n for n in os.listdir(here) if n.lower() == part.lower())
+        except OSError:
+            return path
+        if not names:
+            return path
+        here = os.path.join(here, names[0])
+    return here
+
+
 def read_json(path):
     with open(path, "rb") as f:
         data = f.read()
@@ -153,7 +171,7 @@ def merge_tables(mods, out_dir, out_name, log):
     writes a line."""
     manifests = []
     for mod, folder in mods:
-        path = os.path.join(folder, "nightwatch.json")
+        path = file_at(folder, "nightwatch.json")
         if not os.path.isfile(path):
             continue
         try:
@@ -182,7 +200,7 @@ def merge_tables(mods, out_dir, out_name, log):
         for mod, folder, manifest in manifests:
             if feature not in (manifest.get("features") or []):
                 continue
-            path = os.path.join(folder, "nightwatch", feature + ".json")
+            path = file_at(folder, "nightwatch/%s.json" % feature)
             if not os.path.isfile(path):
                 continue
             try:
@@ -285,7 +303,7 @@ def merge_host_only(mods, out_dir, log):
     dvdroot_ps4): the engine merges the enabled mods' lists sorted and unique, so the merged mod gets that union."""
     ids, sources = set(), []
     for mod, folder in mods:
-        path = os.path.join(folder, HOST_ONLY)
+        path = file_at(folder, HOST_ONLY)
         if not os.path.isfile(path):
             continue
         try:
@@ -315,7 +333,7 @@ def _sound_data(folder, row):
     if not isinstance(rel, str) or not sound_path(rel):
         return None
     try:
-        with open(os.path.join(folder, rel.replace("/", os.sep).replace("\\", os.sep)), "rb") as f:
+        with open(file_at(folder, rel), "rb") as f:
             return f.read()
     except OSError:
         return None
@@ -327,14 +345,14 @@ def _copy_sound(mod, folder, rel, out_dir, written, log):
     if not sound_path(rel):
         log("INFO %s: sound file %s is outside the mod folder: not copied, the row is kept as it is" % (mod, rel))
         return rel
-    source = os.path.join(folder, rel.replace("/", os.sep).replace("\\", os.sep))
+    source = file_at(folder, rel)
     if not os.path.isfile(source):
         log("INFO %s: sound file %s is missing: the row is kept as it is" % (mod, rel))
         return rel
     with open(source, "rb") as f:
         data = f.read()
     target_rel = rel
-    target = os.path.join(out_dir, target_rel.replace("/", os.sep).replace("\\", os.sep))
+    target = file_at(out_dir, target_rel)
     if os.path.isfile(target):
         with open(target, "rb") as f:
             if f.read() == data:
