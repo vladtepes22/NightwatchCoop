@@ -526,7 +526,7 @@ function orderScreen() {
 function mergeScreen() {
   if (state.run) return runScreen();
   if (state.result) return resultScreen();
-  if (!state.named) state.name = picked().slice(0, 2).map((m) => m.name.replace(/\s*v?\d+(\.\d+)*$/i, "")).join(" + ").slice(0, 60);
+  if (!state.named) state.name = picked().slice(0, 2).map((m) => m.name.replace(/\s*v?\d+(\.\d+)*$/i, "")).join(" + ").slice(0, 60).replace(/[\s.+]+$/, "");
   const start = button(`Merge ${count(picked().length, "mod")}`, () => { const bad = nameProblem(state.name.trim()); if (bad || !state.target) { state.error = bad || "Choose where to save the new mod."; return draw(); } return attempt("Starting…", mergeNow); }, { go: true });
   const change = () => attempt("Opening…", async () => { state.target = await pick("save", "readwrite"); });
   return [
