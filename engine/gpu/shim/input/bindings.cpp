@@ -107,6 +107,22 @@ struct Binding {
     Input slot[kSlots];
 };
 
+// The key slot is for a key and the mouse slot for a plain mouse input. Only when the extra slots are full do they
+// take the other kind (the launcher sets five inputs of any kind); such an input is no main key or mouse button.
+bool Fits(int slot, const Input& in) {
+    return slot == kKeySlot ? !in.mouse : slot == kMouseSlot ? in.mouse && !in.modifiers : true;
+}
+
+/// Calls `fn` for each input of `b`, those outside their own kind's slot last: read back in this order, every input
+/// lands in the slot it came from.
+template <typename Fn>
+void InOrder(const Binding& b, Fn fn) {
+    for (int s = 0; s < kSlots; ++s)
+        if (!b.slot[s].None() && Fits(s, b.slot[s])) fn(b.slot[s]);
+    for (const int s : {kMouseSlot, kKeySlot})
+        if (!b.slot[s].None() && !Fits(s, b.slot[s])) fn(b.slot[s]);
+}
+
 std::mutex g_lock;
 Binding g_bindings[kBindCount];
 std::atomic<std::uint64_t> g_serial{1};
@@ -209,7 +225,31 @@ int SlotFor(const Binding& b, const Input& in) {
     for (int s = kFirstExtra; s < kSlots; ++s) {
         if (b.slot[s].None()) return s;
     }
+    for (const int s : {kMouseSlot, kKeySlot}) {
+        if (b.slot[s].None()) return s;
+    }
     return -1;
+}
+
+/// An input captured in the game: it replaces the main one of its kind, or with a modifier on the mouse takes a free
+/// place. The extra inputs (set in the launcher) stay; one that is captured again changes places with the main one.
+void Place(Binding& b, const Input& in) {
+    int to = in.mouse ? kMouseSlot : kKeySlot;
+    for (Input& held : b.slot) {
+        if (held == in) {
+            if (Fits(to, in)) std::swap(held, b.slot[to]);
+            return;
+        }
+    }
+    if (!Fits(to, in)) {
+        for (int s = kFirstExtra; s < kSlots; ++s) {
+            if (b.slot[s].None()) {
+                to = s;
+                break;
+            }
+        }
+    }
+    b.slot[to] = in;
 }
 
 std::atomic<std::uint8_t> g_keyboard_modifiers{0};
@@ -328,7 +368,7 @@ void BindKey(int action, int scancode, std::uint8_t modifiers) {
     {
         std::scoped_lock lock(g_lock);
         TakeFromOthers(action, in);
-        g_bindings[action].slot[kKeySlot] = in;
+        Place(g_bindings[action], in);
     }
     EndCapture(action, "rebound");
 }
@@ -405,25 +445,27 @@ std::string host_binding_ini_value(int action) {
         b = g_bindings[action];
     }
     std::string value;
-    for (const Input& in : b.slot) {
-        const std::string text = in.None() ? std::string() : IniText(in);
-        if (text.empty()) continue;
+    InOrder(b, [&](const Input& in) {
+        const std::string text = IniText(in);
+        if (text.empty()) return;
         if (!value.empty()) value += ", ";
         value += text;
-    }
+    });
     return value.empty() ? "none" : value;
 }
 
 int host_binding_key(int action) {
     if (!Valid(action)) return 0;
     std::scoped_lock lock(g_lock);
-    return g_bindings[action].slot[kKeySlot].code;
+    const Input& in = g_bindings[action].slot[kKeySlot];
+    return Fits(kKeySlot, in) ? in.code : 0;
 }
 
 int host_binding_mouse(int action) {
     if (!Valid(action)) return 0;
     std::scoped_lock lock(g_lock);
-    return g_bindings[action].slot[kMouseSlot].code;
+    const Input& in = g_bindings[action].slot[kMouseSlot];
+    return Fits(kMouseSlot, in) ? in.code : 0;
 }
 
 void host_binding_describe(int action, char* out, std::size_t size) {
@@ -435,12 +477,12 @@ void host_binding_describe(int action, char* out, std::size_t size) {
             std::scoped_lock lock(g_lock);
             b = g_bindings[action];
         }
-        for (const Input& in : b.slot) {
-            const std::string one = in.None() ? std::string() : ScreenText(in);
-            if (one.empty()) continue;
+        InOrder(b, [&](const Input& in) {
+            const std::string one = ScreenText(in);
+            if (one.empty()) return;
             if (!text.empty()) text += "  /  ";
             text += one;
-        }
+        });
     }
     std::snprintf(out, size, "%s", text.empty() ? "Unbound" : text.c_str());
 }
@@ -581,20 +623,7 @@ bool host_bind_capture_mouse(int input) {
     {
         std::scoped_lock lock(g_lock);
         TakeFromOthers(action, in);
-        Binding& b = g_bindings[action];
-        if (!in.modifiers) {
-            b.slot[kMouseSlot] = in;
-        } else {
-
-            int slot = -1;
-            for (int s = kFirstExtra; s < kSlots && slot < 0; ++s) {
-                if (b.slot[s] == in) slot = s;
-            }
-            for (int s = kFirstExtra; s < kSlots && slot < 0; ++s) {
-                if (b.slot[s].None()) slot = s;
-            }
-            b.slot[slot < 0 ? kSlots - 1 : slot] = in;
-        }
+        Place(g_bindings[action], in);
     }
     EndCapture(action, "rebound");
     return true;

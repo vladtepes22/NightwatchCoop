@@ -128,7 +128,7 @@ void IniValues() {
     assert(host_bindings_parse("interact", "E, NoSuchKey, Mouse5"));
     assert(host_binding_ini_value(kBindInteract) == "E, Mouse5");
     assert(host_bindings_parse("blood_vial", "R, 1, 2, 3, 4, 5"));
-    assert(host_binding_ini_value(kBindBloodVial) == "R, 1, 2, 3");
+    assert(host_binding_ini_value(kBindBloodVial) == "R, 1, 2, 3, 4");  // five at most
     assert(host_bindings_parse("gestures", "none") && host_binding_ini_value(kBindGestures) == "none");
     assert(Described(kBindGestures) == "Unbound");
 
@@ -210,6 +210,53 @@ void Rebinding() {
     assert(host_bind_capture_mouse(2) && host_bind_capturing() < 0);
     assert(host_binding_ini_value(kBindInteract) == "E, Mouse2" && host_binding_ini_value(kBindTransform) == "C");
     host_bind_capture_note_held(false);
+
+    // The launcher sets up to five inputs of any kind: all are kept, in an order that reads back the same.
+    const auto reads_back = [](int action, const char* value) {
+        const std::string name = host_binding_info(action).key;
+        assert(host_bindings_parse(name.c_str(), value) && host_binding_ini_value(action) == value);
+        assert(host_bindings_parse(name.c_str(), host_binding_ini_value(action).c_str()));
+        assert(host_binding_ini_value(action) == value);
+    };
+    reads_back(kBindInteract, "F1, F2, F3, F4, F5");
+    assert(host_binding_key(kBindInteract) == SDL_SCANCODE_F1 && host_binding_mouse(kBindInteract) == 0);
+    {
+        bool keys[SDL_SCANCODE_COUNT]{}, held[kBindCount]{};
+        keys[SDL_SCANCODE_F5] = true;
+        host_bindings_keys_held(keys, SDL_SCANCODE_COUNT, held);
+        assert(held[kBindInteract]);
+    }
+    reads_back(kBindInteract, "Mouse4, Mouse5, WheelUp, WheelDown, Mouse3");
+    assert(host_binding_key(kBindInteract) == 0 && host_binding_mouse(kBindInteract) == 4);
+    reads_back(kBindInteract, "F1, Mouse4, F2, F3, F4");
+    // An in-game capture replaces the main key or mouse button; the launcher's other inputs stay.
+    const auto capture_key = [](int action, SDL_Scancode key) {
+        host_bind_capture_begin(action);
+        assert(host_bind_capture_key(key));
+        host_bind_capture_note_held(false);
+    };
+    const auto capture_mouse = [](int action, int input) {
+        host_bind_capture_begin(action);
+        std::this_thread::sleep_for(std::chrono::milliseconds(320));
+        assert(host_bind_capture_mouse(input) && host_bind_capturing() < 0);
+        host_bind_capture_note_held(false);
+    };
+    capture_key(kBindInteract, SDL_SCANCODE_F6);
+    assert(host_binding_ini_value(kBindInteract) == "F6, Mouse4, F2, F3, F4");
+    capture_mouse(kBindInteract, 5);
+    assert(host_binding_ini_value(kBindInteract) == "F6, Mouse5, F2, F3, F4");
+    // One of the extra keys again: it becomes the main one and the main one stays.
+    capture_key(kBindInteract, SDL_SCANCODE_F3);
+    assert(host_binding_ini_value(kBindInteract) == "F3, Mouse5, F2, F6, F4");
+    // The mouse with a modifier: a free place, else the mouse button's.
+    SDL_SetModState(SDL_KMOD_LCTRL);
+    capture_mouse(kBindInteract, 4);
+    assert(host_binding_ini_value(kBindInteract) == "F3, F2, F6, F4, Ctrl+Mouse4");
+    assert(host_bindings_parse("interact", "F1, F2"));
+    capture_mouse(kBindInteract, 4);
+    capture_mouse(kBindInteract, 4);
+    SDL_SetModState(SDL_KMOD_NONE);
+    assert(host_binding_ini_value(kBindInteract) == "F1, F2, Ctrl+Mouse4");
 
     host_bind_note_clear_key();
     assert(host_bind_take_clear_key() && !host_bind_take_clear_key());
