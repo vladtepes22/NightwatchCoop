@@ -917,6 +917,10 @@ CoopSetupTests.Run();
 CuratedModTests.Run();
 ModFeatureManifestTests.Run();
 SettingsSafetyTests.Run();
+// Pages are built again for a changed bbport.ini only with the player's hands off.
+Check(PageRebuildRule.MayRebuild(false, false, false, false), "An idle page was not built again");
+for (var busy = 1; busy < 16; busy++)
+    Check(!PageRebuildRule.MayRebuild((busy & 1) != 0, (busy & 2) != 0, (busy & 4) != 0, (busy & 8) != 0), "A page was built again under the player's hands: " + busy);
 Console.WriteLine("PASS: mod nightwatch.json read with the engine's rules (good, too new, beta suffix, unknown feature, bad JSON, none)");
 ChaliceGlyphDbTests.Run();
 SessionStatsTests.Run();

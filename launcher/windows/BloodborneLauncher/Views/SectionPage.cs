@@ -44,8 +44,6 @@ namespace BloodborneLauncher.Views
             if (index >= 0) Open(index);
         }
 
-        public string? CurrentSection => _current >= 0 ? Sections[_current].Key : null;
-
         public IEnumerable<string> SectionKeys => Sections.Select(s => s.Key);
 
         /// <summary>Makes a section's page without showing it (the settings search, in the background).</summary>
@@ -80,6 +78,26 @@ namespace BloodborneLauncher.Views
             if (_current != index) _frame.Navigate(page);
             _current = index;
             page.OnShown();
+        }
+
+        private LauncherPage? Current =>
+            _current >= 0 && Sections[_current].Page is { } type && _pages.TryGetValue(type, out var page) ? page : null;
+
+        public override bool Capturing => Current?.Capturing == true;
+
+        /// <summary>bbport.ini changed: the sections showing it are made again, the one on the screen at once (when this
+        /// tab is the one shown) and where the player was on it.</summary>
+        public void RebuildIniSections(bool shown)
+        {
+            var current = Current;
+            foreach (var (type, page) in _pages.ToArray())
+                if (page.ShowsIni) _pages.Remove(type);
+            if (current is not { ShowsIni: true }) return;
+            var view = current.View();
+            var made = PageOf(current.GetType());
+            made.RestoreView(view);
+            _frame.Navigate(made);
+            if (shown) made.OnShown();
         }
 
         public override void OnShown()

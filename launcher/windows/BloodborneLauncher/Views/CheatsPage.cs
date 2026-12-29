@@ -8,6 +8,8 @@ namespace BloodborneLauncher.Views
 {
     public sealed class CheatsPage : LauncherPage
     {
+        public override bool ShowsIni => true;
+
         private static readonly Choice[] Modes =
         {
             new(L.T("Off"), "off"),

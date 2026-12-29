@@ -49,6 +49,37 @@ internal static class UiRender
                 }
                 Console.WriteLine("PASS: seamless settings render for host, join and single player without showing a window");
 
+                // A page built in another's place (bbport.ini changed by the game) is where the player left it.
+                {
+                    static (LauncherPage, ScrollViewer, Border) Lay(LauncherPage page)
+                    {
+                        page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                        var scroll = FindScroll(page.Content) ?? throw new InvalidOperationException("No scroller.");
+                        var content = (UIElement)page.Content;
+                        page.Content = null;
+                        var surface = new Border { Child = content };
+                        surface.Measure(new Size(920, 500));
+                        surface.Arrange(new Rect(0, 0, 920, 500));
+                        surface.UpdateLayout();
+                        return (page, scroll, surface);
+                    }
+                    var (before, oldScroll, oldSurface) = Lay(new GraphicsPage());
+                    var closed = before.View();
+                    if (closed.Open.Length == 0) throw new InvalidOperationException("The page has no Advanced section to keep open.");
+                    before.ApplyView(closed with { Open = closed.Open.Select(_ => true).ToArray() });
+                    oldSurface.UpdateLayout();
+                    oldScroll.ScrollToVerticalOffset(oldScroll.ScrollableHeight * 0.7);
+                    oldSurface.UpdateLayout();
+                    var view = before.View();
+                    var (after, newScroll, newSurface) = Lay(new GraphicsPage());
+                    after.ApplyView(view);
+                    newSurface.UpdateLayout();
+                    var kept = after.View();
+                    if (view.Scroll < 100 || Math.Abs(kept.Scroll - view.Scroll) > 1 || !kept.Open.SequenceEqual(view.Open))
+                        throw new InvalidOperationException($"A rebuilt page lost its place: {view.Scroll:0} -> {kept.Scroll:0}.");
+                    Console.WriteLine($"PASS: a rebuilt page keeps its scroll ({kept.Scroll:0}) and {kept.Open.Length} open sections");
+                }
+
                 // The other settings pages build and lay out too (their first and last screen).
                 foreach (var type in new[] { typeof(DisplayPage), typeof(GraphicsPage), typeof(ControlsPage), typeof(TrophiesPage),
                              typeof(SettingsPage), typeof(ModsPage), typeof(CheatsPage), typeof(EnginePage) })

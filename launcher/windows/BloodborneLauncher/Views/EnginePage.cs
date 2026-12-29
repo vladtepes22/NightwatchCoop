@@ -19,6 +19,8 @@ namespace BloodborneLauncher.Views
     /// </summary>
     public sealed class EnginePage : LauncherPage
     {
+        public override bool ShowsIni => true;
+
         private readonly List<Action> _resets = new();
         private readonly TextBlock _changedHint;
         private readonly TextBlock _portHint;

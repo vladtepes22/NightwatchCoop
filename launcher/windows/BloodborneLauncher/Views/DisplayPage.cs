@@ -8,6 +8,8 @@ namespace BloodborneLauncher.Views
     /// <summary>Screen and frame rate, frame generation, FPS counter, HDR and the language of the port's in-game menu.</summary>
     public sealed class DisplayPage : LauncherPage
     {
+        public override bool ShowsIni => true;
+
         private readonly ComboBox _monitor = new() { Width = 360, VerticalAlignment = VerticalAlignment.Center };
         private bool _refreshingMonitors;
         // Native+'s tone mapper row and the Highlight boost Native+ does not use.

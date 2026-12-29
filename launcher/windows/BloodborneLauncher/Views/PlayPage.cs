@@ -16,6 +16,8 @@ namespace BloodborneLauncher.Views;
 /// Preferences and Saves.</summary>
 public sealed partial class PlayPage : LauncherPage
 {
+    public override bool ShowsIni => true;
+
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     /// Rows and group headers shown only in some modes ("" single player, "host", "join").
     private readonly List<(UIElement Element, Func<string, bool> When)> _byMode = new();

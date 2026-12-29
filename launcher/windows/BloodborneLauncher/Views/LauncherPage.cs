@@ -418,6 +418,49 @@ namespace BloodborneLauncher.Views
         /// <summary>Called each time the page is shown; refresh anything read from disk.</summary>
         public virtual void OnShown() { }
 
+        /// <summary>The page has controls showing bbport.ini: it is built again when the game changes the file.</summary>
+        public virtual bool ShowsIni => false;
+
+        /// <summary>The page is listening for a key or a pad button.</summary>
+        public virtual bool Capturing => false;
+
+        /// <summary>Where the player is on a page, carried over to the page built in its place.</summary>
+        public sealed record PageView(double Scroll, bool[] Open);
+
+        public PageView View() => new(Scroller.VerticalOffset, Under(Body).OfType<AdvancedSection>().Select(s => s.IsOpen).ToArray());
+
+        /// <summary>Applies <paramref name="view"/> to a page that is laid out.</summary>
+        public void ApplyView(PageView view)
+        {
+            foreach (var (section, open) in Under(Body).OfType<AdvancedSection>().Zip(view.Open))
+                section.IsOpen = open;
+            Scroller.UpdateLayout();
+            Scroller.ScrollToVerticalOffset(view.Scroll);
+        }
+
+        /// <summary><see cref="ApplyView"/> once the new page is loaded and laid out.</summary>
+        public void RestoreView(PageView view)
+        {
+            RoutedEventHandler? loaded = null;
+            loaded = (_, _) =>
+            {
+                Loaded -= loaded;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => ApplyView(view));
+            };
+            Loaded += loaded;
+        }
+
+        /// <summary>Everything under <paramref name="at"/>, what is inside the rows too.</summary>
+        internal static IEnumerable<DependencyObject> Under(DependencyObject at)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(at).OfType<DependencyObject>())
+            {
+                yield return child;
+                foreach (var below in Under(child))
+                    yield return below;
+            }
+        }
+
         /// <summary>
         /// Puts the rows that follow each group header into one rounded box. Rows, panels of rows
         /// and short captions go in; anything else (an info bar, a table, a summary card) ends the box.

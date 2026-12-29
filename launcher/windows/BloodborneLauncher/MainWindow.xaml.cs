@@ -114,7 +114,9 @@ namespace BloodborneLauncher
             Core.Online.Friends.FriendsService.BroadcastShown += OfferBroadcast;
             Closed += (_, _) => Core.Online.Friends.FriendsService.BroadcastShown -= OfferBroadcast;
             InitFriends();  // friends.md D: the friends column and invites (only with the friends features)
-            ws.IniChanged += ReloadPages;
+            // bbport.ini changed by the game: pages showing it are built again once the player's hands are off (PageRebuild).
+            _iniRebuild.Tick += (_, _) => RebuildIniPages();
+            ws.IniChanged += () => { _iniRebuild.Start(); RebuildIniPages(); };
 
             var version = typeof(MainWindow).Assembly.GetName().Version;
             VersionText.Text = version == null ? "" : Updater.CurrentLabel;
@@ -359,6 +361,31 @@ namespace BloodborneLauncher
             ReloadPages();
         }
 
+        private readonly System.Windows.Threading.DispatcherTimer _iniRebuild = new() { Interval = TimeSpan.FromMilliseconds(250) };
+
+        /// <summary>Unlike <see cref="ReloadPages"/>, only what shows bbport.ini, keeping the scroll position.</summary>
+        private void RebuildIniPages()
+        {
+            var current = PageFrame.Content as LauncherPage;
+            if (!Views.PageRebuild.MayRebuild(this, current)) return;  // the timer tries again
+            _iniRebuild.Stop();
+            _searchPagesReady = null;
+            foreach (var (type, page) in _pages.ToArray())
+            {
+                if (page is SectionPage sections) sections.RebuildIniSections(page == current);
+                else if (page.ShowsIni)
+                {
+                    _pages.Remove(type);
+                    if (page != current) continue;
+                    var view = page.View();
+                    var made = PageOf(type);
+                    made.RestoreView(view);
+                    PageFrame.Navigate(made);
+                    made.OnShown();
+                }
+            }
+        }
+
         /// <summary>Builds the pages again after settings changed underneath them, staying on the current one.</summary>
         public void ReloadPages()
         {
@@ -367,8 +394,6 @@ namespace BloodborneLauncher
             _searchPagesReady = null; // made again for the search when its box is next focused
             if (current == null) return;
             var page = _pages[current.GetType()] = (LauncherPage)Activator.CreateInstance(current.GetType())!;
-            // More and Workshop stay on the section they were on.
-            if (current is SectionPage { CurrentSection: { } section }) ((SectionPage)page).ShowSection(section);
             PageFrame.Navigate(page);
             page.OnShown();
         }

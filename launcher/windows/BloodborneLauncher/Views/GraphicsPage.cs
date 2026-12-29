@@ -9,6 +9,8 @@ namespace BloodborneLauncher.Views
     /// <summary>Upscaling, the game's graphics patches (applied at start), picture, camera and lighting.</summary>
     public sealed class GraphicsPage : LauncherPage
     {
+        public override bool ShowsIni => true;
+
         private readonly TextBlock _upscalerHint, _dlssHint;
         private TextBlock? _motionBlurHint;
         private readonly SettingRow _glowSizeCard;

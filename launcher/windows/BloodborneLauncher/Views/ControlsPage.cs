@@ -20,6 +20,9 @@ namespace BloodborneLauncher.Views
     /// </summary>
     public sealed class ControlsPage : LauncherPage
     {
+        public override bool ShowsIni => true;
+        public override bool Capturing => _target != null || _padInput != null;
+
         private readonly StackPanel _table = new();
         private readonly InfoBar _conflicts;
         private readonly TextBox _search;
