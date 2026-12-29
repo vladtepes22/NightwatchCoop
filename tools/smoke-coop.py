@@ -82,6 +82,22 @@ def read_status(path):
         return {}
 
 
+class StatusFile:
+    """A game's party_status.json. A read that meets the game rewriting it fails for a moment: the last good one counts for
+    up to 2 s, else that moment reads as "not joined" and the 15 s of a stable session begin again."""
+
+    def __init__(self, path, clock=time.monotonic):
+        self.path, self.clock, self.last, self.at = path, clock, {}, None
+
+    def read(self):
+        now, status = self.clock(), read_status(self.path)
+        if status:
+            self.last, self.at = status, now
+        elif self.at is None or now - self.at > 2:
+            self.last = {}
+        return self.last
+
+
 def joined(status, need=1):
     """In the session with at least `need` remote players connected and in the world."""
     return status.get('state') == 'joined' and sum(
@@ -419,6 +435,8 @@ def main():
         positions = {seed: 0 for seed in offsets}
         stopped_early = False
         crash_at = None  # a crash line fails the row: stop a few seconds later instead of at the deadline
+        statuses = {seed: StatusFile(path) for seed, path in states.items()}
+        gone_at = None  # so does a game that exited by itself (no row lets one)
         next_expect_check = 0
         deadline = time.monotonic() + args.seconds + 20
         while time.monotonic() < deadline and any(child.poll() is None for child in children):
@@ -437,7 +455,13 @@ def main():
                         print(f'Crash line in the {seed} log: ending the run in 5 s.', flush=True)
             if crash_at is not None and time.monotonic() - crash_at >= 5:
                 break
-            snapshot = {seed: read_status(path) for seed, path in states.items()}
+            if gone_at is None and any(child.poll() is not None for child in children):
+                gone_at = time.monotonic()
+                gone = [seed for (_, seed, _), child in zip(players, children) if child.poll() is not None]
+                print(f'The game of the {", ".join(gone)} exited: ending the run in 5 s.', flush=True)
+            if gone_at is not None and time.monotonic() - gone_at >= 5:
+                break
+            snapshot = {seed: status.read() for seed, status in statuses.items()}
             if invader_key and not invader_sent and snapshot['host'].get('relay') == 'registered':
                 command = {'v': 2, 'q': os.urandom(8).hex(), 'cmds': [{'seq': 1, 'action': 'relay_invader', 'key': invader_key}]}
                 temp = states['host'].with_name('party_command.json.tmp')
@@ -475,10 +499,10 @@ def main():
                     break
             time.sleep(0.2)
         at_deadline = all(child.poll() is None for child in children)  # the run's end, not a game's exit
-        if stopped_early or crash_at is not None or at_deadline:
+        if stopped_early or crash_at is not None or gone_at is not None or at_deadline:
             for child in children:
                 subprocess.run(['taskkill', '/PID', str(child.pid), '/T', '/F'], capture_output=True)
-        exits = [child.wait(timeout=15) for child in children]
+        exits = [child.wait(timeout=30) for child in children]
         text = read_logs(offsets)
         boundary = any(re.search(r'K3: stage-record change with a session[^\n]*, [1-4] member chr', log) for log in text.values())
         cleared = {seed: log.count('stale map hit cleared') for seed, log in text.items()}
@@ -521,7 +545,7 @@ def main():
         for child in children + helpers:
             if child.poll() is None:
                 subprocess.run(['taskkill', '/PID', str(child.pid), '/T', '/F'], capture_output=True)
-                child.wait(timeout=15)
+                child.wait(timeout=30)
         for output in logs:
             output.close()
 

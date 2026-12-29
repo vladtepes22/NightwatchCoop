@@ -110,6 +110,9 @@ def main():
                BB_PARTY_RESTART='0', BB_FULLSCREEN='0', BB_FPS=args.fps, BB_GPU_CACHE_DIR=str(user / 'gpu-cache'),
                BB_LOG_FILE=str(artifacts / 'session.log'), BB_CAPTURE_DIR=str(artifacts), BB_DUMP_DIR=str(artifacts),
                BB_FINAL_DUMP_TRIGGER=str(artifacts / 'capture.trigger'), BB_LOG_CXX_EXCEPTIONS='1', PYTHONUTF8='1')
+    # A headless game counts as in the background: its 30 FPS limit, on the coarse timer a process without a window gets,
+    # made 21 FPS of it. Without the limit it runs at --fps, as a player's (--env BB_BACKGROUND_FPS=30: as before).
+    env.setdefault('BB_BACKGROUND_FPS', '0')
     if args.lan:
         del env['BB_PARTY_LOOPBACK'], env['BB_PARTY_LOCAL_IP']
     if args.without_development_runtime:
@@ -182,11 +185,11 @@ def main():
         if game.poll() is None:
             (user / 'party_command.json').write_text(json.dumps({'action': 'quit'}))
             try:
-                game.wait(10)
+                game.wait(30)  # a busy PC takes over 10 s to free a game's 8 GB
             except subprocess.TimeoutExpired:
                 print('Test deadline: stopping this test process tree.', flush=True)
                 subprocess.run(['taskkill', '/PID', str(game.pid), '/T', '/F'], capture_output=True)
-                game.wait(10)
+                game.wait(30)
         print(f'Exit {game.returncode}; party tick seen: {ready}', flush=True)
         text = session_log.read_bytes()[log_offset:].decode('utf-8', 'replace') if session_log.exists() else ''
         final = Verdict(args.new_game)  # the whole log once more: the last lines and an unfinished one too
