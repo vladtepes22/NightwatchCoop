@@ -17,7 +17,7 @@ seed_mod.loader.exec_module(seeds)
 PIECES = [b"", b"\x00", b"\xff\xfe", b"\xc3\x28", b"\r", b"\n", b"[coop] Net: ", b"[coop] Party: ", b"Party B2: ", b":", b"::",
           b"999.999.999.999", b"1.2.3.4:99999", b"1.2.3.4:0", b"-1", b"0x41", b"1e999", b"%s%n", b"{}", b"\\u0000",
           b"(slot ", b"host ", b"guest ", b", port ", b"up to ", b"9" * 40, b"A" * 5000, b" " * 3000, b"\t",
-          b"eboot ", b"patches ", b"mods ", b"(", b")", b"[", b"]", b"26.121.14.68", b"fe80::1%eth0", b"[::1]:9307",
+          b"eboot ", b"patches ", b"mods ", b"(", b")", b"[", b"]", b"26.0.0.1", b"fe80::1%eth0", b"[::1]:9307",
           b"NAT: ", b"symmetric", b"cone", b"stun ", b"joined (slot ", b"from ", b"\xe2\x80\xae", b"\xf0\x9f\x98\x80"]
 
 
