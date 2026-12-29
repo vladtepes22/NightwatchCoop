@@ -1977,7 +1977,7 @@ bool Rasterizer::FilterDrawPasses() const {
 }
 
 void Rasterizer::Draw(bool is_indexed, u32 index_offset, const PreparedDraw* prepared) {
-    if (BbHeadless::On()) return;
+    if (BbHeadless::SkipsDraws()) return;
     RENDERER_TRACE;
     BbSections::ScopeA draw_scope{BbSections::ADraw};
     if (BbSections::Enabled()) {
@@ -2577,7 +2577,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
 void Rasterizer::DrawIndirect(bool is_indexed, VAddr arg_address, u32 offset, u32 stride,
                               u32 max_count, VAddr count_address, u16 vertex_sgpr_offset,
                               u16 instance_sgpr_offset) {
-    if (BbHeadless::On()) return;
+    if (BbHeadless::SkipsDraws()) return;
     RENDERER_TRACE;
     if (occlusion) {
         occlusion->NoteIssued();
@@ -5864,7 +5864,7 @@ void Rasterizer::Resolve() {
 }
 
 void Rasterizer::ClearDepthRect(const BbCsm::ClearRect& rect) {
-    if (BbHeadless::On()) return; // no draw makes the atlas
+    if (BbHeadless::SkipsDraws()) return; // no draw makes the atlas
     auto& status = BbCsm::Shared();
     const auto image_id = texture_cache.FindDepthImageAt(rect.depth, rect.atlas_w, rect.atlas_h);
     if (!image_id) {
