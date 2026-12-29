@@ -3,7 +3,9 @@
 // the chr's own warp (vtable +0x5F8), ForceDead, the event flags; its pad director presses the buttons.
 #include "area_check.h"
 #include "area_check_rules.h"
+#include "bbport_compile_progress.h"
 #include "bbport_game_menu.h"
+#include "bbport_toggles.h"
 #include "party/coop_hooks.h"
 #include "party/game_state.h"
 #include "party/party_b2.h"
@@ -13,6 +15,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -22,6 +25,11 @@
 
 extern "C" void runtime_pad_director_press(std::uint32_t buttons);        // src/runtime_pad.c
 extern "C" void runtime_pad_director_sticks(int lx, int ly, int rx, int ry); // src/runtime_pad.c
+extern "C" void runtime_file_io_stats(std::uint64_t* opens, std::uint64_t* reads, std::uint64_t* bytes,
+                                      std::uint64_t* read_ns);            // src/runtime_file.c
+namespace Vulkan {
+extern std::atomic<std::uint32_t> g_bb_compiles_total;                    // vk_pipeline_cache.cpp
+}
 [[noreturn]] void BbHardExit(int code);                                       // shim/bbgpu.cpp
 
 namespace coop::areacheck {
@@ -35,6 +43,11 @@ constexpr u64 kEventFlagMan = 0x553b100;  // singleton slot
 constexpr u64 kSetFlagValue = 0x13d0060;  // (man, first, bits, value)
 constexpr u32 kPadCross = 0x4000;
 constexpr u32 kPadR3 = 0x4;               // lock-on; with no target the camera turns back behind the player
+constexpr double kPressEvery = 0.35;      // the title: as the party's AutoContinue presses it
+constexpr double kPressHold = 0.15;
+constexpr double kFirstWorld = 2.0;       // in the world before the first travel
+constexpr double kArrived = 1.0;          // after a load, before the player is put at the view (a placement the travel's
+                                          // own spawn undoes is seen in the settle and made again)
 constexpr int kMaxRewarps = 5;            // placements again in a settle before the window is left to count it
 
 void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -78,6 +91,8 @@ struct State {
     float window_pos[3] = {};
     double window_qpc = 0;
     double check_at = 0;         // the settle's next at-view check
+    SettleRule settle;
+    SettleSample settle_from;
     int rewarps = 0;
     std::vector<double> frames;  // the window's tick intervals (ms)
     const char* invalid = nullptr;
@@ -143,6 +158,27 @@ void Press(u32 buttons, double now, double hold) {
     g.press_until = now + hold;
 }
 
+SettleSample Sample(double now) {
+    SettleSample s;
+    s.t = now;
+    s.frame_ms = g.last_tick > 0 ? (now - g.last_tick) * 1000.0 : 0.0;
+    s.compiles = BbCompileProgress::created_total.load(std::memory_order_relaxed) +
+                 Vulkan::g_bb_compiles_total.load(std::memory_order_relaxed);
+    s.compiling = BbCompileProgress::async_pending.load(std::memory_order_relaxed);
+    u64 opens = 0, reads = 0, bytes = 0, ns = 0;
+    runtime_file_io_stats(&opens, &reads, &bytes, &ns);
+    s.read = bytes;
+    s.images = BbStats::images_registered.load(std::memory_order_relaxed);
+    return s;
+}
+
+void StartSettle(double now) {
+    g.stage_at = now;
+    g.last_tick = 0;
+    g.settle.Start(now, g.opt.settle, g.opt.quiet);
+    g.settle_from = Sample(now);
+}
+
 void Skip(double now, const char* why) {
     Log("skip %s pass %zu: %s", kPlaces[g.place].id, (g.idx - 1) / g.opt.places.size() + 1, why);
     ++g.skipped;
@@ -164,7 +200,7 @@ void EndWindow(const GameSnapshot& s, double now) {
     ++g.done;
     if (ok) ++g.valid;
     g.stage = Stage::Next;
-    g.at = now + 0.5;
+    g.at = now;
 }
 
 void TickImpl(double now) {
@@ -178,16 +214,16 @@ void TickImpl(double now) {
     case Stage::Title: {
         if (Steady(s)) {
             if (g.steady_since == 0) g.steady_since = now;
-            if (now - g.steady_since >= 4.0) {
-                Log("in the world: %zu windows to measure (settle %.0f s, window %.0f s)", g.route.size(),
-                    g.opt.settle, g.opt.window);
+            if (now - g.steady_since >= kFirstWorld) {
+                Log("in the world: %zu windows to measure (settle at most %.0f s, quiet %.0f s, window %.0f s)",
+                    g.route.size(), g.opt.settle, g.opt.quiet, g.opt.window);
                 g.stage = Stage::Next;
                 g.at = now;
             }
             return;
         }
         g.steady_since = 0;
-        if (s.world_up) return;  // loading the save
+        if (s.world_up || s.loading) return;  // loading the save
         const auto ms = static_cast<std::int64_t>(now * 1000.0);
         const std::int64_t cont = BbGameMenu::TextSeenMs("Continue"), fresh = BbGameMenu::TextSeenMs("New Game");
         if (BbGameMenu::TextSeenMs("brightness") > 0 || (fresh > 0 && cont == 0 && ms - fresh >= 1000)) {
@@ -198,9 +234,9 @@ void TickImpl(double now) {
         }
         // Cross until the save is continued (the press-any-button screen, then Continue), never while the menu
         // shows New Game without Continue (a Cross there would start a new game).
-        if (!(fresh > 0 && cont == 0) && g.press_until == 0 && now - g.at >= 2.5 && now - g.start_at > 4.0) {
+        if (!(fresh > 0 && cont == 0) && g.press_until == 0 && now - g.at >= kPressEvery) {
             g.at = now;
-            Press(kPadCross, now, 0.12);
+            Press(kPadCross, now, kPressHold);
         }
         if (now - g.start_at > 300.0) {
             Log("FAILED: no world within 300 s of the start");
@@ -214,7 +250,7 @@ void TickImpl(double now) {
         if (g.idx >= g.route.size()) {
             Log("finished: %d windows, %d valid, %d places skipped", g.done, g.valid, g.skipped);
             g.stage = Stage::Finish;
-            g.at = now + 2.0;
+            g.at = now + 1.0;  // the last window's frames reach the capture
             return;
         }
         g.place = g.route[g.idx++];
@@ -253,7 +289,7 @@ void TickImpl(double now) {
             return;
         }
         if (g.steady_since == 0) g.steady_since = now;
-        if (now - g.steady_since < 2.5) return;
+        if (now - g.steady_since < kArrived) return;
         const Place& p = kPlaces[g.place];
         g.has_view = View(p, g.view);
         if (g.has_view) {
@@ -264,10 +300,10 @@ void TickImpl(double now) {
         }
         const int quieted = Quiet(g.view);
         Press(kPadR3, now, 0.1);
-        Log("at %s: view %.2f %.2f %.2f%s, %d enemies switched off within %.0f m; settling %.0f s", p.id, g.view[0],
+        Log("at %s: view %.2f %.2f %.2f%s, %d enemies switched off within %.0f m; settling at most %.0f s", p.id, g.view[0],
             g.view[1], g.view[2], g.has_view ? "" : " (the travel's spot)", quieted, kQuietRadius, g.opt.settle);
         g.stage = Stage::Settle;
-        g.stage_at = now;
+        StartSettle(now);
         g.check_at = now + 1.0;
         g.rewarps = 0;
         return;
@@ -288,11 +324,20 @@ void TickImpl(double now) {
                 PlacePlayer(s.player, g.view, g.view[3]);
                 Quiet(g.view);
                 Press(kPadR3, now, 0.1);
-                g.stage_at = now;
+                StartSettle(now);
                 return;
             }
         }
-        if (now - g.stage_at < g.opt.settle) return;
+        const SettleSample sample = Sample(now);
+        g.last_tick = now;
+        const char* over = g.settle.Step(sample);
+        if (!over) return;
+        if (g.opt.quiet > 0) {
+            Log("settled %s in %.1f s: %s (%llu compiles, %.1f MB read, %llu new textures)", kPlaces[g.place].id,
+                now - g.stage_at, over, static_cast<unsigned long long>(sample.compiles - g.settle_from.compiles),
+                double(sample.read - g.settle_from.read) / 1048576.0,
+                static_cast<unsigned long long>(sample.images - g.settle_from.images));
+        }
         float pos[3] = {};
         if (!PlayerPos(s.player, pos)) {
             Skip(now, "no player position");

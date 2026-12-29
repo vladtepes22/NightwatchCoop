@@ -45,6 +45,7 @@ struct Model {
     double busy_until = 0, texts_at = -1, last_texts = -10;
     std::uint64_t seq = 0;
     bool texts = true; // false: no screen signal (the game menu hooks off)
+    bool brightness_text = true; // false: the Brightness screen's text is not recognized (another language)
     double loading_at = -1;
     double fade_until = 0;
     int presses_after_continue = 0;
@@ -153,6 +154,7 @@ struct Model {
         in.cutscene = screen == Screen::Opening;
         in.screen_seq = seq;
         in.screen_quiet = seq ? t - last_texts : 1e9;
+        in.brightness = texts && brightness_text && screen == Screen::Brightness && texts_at < 0;
         return in;
     }
 
@@ -199,7 +201,17 @@ void TestHappyPath() {
     // Event driven: from the title (5 s) to the contract's loading screen in a few seconds, every
     // press as soon as its screen took input (the fixed waits took ~30 s).
     std::printf("happy path: title at 5.0 s, loading at %.1f s, %d taps\n", m.loading_at, taps);
-    CHECK(m.loading_at > 5 && m.loading_at < 19); // incl. the 5 s Continue wait after New Game
+    CHECK(m.loading_at > 5 && m.loading_at < 12.5);
+}
+
+void TestNoBrightnessText() {
+    // The Brightness screen not told apart from Continue's fade: 5 s after New Game, then the same way.
+    Model m;
+    m.brightness_text = false;
+    CHECK(Run(m, 300) == NewGamePhase::Done);
+    CHECK(m.screen == Screen::Clinic && m.ime == 1);
+    std::printf("no brightness text: loading at %.1f s\n", m.loading_at);
+    CHECK(m.loading_at < 19);
 }
 
 void TestNoScreenSignal() {
@@ -568,6 +580,7 @@ int main() {
     TestMenuScriptTextBox();
     TestHappyPath();
     TestNoScreenSignal();
+    TestNoBrightnessText();
     TestTitleNeverReady();
     TestSaveWithCharacter();
     TestSaveWithCharacterFade();

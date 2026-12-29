@@ -3710,7 +3710,7 @@ bool TitleReadyForInput(PartyRole role, party::PartyLink* link) {
         return false;
     }
     const bbnet::OnlineProgress op = bbnet::online_progress();
-    return op.notice > 0 && op.since_last >= 2.0;
+    return op.notice > 0 && op.since_last >= 0.5;  // then the script waits for the menu's texts (test_newgame.cpp)
 }
 
 // ---- Host session watchdog (party_watchdog.h) ----

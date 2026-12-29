@@ -6,17 +6,19 @@
 // standpoints and fog-wall positions are game data it measured; no code is taken), so the two engines can be
 // measured at the same views. Each place: the lamp travel (ReturnPointParam row), then the player put at the
 // view (a fog wall's: 1 m behind the wall facing in; or a standpoint), the enemies within 40 m switched off (not drawn, no AI), the camera
-// reset behind the player, a settle (streaming, first compiles), then the measured window. A window counts only
+// reset behind the player, a settle (streaming, first compiles: SettleRule), then the measured window. A window counts only
 // when the player stayed at the view (3 m across, 5 m up or down) with no loading screen in it.
 //
 //   BB_AREA_CHECK = all | <place>+<place>... , then ",key=value" items: settle=S (15), window=S (20),
-//                   passes=N (1: the whole list N times in one session)
+//                   passes=N (1: the whole list N times in one session), quiet=S (3): the settle ends once
+//                   everything has been quiet for S seconds, settle= at the latest (0: always the whole settle)
 #pragma once
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -89,7 +91,7 @@ inline bool View(const Place& p, float out[4]) {
 struct Options {
     bool on = false;
     std::vector<int> places;  ///< indexes into kPlaces, in run order
-    double settle = 15.0, window = 20.0;
+    double settle = 15.0, window = 20.0, quiet = 3.0;
     int passes = 1;
     std::string error;        ///< an unknown place name (the run does not start)
 };
@@ -133,6 +135,7 @@ inline Options ParseOptions(const char* env) {
             continue;
         }
         if (item.rfind("settle=", 0) == 0) o.settle = std::max(3.0, std::atof(item.c_str() + 7));
+        else if (item.rfind("quiet=", 0) == 0) o.quiet = std::clamp(std::atof(item.c_str() + 6), 0.0, 60.0);
         else if (item.rfind("window=", 0) == 0) o.window = std::max(5.0, std::atof(item.c_str() + 7));
         else if (item.rfind("passes=", 0) == 0) o.passes = std::max(1, std::atoi(item.c_str() + 7));
         else if (!item.empty()) o.error = "unknown option '" + item + "'";
@@ -152,6 +155,88 @@ inline bool AtView(const float v[3], const float p[3]) {
     const float dx = p[0] - v[0], dy = p[1] - v[1], dz = p[2] - v[2];
     return dx * dx + dy * dy + dz * dz <= kViewReach * kViewReach;
 }
+
+/// When a place has settled: nothing compiled, nothing streamed in and an even frame time for `quiet` seconds, or the
+/// whole settle at the latest. It only looks at the run itself, so both sides of an A/B wait by the same rule. The
+/// counters are totals since the game started.
+struct SettleSample {
+    double t = 0, frame_ms = 0;
+    std::uint64_t compiles = 0;  ///< shaders and pipelines made
+    std::uint32_t compiling = 0; ///< pipelines still in the compile threads
+    std::uint64_t read = 0;      ///< bytes read from the game's files
+    std::uint64_t images = 0;    ///< textures registered (new ones; not the upload bytes: a place may upload the same
+                                 ///< textures again every frame for good, 780 MB/s at the Cleric Beast's bridge)
+};
+
+class SettleRule {
+public:
+    static constexpr double kMinimum = 4.0;                         ///< never shorter (s): the camera, fades, first frames
+    static constexpr std::uint64_t kReadBytes = 4u << 20;           ///< more than this read in a second is streaming (music reads less) ...
+    static constexpr std::uint64_t kNewImages = 32;                 ///< ... and so are more new textures than this
+    static constexpr double kHitch = 2.0;                           ///< a frame this many times the median is a hitch ...
+    static constexpr double kHitchMs = 10.0;                        ///< ... when it is also this much longer (ms)
+    static constexpr double kEven = 0.05;                           ///< the median of the two halves of the quiet time agree
+
+    void Start(double now, double settle, double quiet) {
+        *this = SettleRule{};
+        began_ = busy_at_ = now;
+        settle_ = settle;
+        quiet_ = quiet;
+    }
+
+    /// Why the settle is over ("quiet", or "cap: <what still went on>"), nullptr while it goes on.
+    const char* Step(const SettleSample& s) {
+        if (!samples_.empty()) {
+            const SettleSample& last = samples_.back();
+            if (s.compiles != last.compiles || s.compiling > 0) Busy(s.t, "cap: shaders or pipelines still compiled");
+            const SettleSample* second = &samples_.front();  // the newest sample at least a second old, else the oldest
+            for (const SettleSample& x : samples_) {
+                if (s.t - x.t < 1.0) break;
+                second = &x;
+            }
+            if (s.read - second->read > kReadBytes || s.images - second->images > kNewImages) {
+                Busy(s.t, "cap: files or textures still streamed in");
+            }
+        }
+        samples_.push_back(s);
+        while (samples_.size() > 2 && s.t - samples_[1].t >= std::max(quiet_, 1.0)) samples_.pop_front();
+        const double waited = s.t - began_;
+        const bool still = s.t - busy_at_ >= quiet_;
+        if (quiet_ > 0 && waited >= std::max(kMinimum, quiet_) && still && Even(s.t)) return "quiet";
+        if (waited < settle_) return nullptr;
+        return quiet_ <= 0 ? "fixed" : still ? "cap: the frame time was not even" : why_;
+    }
+
+private:
+    void Busy(double t, const char* why) {
+        busy_at_ = t;
+        why_ = why;
+    }
+
+    static double Median(std::vector<double>& v) {
+        std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+        return v[v.size() / 2];
+    }
+
+    /// The quiet time's two halves have the same median frame time and no frame in it is a hitch.
+    bool Even(double now) const {
+        std::vector<double> half[2], all;
+        for (const SettleSample& x : samples_) {
+            if (now - x.t > quiet_) continue;
+            half[now - x.t < quiet_ / 2].push_back(x.frame_ms);
+            all.push_back(x.frame_ms);
+        }
+        if (half[0].size() < 5 || half[1].size() < 5) return false;
+        const double worst = *std::max_element(all.begin(), all.end()), m = Median(all);
+        if (worst > m * kHitch && worst > m + kHitchMs) return false;
+        const double a = Median(half[0]), b = Median(half[1]);
+        return std::fabs(a - b) <= kEven * std::max(a, b);
+    }
+
+    std::deque<SettleSample> samples_;
+    double began_ = 0, busy_at_ = 0, settle_ = 0, quiet_ = 0;
+    const char* why_ = "cap: no quiet time";
+};
 
 /// Frame-time summary of a window (ms per frame): fps, percentiles, the 1% / 0.1% lows (the fps of the average of
 /// the slowest 1% / 0.1% of frames, as PresentMon-based tools report them).

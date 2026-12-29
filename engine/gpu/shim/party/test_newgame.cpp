@@ -124,8 +124,9 @@ std::uint32_t NewGameDriver::Step(const NewGameInput& in, std::string* log) {
         // A save with a character: Continue fades out before its loading screen shows; give it the
         // time before treating the title as an empty save's (Brightness would get Down / Cross).
         // No early exit on new texts: Continue looks texts up while it fades too (seen live: the
-        // Brightness presses went out 1 tick after Continue's texts). An empty save waits 5 s more.
-        if (in_phase < 5.0) {
+        // Brightness presses went out 1 tick after Continue's texts). The Brightness screen's own text
+        // tells an empty save apart at once; without it, 5 s.
+        if (in_phase < 5.0 && !(in.brightness && in.screen_quiet >= kSettle)) {
             break;
         }
         // Brightness: Down once it is up (4 s at most), Cross on Next.
@@ -145,7 +146,7 @@ std::uint32_t NewGameDriver::Step(const NewGameInput& in, std::string* log) {
             Enter(NewGamePhase::Contract, in.t, log, "movie started; Options skips it, then Cross on Enter Name");
             ime_base_ = in.ime_count;
             // The movie skips once it plays (0.3 s); Enter Name once the contract is up (4 s max).
-            Queue({{0, 0.3}, {kPadOptions, kStep}, {kPadCross, 1.5, 4.0}}); // 1.5: the name box opens
+            Queue({{0, 0.3}, {kPadOptions, kStep}, {kPadCross, kStep, 4.0}});
         } else if (in_phase >= 10.0) {
             if (tries_ < 4) {
                 // Where the cursor is is unknown here; each try ends on the movie from one of
@@ -181,6 +182,8 @@ std::uint32_t NewGameDriver::Step(const NewGameInput& in, std::string* log) {
             // The name box closed (the HLE answers at once): Up to Finish, Cross; the dialog's YES
             // once "Finalise contract?" is up (2.5 s max), Cross.
             Queue({{0, 0.6}, {kPadUp, kStep}, {kPadCross, kStep}, {kPadLeft, kStep, 2.5}, {kPadCross, kStep}});
+        } else if (in.t - released_at_ < 1.5) {
+            break;  // the name box opens
         } else if (tries_ < 6) {
             ++tries_;
             if (log) {
@@ -529,6 +532,7 @@ struct T {
     std::uint32_t held = 0;
     std::chrono::steady_clock::time_point t0{};
     double world_at = -1, flags_at = -1, phase_at = 0;
+    std::int64_t title_ms = 0; // the last tick before New Game was pressed (steady clock)
     StartFlags cs{};
     SkipPhase sp = SkipPhase::Wait;
     std::uint32_t warp = 0;
@@ -651,6 +655,11 @@ void NewGameTestTick(const GameSnapshot& s, bool title_ready) {
                                             std::chrono::steady_clock::now().time_since_epoch())
                                             .count();
             in.screen_quiet = in.screen_seq ? double(now_ms - last_ms) / 1000.0 : 1e9;
+            if (g.drv.phase() == NewGamePhase::WaitTitle) {
+                g.title_ms = now_ms;
+            } else if (g.drv.phase() == NewGamePhase::NewGame) {
+                in.brightness = BbGameMenu::TextSeenMs("brightness") > g.title_ms;
+            }
         }
         in.movie_count = g_movies.load(std::memory_order_relaxed);
         in.world_up = s.world_up;

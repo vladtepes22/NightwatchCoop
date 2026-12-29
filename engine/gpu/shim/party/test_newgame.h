@@ -63,6 +63,7 @@ struct NewGameInput {
     /// when unknown (the game menu hooks off): the driver then waits its maximum per step.
     std::uint64_t screen_seq = 0;
     double screen_quiet = 1e9; ///< seconds since the last such lookup
+    bool brightness = false;     // the Brightness screen looked its texts up since the title: New Game was taken
 };
 
 enum class NewGamePhase {

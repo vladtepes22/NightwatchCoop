@@ -45,6 +45,54 @@ int main() {
     Options badopt = ParseOptions("all,fast");
     assert(!badopt.on && badopt.error.find("fast") != std::string::npos);
 
+    assert(all.quiet == 3.0 && ParseOptions("all,quiet=0").quiet == 0.0 && ParseOptions("all,quiet=5").quiet == 5.0);
+
+    // The settle: `feed` makes the sample at a time since its start; the result is when and why it was over.
+    struct Over {
+        double at;
+        std::string why;
+    };
+    const auto settle = [](double cap, double quiet, auto feed) {
+        SettleRule rule;
+        rule.Start(100.0, cap, quiet);
+        for (double t = 0.01; t < cap + 1; t += 0.01) {
+            SettleSample x{100.0 + t, 10.0, 50, 0, 7000000, 900};
+            feed(t, x);
+            if (const char* why = rule.Step(x)) return Over{t, why};
+        }
+        return Over{-1, "never"};
+    };
+    Over over = settle(15, 3, [](double, SettleSample&) {});
+    assert(over.why == "quiet" && Near(over.at, SettleRule::kMinimum, 0.05));  // the shortest settle
+    // Pipelines compiled until 5 s, one more at 7: quiet 3 s after the last.
+    over = settle(15, 3, [](double t, SettleSample& x) { x.compiles = t < 5 ? 50 + int(t * 10) : t < 7 ? 100 : 101; });
+    assert(over.why == "quiet" && Near(over.at, 10.0, 0.05));
+    // One still compiling to the end, files streaming to the end, a frame time that never evens out: the whole settle.
+    over = settle(15, 3, [](double, SettleSample& x) { x.compiling = 1; });
+    assert(over.why == "cap: shaders or pipelines still compiled" && Near(over.at, 15.0, 0.02));
+    over = settle(15, 3, [](double t, SettleSample& x) { x.read = std::uint64_t(t * 8e6); });
+    assert(over.why == "cap: files or textures still streamed in" && Near(over.at, 15.0, 0.02));
+    over = settle(15, 3, [](double t, SettleSample& x) { x.frame_ms = 10.0 + t; });
+    assert(over.why == "cap: the frame time was not even" && Near(over.at, 15.0, 0.02));
+    // Music alone (1 MB/s) is not streaming; a burst is, for a second.
+    over = settle(15, 3, [](double t, SettleSample& x) { x.read = std::uint64_t(t * 1e6); });
+    assert(over.why == "quiet" && Near(over.at, 4.0, 0.05));
+    over = settle(15, 3, [](double t, SettleSample& x) { x.read = t > 2 ? 50000000 : 0; });
+    assert(over.why == "quiet" && Near(over.at, 6.0, 0.05));
+    over = settle(15, 3, [](double t, SettleSample& x) { x.images = t < 6 ? 900 + std::uint64_t(t * 100) : 1500; });
+    assert(over.why == "quiet" && over.at > 9.0 && over.at < 10.0);
+    over = settle(15, 3, [](double t, SettleSample& x) { x.images = 900 + std::uint64_t(t * 10); });  // a few come and go
+    assert(over.why == "quiet" && Near(over.at, 4.0, 0.05));
+    // A hitch counts as long as it is in the quiet time.
+    over = settle(15, 3, [](double t, SettleSample& x) { if (t > 3 && t < 3.015) x.frame_ms = 60; });
+    assert(over.why == "quiet" && over.at > 6.0 && over.at < 6.1);
+    // quiet=0: always the whole settle; a settle shorter than the quiet time is the limit too.
+    over = settle(6, 0, [](double, SettleSample&) {});
+    assert(over.why == "fixed" && Near(over.at, 6.0, 0.02));
+    over = settle(3, 5, [](double, SettleSample&) {});
+    assert(over.why == "cap: the frame time was not even" || over.why == "cap: no quiet time");
+    assert(Near(over.at, 3.0, 0.02));
+
     // A fog wall's view: 1 m behind the wall, 5 cm up, facing as the wall does (bbhost's Area.view()).
     const Place& cleric = kPlaces[PlaceIndex("cleric-beast")];
     float v[4];
