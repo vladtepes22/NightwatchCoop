@@ -116,6 +116,7 @@ std::unordered_map<u32, u64> ThreadCpu() {
 }
 
 bool g_on = false;
+bool g_quiet = false;  // BB_LOAD_WATCH alone: the watchdog's facts are kept, nothing is logged until a screen stands still
 bool g_threads = false;  // BB_LOAD_TRACE=2: the busiest threads per phase too (a Toolhelp snapshot per step change)
 bool g_profile = false;  // BB_LOAD_PROFILE=1: the per-load profile (threads by name, block states, fades, the screen's clock)
 bool g_profile_samples = false;  // BB_LOAD_PROFILE=2: the sampler too, per step (it costs ~0.5 core and slows a load by 1-3 s)
@@ -388,6 +389,8 @@ int FilesPending(u64 block) {
 /// file caps still loading (at most one line per 100 ms per block), and the collision entries' state summary when
 /// it changes (at most every 100 ms).
 void ProbeSubGates(u64 now);
+std::string CapName(u64 cap);
+int CapState(u64 cap);
 
 std::mutex g_probe_mu;  // ProbeWorld runs from the MoveMapStep update (BB_LOAD_PROFILE) and from the screen watchdog
 
@@ -555,7 +558,8 @@ void ProbeSubGates(u64 now) {
         coop::SafeGet(blk + 0xb8, &cur1);
         coop::SafeGet(blk + 0xbc, &cur2);
         const int ready = (loaded && done) ? 1 : 0;
-        int pending = -1;
+        int pending = -1, no_resource = 0;
+        std::unordered_map<u64, int> blockers;  // the file caps the pending parts wait for
         if (!ready && parts > 0 && parts < 8192) {  // parts whose backread was requested (+0x190 bit 0) but are not loaded
             u64 list = 0;
             pending = 0;
@@ -567,6 +571,7 @@ void ProbeSubGates(u64 now) {
                     coop::SafeGet(ins + 0x190, &f);
                     if ((f & 1) == 0) continue;
                     bool ok = (f & 6) != 0;
+                    no_resource += !ok;
                     u64 res = 0, files = 0;
                     u8 skip = 0;
                     if (ok && coop::SafeGet(ins + 0x198, &res) && res && coop::SafeGet(ins + 0x1b0, &skip) && !skip &&
@@ -576,7 +581,10 @@ void ProbeSubGates(u64 now) {
                         for (u32 j = 0; ok && j < n && j < 64; ++j) {
                             u64 cap = 0;
                             u8 st = 0;
-                            if (coop::SafeGet(files + 8 + u64(j) * 16, &cap) && cap && coop::SafeGet(cap + 0x78, &st) && st != 4) ok = false;
+                            if (coop::SafeGet(files + 8 + u64(j) * 16, &cap) && cap && coop::SafeGet(cap + 0x78, &st) && st != 4) {
+                                ok = false;
+                                ++blockers[cap];
+                            }
                         }
                     }
                     if (!ok) ++pending;
@@ -600,6 +608,17 @@ void ProbeSubGates(u64 now) {
             std::printf("Load profile: [%8.3f s] map parts area %d block %d: %s, %d parts, pass cursors %d / %d, loaded-flag %d, "
                         "requested parts not loaded %d; helper queue %u of %u\n",
                         Ms(g_t0, now) / 1e3, a, b, ready ? "READY" : "not ready", parts, cur1, cur2, loaded, pending, qcount, qcap);
+            if (pending > 0) {
+                u64 most = 0;
+                int n_most = 0;
+                for (const auto& [cap, n] : blockers) {
+                    if (n > n_most) most = cap, n_most = n;
+                }
+                std::printf("Load profile:   of those %d have no resource yet, the others wait for %zu files%s%s", no_resource,
+                            blockers.size(), most ? "; most for " : "", most ? CapName(most).c_str() : "");
+                if (most) std::printf(" (state %d, %d parts)", CapState(most), n_most);
+                std::printf("\n");
+            }
             const int qmax = std::max(seen.qmax, int(qcount));
             seen = SubSeen{ready, parts, pending, cur1, cur2, qmax};
         }
@@ -638,6 +657,117 @@ void ProbeSubGates(u64 now) {
 // the screen's up / gone times (what tools/mp/loadab.py measures), the fade-out (lamp press -> up: the state-1
 // time) and the fade-in (state 3 -> gone), and at "gone" every thread's CPU time over the screen, by name.
 constexpr u64 kNowLoadingRequested = 0x556286b, kNowLoadingHelper = 0x553e8b8;
+
+// ---- what a load that stands still waits for: the files -----------------------------------------------------------
+// The game's file manager (*0x553B118 -> +8, FUN_00f80850 / 0xf81080 on the main thread) keeps five ring queues of file
+// caps by priority (+0xd8; ring: +0x18 head, +0x1c tail, +0x20 size, +0x28 entries). A cap's state byte +0x78: 0 not
+// asked, 1 loading, 2 read, 4 ready; its path is the UTF-16 string at +0x18 (long: a pointer; length limit +0x30).
+// Only the head of a queue is taken out (0x1035DC0), and only once it is read: a cap that stays at 1 holds back every one
+// behind it, read or not, and once the queue's window is full (+0x13c + 20 * mode + 4 * priority) no file is opened again.
+constexpr u64 kFileManPtr = 0x553b118, kPreloadPtr = 0x5573440, kStepRemo = 0x168;
+u64 g_queue_head[5] = {}, g_queue_head_ns[5] = {};
+
+std::string CapName(u64 cap) {
+    u64 cap_len = 0, at = cap + 0x18;
+    if (!cap || !coop::SafeGet(cap + 0x30, &cap_len)) return "?";
+    if (cap_len >= 8 && !coop::SafeGet(cap + 0x18, &at)) return "?";
+    std::string out;
+    std::uint16_t c = 0;
+    while (out.size() < 160 && coop::SafeGet(at + out.size() * 2, &c) && c) out += c >= 0x20 && c < 0x7f ? char(c) : '?';
+    return out.empty() ? "(no name)" : out;
+}
+int CapState(u64 cap) {
+    u8 st = 0;
+    return cap && coop::SafeGet(cap + 0x78, &st) ? int(st) : -1;
+}
+u64 FileManager() {
+    u64 man = 0, fm = 0;
+    return coop::SafeGet(coop::Guest(kFileManPtr), &man) && man && coop::SafeGet(man + 8, &fm) ? fm : 0;
+}
+struct RingView {
+    int head = 0, count = 0, size = 0;
+    u64 entries = 0;
+};
+RingView ReadRing(u64 fm, int prio) {
+    RingView r;
+    u64 q = 0;
+    int tail = 0;
+    if (!coop::SafeGet(fm + 0xd8 + u64(prio) * 8, &q) || !q) return r;
+    coop::SafeGet(q + 0x18, &r.head);
+    coop::SafeGet(q + 0x1c, &tail);
+    coop::SafeGet(q + 0x20, &r.size);
+    coop::SafeGet(q + 0x28, &r.entries);
+    r.count = r.entries ? bbport::loadpolicy::RingCount(r.head, tail, r.size) : 0;
+    return r;
+}
+u64 RingEntry(const RingView& r, int i) {
+    u64 cap = 0;
+    coop::SafeGet(r.entries + u64((r.head + i) % r.size) * 8, &cap);
+    return cap;
+}
+
+/// Every 250 ms while the screen is up (the watchdog's thread): since when each queue's head is the same cap.
+void SampleFileQueues(u64 now) {
+    const u64 fm = FileManager();
+    for (int p = 0; fm && p < 5; ++p) {
+        const RingView r = ReadRing(fm, p);
+        const u64 head = r.count ? RingEntry(r, 0) : 0;
+        if (head != g_queue_head[p]) {
+            g_queue_head[p] = head;
+            g_queue_head_ns[p] = now;
+        }
+    }
+}
+
+void ReportFileWaits(int dump_no, u64 now, u64 step) {
+    char prefix[48];
+    std::snprintf(prefix, sizeof prefix, "Load trace: STALL #%d", dump_no);
+    BbLoadSpeed::ReportStreams(prefix, now);
+    const u64 fm = FileManager();
+    u8 mode = 0;
+    if (fm) coop::SafeGet(fm + 0x138, &mode);
+    for (int p = 0; fm && p < 5; ++p) {
+        const RingView r = ReadRing(fm, p);
+        if (!r.count) continue;
+        int window = 0, by_state[5] = {};
+        coop::SafeGet(fm + 0x13c + u64(mode) * 20 + u64(p) * 4, &window);
+        for (int i = 0; i < r.count && i < 20000; ++i) {
+            const int st = CapState(RingEntry(r, i));
+            if (st >= 0 && st < 5) ++by_state[st];
+        }
+        std::printf("%s: file queue %d: %d files (not asked %d, loading %d, read %d), window %d; the head holds it for %.1f s:", prefix,
+                    p, r.count, by_state[0], by_state[1], by_state[2], window,
+                    g_queue_head_ns[p] ? Ms(g_queue_head_ns[p], now) / 1e3 : 0.0);
+        for (int i = 0; i < r.count && i < 3; ++i) {
+            const u64 cap = RingEntry(r, i);
+            std::printf("%s %s state %d", i ? "," : "", CapName(cap).c_str(), CapState(cap));
+        }
+        std::printf("\n");
+    }
+    // MoveMapStep 1 waits for the cutscene file at step+0x168 (when there is one) and for the preload list's flag.
+    u64 remo = 0, pre = 0;
+    if (step) coop::SafeGet(step + kStepRemo, &remo);
+    u8 pre_done = 0;
+    if (coop::SafeGet(coop::Guest(kPreloadPtr), &pre) && pre) coop::SafeGet(pre + 0x50, &pre_done);
+    std::printf("%s: MoveMapStep 1 gates: file at step+0x168 %s (state %d), preload flag %s%d\n", prefix,
+                remo ? CapName(remo).c_str() : "none", remo ? CapState(remo) : -1, pre ? "" : "(no list) ", int(pre_done));
+    if (pre && !pre_done) {
+        u64 list = 0, node = 0;
+        int left = 0;
+        std::string first;
+        if (coop::SafeGet(pre + 0x38, &list) && list && coop::SafeGet(list, &node)) {
+            for (int i = 0; i < 4096 && node && node != list; ++i) {
+                u64 cap = 0;
+                coop::SafeGet(node + 0x10, &cap);
+                if (cap && CapState(cap) != 4) {
+                    if (left++ < 3) first += (first.empty() ? "" : ", ") + CapName(cap) + " state " + std::to_string(CapState(cap));
+                }
+                if (!coop::SafeGet(node, &node)) break;
+            }
+        }
+        std::printf("%s: preload list: %d files not ready: %s\n", prefix, left, first.c_str());
+    }
+}
 
 #ifdef _WIN32
 void PrintLoadThreads(const std::unordered_map<u32, u64>& prev, const std::unordered_map<u32, u64>& cur, double wall_ms) {
@@ -787,6 +917,7 @@ void ReportScreenStall(double up_s, const Counters& at_up, const std::unordered_
     char workers[640];
     BbLoadSpeed::DescribeWorkers(workers, sizeof workers);
     if (workers[0]) std::printf("Load trace: STALL #%d: %s\n", dump_no, workers);
+    ReportFileWaits(dump_no, now.ns, move_step >= 0 ? move_obj : 0);
     // the newest game files opened
     {
         static char paths[256][120];
@@ -863,6 +994,10 @@ void ScreenWatchdog() {
         } else if (!loading && up) {
             up = false;
         }
+        if (up) {
+            SampleFileQueues(now);
+            BbLoadSpeed::SampleStreams(now);
+        }
         if (up && dumps < 3 && Ms(up_ns, now) / 1e3 >= bbport::loadpolicy::WatchDumpAt(limit_s, dumps + 1)) {
             ReportScreenStall(Ms(up_ns, now) / 1e3, at_up, threads_up, ++dumps);
         }
@@ -880,6 +1015,11 @@ BB_COOP_SYSV void MoveMapUpdateHook(u64 step, u64, u64, u64, u64, u64) {
         g_move_step = -1;
     }
     if (g_profile && g_in_load) ProbeWorld(NowNs());
+    if (g_quiet) {  // the watchdog's facts only
+        if (cur != g_move_step) g_step_since_ns = NowNs();
+        g_move_step = cur;
+        return;
+    }
     if (cur == g_move_step) {
         if (g_in_load && !g_stall_reported && g_step_since_ns && Ms(g_step_since_ns, NowNs()) >= kStallS * 1e3) {
             g_stall_reported = true;
@@ -1151,7 +1291,7 @@ void SamplerMain() {
 void InGameEntered(int step) {
     std::lock_guard<std::mutex> lk(g_lock);
     if (step == g_ingame_step) return;
-    Emit("InGameStep", g_ingame_step, step, 0);
+    if (!g_quiet) Emit("InGameStep", g_ingame_step, step, 0);
     g_ingame_step = step;
     g_cur_step = 100 + step;
     if (step == 2) g_move_step = -1;  // a new load: the next MoveMapStep is logged from its step 0
@@ -1168,12 +1308,14 @@ void Install() {
     const char* prof = std::getenv("BB_LOAD_PROFILE");
     g_profile = prof && prof[0] && prof[0] != '0';
     g_profile_samples = g_profile && prof[0] >= '2';
-    if (!g_profile && (!e || !e[0] || e[0] == '0')) return;
+    const bool trace = g_profile || (e && e[0] && e[0] != '0');
+    g_quiet = !trace;
+    if (!trace && !bbport::loadpolicy::WatchOn(std::getenv("BB_LOAD_WATCH"))) return;
     if (!coop::Image()) {
         std::printf("Load trace: no image; off\n");
         return;
     }
-    g_threads = g_profile || e[0] == '2';
+    g_threads = g_profile || (trace && e && e[0] == '2');
     g_t0 = NowNs();
 #ifdef _WIN32
     g_main_tid = GetCurrentThreadId();
@@ -1199,7 +1341,8 @@ void Install() {
     if (a) std::thread(ScreenWatchdog).detach();
 #endif
     std::printf("Load trace: %s (%s): MoveMapStep update %s, InGameStep 2/4/6/8 %d%d%d%d%s%s%s\n",
-                a ? "on" : "OFF (the MoveMapStep update's prologue differs)", g_profile ? "BB_LOAD_PROFILE" : "BB_LOAD_TRACE",
+                a ? "on" : "OFF (the MoveMapStep update's prologue differs)",
+                g_profile ? "BB_LOAD_PROFILE" : g_quiet ? "BB_LOAD_WATCH: only a loading screen that stands still is logged" : "BB_LOAD_TRACE",
                 a ? "hooked" : "not hooked", b, c, d, f, g_threads ? "; busiest threads per step, sampled during the load" : "",
                 g_profile ? "; world block / map part / obj / chr / collision states, the screen's own clock and threads by name" : "",
                 g_profile_samples ? "; samples per step (BB_LOAD_PROFILE=2)" : "");

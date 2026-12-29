@@ -62,6 +62,21 @@ int Redirect(const char* rest, char* host, size_t size) {
     if (std::snprintf(path, sizeof(path), "%s/dvdroot_ps4/%s", g_dir.c_str(), item.rel.c_str()) >= int(sizeof(path)) ||
         std::strlen(path) >= size)
         return 0;
+    // The converted file must still be as long as it was written: a shorter one would never finish loading.
+#ifdef _WIN32
+    const int new_rc = _stat64(path, &st);
+#else
+    const int new_rc = stat(path, &st);
+#endif
+    if (new_rc != 0 || std::uint64_t(st.st_size) != item.new_size) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 3) {
+            std::printf("Zstd files: the converted %s is %s: the original is used (convert the files again)\n", rel,
+                        new_rc != 0 ? "missing" : "not as long as it was written");
+        }
+        g_stale.fetch_add(1, std::memory_order_relaxed);
+        return 0;
+    }
     std::memcpy(host, path, std::strlen(path) + 1);
     g_redirected.fetch_add(1, std::memory_order_relaxed);
     return 1;

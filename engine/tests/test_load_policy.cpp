@@ -32,6 +32,20 @@ int main() {
     assert(lp::WatchDumpAt(40.0, 0) == 0.0 && lp::WatchDumpAt(40.0, 4) == 0.0);
     assert(lp::ParseWatchLimit(nullptr) == 40.0 && lp::ParseWatchLimit("") == 40.0 && lp::ParseWatchLimit("12") == 12.0);
     assert(lp::ParseWatchLimit("0") == 40.0 && lp::ParseWatchLimit("x") == 40.0 && lp::ParseWatchLimit("99999") == 40.0);
+    // the watchdog alone (BB_LOAD_WATCH): off unless asked for, or the default says so
+    assert(!lp::WatchOn(nullptr, false) && lp::WatchOn(nullptr, true) && lp::WatchOn("1", false) && !lp::WatchOn("0", true));
+    assert(!lp::WatchOn("off", true) && !lp::WatchOn("false", true) && lp::WatchOn("", true));
+    // the file manager's ring queues
+    assert(lp::RingCount(3, 3, 128) == 0 && lp::RingCount(3, 10, 128) == 7 && lp::RingCount(120, 5, 128) == 13);
+    assert(lp::RingCount(0, 0, 0) == 0 && lp::RingCount(-1, 2, 8) == 0 && lp::RingCount(1, 9, 8) == 0);
+    // a file's result code
+    using R = lp::FileResult;
+    assert(lp::ClassifyFileResult(1) == R::kRead && lp::ClassifyFileResult(5) == R::kRead);
+    assert(lp::ClassifyFileResult(-0x100) == R::kWithout && lp::ClassifyFileResult(-0xfe) == R::kWithout);
+    assert(lp::ClassifyFileResult(-0xfd) == R::kAgain && lp::ClassifyFileResult(-0xfc) == R::kAgain);
+    assert(lp::ClassifyFileResult(2) == R::kStep && lp::ClassifyFileResult(-0xf7) == R::kStep);
+    assert(lp::ClassifyFileResult(-0xf6) == R::kUnknown && lp::ClassifyFileResult(-0x101) == R::kUnknown);
+    assert(lp::ClassifyFileResult(0) == R::kUnknown);
     std::puts("load-policy-test: ok");
     return 0;
 }

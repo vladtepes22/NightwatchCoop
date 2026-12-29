@@ -3,6 +3,8 @@
 //   BB_LOAD_WORKERS=N   the resource post-processor threads (the game starts 3). Default (0.8.1): min(4, max(3, usable
 //                       CPUs - 2)), bbport.ini load_workers=0 or BB_LOAD_WORKERS=0 = the game's own count; N = 4..8 wins.
 //   BB_FAST_INFLATE=0   the engine's zlib 1.2.3 inflate is the game's own (default: zlib-ng, bbport_fast_inflate.h).
+//   BB_LOAD_SKIP_DAMAGED=0  a file whose packed data is damaged keeps its load waiting for ever, as in the game (default:
+//                       it is named in the log and the game goes on without it).
 #pragma once
 
 namespace BbLoadSpeed {
@@ -12,4 +14,10 @@ void Install();
 /// count and, per thread, the open decompress units, the queued decrypt / decompress chunks and the accepting flag.
 /// Empty when the resource manager is not up. Reads the game's memory without locks (a diagnostic).
 void DescribeWorkers(char* out, unsigned long size);
+/// The watchdog's look at every open decompress stream (every 250 ms while the loading screen is up), so a report can say
+/// how long a stream has not moved. The watchdog's thread only.
+void SampleStreams(unsigned long long now_ns);
+/// The state behind a load that stands still, one line each (`prefix` first): every open stream (its file, bytes
+/// unpacked, the last chunk, how long unchanged), the streams no post-processor owns, the file loaders' queues and gates.
+void ReportStreams(const char* prefix, unsigned long long now_ns);
 } // namespace BbLoadSpeed

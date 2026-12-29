@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "dcx_check.h"
 #include "../gpu/bbnet.h"
 #include "save_policy.h"
 #include "runtime_savecommit.h"
@@ -378,6 +379,47 @@ static void note_damaged(const char *guest,int64_t size,int64_t offset) {
         printf("Game files: the game keeps reopening %s (%s, %u times): this load never finishes (an endless loading "
                "screen). Copy the game again from your dump (base game plus the 1.09 update).\n",
                guest,size==0 ? "empty" : "cut short",seen);
+}
+/* A packed game file (.dcx) that is empty, shorter than its own header says (dcx_check.h) or starts with zeros (space a
+ * copy reserved and never filled). The game waits for the rest of such a file, or opens it again every frame, for ever,
+ * and every file behind it in the queue waits with it. So it is opened as a missing file: the game knows those and goes
+ * on without them. Each open is noted, the first ones are named. BB_DCX_CHECK=0: opened as it is. */
+/* Set by the loader hooks (bbport_load_speed.cpp): whether these packed bytes unpack to the full size after all. */
+int (*runtime_dcx_unpacks)(const uint8_t *packed,size_t size,uint32_t unpacked);
+/* A mod's tool may have written a wrong packed size into a file that is whole: only one that really ends early counts. */
+static int dcx_whole_after_all(const uint8_t *header,int host,int64_t size) {
+    if (!runtime_dcx_unpacks || size<=DCX_HEADER) return 0;
+    const size_t n=(size_t)(size-DCX_HEADER);
+    uint8_t *packed=malloc(n);
+    if (!packed) return 0;
+    const uint32_t unpacked=((uint32_t)header[0x1c]<<24)|((uint32_t)header[0x1d]<<16)|((uint32_t)header[0x1e]<<8)|header[0x1f];
+    size_t got=0;
+    for (int64_t r;got<n && (r=pread(host,packed+got,n-got,DCX_HEADER+(int64_t)got))>0;) got+=(size_t)r;
+    const int whole=got==n && runtime_dcx_unpacks(packed,n,unpacked);
+    free(packed);
+    return whole;
+}
+static int dcx_damaged(const char *guest,int host,int64_t size) {
+    static int on=-1;
+    if (on<0) { const char *e=getenv("BB_DCX_CHECK"); on=!(e && e[0]=='0'); }
+    if (!on || !dcx_name(guest) || strncmp(guest,"/app0/dvdroot_ps4/",18)) return 0;
+    uint8_t header[DCX_HEADER]={0};
+    const int64_t n=size>0 ? pread(host,header,sizeof(header),0) : 0;
+    if (n<0) return 0;
+    const int zeros=n>=4 && !memcmp(header,"\0\0\0\0",4);
+    const int64_t want=zeros ? 0 : dcx_length(header,(size_t)n);
+    if (!zeros && !(n<DCX_HEADER ? n==size : want>size)) return 0;
+    if (want>size && dcx_whole_after_all(header,host,size)) return 0;
+    static unsigned noted;
+    if (__atomic_fetch_add(&noted,1,__ATOMIC_RELAXED)<DAMAGED_MAX) {
+        char what[96];
+        if (!size) snprintf(what,sizeof(what),"is empty (0 bytes)");
+        else if (zeros) snprintf(what,sizeof(what),"holds no data (it starts with zeros)");
+        else snprintf(what,sizeof(what),"is cut short (%lld of %lld bytes)",(long long)size,(long long)(want ? want : DCX_HEADER));
+        printf("Game files: %s %s: the game copy is incomplete. The game goes on without this file, so something may be "
+               "missing. Copy the game again from your dump (base game plus the 1.09 update).\n",guest,what);
+    }
+    return 1;
 }
 /* The damaged game file the game keeps reopening (guest path; its load never finishes), or NULL. Any thread. */
 const char *runtime_file_damaged(void) { return __atomic_load_n(&stuck_noted,__ATOMIC_ACQUIRE) ? stuck_path : NULL; }
@@ -797,6 +839,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     }
     if (!host_fstat(host,&s)) {
         if (S_ISDIR(s.st_mode)) dir=list_directory(path);
+        else if (game_read && dcx_damaged(guest,host,(int64_t)s.st_size)) { close(host); ++missing; return -ENOENT; }
         else if (game_read && s.st_size==0) note_damaged(guest,0,0);
     }
     }

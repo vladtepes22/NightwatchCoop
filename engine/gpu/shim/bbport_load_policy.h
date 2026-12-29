@@ -57,4 +57,30 @@ inline double ParseWatchLimit(const char* v) {
     return x >= 1.0 && x <= 3600.0 ? x : 40.0;
 }
 
+/// The watchdog without the rest of the load trace (nothing is logged unless a loading screen stands still). The one
+/// switch for "on by default": BB_LOAD_WATCH=1 / 0 always wins; BB_LOAD_TRACE brings the watchdog with it.
+constexpr bool kWatchByDefault = false;
+inline bool WatchOn(const char* v, bool by_default = kWatchByDefault) {
+    if (!v || !*v) return by_default;
+    return std::strcmp(v, "0") != 0 && std::strcmp(v, "off") != 0 && std::strcmp(v, "false") != 0;
+}
+
+/// Entries of a ring queue of the game's file manager (0x1035E90: tail + size - head, modulo size); 0 for a bad one.
+inline int RingCount(int head, int tail, int size) {
+    if (size <= 0 || head < 0 || tail < 0 || head >= size || tail >= size) return 0;
+    return (tail - head + size) % size;
+}
+
+/// What the game's file manager does with a file's result code (0xF80F26 and its table at 0xF81000): read (1, 5), go on
+/// without the file (-0x100..-0xFE: not found and the like), ask for it again next frame (-0xFD, -0xFC), or nothing (2 and
+/// -0xF7 are steps on the way of a healthy file; any other leaves it "loading").
+enum class FileResult { kRead, kWithout, kAgain, kStep, kUnknown };
+inline FileResult ClassifyFileResult(int code) {
+    if (code == 1 || code == 5) return FileResult::kRead;
+    if (code >= -0x100 && code <= -0xfe) return FileResult::kWithout;
+    if (code == -0xfd || code == -0xfc) return FileResult::kAgain;
+    if (code == 2 || code == -0xf7) return FileResult::kStep;
+    return FileResult::kUnknown;
+}
+
 }  // namespace bbport::loadpolicy

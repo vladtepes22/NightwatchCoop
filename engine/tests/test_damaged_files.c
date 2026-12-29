@@ -24,6 +24,10 @@ static void put(const char *path, size_t size) {
     for (size_t i=0;i<size;++i) assert(fputc((int)(i&0xff),f)!=EOF);
     assert(!fclose(f));
 }
+static int unpacks_answer;
+static size_t unpacks_size;
+static uint32_t unpacks_to;
+static int unpacks(const uint8_t *packed,size_t size,uint32_t to) { (void)packed; unpacks_size=size; unpacks_to=to; return unpacks_answer; }
 static void forget(void) { damaged_count=0; memset(damaged,0,sizeof(damaged)); stuck_noted=0; stuck_path[0]=0; }
 static unsigned seen(const char *guest) {
     for (unsigned i=0;i<damaged_count;++i) if (!strcmp(damaged[i].path,guest)) return damaged[i].seen;
@@ -102,6 +106,40 @@ int main(void) {
         assert(!do_close(fd));
     }
     expect("lseek + read past the end, 16 times",whole);
+
+    /* a packed file (.dcx) as long as its header says opens; a shorter one is a missing file for the game (it would wait
+     * for the rest for ever); the same bytes under another name are not looked at */
+    {
+        const char *dcx="/app0/dvdroot_ps4/map/a.flver.dcx";
+        uint8_t h[DCX_HEADER+100]={'D','C','X',0,0,1,0,0,0,0,0,0x18,0,0,0,0x24,0,0,0,0x44,0,0,0,0x4c,'D','C','S',0,0,0,2,0,0,0,0,100};
+        assert(dcx_length(h,sizeof(h))==DCX_HEADER+100 && dcx_length(h,20)==0);
+        const size_t sizes[]={DCX_HEADER+100,DCX_HEADER+99,DCX_HEADER,40,0,DCX_HEADER+100};
+        for (int i=0;i<6;++i) {
+            if (i==5) memset(h,0,sizeof(h));  /* reserved, never filled */
+            snprintf(path,sizeof(path),"%s/a.flver.dcx",map);
+            FILE *f=fopen(path,"wb"); assert(f); assert(fwrite(h,1,sizes[i],f)==sizes[i]); assert(!fclose(f));
+            const int fd=(int)do_open(dcx,0,0);
+            if (i==0) { assert(fd>=3); assert(do_read(fd,b,sizeof(b))==(int64_t)sizes[0]); assert(!do_close(fd)); }
+            else assert(fd==-ENOENT);
+            remove(path);
+        }
+        /* a mod's file whose header claims more than there is, but which unpacks in full, is not damaged */
+        for (int i=0;i<2;++i) {
+            runtime_dcx_unpacks=unpacks; unpacks_answer=i;
+            snprintf(path,sizeof(path),"%s/a.flver.dcx",map);
+            FILE *f=fopen(path,"wb"); assert(f);
+            memcpy(h,"DCX",4); memcpy(h+0x18,"DCS",4); h[0x1f]=77; h[0x23]=100;
+            assert(fwrite(h,1,DCX_HEADER+60,f)==DCX_HEADER+60); assert(!fclose(f));
+            const int fd=(int)do_open(dcx,0,0);
+            assert(unpacks_size==60 && unpacks_to==77);
+            if (i) { assert(fd>=3); assert(!do_close(fd)); } else assert(fd==-ENOENT);
+            remove(path);
+        }
+        snprintf(path,sizeof(path),"%s/a.bin",map);
+        FILE *f=fopen(path,"wb"); assert(f); assert(fwrite(h,1,90,f)==90); assert(!fclose(f));
+        const int fd=(int)do_open("/app0/dvdroot_ps4/map/a.bin",0,0); assert(fd>=3); assert(!do_close(fd));
+        remove(path);
+    }
 
     snprintf(path,sizeof(path),"%s/whole.bin",map); remove(path);
     snprintf(path,sizeof(path),"%s/empty.bin",map); remove(path);
