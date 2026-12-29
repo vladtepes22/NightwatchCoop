@@ -39,6 +39,8 @@ namespace BloodborneLauncher.Core
         public event Action? OutputCleared;
         /// <summary>The port folder changed: pages that show paths or files reload.</summary>
         public event Action? PortChanged;
+        /// <summary>bbport.ini holds values someone else wrote (the game's menu): pages showing it are built again.</summary>
+        public event Action? IniChanged;
 
         private DispatcherTimer? _saveTimer;
         private DispatcherTimer? _playBackupTimer;
@@ -73,6 +75,8 @@ namespace BloodborneLauncher.Core
                     TrophiesChanged?.Invoke();
                 }
                 Announce(Trophies.Poll(readRunLog: !Game.Running));
+                if ((Paths.IsPortDir(Paths.PortDir) || Environment.GetEnvironmentVariable("BB_CONFIG") is { Length: > 0 }) && Ini.Reload())
+                    IniChanged?.Invoke();
             };
             _trophyTimer.Start();
 

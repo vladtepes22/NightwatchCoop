@@ -47,6 +47,10 @@ namespace BloodborneLauncher.Core
         private readonly HashSet<string> _changed = new(StringComparer.Ordinal);
         /// <summary>The file exists but the last <see cref="Load"/> could not read it (a save would replace what it holds).</summary>
         private bool _readFailed;
+        /// <summary>The file as last read or written; a different one on disk was written by someone else.</summary>
+        private string? _text;
+        /// <summary>A save read values another writer put there; <see cref="Reload"/> still has to say so.</summary>
+        private bool _external;
 
         public void Load()
         {
@@ -60,6 +64,7 @@ namespace BloodborneLauncher.Core
             _lines = new List<string>();
             // Unreadable: this copy runs on the defaults, but Save() then leaves the file alone.
             var text = SettingsFile.ReadText(Paths.IniPath, out _readFailed);
+            _text = text;
             if (text != null)
             {
                 using var reader = new StringReader(text);
@@ -75,17 +80,38 @@ namespace BloodborneLauncher.Core
             }
         }
 
-        public void Save()
+        /// <summary>Reads the file again if it changed on disk (the game's menu writes it while the launcher is open),
+        /// keeping the launcher's changes not saved yet. True when a value differs from what was held: what shows the
+        /// old one is built again.</summary>
+        public bool Reload()
         {
-            // What the game wrote meanwhile stays: the file is read again and only the launcher's own
-            // changes go over it (PC Enhancements set in the game came back off after it exited).
+            var text = SettingsFile.ReadText(Paths.IniPath, out var failed);
+            if (!failed && !string.IsNullOrEmpty(text) && text != _text) ReadAgain();
+            var changed = _external;
+            _external = false;
+            return changed;
+        }
+
+        /// <summary><see cref="Load"/> with the pending changes put back over it.</summary>
+        private void ReadAgain()
+        {
+            var before = new Dictionary<string, string?>(_values, StringComparer.Ordinal);
             var mine = _changed.ToDictionary(k => k, k => _values.TryGetValue(k, out var v) ? v : null, StringComparer.Ordinal);
             Load();
             foreach (var (key, value) in mine)
             {
                 _values[key] = value;
-                _changed.Add(key); // Load() cleared it; stays pending until the write below succeeds
+                _changed.Add(key); // Load() cleared it; stays pending until a write succeeds
             }
+            if (!_readFailed && before.Keys.Union(_values.Keys).Any(k => before.GetValueOrDefault(k) != _values.GetValueOrDefault(k)))
+                _external = true;
+        }
+
+        public void Save()
+        {
+            // What the game wrote meanwhile stays: the file is read again and only the launcher's own
+            // changes go over it (PC Enhancements set in the game came back off after it exited).
+            ReadAgain();
             if (_readFailed)
             {
                 // Never write over a file that could not be read; the changes stay pending for the next save.
@@ -116,8 +142,10 @@ namespace BloodborneLauncher.Core
                 if (!written.Contains(key) && value != null)
                     output.Add($"{key}={value}");
 
-            if (!SettingsFile.Write(Paths.IniPath, string.Join("\n", output) + "\n", json: false))
+            var joined = string.Join("\n", output) + "\n";
+            if (!SettingsFile.Write(Paths.IniPath, joined, json: false))
                 return;
+            _text = joined;
             _lines = output;
             _changed.Clear();
         }

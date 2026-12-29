@@ -114,6 +114,7 @@ namespace BloodborneLauncher
             Core.Online.Friends.FriendsService.BroadcastShown += OfferBroadcast;
             Closed += (_, _) => Core.Online.Friends.FriendsService.BroadcastShown -= OfferBroadcast;
             InitFriends();  // friends.md D: the friends column and invites (only with the friends features)
+            ws.IniChanged += ReloadPages;
 
             var version = typeof(MainWindow).Assembly.GetName().Version;
             VersionText.Text = version == null ? "" : Updater.CurrentLabel;
@@ -366,6 +367,8 @@ namespace BloodborneLauncher
             _searchPagesReady = null; // made again for the search when its box is next focused
             if (current == null) return;
             var page = _pages[current.GetType()] = (LauncherPage)Activator.CreateInstance(current.GetType())!;
+            // More and Workshop stay on the section they were on.
+            if (current is SectionPage { CurrentSection: { } section }) ((SectionPage)page).ShowSection(section);
             PageFrame.Navigate(page);
             page.OnShown();
         }

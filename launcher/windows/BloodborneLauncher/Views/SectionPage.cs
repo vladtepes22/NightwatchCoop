@@ -44,6 +44,8 @@ namespace BloodborneLauncher.Views
             if (index >= 0) Open(index);
         }
 
+        public string? CurrentSection => _current >= 0 ? Sections[_current].Key : null;
+
         public IEnumerable<string> SectionKeys => Sections.Select(s => s.Key);
 
         /// <summary>Makes a section's page without showing it (the settings search, in the background).</summary>

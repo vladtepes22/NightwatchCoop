@@ -24,6 +24,7 @@ internal static class SettingsSafetyTests
         {
             Ini(dir);
             Ipv6(dir);
+            Reload(dir);
             Json(dir);
             Damaged(dir);
         }
@@ -149,6 +150,40 @@ internal static class SettingsSafetyTests
         }
         Check(File.ReadAllText(file) == Good, "A locked settings.json was written over");
         Localization.Initialize(language);
+    }
+
+    /// <summary>What the game writes into bbport.ini while the launcher is open is read again, and no later save puts the
+    /// old values back.</summary>
+    private static void Reload(string dir)
+    {
+        var path = Path.Combine(dir, "reload.ini");
+        Environment.SetEnvironmentVariable("BB_CONFIG", path);
+        File.WriteAllText(path, "upscaler=fsr\nshow_fps=0\n");
+        var ini = new IniFile();
+        ini.Load();
+        Check(!ini.Reload(), "An unchanged ini counted as changed");
+        ini.Set("preset", "3");
+        ini.Save();
+        Check(!ini.Reload(), "The launcher's own save counted as the game's");
+
+        ini.Set("sharpen", "0.80");  // pending: the game writes before the launcher saves
+        File.WriteAllText(path, "upscaler=dlss\nshow_fps=1\npreset=3\n");
+        Check(ini.Reload() && ini.Get("upscaler") == "dlss" && ini.Get("show_fps") == "1", "The game's change was not read again");
+        Check(ini.Get("sharpen") == "0.80", "Reading again dropped a change not saved yet");
+        Check(!ini.Reload(), "One change of the game was reported twice");
+        ini.Set("show_fps", "1");  // a page built from the new values writes them back: no change of the launcher's
+        ini.Save();
+        var text = File.ReadAllText(path);
+        Check(text.Contains("upscaler=dlss") && text.Contains("show_fps=1") && text.Contains("sharpen=0.80"), "A save after reading again lost a value");
+
+        // A save that happens to read the game's change first still leaves it to be reported.
+        File.WriteAllText(path, text.Replace("upscaler=dlss", "upscaler=taa"));
+        ini.Set("preset", "4");
+        ini.Save();
+        Check(ini.Reload() && ini.Get("upscaler") == "taa", "A change read by a save was not reported");
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Check(!ini.Reload() && ini.Get("upscaler") == "taa", "A locked ini changed the values held");
     }
 
     private static void Json(string dir)
