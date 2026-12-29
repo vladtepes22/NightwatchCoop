@@ -103,6 +103,11 @@ public:
     vk::Queue GetReadbackQueue() const {
         return readback_queue;
     }
+    /// bbport BB_BIND_PACE: a queue for sparse binds alone (null when off or the device has none to spare).
+    /// Used under Scheduler::submit_mutex.
+    vk::Queue GetBindQueue() const {
+        return bind_queue;
+    }
     u32 GetReadbackQueueFamilyIndex() const {
         return readback_family_index;
     }
@@ -679,6 +684,7 @@ private:
     vk::Queue present_queue;
     vk::Queue graphics_queue;
     vk::Queue readback_queue;
+    vk::Queue bind_queue;
     bool guest_memory_export{};
     bool guest_memory_import{};
     u32 readback_family_index = NoFamily;

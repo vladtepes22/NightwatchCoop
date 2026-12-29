@@ -18,6 +18,7 @@
 #include "common/types.h"
 #include "imgui/renderer/imgui_core.h"
 #include "sdl_window.h"
+#include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "bbport_toggles.h"
 #include "video_core/renderer_vulkan/vk_breadcrumbs.h"
@@ -593,16 +594,16 @@ bool Instance::CreateDevice() {
         return false;
     }
 
-    static constexpr std::array queue_priorities = {1.0f};
+    static constexpr std::array queue_priorities = {1.0f, 1.0f};
     const vk::DeviceQueueCreateInfo queue_info = {
         .queueFamilyIndex = queue_family_index,
-        .queueCount = static_cast<u32>(queue_priorities.size()),
+        .queueCount = 1,
         .pQueuePriorities = queue_priorities.data(),
     };
     // bbport: a queue of a compute and transfer family without graphics, for reading back GPU
     // data the GPU finished writing long ago without waiting behind the queued frame
     // (BufferCache::DownloadMemory). BB_READBACK_QUEUE=0 turns it off.
-    std::array<vk::DeviceQueueCreateInfo, 2> queue_infos{queue_info};
+    std::array<vk::DeviceQueueCreateInfo, 3> queue_infos{queue_info};
     u32 queue_info_count = 1;
     if (const char* env = std::getenv("BB_READBACK_QUEUE"); !env || env[0] != '0') {
         for (std::size_t i = 0; i < family_properties.size(); i++) {
@@ -617,6 +618,34 @@ bool Instance::CreateDevice() {
                 };
                 queue_info_count = 2;
                 break;
+            }
+        }
+    }
+
+    // bbport BB_BIND_PACE (buffer_cache/bind_pace_rules.h): a queue for sparse binds: a second one of the
+    // readback family, else one of another family without graphics that takes them.
+    u32 bind_family = NoFamily, bind_index = 0;
+    if (VideoCore::BindPaceMs() != 0) {
+        const auto takes_binds = [&](u32 family) {
+            return bool(family_properties[family].queueFlags & vk::QueueFlagBits::eSparseBinding);
+        };
+        if (readback_family_index != NoFamily && takes_binds(readback_family_index) &&
+            family_properties[readback_family_index].queueCount > 1) {
+            bind_family = readback_family_index;
+            bind_index = 1;
+            queue_infos[1].queueCount = 2;
+        } else {
+            for (u32 i = 0; i < family_properties.size() && bind_family == NoFamily; ++i) {
+                if (i != queue_family_index && i != readback_family_index && takes_binds(i) &&
+                    !(family_properties[i].queueFlags & vk::QueueFlagBits::eGraphics) &&
+                    family_properties[i].queueCount > 0) {
+                    bind_family = i;
+                    queue_infos[queue_info_count++] = vk::DeviceQueueCreateInfo{
+                        .queueFamilyIndex = i,
+                        .queueCount = 1,
+                        .pQueuePriorities = queue_priorities.data(),
+                    };
+                }
             }
         }
     }
@@ -1075,6 +1104,10 @@ bool Instance::CreateDevice() {
     if (readback_family_index != NoFamily) {
         readback_queue = device->getQueue(readback_family_index, 0);
         LOG_INFO(Render_Vulkan, "Readback queue: family {}", readback_family_index);
+    }
+    if (bind_family != NoFamily && !fsr_fg_plan.Extra()) { // not among AMD's own queues
+        bind_queue = device->getQueue(bind_family, bind_index);
+        std::printf("Sparse binds: queue %u of family %u (BB_BIND_PACE)\n", bind_index, bind_family);
     }
 
     if (calibrated_timestamps) {

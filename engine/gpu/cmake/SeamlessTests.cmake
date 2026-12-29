@@ -948,6 +948,14 @@ target_compile_options(front-upload-rule-test PRIVATE -UNDEBUG -Wall -Wextra -We
 add_test(NAME front-upload-rule-test COMMAND front-upload-rule-test)
 add_dependencies(seamless-tests front-upload-rule-test)
 
+# When an arena block may change its backing without emptying the GPU (buffer_cache/bind_pace_rules.h,
+# BB_BIND_PACE).
+add_executable(bind-pace-rules-test EXCLUDE_FROM_ALL ../tests/test_bind_pace_rules.cpp)
+target_include_directories(bind-pace-rules-test PRIVATE ..)
+target_compile_options(bind-pace-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME bind-pace-rules-test COMMAND bind-pace-rules-test)
+add_dependencies(seamless-tests bind-pace-rules-test)
+
 # Which cards demote idle VRAM copies with room in VRAM (buffer_cache/vram_idle_rule.h; visy 0.8.2).
 add_executable(vram-idle-rule-test EXCLUDE_FROM_ALL ../tests/test_vram_idle_rule.cpp)
 target_include_directories(vram-idle-rule-test PRIVATE ..)

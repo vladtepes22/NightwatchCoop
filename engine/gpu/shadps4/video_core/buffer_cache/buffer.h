@@ -41,6 +41,10 @@ inline bool GuestInPlace() {
     const u8 state = Detail::guest_in_place.load(std::memory_order_relaxed);
     return state != 0 ? state == 1 : Detail::ComputeGuestInPlace();
 }
+/// bbport BB_BIND_PACE=<ms> (default 0: off; bind_pace_rules.h): blocks of the arena change their backing on a
+/// queue of their own once the GPU is done with them; the moves of blocks in use share one bind every <ms>.
+/// Off: every bind goes out between two submissions, and the GPU runs dry.
+u32 BindPaceMs();
 /// The driver cannot bind guest memory to the arena: BB_GUEST_IN_PLACE stays off from now on.
 void DisableGuestInPlace();
 /// Whether CPU writes to GPU memory are caught by page protection. Off with BB_GUEST_IN_PLACE: the

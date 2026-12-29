@@ -475,6 +475,20 @@ static u64 DynamicRetryBytes() {
     return bytes;
 }
 
+u32 BindPaceMs() {
+    static const u32 ms = [] {
+        const char* env = std::getenv("BB_BIND_PACE");
+        return env && env[0] ? std::min<u32>(u32(std::strtoul(env, nullptr, 10)), 1000u) : 0u;
+    }();
+    return ms;
+}
+
+static u64 SteadyMs() {
+    return static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count());
+}
+
 /// bbport BB_EVACUATE_IN_USE=1: an evacuation (ProcessIdleBlocks) moves in place the blocks of its
 /// chunk the GPU reads now too, while VRAM has room, as before; they came back at their next binding
 /// (two sparse binds each, read over PCIe in between). Default 0: those stay in VRAM then.
@@ -668,6 +682,15 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     blocks_per_arena_page_shift = ARENA_PAGE_BITS - block_shift;
     group_use.assign(u64{1} << (ADDRESS_SPACE_BITS - USE_GROUP_BITS), 0);
     group_demoted.assign(group_use.size(), 0);
+    if (BindPaceMs() != 0) {
+        group_tick.assign(group_use.size(), 0);
+        group_upload_tick.assign(group_use.size(), 0);
+        bind_window.window_ms = BindPaceMs();
+        std::printf("Guest memory: blocks move between VRAM and the game's memory once the GPU is done "
+                    "with them, those in use together every %u ms; %s (BB_BIND_PACE)\n",
+                    BindPaceMs(), instance.GetBindQueue() ? "on a queue of their own"
+                                                          : "no spare queue takes binds, so all together");
+    }
     arena_memory_type_index =
         FindMemoryType(instance.GetMemoryProperties(), vk::MemoryPropertyFlagBits::eDeviceLocal,
                        reqs.memoryTypeBits)
@@ -1317,6 +1340,7 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(
         }
         if (IsInPlace(device_addr, size)) {
             const auto* arena = GetArena(first_block, last_block);
+            NoteUseTick(device_addr, size);
             TraceBinding(device_addr, size, false, 5);
             if (ChunkBuffers()) {
                 return RouteInPlace(RouteImageArena, arena, device_addr, size, false);
@@ -1438,6 +1462,7 @@ void BufferCache::ProcessFaultBuffer() {
 void BufferCache::SynchronizeDmaBuffers() {
     dma_second.store(BbStats::coarse_second.load(std::memory_order_relaxed),
                      std::memory_order_relaxed);
+    dma_tick = scheduler.CurrentTick();
     for (const auto& range : resident_ranges) {
         const u64 page = range.start >> (ARENA_PAGE_BITS - block_shift);
         const VAddr device_addr = range.start << block_shift;
@@ -1528,7 +1553,9 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
 void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_block,
                                  bool in_place) {
     BB_SECTION(EnsureResident);
-    NoteUse(first_block << block_shift, (last_block - first_block + 1) << block_shift);
+    const VAddr first_byte = first_block << block_shift;
+    const u64 num_bytes = (last_block - first_block + 1) << block_shift;
+    NoteUse(first_byte, num_bytes);
     if (maintained_epoch != packet_epoch) {
         Maintain();
     }
@@ -1538,6 +1565,7 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     auto& memo = resident_memo[first_block & (resident_memo.size() - 1)];
     if (memo.first == first_block && memo.last == last_block &&
         memo.generation == ResidencyGeneration()) {
+        NoteUseTick(first_byte, num_bytes);
         return;
     }
     IntervalList bind_ranges;
@@ -1568,8 +1596,14 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     }
     if (bind_ranges.Empty()) {
         memo = {first_block, last_block, ResidencyGeneration()};
+        NoteUseTick(first_byte, num_bytes);
         return;
     }
+    // bbport BB_BIND_PACE: who may have read past their buffers into the ranges bound now, before this use.
+    for (const auto& range : bind_ranges) {
+        OrderBind(range.start, range.end);
+    }
+    NoteUseTick(first_byte, num_bytes);
     // Timed in every session: the per-minute "GPU memory:" line reports it (a player's stutter
     // after long sessions, 27 Oct, suspected this path).
     BbStats::Timer timer{BbStats::t_resident, true};
@@ -2004,6 +2038,49 @@ u32 BufferCache::VramIdleSeconds() {
     return seconds;
 }
 
+void BufferCache::NoteUseTick(VAddr address, u64 size, bool upload) {
+    if (group_tick.empty() || size == 0) {
+        return;
+    }
+    const u64 tick = scheduler.CurrentTick();
+    const u64 last = std::min<u64>((address + size - 1) >> USE_GROUP_BITS, group_tick.size() - 1);
+    for (u64 group = address >> USE_GROUP_BITS; group <= last; ++group) {
+        group_tick[group] = tick;
+        if (upload) {
+            group_upload_tick[group] = tick;
+        }
+    }
+}
+
+u64 BufferCache::LastUseTick(u64 block) const {
+    const u64 group = std::min<u64>((block << block_shift) >> USE_GROUP_BITS, group_tick.size() - 1);
+    return BindPace::LastUse(group_tick[group], group != 0 ? group_tick[group - 1] : 0, dma_tick);
+}
+
+void BufferCache::OrderBind(u64 first, u64 end) {
+    if (group_tick.empty()) {
+        return;
+    }
+    const u64 group_blocks = std::max<u64>((u64{1} << USE_GROUP_BITS) >> block_shift, 1);
+    for (u64 block = first; block < end; block = (block / group_blocks + 1) * group_blocks) {
+        bind_order_tick = std::max(bind_order_tick, LastUseTick(block));
+    }
+}
+
+BindPace::Gpu BufferCache::BindPaceGpu() const {
+    auto* const semaphore = scheduler.GetWorkSemaphore();
+    if (!instance.GetBindQueue()) {
+        // Every bind empties the GPU: none goes alone, all moves are collected.
+        return {.recording = semaphore->CurrentTick(), .done = 0};
+    }
+    semaphore->Refresh();
+    return {.recording = semaphore->CurrentTick(), .done = semaphore->KnownGpuTick()};
+}
+
+bool BufferCache::BindDrainOpen(const BindPace::Gpu& gpu) const {
+    return std::max(bind_wait_tick, bind_order_tick) > gpu.done || bind_window.Open(SteadyMs());
+}
+
 void BufferCache::NoteUse(VAddr address, u64 size) {
     const u32 now = BbStats::coarse_second.load(std::memory_order_relaxed);
     const u64 last = std::min<u64>((address + size - 1) >> USE_GROUP_BITS, group_use.size() - 1);
@@ -2069,7 +2146,8 @@ void BufferCache::EvictVramBlock(u64 block) {
     memory_tracker->MarkRegionAsCpuModified(address, block_size);
     ReleaseResidencySlot(memory, offset);
     // After the work submitted so far: it may still read the block.
-    bind_wait_tick = std::max(bind_wait_tick, scheduler.CurrentTick() - 1);
+    const u64 sent = scheduler.CurrentTick() - 1;
+    bind_wait_tick = std::max(bind_wait_tick, group_tick.empty() ? sent : std::min(sent, LastUseTick(block)));
     BbStats::vram_unmapped_bytes.fetch_add(block_size, std::memory_order_relaxed);
 }
 
@@ -2081,6 +2159,7 @@ void BufferCache::ProcessIdleBlocks() {
     idle_scan_second = now;
     UpdateVramLevel(now);
     DropIdleSpareResidency(now);
+    ReportBinds(now);
     if (GuestInPlace()) {
         ProcessDynamicRetries(now);
         ReportResidency(now);
@@ -2505,6 +2584,16 @@ void BufferCache::ProcessDemotions() {
     }
     static std::atomic<u64> moved_bytes{0}, kept{0};
     const u64 submitted_below = scheduler.CurrentTick(); // ticks under it are submitted
+    const bool paced = !group_tick.empty();
+    // Once a submission, ahead of its copies: nothing here changes before the next one goes out, and
+    // held moves would ask the driver for the GPU's progress at every packet.
+    if (paced && demotions_tick == submitted_below) {
+        return;
+    }
+    demotions_tick = submitted_below;
+    const auto gpu = paced ? BindPaceGpu() : BindPace::Gpu{};
+    const bool drain_open = paced && BindDrainOpen(gpu);
+    u64 shared = 0;
     std::erase_if(demotions_waiting, [&](const Demotion& request) {
         const auto [block, tick, cpu_written, idle, force, ring, rip] = request;
         if (tick >= submitted_below) {
@@ -2553,6 +2642,20 @@ void BufferCache::ProcessDemotions() {
         if (!address_space[block >> blocks_per_arena_page_shift]) {
             return true;
         }
+        // Its uploads up to `tick` land in the VRAM copy first; the rebind waits for them.
+        u64 wait = tick;
+        // bbport BB_BIND_PACE: not memory handed out again, which must leave VRAM now (writes there may
+        // not be heard of).
+        if (paced && (cpu_written || idle)) {
+            const u64 last_use = LastUseTick(block);
+            const u64 group = std::min<u64>(address >> USE_GROUP_BITS, group_upload_tick.size() - 1);
+            const auto move = BindPace::Decide(gpu, last_use, group_upload_tick[group], drain_open);
+            if (move == BindPace::Move::Later) {
+                return false;
+            }
+            wait = BindPace::WaitTick(gpu, move, last_use);
+            ++(move == BindPace::Move::Free ? paced_free : shared);
+        }
         Backing backing;
         backing.start = block;
         backing.end = block + 1;
@@ -2577,8 +2680,7 @@ void BufferCache::ProcessDemotions() {
                 });
             }
         }
-        // Its uploads up to `tick` land in the VRAM copy first; the rebind waits for them.
-        bind_wait_tick = std::max(bind_wait_tick, tick);
+        bind_wait_tick = std::max(bind_wait_tick, wait);
         // Never uploaded or protected again: writes go to the memory the GPU reads.
         memory_tracker->MarkRegionAsCpuModified(address, block_size);
         if (idle) {
@@ -2604,6 +2706,11 @@ void BufferCache::ProcessDemotions() {
         }
         return true;
     });
+    if (shared != 0) {
+        paced_shared += shared;
+        ++paced_waits;
+        bind_window.Drained(SteadyMs());
+    }
 }
 
 /// bbport BB_RING_RETRY=1: blocks of the cloth ring are retried as the others (as before 5 Dec).
@@ -2704,6 +2811,42 @@ void BufferCache::ProcessPromoteFills() {
                           false, false);
     }
     promote_fills.clear();
+}
+
+void BufferCache::ReportBinds(u32 now) {
+    if (bind_report_second == 0) {
+        bind_report_second = now;
+        return;
+    }
+    if (now - bind_report_second < 30) {
+        return;
+    }
+    const u32 seconds = now - bind_report_second;
+    bind_report_second = now;
+    const u64 binds = window_binds.exchange(0, std::memory_order_relaxed);
+    const u64 drains = window_drains.exchange(0, std::memory_order_relaxed);
+    const u64 aside = window_queue.exchange(0, std::memory_order_relaxed);
+    if (binds == 0) {
+        return;
+    }
+    // On the graphics queue the GPU runs dry around each bind, whatever it waits for (bind_pace_rules.h).
+    std::printf("Arena binds, last %u s: %llu drained the GPU (on the graphics queue; %llu of them waited for work "
+                "still running), %llu did not (on the bind queue)",
+                seconds, static_cast<unsigned long long>(binds - aside), static_cast<unsigned long long>(drains),
+                static_cast<unsigned long long>(aside));
+    if (!group_tick.empty()) {
+        u64 queued = demotions_waiting.size();
+        for (const auto& range : promote_candidates) {
+            queued += range.end - range.start;
+        }
+        std::printf("; BB_BIND_PACE=%u: %llu blocks moved when unused, %llu in use in %llu shared binds, "
+                    "%llu queued now",
+                    BindPaceMs(), static_cast<unsigned long long>(paced_free),
+                    static_cast<unsigned long long>(paced_shared), static_cast<unsigned long long>(paced_waits),
+                    static_cast<unsigned long long>(queued));
+        paced_free = paced_shared = paced_waits = 0;
+    }
+    std::printf("\n");
 }
 
 void BufferCache::ReportResidency(u32 now) {
@@ -3158,6 +3301,7 @@ void BufferCache::ProcessLateWrites() {
             continue; // the GPU reads the game's memory there (or nothing yet)
         }
         const auto* arena = GetArena(first, last);
+        NoteUseTick(addr, size, true);
         runtime.UpdateBuffer(arena, arena->Offset(addr), bytes);
         BbStats::late_vram_writes.fetch_add(1, std::memory_order_relaxed);
     }
@@ -3177,6 +3321,7 @@ void BufferCache::ProcessLateWrites() {
                 phys + (to - at) <= chunk->phys + chunk->size) {
                 const auto* arena = GetArena(block, block);
                 const vk::BufferCopy copy{phys - chunk->phys, at - arena->cpu_addr, to - at};
+                NoteUseTick(at, to - at, true);
                 runtime.CopyFromGuestChunk(chunk->buffer, arena, std::span{&copy, 1});
                 BbStats::late_vram_writes.fetch_add(1, std::memory_order_relaxed);
             }
@@ -3243,6 +3388,7 @@ bool BufferCache::UpdateGpuWritten(VAddr addr, std::span<const u8> data) {
         return false;
     }
     const auto* arena = GetArena(first, last);
+    NoteUseTick(addr, size, true);
     runtime.UpdateBuffer(arena, arena->Offset(addr), data);
     BbStats::gpu_data_updates.fetch_add(1, std::memory_order_relaxed);
     return true;
@@ -3321,6 +3467,7 @@ void BufferCache::QueueCopyBacks(u64 submitted) {
             }
         });
         if (!copies.empty()) {
+            NoteUseTick(address, block_size, true);
             runtime.CopyBuffer(arena, source->first, copies);
         }
         // Then in place from the next submission on (as ProcessDemotions).
@@ -3369,7 +3516,12 @@ void BufferCache::QueuePromotions(u64 submitted) {
         }
     }
     promote_candidates.Clear();
-    u64 moved = 0;
+    // bbport BB_BIND_PACE: `submitted` is on its way out, the bind goes with the submission after it.
+    const bool paced = !group_tick.empty();
+    const auto gpu = paced ? BindPaceGpu() : BindPace::Gpu{};
+    const bool drain_open = paced && BindDrainOpen(gpu);
+    u64 moved = 0, shared = 0, wait = paced ? 0 : submitted;
+    std::unordered_map<u64, u8> held;
     for (const u64 block : blocks) {
         const VAddr address = block << block_shift;
         // What the GPU wrote in place is in the game's memory: the copy is filled from there.
@@ -3379,6 +3531,17 @@ void BufferCache::QueuePromotions(u64 submitted) {
         }
         const auto source = promote_source.find(block);
         const u8 why = source != promote_source.end() ? source->second : PromoteAsset;
+        if (paced) {
+            const u64 last_use = LastUseTick(block);
+            const auto move = BindPace::Decide(gpu, last_use, 0, drain_open);
+            if (move == BindPace::Move::Later) {
+                promote_candidates.Add({block, block + 1});
+                held.emplace(block, why);
+                continue;
+            }
+            wait = std::max(wait, BindPace::WaitTick(gpu, move, last_use));
+            ++(move == BindPace::Move::Free ? paced_free : shared);
+        }
         promoted_by[why] += block_size;
         BbStats::frame_promote_bytes.fetch_add(block_size, std::memory_order_relaxed);
         if (why == PromoteIdle || why == PromoteEvacuated) {
@@ -3415,11 +3578,20 @@ void BufferCache::QueuePromotions(u64 submitted) {
         memory_tracker->MarkRegionAsCpuModified(address, block_size);
         moved += block_size;
     }
-    promote_source.clear();
+    promote_source = std::move(held);
     if (moved == 0) {
         return;
     }
-    bind_wait_tick = std::max(bind_wait_tick, submitted);
+    // Filled in the submission being recorded now (ProcessPromoteFills): not moved again in it.
+    for (const u64 block : promote_fills) {
+        NoteUseTick(block << block_shift, block_size, true);
+    }
+    if (shared != 0) {
+        paced_shared += shared;
+        ++paced_waits;
+        bind_window.Drained(SteadyMs());
+    }
+    bind_wait_tick = std::max(bind_wait_tick, wait);
     if (((promoted_bytes + moved) >> 20) != (promoted_bytes >> 20)) {
         std::printf("Guest memory: %llu MiB of loaded blocks moved from in place to VRAM\n",
                     (unsigned long long)((promoted_bytes + moved) >> 20));
@@ -3472,6 +3644,7 @@ void BufferCache::ProcessPendingUnmaps() {
             unbind.Add({std::max(first, iv.start), std::min(end, iv.end)});
         });
         for (const auto& range : unbind) {
+            OrderBind(range.start, range.end);
             const VAddr from = range.start << block_shift, to = range.end << block_shift;
             for (const auto& arena : arenas) {
                 const VAddr a = std::max<VAddr>(from, arena.cpu_addr);
@@ -3615,6 +3788,9 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
         });
     track_scope.End();
 
+    if (src_buffer || !chunk_copies.empty()) {
+        NoteUseTick(device_addr, size, true);
+    }
     if (src_buffer) {
         runtime.CopyBuffer(src_buffer, arena, copies);
     }
@@ -4011,6 +4187,7 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     const u64 wait_tick = bind_wait_tick;
     const auto wait_sema = scheduler.GetWorkSemaphore()->Handle();
     bind_wait_tick = 0;
+    const u64 order_tick = std::exchange(bind_order_tick, 0);
     const u64 signal_tick = memory_semaphore.NextTick();
     const auto signal_sema = memory_semaphore.Handle();
     info.AddWait(signal_sema, signal_tick);
@@ -4019,7 +4196,7 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     // recording thread), after the submissions still on their way there.
     auto binds = std::make_shared<std::vector<ArenaBinds>>(std::move(pending_binds));
     pending_binds.clear();
-    info.before_submit.push_back([this, binds, wait_tick, wait_sema, signal_tick, signal_sema] {
+    info.before_submit.push_back([this, binds, wait_tick, order_tick, wait_sema, signal_tick, signal_sema] {
         std::vector<vk::SparseBufferMemoryBindInfo> buffer_binds;
         buffer_binds.reserve(binds->size());
         for (const auto& arena_binds : *binds) {
@@ -4029,23 +4206,45 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
                 .pBinds = arena_binds.binds.data(),
             });
         }
+        // bbport BB_BIND_PACE: and for the bind before it. A block may move again without a submission
+        // using it in between, and binds complete in any order on their own (spec: vkQueueBindSparse).
+        u32 num_waits = 0;
+        std::array<vk::Semaphore, 2> wait_semas;
+        std::array<u64, 2> wait_ticks;
+        if (wait_tick != 0) {
+            wait_semas[num_waits] = wait_sema;
+            wait_ticks[num_waits++] = wait_tick;
+        }
+        if (BindPaceMs() != 0 && signal_tick > 1) {
+            wait_semas[num_waits] = signal_sema;
+            wait_ticks[num_waits++] = signal_tick - 1;
+        }
         const vk::TimelineSemaphoreSubmitInfo timeline_si = {
-            .waitSemaphoreValueCount = wait_tick ? 1u : 0u,
-            .pWaitSemaphoreValues = wait_tick ? &wait_tick : nullptr,
+            .waitSemaphoreValueCount = num_waits,
+            .pWaitSemaphoreValues = wait_ticks.data(),
             .signalSemaphoreValueCount = 1u,
             .pSignalSemaphoreValues = &signal_tick,
         };
         const vk::BindSparseInfo sparse_info = {
             .pNext = &timeline_si,
-            .waitSemaphoreCount = wait_tick ? 1u : 0u,
-            .pWaitSemaphores = wait_tick ? &wait_sema : nullptr,
+            .waitSemaphoreCount = num_waits,
+            .pWaitSemaphores = wait_semas.data(),
             .bufferBindCount = static_cast<u32>(buffer_binds.size()),
             .pBufferBinds = buffer_binds.data(),
             .signalSemaphoreCount = 1u,
             .pSignalSemaphores = &signal_sema,
         };
+        auto* const work = scheduler.GetWorkSemaphore();
+        if (!work->IsFree(std::max(wait_tick, order_tick))) {
+            work->Refresh();
+        }
+        const auto bind_queue = instance.GetBindQueue();
+        const bool aside = BindPace::OnBindQueue(bool(bind_queue), wait_tick, order_tick, work->KnownGpuTick());
+        window_binds.fetch_add(1, std::memory_order_relaxed);
+        window_drains.fetch_add(work->IsFree(wait_tick) ? 0 : 1, std::memory_order_relaxed);
+        window_queue.fetch_add(aside ? 1 : 0, std::memory_order_relaxed);
         const auto bind_start = std::chrono::steady_clock::now();
-        const auto submit_result = instance.GetGraphicsQueue().bindSparse(sparse_info);
+        const auto submit_result = (aside ? bind_queue : instance.GetGraphicsQueue()).bindSparse(sparse_info);
         const u64 ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                            std::chrono::steady_clock::now() - bind_start)
                            .count();
