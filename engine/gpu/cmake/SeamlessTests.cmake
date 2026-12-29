@@ -446,7 +446,8 @@ foreach(_fuzz_target party-fuzz party-fuzz-ubsan)
     set_target_properties(${_fuzz_target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 endforeach()
 target_compile_options(party-fuzz-ubsan PRIVATE -fsanitize=undefined -fsanitize-undefined-trap-on-error
-    -D_GLIBCXX_ASSERTIONS -fno-omit-frame-pointer)
+    -D_GLIBCXX_ASSERTIONS -U_LIBCPP_HARDENING_MODE -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG
+    -fno-omit-frame-pointer)
 target_link_options(party-fuzz-ubsan PRIVATE -fsanitize=undefined -fsanitize-undefined-trap-on-error)
 # Party gestures (shim/party/party_gestures.cpp; in bbgpu through SHIM_SOURCES): ids, JSON, the
 # owed store and the decision (BB_PARTY_GESTURES_NO_GAME). ninja -C out/gpu party-gestures-test

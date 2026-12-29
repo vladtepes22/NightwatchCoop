@@ -59,6 +59,20 @@ elseif (BB_PGO STREQUAL "use")
                         -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch)
 endif()
 
+# bbport: the C++ library's own checks (BB_HARDENING in build.sh; none: as before). fast is the mode libc++
+# makes for release builds: bounds of operator[] on vector, span, string and array, and valid iterator ranges;
+# a failed check stops at once (a trap, seen as an illegal instruction). extensive adds cheap checks for
+# logic errors, debug is for tests. Changed functions no longer match a profile made without it: record
+# a new one (BB_PGO=generate) before judging the speed.
+set(BB_HARDENING "none" CACHE STRING "C++ library checks: none, fast, extensive, debug")
+if (NOT BB_HARDENING MATCHES "^(none|fast|extensive|debug)$")
+    message(FATAL_ERROR "BB_HARDENING must be none, fast, extensive or debug, not '${BB_HARDENING}'")
+elseif (NOT BB_HARDENING STREQUAL "none")
+    string(TOUPPER "${BB_HARDENING}" bb_hardening_mode)
+    # libstdc++ (Linux) has one level.
+    add_compile_definitions(_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_${bb_hardening_mode} _GLIBCXX_ASSERTIONS)
+endif()
+
 find_package(Vulkan REQUIRED)
 find_package(fmt REQUIRED)
 find_package(Boost REQUIRED)

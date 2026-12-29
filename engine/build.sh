@@ -42,6 +42,7 @@ fi
 # GPU library (shadPS4 video core + drivers), built by CMake into out/gpu/libbbgpu.so.
 # BB_PGO: generate (instrumented build that writes pgo/ while the game runs), use, off.
 # Default: use the profile in pgo/ when there is one. BB_LTO=OFF disables link-time optimization.
+# BB_HARDENING: fast (for a release build), extensive, debug: the C++ library's own checks; default none.
 # Clang (Windows CLANG64) writes pgo/default_*.profraw: merged here into pgo/default.profdata,
 # which the "use" build reads (GCC: pgo/*.gcda, read as they are).
 mkdir -p pgo
@@ -72,6 +73,7 @@ fi
 # file:line with llvm-symbolizer, and compiling and linking take much less time.
 gpu_config=(-G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBB_PGO="$pgo" -DBB_LTO="${BB_LTO:-ON}"
             -DBB_PGO_DIR="$PWD/pgo" -DBB_MARCH="${BB_MARCH:-}"
+            -DBB_HARDENING="${BB_HARDENING:-none}"
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -gline-tables-only -DNDEBUG"
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -gline-tables-only -DNDEBUG")
 # Configured once per set of options (ninja itself reruns CMake when a CMakeLists.txt changes).
@@ -79,7 +81,7 @@ if [[ ! -f out/gpu/build.ninja || $(cat out/gpu/bb-configure.txt 2>/dev/null) !=
     cmake -S gpu -B out/gpu "${gpu_config[@]}" >/dev/null
     printf '%s' "${gpu_config[*]}" > out/gpu/bb-configure.txt
 fi
-echo "GPU library: PGO $pgo, LTO ${BB_LTO:-ON}, march ${BB_MARCH:-default}"
+echo "GPU library: PGO $pgo, LTO ${BB_LTO:-ON}, march ${BB_MARCH:-default}, library checks ${BB_HARDENING:-none}"
 # A failed GPU build must stop here: an older libbbgpu.so would otherwise be used silently.
 if ! ninja -C out/gpu ${BB_JOBS:+-j "$BB_JOBS"} bbgpu bb-engine-assets bb-shader-lab bb-zstdpack > out/gpu-build.log 2>&1; then
     grep -v '^\[' out/gpu-build.log | tail -40 >&2
