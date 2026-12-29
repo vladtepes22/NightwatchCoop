@@ -2913,7 +2913,9 @@ void BufferCache::ReportBinds(u32 now) {
     const u64 binds = window_binds.exchange(0, std::memory_order_relaxed);
     const u64 drains = window_drains.exchange(0, std::memory_order_relaxed);
     const u64 aside = window_queue.exchange(0, std::memory_order_relaxed);
-    if (binds == 0) {
+    // Only for a comparison (BB_BIND_PACE=0 counts without the switch): no line in a player's log.
+    static const bool wanted = std::getenv("BB_BIND_PACE") || std::getenv("BB_BIND_VERIFY");
+    if (binds == 0 || !wanted) {
         return;
     }
     // On the graphics queue the GPU runs dry around each bind, whatever it waits for (bind_pace_rules.h).
