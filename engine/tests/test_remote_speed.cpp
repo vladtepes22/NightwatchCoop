@@ -17,6 +17,7 @@ void host_log(const char* format, ...) {
     va_end(args);
     std::putchar('\n');
 }
+bool host_read_safe(const void*, void*, std::size_t) { return false; }  // BB_REMOTE_SPEED_LOG=2 only
 }
 using namespace BbEngine::RemoteSpeed;
 

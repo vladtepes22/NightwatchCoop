@@ -13,14 +13,17 @@
 // It changes only how this PC animates them: nothing is sent, and each PC uses its own steps.
 //
 // BB_REMOTE_SPEED_LOG=1 (off by default, only reads): once a second and per character the step, the movement and the
-// classes by x 30 and by the update's own step.
+// classes by x 30 and by the update's own step. BB_REMOTE_SPEED_LOG=2: also a line per update with the character's place
+// before it (a track: is the way even?).
 #include "remote_speed.h"
 #include "remote_speed_rules.h"
 #include "engine_hooks.h"
 #include "engine_state.h"
 #include "bbport_env.h"
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <mutex>
@@ -81,6 +84,7 @@ struct Slot {
 std::mutex g_lock;
 std::array<Slot, 64> g_slots;
 std::uint64_t g_global_dt = 0;
+bool g_track = false;
 
 /// The manipulator's slot; a full table reuses the one its address falls on.
 Slot& Find(std::uint64_t chr) {
@@ -102,6 +106,22 @@ GUEST_ABI std::int64_t OnUpdate(std::uint64_t, const std::uint64_t* saved) {
     return 0;
 }
 
+/// The physics position: manipulator +0x88 the character, +0x3b0 -> +0x68 -> +0x1e0 (0x15254ba reads the same object).
+void Track(bool hunter, std::uint64_t chr, float dt, float move, int held) {
+    const auto next = [](std::uint64_t at) {
+        std::uint64_t to = 0;
+        return at && host_read_safe(reinterpret_cast<const void*>(at), &to, sizeof to) ? to : 0;
+    };
+    const std::uint64_t ins = next(chr + 0x88), parts = ins ? next(ins + 0x3b0) : 0, body = parts ? next(parts + 0x68) : 0;
+    float at[3];
+    if (!body || !host_read_safe(reinterpret_cast<const void*>(body + 0x1e0), at, sizeof at)) return;
+    using Clock = std::chrono::steady_clock;
+    static const auto start = Clock::now();
+    host_log("Remote track: %s %llx %.4f %.5f %.4f %.4f %.4f %.5f %d", hunter ? "hunter" : "enemy",
+             static_cast<unsigned long long>(chr), std::chrono::duration<double>(Clock::now() - start).count(), dt, at[0],
+             at[1], at[2], move, held);
+}
+
 void Moved(bool hunter, const std::uint64_t* saved) {
     const std::uint64_t chr = saved[kSavedRdi];
     float v[3];
@@ -111,7 +131,9 @@ void Moved(bool hunter, const std::uint64_t* saved) {
     {
         std::scoped_lock lock(g_lock);
         Slot& s = Find(chr);
-        s.window.Add(hunter, std::sqrt(v[0] * v[0] + v[2] * v[2]), s.dt, held);
+        const float move = std::sqrt(v[0] * v[0] + v[2] * v[2]);
+        s.window.Add(hunter, move, s.dt, held);
+        if (g_track && (hunter || move > 0.0f)) Track(hunter, chr, s.dt, move, held);
         if (s.window.seconds < 1.0) return;
         w = s.window;
         s.window = {};
@@ -191,6 +213,7 @@ bool InstallRate(std::uint8_t* image, std::size_t size, bool stepped) {
 bool Install(std::uint8_t* image, std::size_t size) {
     if (!bbenv::EnvOn("BB_REMOTE_SPEED_LOG", false)) return false;
     if (!image || size < kGlobalStep + 4) return false;
+    g_track = std::strcmp(std::getenv("BB_REMOTE_SPEED_LOG"), "2") == 0;
     g_global_dt = reinterpret_cast<std::uint64_t>(image + kGlobalStep);
     std::array<Hook, 4> hooks;
     if (!Prepare(hooks[0], image, size, 0x15247f0, kHunterUpdateCode, OnUpdate) ||
