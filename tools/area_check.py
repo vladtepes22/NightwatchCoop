@@ -27,6 +27,11 @@ the runs' own spread is marked as noise.
           <data>\\saves\\SPRJ0005), so every run starts from the same save. The game's own save is kept once beside it
           (*.before-area-check).
 --variant NAME[:ENV=VALUE;ENV=VALUE]  one per variant; runs alternate A B, then B A (drift cancels out).
+--settle S  the longest wait at a place before its window (15). Our engine ends it earlier, once streaming, shader and
+          pipeline compiles and the frame time have been quiet for --quiet S (3; 0: always the whole settle); the log
+          says how long it took and why it ended. The same rule for every variant. An engine from before that rule
+          always waits the whole settle: compare against one with --quiet 0. bbhost waits the whole settle too.
+--cooldown S  the longest pause between runs (90): it ends once the GPU is as cool as when the first run started.
 --gpu-clock MHz  lock the GPU clock for the session (nvidia-smi -lgc, needs an elevated prompt): a laptop's power
           and heat limits otherwise move the numbers between runs. Reset at the end (-rgc).
 
@@ -60,6 +65,7 @@ SESSION = 'nightwatch_area_check'
 WINDOW = re.compile(r'\[area-check\] window (\S+) pass (\d+) begin_qpc_ms ([\d.]+) end_qpc_ms ([\d.]+) frames (\d+) '
                     r'fps ([\d.]+) p50_ms ([\d.]+) p99_ms ([\d.]+) low1_fps ([\d.]+) low01_fps ([\d.]+) max_ms ([\d.]+) '
                     r'valid (\d) reason (\S+)')
+SETTLED = re.compile(r'\[area-check\] settled (\S+) in ([\d.]+) s: (.*)')
 SKIP = re.compile(r'\[area-check\] skip (\S+) pass (\d+): (.*)')
 
 # bbhost's probe (tools/mapval_plugin.c at v0.2.35) and host lines.
@@ -255,6 +261,19 @@ def gpu_temp():
         return None
 
 
+def cool_down(cap, target, temp=gpu_temp, clock=time.monotonic, sleep=time.sleep):
+    """Waits until the GPU is at `target` C (two readings running), `cap` seconds at most; returns the seconds. The whole
+    cap without a temperature to go by."""
+    began, cool = clock(), 0
+    while clock() - began < cap:
+        now = temp() if target is not None else None
+        cool = cool + 1 if now is not None and now <= target else 0
+        if cool >= 2:
+            break
+        sleep(min(2.0, max(0.0, cap - (clock() - began))))
+    return clock() - began
+
+
 def qpc_ms():
     """QueryPerformanceCounter in ms: PresentMon's --qpc_time_ms clock."""
     import ctypes
@@ -339,14 +358,17 @@ def start_capture(a, run_dir, proc):
     smi = subprocess.Popen(['nvidia-smi', '--query-gpu=timestamp,clocks.gr,utilization.gpu,power.draw,temperature.gpu,'
                             'memory.used', '--format=csv,nounits', '-lms', '1000'],
                            stdout=open(run_dir / 'gpu.csv', 'w'), stderr=subprocess.DEVNULL)
-    time.sleep(2.0)
-    if pm.poll() is not None:
-        smi.terminate()
-        sys.exit('PresentMon could not start a trace: run from an elevated prompt, or join "Performance Log Users".')
     # The two clocks at the same moment: bbhost's probe marks in wall-clock seconds, PresentMon in QPC ms.
     (run_dir / 'clock.json').write_text(json.dumps({'epoch_s': time.time(), 'qpc_ms': qpc_ms()}),
                                         encoding='utf-8', newline='\n')
     return pm, (smi, CpuLog(run_dir / 'cpu.csv', proc))
+
+
+def check_capture(pm):
+    """PresentMon ends at once when it cannot trace: the game's start (10 s and more before its first window) runs on
+    meanwhile, and this stops the run."""
+    if pm.poll() is not None:
+        sys.exit('PresentMon could not start a trace: run from an elevated prompt, or join "Performance Log Users".')
 
 
 def stop_capture(a, pm, loggers):
@@ -376,19 +398,15 @@ def one_run(a, run_dir, variant, spec):
     game = subprocess.Popen([str(a.root / 'engine' / 'out' / 'bb-start.exe'), '--game-dir', GAME],
                             cwd=str(a.root / 'engine'), env=env, stdout=open(run_dir / 'start.log', 'w'),
                             stderr=subprocess.STDOUT)
-    t0, gone = time.monotonic(), None
+    t0 = time.monotonic()
     try:
-        while True:
-            time.sleep(2.0)
+        # bb-start waits for its bb-probe and passes its exit code on: both gone is the end.
+        while game.poll() is None or game_pids():
+            check_capture(pm)
             if time.monotonic() - t0 > a.timeout:
                 print(f'  timeout after {a.timeout:.0f} s: ending the game')
                 break
-            if game.poll() is None or game_pids():
-                gone = None
-            elif gone is None:
-                gone = time.monotonic()
-            elif time.monotonic() - gone > 8:
-                break
+            time.sleep(0.25)
     finally:
         end_game(game, GAME_PROC)
         stop_capture(a, pm, smi)
@@ -450,6 +468,7 @@ def one_run_bbhost(a, run_dir, variant, places):
     try:
         while game.poll() is None:
             time.sleep(0.5)
+            check_capture(pm)
             now = time.monotonic()
             if now - t0 > a.timeout:
                 print(f'  timeout after {a.timeout:.0f} s: ending the game')
@@ -525,6 +544,7 @@ def analyze_run(run_dir):
     proc = meta.get('proc', GAME_PROC)
     if proc == BBHOST_PROC:
         wins, skips, finished = bbhost_windows(log, run_dir, load_places())
+        settles = []
     else:
         wins = []
         for (place, npass, b, e, frames, fps, p50, p99, l1, l01, mx, valid, reason) in (m.groups() for m in
@@ -534,6 +554,7 @@ def analyze_run(run_dir):
                           'low1_fps': float(l1), 'low01_fps': float(l01), 'max_ms': float(mx)}))
         skips = [list(m.groups()) for m in SKIP.finditer(log)]
         finished = '[area-check] finished' in log
+        settles = [[place, float(seconds), why] for place, seconds, why in SETTLED.findall(log)]
     rows = []
     pm_path = run_dir / 'presentmon.csv'
     if pm_path.exists():
@@ -547,7 +568,7 @@ def analyze_run(run_dir):
                 except (KeyError, ValueError):
                     continue
     rows.sort()
-    out = {'finished': finished, 'windows': [], 'skips': skips}
+    out = {'finished': finished, 'windows': [], 'skips': skips, 'settles': settles}
     for place, npass, b, e, valid, reason, engine in wins:
         sel = [r for r in rows if b <= r[0] < e]
         w = {'place': place, 'pass': npass, 'valid': valid, 'reason': reason, 'engine': engine}
@@ -676,6 +697,16 @@ def report(sessions):
                 cells.append(f"{statistics.median(t['cores']):.2f} / {statistics.median(t['machine_pct']):.0f}%"
                              if t['cores'] else '-')
             lines.append('| ' + ' | '.join(cells) + ' |')
+    timed = [x for _, _, r in runs for x in r.get('settles', [])]
+    if timed:
+        capped = sorted({f'{p} ({why})' for p, _, why in timed if why.startswith('cap')})
+        lines += ['', f'Settle before a window: {statistics.median(s for _, s, _ in timed):.1f} s median, '
+                  f'{max(s for _, s, _ in timed):.1f} s longest' +
+                  (f'; the whole settle at {", ".join(capped)}' if capped else '') + '.']
+        fixed = [name for _, name, r in runs if r['windows'] and not r.get('settles')]
+        if fixed:
+            lines += [f'NOT the same settle on both sides: {", ".join(fixed)} waited a fixed time (an engine without '
+                      'the rule, or bbhost). Run the other side again with --quiet 0.']
     bad = [(name, w['place'], w['reason']) for _, name, r in runs for w in r['windows'] if not w['valid']]
     skips = [(name, s[0], s[2]) for _, name, r in runs for s in r['skips']]
     unfinished = [name for _, name, r in runs if not r['finished']]
@@ -716,6 +747,8 @@ def run(a):
         sys.exit('A game is already running: close it first.')
     variants = [parse_variant(v) for v in (a.variant or ['bbhost' if a.product == 'bbhost' else 'base'])]
     spec = f"{'+'.join(p['id'] for p in places)},settle={a.settle:g},window={a.window:g},passes={a.passes}"
+    if a.quiet != 3:  # the engine's own default is left out: an engine from before the rule refuses the item
+        spec += f',quiet={a.quiet:g}'
     session = a.out / (a.session or time.strftime('%Y%m%d-%H%M%S'))
     session.mkdir(parents=True)
     (session / 'session.json').write_text(json.dumps({'product': a.product, 'root': str(a.root), 'save': str(a.save),
@@ -732,10 +765,11 @@ def run(a):
         for r in range(a.runs):
             seq = variants if r % 2 == 0 else variants[::-1]
             order += [(f'{len(order) + 1:02d}-{v["name"]}', v) for v in seq]
+        first_temp = gpu_temp()
         for i, (name, v) in enumerate(order):
             if i > 0 and a.cooldown > 0:
-                time.sleep(a.cooldown)
-                print(f'  cooled {a.cooldown:.0f} s, GPU {gpu_temp()} C')
+                waited = cool_down(a.cooldown, first_temp)
+                print(f'  cooled {waited:.0f} s, GPU {gpu_temp()} C (the first run started at {first_temp} C)')
             print(f'[{i + 1}/{len(order)}] {name} ({v["env"] or "no extra switches"})')
             if a.product == 'bbhost':
                 res = one_run_bbhost(a, session / name, v, places)
@@ -758,13 +792,14 @@ def main():
     r.add_argument('--root', type=Path, required=True)
     r.add_argument('--save', type=Path, required=True)
     r.add_argument('--places', default='all', help='all, or place ids joined with + (area_check_rules.h)')
-    r.add_argument('--settle', type=float, default=15.0)
+    r.add_argument('--settle', type=float, default=15.0, help='the longest wait before a window (s)')
+    r.add_argument('--quiet', type=float, default=3.0, help='the settle ends after this many quiet seconds (0: never early)')
     r.add_argument('--window', type=float, default=20.0)
     r.add_argument('--passes', type=int, default=1, help='the place list this many times in one run')
     r.add_argument('--runs', type=int, default=2, help='runs per variant')
     r.add_argument('--variant', action='append', help='NAME[:ENV=VALUE;ENV=VALUE]; the first is the base')
     r.add_argument('--warmup', action='store_true', help='one uncounted run first (a cold shader cache)')
-    r.add_argument('--cooldown', type=float, default=90.0, help='seconds between runs')
+    r.add_argument('--cooldown', type=float, default=90.0, help='the longest pause between runs (s)')
     r.add_argument('--gpu-clock', type=int, default=0, help='lock the GPU clock (MHz) for the session')
     r.add_argument('--timeout', type=float, default=1800.0, help='seconds before a run is ended')
     r.add_argument('--presentmon', type=Path, default=DEFAULT_PRESENTMON)

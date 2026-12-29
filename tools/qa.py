@@ -16,7 +16,9 @@ Layers (QA_TESTING.md has the why of each):
             node_modules is missing. Never deploys, never starts wrangler dev
   relay     tools/relay-server: npm test (node --test; needs node >= 24)
   launcher  dotnet SeamlessTests, LocalizationChecks, DisplayChecks
-  smoke     tools/smoke-game.py: one headless, muted new game (party tick, new-game progression, no crash line)
+  smoke     tools/smoke-game.py: one headless, muted new game (party tick, new-game progression, no crash line); it ends
+            20 s after the last proof. The release level starts it cold, as a player's first start, and lets it run on
+            to --smoke-seconds
   coop      tools/smoke-coop.py rows from tools/qa_scenarios.json (host + guest, headless, isolated saves)
   generator tools/randomizer unit tests (needs the game's files; about 15 min)
   world     the randomizer through the launcher: a world is generated and found as a world (needs the game's files; no
@@ -40,11 +42,13 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import zipfile
 
 from artifacts import artifact_root
+from smoke_common import CRASH_RX
 
 REPO = Path(__file__).resolve().parent.parent
 BASH = Path(r'C:\msys64\usr\bin\bash.exe')
@@ -75,14 +79,11 @@ RULES = [
     (r'^launcher/', ['launcher']),
     (r'^tools/randomizer/', ['python', 'generator', 'world']),
     (r'^tools/(package-seamless|release)\.ps1$', ['smoke']),
-    (r'^tools/(smoke-|qa|artifacts)', ['python']),
+    (r'^tools/(smoke[-_]|qa|artifacts)', ['python']),
     (r'^tools/online-worker/', ['worker']),
     (r'^tools/relay-server/', ['relay']),
     (r'^tools/(merger/|(test_)?(area_check|catalog_intake)\.py$)', ['tools']),
 ]
-# Engine fault / stop lines, Vulkan errors and visy's common smoke negatives (Session lost, boot stall),
-# as tools/smoke-coop.py (not the optional trace of a caught C++ exception, "C++ exception, thread N").
-CRASH_RX = r'(?i)(?:guest|host) fault|uncaught C\+\+ exception|VK_ERROR|STOP: guest raised|assertion failed|EXCEPTION_ACCESS|fatal error|Session lost|\[WATCHDOG\] Boot stalled'
 GAME_FILES = ('eboot.elf', 'boot-linked.bin')
 GENERATOR = REPO / 'tools' / 'randomizer'
 
@@ -188,6 +189,7 @@ class Run:
         self.drive = subst_drive()
         self.results = {}
         self.notes = {}
+        self.cpu_free = threading.Event()  # native's build and parallel tests are over (its gpu tests may still run)
 
     def tree(self):
         """This tree as the MSYS2 shell sees it, through the subst drive when there is one."""
@@ -234,7 +236,7 @@ class Run:
             if not told and time.monotonic() > started + 20:
                 print(f'  {what}: waiting for {len(pids)} other game(s) to exit (pids {", ".join(pids)})', flush=True)
                 told = True
-            time.sleep(2)
+            time.sleep(0.5)
             pids = running_games()
         return not pids
 
@@ -257,14 +259,21 @@ class Run:
             err = next((l for l in out.splitlines() if 'error:' in l), 'see native.log')
             return self.done('native', False, f'test build failed: {err[:140]}', t, pick(out, r'error:'))
         # The gpu-labelled tests (RUN_SERIAL, real Vulkan; motion-shader-test alone takes about 10 minutes) run at
-        # merge and release and with --only; a change runs the rest.
+        # merge and release and with --only; a change runs the rest. They come second, one at a time on an otherwise
+        # idle CPU: the side layers run beside them (execute).
         quick = self.args.level == 'change'
-        code, out = self.sh('native', f'cd {self.tree()}/engine/out/gpu && ctest -j8 --output-on-failure'
-                                      + (' -LE gpu' if quick else ''), shell_bash=True)
-        found, summary = parse_ctest(out)
-        summary += ' (without the gpu label)' if quick else ''
-        return self.done('native', code == 0 and found, summary, t,
-                         pick(out, r'(?i)\*\*\*Failed|\(Failed\)|\(Timeout\)|assert|FAIL|error', 20))
+        summaries, passed, note = [], True, []
+        for label in ['-LE gpu'] if quick else ['-LE gpu', '-L gpu']:
+            code, out = self.sh('native', f'cd {self.tree()}/engine/out/gpu && ctest -j8 --output-on-failure {label}',
+                                shell_bash=True)
+            self.cpu_free.set()
+            found, summary = parse_ctest(out)
+            passed &= code == 0 and found
+            summaries.append(summary)
+            if code != 0 or not found:
+                note += pick(out, r'(?i)\*\*\*Failed|\(Failed\)|\(Timeout\)|assert|FAIL|error', 20)
+        summary = summaries[0] + (' (without the gpu label)' if quick else f'; gpu label: {summaries[1]}')
+        return self.done('native', passed, summary, t, note)
 
     def pytest(self, layer, paths, cwd, env=None):
         """One pytest run over `paths` (-rfE: a FAILED / ERROR line per failing test, for the note)."""
@@ -391,14 +400,18 @@ class Run:
         if not self.game_slot('smoke'):
             return self.done('smoke', False, f'not run: other games still running after {self.args.wait_games} min', t)
         name = f'qa-{self.name}'
+        # The release level: a player's first start (nothing prepared) and the whole time, for what only minutes show
+        # (the texture cache frees what was unused for 120 s, reports every minute).
+        whole = self.args.level == 'release'
         code, out = self.sh('smoke', [str(PYTHON), str(REPO / 'tools' / 'smoke-game.py'), '--seconds', str(self.args.smoke_seconds),
-                                      '--name', name, '--new-game', '--game', self.args.game], env=self.game_env())
+                                      '--name', name, '--new-game', '--game', self.args.game]
+                            + (['--cold', '--soak'] if whole else []), env=self.game_env())
         tick = 'party tick seen: True' in out
         progressed = 'New-game progression verified: True' in out
         log = artifact_root() / f'smoke-{name}' / 'session.log'
         text = log.read_text(encoding='utf-8', errors='replace') if log.exists() else ''
         crashes = len(re.findall(CRASH_RX, text)) if log.exists() else -1
-        summary = f'tick {tick}, new-game progression {progressed}, crash lines {crashes} ({self.args.smoke_seconds} s)'
+        summary = f'tick {tick}, new-game progression {progressed}, crash lines {crashes} ({time.monotonic() - t:.0f} s{", cold start" if whole else ""})'
         note = pick(text, CRASH_RX, 8) + [f'harness: {l}' for l in out.strip().splitlines()[-6:]] + [f'session log: {log}']
         return self.done('smoke', code == 0 and tick and progressed and crashes == 0, summary, t, note)
 
@@ -543,21 +556,38 @@ class Run:
         head = git('log', '-1', '--format=%h %s').strip()
         print(f'QA run {self.name} on {head[:70]} (drive {self.drive or "none"}): {", ".join(layers)}', flush=True)
         started = time.monotonic()
-        # The build comes first (smoke needs its exes); the checks that need no game run side by side;
-        # games run one after another (a host and a guest already make two).
-        alone = ('python', 'tools', 'worker', 'relay', 'generator')
+        # The build comes first (smoke needs its exes). Then what needs no game, side by side where it can be:
+        #   native + launcher       native's build and parallel tests load every core;
+        #   tools, worker, relay    sockets and a workerd pool: beside each other, once those are over;
+        #   world                   after launcher (one build output), beside the same three.
+        # python and generator run alone after all of it: the Python tests hold timing tests (test_logdrain) that fail
+        # beside a test build or the generator's tests. Then the games, one after another (a host and a guest already
+        # make two), with nothing beside them.
         if 'build' in layers and not self.build():
-            layers = [l for l in layers if l in alone + ('launcher',)]
-        side = [l for l in layers if l in ('native', 'launcher')]
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            ok = dict(zip(side, pool.map(lambda l: getattr(self, l)(), side)))
-        # The Python tests hold timing tests (test_logdrain): beside native's test build (every core for
-        # minutes after a fresh configure) or the generator's tests they fail. Each runs alone; so do the tools,
-        # Worker and relay suites (sockets and a workerd pool: kept off a busy CPU too).
-        for layer in [l for l in layers if l in alone]:
-            getattr(self, layer)()
-        for layer in [l for l in layers if l in ('smoke', 'coop', 'world', 'privacy')]:
-            if layer in ('smoke', 'coop') and ok.get('native') is False:
+            layers = [l for l in layers if l in ('python', 'tools', 'worker', 'relay', 'generator', 'launcher')]
+        if 'native' not in layers:
+            self.cpu_free.set()
+
+        def chain(*names):
+            for layer in names:
+                if layer in layers:
+                    if layer not in ('native', 'launcher'):
+                        self.cpu_free.wait()
+                    getattr(self, layer)()
+
+        def native():
+            try:
+                chain('native')
+            finally:
+                self.cpu_free.set()  # a failed test build too
+        jobs = [native, lambda: chain('launcher', 'world'), lambda: chain('tools'), lambda: chain('worker', 'relay')]
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            for job in [pool.submit(job) for job in jobs]:
+                job.result()
+        chain('python')
+        chain('generator')
+        for layer in [l for l in layers if l in ('smoke', 'coop', 'privacy')]:
+            if layer in ('smoke', 'coop') and self.results.get('native', {}).get('status') == 'FAIL':
                 self.results[layer] = {'status': 'SKIP', 'summary': 'native failed', 'seconds': 0}
                 print(f'  SKIP {layer}: native failed', flush=True)
                 continue
@@ -597,7 +627,8 @@ def main():
     parser.add_argument('--scenario', help='coop rows to run (comma-separated; default join for a change, every release row for a release).')
     parser.add_argument('--package', type=Path, help="Package folder for the world and privacy layers (world without it: the tree's generator).")
     parser.add_argument('--game', default=os.environ.get('BB_QA_GAME', r'C:\Games\CUSA03173'))
-    parser.add_argument('--smoke-seconds', type=int, default=240)
+    parser.add_argument('--smoke-seconds', type=int, default=240,
+                        help="smoke: its deadline (it ends once proven); at the release level its whole length.")
     parser.add_argument('--wait-games', type=int, default=30,
                         help='smoke / coop: minutes to wait for games already running on this PC (default 30).')
     parser.add_argument('--repeat', type=int, default=1, help='coop: run each row N times (timing-sensitive rows: 3).')

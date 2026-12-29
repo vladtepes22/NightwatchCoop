@@ -20,7 +20,7 @@ change report says which layers ran and what stayed unproven.
 | `relay` | the relay of last resort's server (tokens, sessions, forwarding) | `npm test` in `tools/relay-server` (`node --test`, node >= 24) | `tools/relay-server` touched; merge; release |
 | `launcher` | co-op settings, host/join validation, updates, every translated string, display options | `dotnet run --project SeamlessTests`, `tests/LocalizationChecks`, `tests/DisplayChecks` | launcher touched |
 | `build` | the release configuration: LTO, the party build ID re-hash | `cmake out/gpu` + `build.sh` | release, or hooks / start-up changed |
-| `smoke` | the game boots, reaches the world, ticks the party code, no fault line | `tools/smoke-game.py --new-game` (headless, muted, isolated save) | engine hooks, start-up, packaging |
+| `smoke` | the game boots, reaches the world, ticks the party code, no fault line | `tools/smoke-game.py --new-game` (headless, muted, isolated save); ends 20 s after its last proof, the release level starts cold and runs its whole 240 s | engine hooks, start-up, packaging |
 | `coop` | host + guest in one session; scripted co-op rows judged from both logs | `tools/smoke-coop.py --scenario <row>` | party / net code touched; release |
 | `generator` | the world generator's own logic: plans, codes, written maps and events, the build id | `python -I -B -m unittest discover -s tools/randomizer/tests` (reads the game's files as `BB_GAME`; cases for a base mod use the newest installed Nocturne and skip without it) | `tools/randomizer` touched; release |
 | `world` | the generator and the launcher agree on what a world is: the launcher runs the generator, accepts the folder it wrote, reads it back as that world (code, manifest, generator major) | `dotnet run --project SeamlessTests -- --world-generate` (no window, no game run; the game's files are only read) | generator or the launcher's randomizer code touched; every merge; release |
@@ -46,6 +46,27 @@ python tools/qa.py run  --only coop --scenario core
 Each run writes `work/qa/<run>/report.md` (the table to paste into a change report), `report.json` and a
 log per layer. Exit code 1 when any layer fails. The release level refuses to build without a `subst`
 drive mapped to the tree: exes built under `C:\Users\...` embed the user name.
+
+**Side by side.** `qa.py` runs what does not depend on each other at the same time: `launcher` beside `native`;
+`tools`, `worker` then `relay`, and `world` (after `launcher`: one build output) beside each other once native's build and
+parallel tests are over, so at merge and release they run while the `gpu` tests take their turns. `python` and `generator`
+each run alone after all of that (`test_logdrain` is a timing test), and a game never has a build, a test layer or
+another row beside it.
+
+**No time but the test's.** What a run repeats without testing it is left out:
+
+- **Warm cache** (`tools/smoke_common.py`, `<artifacts>/warm-cache/<key>`): what a start makes from the game's files (the
+  prepared menus, mirror and effects, the party tables, the shader cache) is copied into each run's new data folder. The key is
+  the engine's programs, the game folder and the mods, and the engine still checks each file by its own hashes, so nothing
+  stale gets in: the first run after a build starts cold and fills the new entry. `--cold` (smoke-game, smoke-coop) starts without it.
+- **The smoke run ends once it is proven**: party tick, headless, silent audio, the new game past its prologue and lamp travel;
+  then 20 s more in the world, longer than the slowest of the party's short timers (the desync digest, 15 s), so a crash
+  right after the load still fails it. The game must then obey the quit command (a hung one fails). A crash line ends the
+  run 5 s later, red. `--seconds` is the deadline; `--soak` keeps a run going until then.
+- **The release level's smoke is cold and long** (`--cold --soak`, 240 s): players start cold, and what only happens after
+  minutes (the texture cache frees what was unused for 120 s) runs only there.
+- **Co-op rows**: the guests start as soon as the host has its party code and wait at the title; they get the code when the
+  host is in its world, so a guest joins a host in the world in every run. The 15 s of a stable session stay.
 
 **The randomizer layers.** v0.3.2 shipped a generator whose world folders its launcher did not know, so no
 world could be made; `world` is the check for that whole class, and it runs long before a release:
@@ -112,6 +133,9 @@ saves), gives each its own chain and judges **log lines, in order, per role**. T
   travel), `deaths` (host and guest deaths outside a fight: revive at the lamp, session kept), `boss`
   (Gascoigne: the guest goes in first, the host dies in the fight and spectates, then the wipe). A row may
   carry `env` switches for both games (the boss row clears Gascoigne's progress flags).
+- `area_check.py` (the visible bench) settles at each place until nothing compiles or streams and the frame time is even
+  for 3 s, `--settle` (15 s) at the latest, by one rule for every variant (`SettleRule` in `area_check_rules.h`); the report
+  says how long it took and names the places that needed the whole settle. Against an engine from before the rule: `--quiet 0`.
 - A run ends as soon as every expected line is there, or at its deadline; each row prints PASS / FAIL and
   `result.json` keeps the matching line. Any engine fault, `C++ exception`, `VK_ERROR` or `STOP:` line in
   either log fails the run.

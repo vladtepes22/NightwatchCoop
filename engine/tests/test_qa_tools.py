@@ -4,7 +4,12 @@ import importlib.util
 import json
 import re
 import sys
+import tempfile
+import threading
+import time
+import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # no __pycache__ beside the repo's tools/
@@ -21,6 +26,8 @@ def load(name, file):
 
 qa = load('qa', 'qa.py')
 coop = load('smoke_coop', 'smoke-coop.py')
+smoke = load('smoke_game', 'smoke-game.py')
+import smoke_common  # noqa: E402
 
 
 class LayerChoice(unittest.TestCase):
@@ -39,6 +46,8 @@ class LayerChoice(unittest.TestCase):
         self.assertEqual(qa.layers_for(['launcher/windows/BloodborneLauncher/Views/SeamlessPage.cs']), ['launcher'])
         self.assertEqual(qa.layers_for(['engine/scripts/patches.py', 'engine/tests/test_content.py']), ['python'])
         self.assertEqual(qa.layers_for(['tools/package-seamless.ps1']), ['smoke'])
+        for name in ('smoke-game.py', 'smoke-coop.py', 'smoke_common.py', 'qa.py', 'qa_scenarios.json'):
+            self.assertEqual(qa.layers_for(['tools/' + name]), ['python'], name)
         self.assertEqual(qa.layers_for(['engine/docs/party/items.md', 'README.md']), [])
 
     def test_either_side_of_a_world_needs_a_world(self):
@@ -210,6 +219,189 @@ class CrashLines(unittest.TestCase):
                      'BB_LOG_CXX_EXCEPTIONS=1', 'C++ exception, thread 4242:']:
             self.assertIsNone(re.search(coop.CRASH_RX, line), line)
             self.assertIsNone(re.search(qa.CRASH_RX, line), line)
+
+
+class SmokeVerdict(unittest.TestCase):
+    """When a smoke run may end: never before everything is proven and the tail is over; a failure ends it early."""
+    BOOT = f'{smoke.HEADLESS}; x\n{smoke.MUTED}\n'
+    ARRIVED = f'[coop] Party: {smoke.ARRIVED[0]} world up\n'
+
+    def test_ends_after_the_tail(self):
+        v = smoke.Verdict(True)
+        self.assertIsNone(v.step(self.BOOT, True, 10))
+        self.assertIsNone(v.step(self.ARRIVED, True, 50))
+        self.assertIsNone(v.step('', True, 50 + smoke.TAIL_SECONDS - 0.1))
+        self.assertIn('everything proven', v.step('', True, 50 + smoke.TAIL_SECONDS))
+
+    def test_every_proof_is_needed(self):
+        for text, ready in ((self.BOOT, True), (self.ARRIVED, True), (self.BOOT + self.ARRIVED, False)):
+            v = smoke.Verdict(True)
+            v.step(text, ready, 0)
+            self.assertIsNone(v.step('', ready, 1000), (text, ready))
+
+    def test_a_crash_in_the_tail_fails(self):
+        v = smoke.Verdict(True)
+        v.step(self.BOOT + self.ARRIVED, True, 50)
+        self.assertIsNone(v.step('Guest fault (signal 11) at guest offset 0x1\n', True, 60))
+        self.assertIn('failed: Guest fault', v.step('', True, 65))
+        self.assertEqual(len(v.crashes), 1)
+
+    def test_a_script_that_gave_up_fails(self):
+        v = smoke.Verdict(True)
+        v.step(self.BOOT + 'newgame: GAVE UP; x\n' + self.ARRIVED, True, 50)
+        self.assertFalse(v.progressed)
+        self.assertIn('failed', v.step('', True, 55))
+
+    def test_a_soak_and_a_plain_run_take_their_whole_time(self):
+        for v in (smoke.Verdict(True, soak=True), smoke.Verdict(False)):
+            v.step(self.BOOT + self.ARRIVED, True, 0)
+            self.assertIsNone(v.step('', True, 10000))
+
+
+class WarmCache(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.out, self.game, self.mods = self.root / 'out', self.root / 'game', self.root / 'mods'
+        for path, text in ((self.out / 'bb-start.exe', 'a'), (self.out / 'bb-probe.exe', 'b'),
+                           (self.game / 'eboot.bin', 'c'), (self.mods / 'm' / 'x.dcx', 'd')):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+    def key(self, mods=None):
+        return smoke_common.warm_key(self.out, self.out / 'bb-probe.exe', self.game, mods)
+
+    def test_another_engine_game_or_mod_is_another_entry(self):
+        keys = [self.key(), self.key(self.mods)]
+        (self.mods / 'm' / 'x.dcx').write_text('dd')
+        keys.append(self.key(self.mods))
+        (self.out / 'bb-probe.exe').write_text('B')
+        keys.append(self.key())
+        (self.out / 'bb-start.exe').write_text('A')
+        keys.append(self.key())
+        (self.game / 'eboot.bin').write_text('cc')
+        keys.append(self.key())
+        self.assertEqual(len(set(keys)), len(keys))
+        self.assertEqual(self.key(), keys[-1])
+
+    def test_kept_parts_seed_the_next_run_as_copies(self):
+        entry, first, second = self.root / 'warm' / 'k', self.root / 'run1', self.root / 'run2'
+        (first / 'engine-assets').mkdir(parents=True)
+        (first / 'engine-assets' / 'a.gfx').write_text('menu')
+        (first / 'user').mkdir()
+        (first / 'user' / 'party_tables.txt').write_text('tables')
+        second.mkdir()
+        self.assertEqual(smoke_common.warm_seed(entry, second), [])
+        self.assertEqual(smoke_common.warm_keep(entry, first, ['engine-assets', 'party_tables.txt', 'cache']),
+                         ['engine-assets', 'party_tables.txt'])
+        self.assertEqual(smoke_common.warm_seed(entry, second), ['engine-assets', 'party_tables.txt'])
+        (second / 'engine-assets' / 'a.gfx').write_text('changed')
+        self.assertEqual((entry / 'engine-assets' / 'a.gfx').read_text(), 'menu')
+        self.assertEqual(smoke_common.warm_seed(entry, second), [])  # what a run has stays
+        self.assertFalse(list(self.root.rglob('*.part')))
+
+    def test_old_entries_go(self):
+        import os
+        for i in range(smoke_common.KEEP + 2):
+            (self.root / 'warm' / f'{i}').mkdir(parents=True)
+            os.utime(self.root / 'warm' / f'{i}', (i + 1, i + 1))
+        (self.root / 'user').mkdir()
+        (self.root / 'user' / 'party_tables.txt').write_text('t')
+        smoke_common.warm_keep(self.root / 'warm' / '1', self.root, ['party_tables.txt'])
+        left = {p.name for p in (self.root / 'warm').iterdir()}
+        self.assertEqual(len(left), smoke_common.KEEP)
+        self.assertIn('1', left)
+
+    def test_a_log_is_followed_by_whole_lines(self):
+        log = self.root / 'session.log'
+        follow = smoke_common.LogFollower(log)
+        self.assertEqual(follow.poll(), '')
+        log.write_bytes(b'one\nVK_ERR')
+        self.assertEqual(follow.poll(), 'one\n')
+        with log.open('ab') as f:
+            f.write(b'OR_DEVICE_LOST\n')
+        self.assertEqual(follow.poll(), 'VK_ERROR_DEVICE_LOST\n')
+
+
+class JoinGate(unittest.TestCase):
+    """The guests get the host's code once the host is in its world."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.code, self.join, self.status = (self.root / n for n in ('host-code.txt', 'join-code.txt', 's.json'))
+        self.gate = coop.JoinGate(self.code, self.join, self.status)
+
+    def host(self, in_world):
+        self.status.write_text(json.dumps({'members': [{'local': True, 'in_world': in_world}]}))
+
+    def test_waits_for_the_hosts_world(self):
+        self.assertFalse(self.gate.poll())
+        self.code.write_text('internet=X')
+        self.assertFalse(self.gate.poll())
+        self.host(False)
+        self.assertFalse(self.gate.poll())
+        self.host(True)
+        self.assertTrue(self.gate.poll())
+        self.assertEqual(self.join.read_text(), 'internet=X')
+
+    def test_a_host_that_never_arrives_is_not_waited_for_for_ever(self):
+        self.code.write_text('internet=X')
+        self.assertFalse(self.gate.poll())
+        self.gate.seen_at -= coop.JOIN_AFTER
+        self.assertTrue(self.gate.poll())
+
+
+class SideBySide(unittest.TestCase):
+    """What qa.py runs at the same time, and what must have the PC to itself."""
+
+    def spans(self, layers, native='PASS'):
+        run = qa.Run(types.SimpleNamespace(label='t', level='release', only=None))
+        times, lock = {}, threading.Lock()
+
+        def layer(name):
+            def body():
+                with lock:
+                    times[name] = [time.monotonic(), None]
+                time.sleep(0.05)
+                if name == 'native':
+                    run.cpu_free.set()
+                    time.sleep(0.05)  # its gpu tests
+                times[name][1] = time.monotonic()
+                run.results[name] = {'status': native if name == 'native' else 'PASS', 'summary': '', 'seconds': 0}
+                return True
+            return body
+        with tempfile.TemporaryDirectory() as folder, mock.patch('builtins.print'):
+            run.dir = Path(folder)
+            for name in qa.LAYERS:
+                setattr(run, name, layer(name))
+            run.report = lambda *a: None
+            run.execute(layers)
+        return times, run.results
+
+    def overlap(self, times, a, b):
+        return times[a][0] < times[b][1] and times[b][0] < times[a][1]
+
+    def test_release(self):
+        times, _ = self.spans(list(qa.LAYERS))
+        self.assertEqual(set(times), set(qa.LAYERS))
+        for alone in ('build', 'python', 'generator', 'smoke', 'coop'):
+            for other in set(qa.LAYERS) - {alone}:
+                self.assertFalse(self.overlap(times, alone, other), (alone, other))
+        self.assertTrue(self.overlap(times, 'native', 'launcher'))
+        self.assertTrue(self.overlap(times, 'tools', 'worker'))
+        self.assertFalse(self.overlap(times, 'launcher', 'world'))  # one build output
+
+    def test_no_native_layer_holds_nothing_up(self):
+        times, _ = self.spans(['worker', 'tools', 'world'])
+        self.assertEqual(set(times), {'worker', 'tools', 'world'})
+
+    def test_no_game_after_a_native_failure(self):
+        times, results = self.spans(['native', 'python', 'smoke', 'coop'], native='FAIL')
+        self.assertEqual(set(times), {'native', 'python'})
+        self.assertEqual(results['smoke']['status'], 'SKIP')
 
 
 class FailureNote(unittest.TestCase):

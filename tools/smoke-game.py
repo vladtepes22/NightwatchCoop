@@ -1,4 +1,9 @@
-"""Bounded local game startup with isolated saves and all captures in the artifact folder (artifacts.py)."""
+"""Bounded local game startup with isolated saves and all captures in the artifact folder (artifacts.py).
+
+A --new-game run ends by itself: once everything it checks is proven it stays TAIL_SECONDS more in the world and quits.
+--seconds is then only its deadline; --soak keeps the game running until that deadline. A crash line or a script that gave
+up ends any run 5 s later. Runs start from the warm cache (smoke_common.py); --cold starts as a player's first start does.
+"""
 import argparse
 import json
 import os
@@ -9,13 +14,55 @@ import sys
 import time
 
 from artifacts import artifact_root
+from smoke_common import LogFollower, crash_lines, warm_entry, warm_keep, warm_key, warm_seed
 
 REPO = Path(__file__).resolve().parent.parent
+# After the last proof, in the world: longer than the slowest of the party's short timers (the desync digest, 15 s), so each
+# has run at least once on the loaded world, and a crash right after a load still fails the run.
+TAIL_SECONDS = 20
+HEADLESS = 'Headless: hidden, unfocusable surface'
+MUTED = 'Runtime: audio backend timer (silent)'
+ARRIVED = ('prologue skip: done; after the warp:', 'prologue skip: already past the prologue')
+GAVE_UP = 'GAVE UP'
+
+
+class Verdict:
+    """What the log has shown so far, and when a run may end. step(new log text, party tick seen, now) returns why the
+    run ends now, or None."""
+
+    def __init__(self, new_game, soak=False, tail=TAIL_SECONDS):
+        self.new_game, self.soak, self.tail = new_game, soak, tail
+        self.headless = self.muted = self.arrived = self.gave_up = False
+        self.crashes = []
+        self.proven_at = self.failed_at = None
+
+    @property
+    def progressed(self):
+        return not self.new_game or self.arrived and not self.gave_up
+
+    def step(self, text, ready, now):
+        self.headless |= HEADLESS in text
+        self.muted |= MUTED in text
+        self.arrived |= any(marker in text for marker in ARRIVED)
+        self.gave_up |= GAVE_UP in text
+        self.crashes += crash_lines(text)
+        if self.crashes or self.new_game and self.gave_up:
+            if self.failed_at is None:
+                self.failed_at = now
+            return 'failed: ' + (self.crashes[0] if self.crashes else 'the new-game script gave up') \
+                if now - self.failed_at >= 5 else None
+        if self.soak or not (self.new_game and self.progressed and ready and self.headless and self.muted):
+            return None
+        if self.proven_at is None:
+            self.proven_at = now
+        return f'everything proven, then {self.tail} s in the world' if now - self.proven_at >= self.tail else None
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--seconds', type=int, default=60)
+    parser.add_argument('--seconds', type=int, default=60, help='The deadline (a --new-game run ends once proven).')
+    parser.add_argument('--soak', action='store_true', help='Run to --seconds even when everything is proven before.')
+    parser.add_argument('--cold', action='store_true', help='Do not start from the warm cache.')
     parser.add_argument('--name', default='host')
     parser.add_argument('--game', default=r'E:\games\bloodborne seamless\gamedir\CUSA03173')
     parser.add_argument('--new-game', action='store_true')
@@ -42,7 +89,7 @@ def main():
     args = parser.parse_args()
     engine = args.engine.resolve()
     probe = args.probe.resolve() if args.probe else engine / 'out/bb-probe.exe'
-    if b'Headless: hidden, unfocusable surface' not in probe.read_bytes():
+    if HEADLESS.encode() not in probe.read_bytes():
         raise RuntimeError('Build the engine with headless support before running this test.')
     data = REPO / 'work' / f'smoke-{args.name}'
     artifacts = artifact_root() / f'smoke-{args.name}'
@@ -91,6 +138,11 @@ def main():
         if not sep or not name:
             parser.error(f'--env needs NAME=VALUE: {item}')
         env[name] = value
+    mods_dir = args.mods.resolve() if args.mods else None
+    entry = warm_entry(warm_key(engine / 'out', probe, args.game, mods_dir))
+    seeded = [] if args.cold else warm_seed(entry, data)
+    print('Start: ' + ('cold (--cold)' if args.cold else f'warm ({", ".join(seeded)})' if seeded else
+                       'nothing to take from the warm cache'), flush=True)
     status_path = user / 'party_status.json'
     status_path.unlink(missing_ok=True)
     (user / 'party_command.json').unlink(missing_ok=True)
@@ -107,14 +159,26 @@ def main():
     game = subprocess.Popen(command, env=env, stdout=log, stderr=log, cwd=engine, creationflags=subprocess.CREATE_NO_WINDOW)
     print(f'Launcher PID {game.pid}; isolated user {user}; log {session_log}', flush=True)
     ready = False
+    follow = LogFollower(session_log, log_offset)
+    # --max-party-tick-ms judges the last three 5 s windows: such a run needs its whole time.
+    verdict = Verdict(args.new_game, args.soak or args.max_party_tick_ms is not None)
+    started = time.monotonic()
+    kept = False
     try:
-        end = time.monotonic() + args.seconds
+        end = started + args.seconds
         while game.poll() is None and time.monotonic() < end:
             if status_path.exists() and not ready:
                 ready = True
                 print('Party frame tick and launcher status channel are live.', flush=True)
                 print('Headless, muted test: no display presentation or audio device.', flush=True)
-            time.sleep(0.5)
+            if ready and not kept and (user / 'party_tables.txt').exists():
+                warm_keep(entry, data, ['engine-assets', 'party_tables.txt'])
+                kept = True
+            why = verdict.step(follow.poll(), ready, time.monotonic())
+            if why:
+                print(f'Ending the run after {time.monotonic() - started:.0f} s: {why}', flush=True)
+                break
+            time.sleep(0.1)
         if game.poll() is None:
             (user / 'party_command.json').write_text(json.dumps({'action': 'quit'}))
             try:
@@ -124,12 +188,13 @@ def main():
                 subprocess.run(['taskkill', '/PID', str(game.pid), '/T', '/F'], capture_output=True)
                 game.wait(10)
         print(f'Exit {game.returncode}; party tick seen: {ready}', flush=True)
-        text = session_log.read_bytes()[log_offset:].decode('utf-8', 'replace')
-        headless = 'Headless: hidden, unfocusable surface' in text
-        muted = 'Runtime: audio backend timer (silent)' in text
-        progressed = not args.new_game or (any(marker in text for marker in
-            ['prologue skip: done; after the warp:', 'prologue skip: already past the prologue']) and 'GAVE UP' not in text)
+        text = session_log.read_bytes()[log_offset:].decode('utf-8', 'replace') if session_log.exists() else ''
+        final = Verdict(args.new_game)  # the whole log once more: the last lines and an unfinished one too
+        final.step(text, ready, 0)
+        headless, muted, progressed = final.headless, final.muted, final.progressed
         print(f'New-game progression verified: {progressed}' if args.new_game else 'Startup check complete.', flush=True)
+        if final.crashes:
+            print(f'Crash lines: {len(final.crashes)}, the first: {final.crashes[0]}', flush=True)
         if 'cannot host on TCP port' in text:
             print(f'Port {args.port} was taken, so the game never hosted: not a code fault, run it again.', flush=True)
         print(f'Silent audio backend verified: {muted}', flush=True)
@@ -151,7 +216,11 @@ def main():
             performance = len(measurements) == 3 and all(p99 <= args.max_party_tick_ms for _, p99 in measurements)
             print(f'Party tick p50/p99 ms (last three in-world windows): {measurements}; '
                   f'p99 <= {args.max_party_tick_ms}: {performance}', flush=True)
-        return 0 if headless and muted and ready and progressed and manual and performance and game.returncode == 0 else 1
+        passed = (headless and muted and ready and progressed and manual and performance and not final.crashes
+                  and game.returncode == 0)
+        if passed:
+            warm_keep(entry, data, ['cache'])  # after a clean exit only: no half-written shader
+        return 0 if passed else 1
     finally:
         log.close()
 

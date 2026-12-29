@@ -107,7 +107,7 @@ class AnalyzeRun(unittest.TestCase):
     def test_missing_files_and_unfinished(self):
         with tempfile.TemporaryDirectory() as td:
             out = ac.analyze_run(Path(td))
-            self.assertEqual(out, {'finished': False, 'windows': [], 'skips': []})
+            self.assertEqual(out, {'finished': False, 'windows': [], 'skips': [], 'settles': []})
 
     def test_bad_csv_rows_ignored(self):
         with tempfile.TemporaryDirectory() as td:
@@ -193,6 +193,42 @@ class Report(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Waits(unittest.TestCase):
+    def cool(self, cap, target, temps):
+        now, left = [0.0], list(temps)
+
+        def sleep(seconds):
+            now[0] += seconds
+        return ac.cool_down(cap, target, temp=lambda: left.pop(0) if len(left) > 1 else left[0],
+                            clock=lambda: now[0], sleep=sleep)
+
+    def test_cooldown_ends_at_the_first_runs_temperature(self):
+        self.assertEqual(self.cool(90, 50, [60, 55, 50, 49]), 6)
+        self.assertEqual(self.cool(90, 50, [50, 52, 50, 50]), 6)  # one cool reading is not enough
+
+    def test_cooldown_cap(self):
+        self.assertEqual(self.cool(90, 50, [60]), 90)
+        self.assertEqual(self.cool(90, None, [40]), 90)  # nothing to go by
+        self.assertEqual(self.cool(90, 50, [None]), 90)
+
+    def test_settles_and_a_mixed_session(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = Path(folder)
+            for name, settled in (('01-new', '[area-check] settled lamp in 4.2 s: quiet (3 compiles, 1.0 MB streamed)\n'
+                                             '[area-check] settled woods in 15.0 s: cap: files still streamed in (0 x)\n'),
+                                  ('02-old', '')):
+                run = session / name
+                run.mkdir()
+                write(run / 'variant.json', json.dumps({'name': name[3:], 'env': {}}))
+                write(run / 'game.log', settled + wline('lamp', 0, 1, 90) + '\n[area-check] finished\n')
+            self.assertEqual(ac.analyze_run(session / '01-new')['settles'][0][:2], ['lamp', 4.2])
+            with contextlib.redirect_stdout(io.StringIO()):
+                ac.report(session)
+            text = (session / 'report.md').read_text(encoding='utf-8')
+            self.assertIn('9.6 s median, 15.0 s longest; the whole settle at woods', text)
+            self.assertIn('NOT the same settle on both sides: 02-old', text)
 
 
 class Bbhost(unittest.TestCase):
