@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <map>
@@ -15,7 +16,7 @@ class PeerPing {
     using Time = Clock::time_point;
     struct Peer {
         std::string name;
-        Time wanted{}, sent{}, received{};
+        Time bound{}, wanted{}, sent{}, received{};
         std::uint32_t pending = 0, ms = 0;
     };
     std::mutex mu;
@@ -23,15 +24,24 @@ class PeerPing {
     std::uint32_t serial = 0;
 
 public:
-    void bind(std::uint64_t key, const char* name) {
+    static constexpr std::size_t kMaxPeers = 64;
+
+    // A full table gives up the peer the roster asked for longest ago: a player who left is not read any more, and
+    // a party is far smaller than the table.
+    void bind(std::uint64_t key, const char* name, Time now = Clock::now()) {
         if (!name || !*name) return;
         std::lock_guard lock(mu);
         for (auto it = peers.begin(); it != peers.end();) {
             if (it->first != key && it->second.name == name) it = peers.erase(it);
             else ++it;
         }
-        if (peers.size() >= 64 && !peers.count(key)) return;
-        if (peers[key].name != name) peers[key] = Peer{name};
+        if (peers.size() >= kMaxPeers && !peers.count(key))
+            peers.erase(std::min_element(peers.begin(), peers.end(), [](const auto& a, const auto& b) {
+                return std::max(a.second.bound, a.second.wanted) < std::max(b.second.bound, b.second.wanted);
+            }));
+        auto& p = peers[key];
+        if (p.name != name) p = Peer{name};
+        p.bound = now;
     }
 
     std::uint32_t read(const std::string& name, Time now = Clock::now()) {

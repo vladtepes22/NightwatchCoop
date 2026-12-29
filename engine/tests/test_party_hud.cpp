@@ -580,6 +580,25 @@ int main() {
         ping.bind(2, "Hunter2");
         assert(!ping.known(1) && ping.known(2));
     }
+    {
+        // 200 players come and go beside one who stays: every new one gets a ping, the one who stays keeps theirs.
+        using namespace std::chrono;
+        auto t = steady_clock::time_point{} + seconds(10);
+        bbnet::PeerPing ping;
+        ping.bind(1000, "Stays", t);
+        for (std::uint64_t k = 1; k <= 200; ++k) {
+            t += seconds(10);
+            const std::string name = "Hunter" + std::to_string(k);
+            ping.bind(k, name.c_str(), t);
+            ping.read("Stays", t);
+            ping.read(name, t);
+            const auto id = ping.start(k, t);
+            assert(id && ping.finish(k, id, t + milliseconds(20)) == 20);
+            assert(ping.read(name, t + milliseconds(30)) == 20);
+            assert(ping.known(1000));
+        }
+        assert(!ping.known(1) && ping.known(200));
+    }
     ComposeBoard();
     Geometry();
     Handover();
