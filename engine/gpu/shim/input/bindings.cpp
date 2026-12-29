@@ -242,6 +242,8 @@ void Place(Binding& b, const Input& in) {
         }
     }
     if (!Fits(to, in)) {
+        // No free extra place: an empty key place, else the last extra one. Never the main mouse button.
+        to = b.slot[kKeySlot].None() ? kKeySlot : kSlots - 1;
         for (int s = kFirstExtra; s < kSlots; ++s) {
             if (b.slot[s].None()) {
                 to = s;

@@ -248,10 +248,10 @@ void Rebinding() {
     // One of the extra keys again: it becomes the main one and the main one stays.
     capture_key(kBindInteract, SDL_SCANCODE_F3);
     assert(host_binding_ini_value(kBindInteract) == "F3, Mouse5, F2, F6, F4");
-    // The mouse with a modifier: a free place, else the mouse button's.
+    // The mouse with a modifier: a free place, else the last extra input's; the main mouse button stays.
     SDL_SetModState(SDL_KMOD_LCTRL);
     capture_mouse(kBindInteract, 4);
-    assert(host_binding_ini_value(kBindInteract) == "F3, F2, F6, F4, Ctrl+Mouse4");
+    assert(host_binding_ini_value(kBindInteract) == "F3, Mouse5, F2, F6, Ctrl+Mouse4");
     assert(host_bindings_parse("interact", "F1, F2"));
     capture_mouse(kBindInteract, 4);
     capture_mouse(kBindInteract, 4);
