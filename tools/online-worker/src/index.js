@@ -83,40 +83,55 @@ class HttpError extends Error {
   }
 }
 
+// HSTS on every answer: a browser that reached the API once asks over HTTPS from then on. This host only: no
+// includeSubDomains (the domain's other names are not this Worker's) and no preload (hard to take back).
+const HSTS = "max-age=31536000";
+
+// A copy: cached answers and the Durable Objects' have read-only headers. A 101 keeps its socket through the copy.
+function withHsts(res) {
+  const out = new Response(res.body, res);
+  out.headers.set("strict-transport-security", HSTS);
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const name = `${request.method} ${url.pathname}`;
-    const route = ROUTES[name];
-    if (
-      !route ||
-      url.search ||
-      (route.kind === "dev" && env.NW_DEV !== "1") ||
-      (route.kind === "stats" && !(await statsAuthorized(request, env))) ||
-      (route.kind === "broadcast" && !(await Broadcast.authorized(request, env)))
-    ) {
-      count("worker", "not_found");
-      // A known path with another method is still "not found": no route list for scanners.
-      return fail(404, "not_found");
-    }
-    count("worker", name);
-    try {
-      return await handle(route, name, url, request, env, ctx);
-    } catch (e) {
-      if (e instanceof HttpError) {
-        count("outcome", `${e.status}`);
-        return fail(e.status, e.code, e.extra);
-      }
-      if (e instanceof Invalid) {
-        count("outcome", "400");
-        return fail(400, e.code, e.field ? { field: e.field } : undefined);
-      }
-      count("outcome", "500");
-      console.error(JSON.stringify({ route: name, error: "internal" }));
-      return fail(500, "internal");
-    }
+    return withHsts(await answer(request, env, ctx));
   },
 };
+
+async function answer(request, env, ctx) {
+  const url = new URL(request.url);
+  const name = `${request.method} ${url.pathname}`;
+  const route = ROUTES[name];
+  if (
+    !route ||
+    url.search ||
+    (route.kind === "dev" && env.NW_DEV !== "1") ||
+    (route.kind === "stats" && !(await statsAuthorized(request, env))) ||
+    (route.kind === "broadcast" && !(await Broadcast.authorized(request, env)))
+  ) {
+    count("worker", "not_found");
+    // A known path with another method is still "not found": no route list for scanners.
+    return fail(404, "not_found");
+  }
+  count("worker", name);
+  try {
+    return await handle(route, name, url, request, env, ctx);
+  } catch (e) {
+    if (e instanceof HttpError) {
+      count("outcome", `${e.status}`);
+      return fail(e.status, e.code, e.extra);
+    }
+    if (e instanceof Invalid) {
+      count("outcome", "400");
+      return fail(400, e.code, e.field ? { field: e.field } : undefined);
+    }
+    count("outcome", "500");
+    console.error(JSON.stringify({ route: name, error: "internal" }));
+    return fail(500, "internal");
+  }
+}
 
 // The client's address keys (src/ip.js): `rate` (IPv6 /64) for rate limits and per-address caps, `src` (IPv6 /56) for
 // registrations and per-source shares.
