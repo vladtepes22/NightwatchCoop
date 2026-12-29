@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows.Markup;
 
 namespace BloodborneLauncher.Core;
@@ -39,18 +40,20 @@ public static class Localization
         Language = catalog == null ? "en" : language;
     }
 
-    public static void Initialize()
+    public static void Initialize() => InitializeFrom(Paths.ConfigFile);
+
+    /// <summary>The language <paramref name="file"/> (settings.json) names; English when it cannot be read. Runs before
+    /// anything can report a fault, so nothing in the file may stop the start.</summary>
+    public static void InitializeFrom(string file)
     {
         Initialize("en");
         try
         {
-            using var settings = JsonDocument.Parse(File.ReadAllText(Paths.ConfigFile));
-            if (settings.RootElement.ValueKind == JsonValueKind.Object &&
-                settings.RootElement.TryGetProperty("ui_language", out var language) &&
-                language.ValueKind == JsonValueKind.String)
-                Initialize(language.GetString()!);
+            if (SettingsFile.ReadText(file, out _) is { } text && SettingsFile.IsJsonObject(text) &&
+                JsonNode.Parse(text)!["ui_language"] is JsonValue value && value.TryGetValue<string>(out var language))
+                Initialize(language);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception)
         {
             // The regular settings loader handles missing or damaged files; do not migrate or save here.
         }

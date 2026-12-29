@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace BloodborneLauncher.Core
@@ -36,11 +37,28 @@ namespace BloodborneLauncher.Core
             }
         }
 
-        /// <summary>JSON text that holds an object.</summary>
+        /// <summary>JSON text that holds an object, every part of it readable.</summary>
         public static bool IsJsonObject(string text)
         {
-            try { return JsonNode.Parse(text) is JsonObject; }
+            try
+            {
+                if (JsonNode.Parse(text) is not JsonObject o) return false;
+                ReadAll(o);
+                return true;
+            }
             catch { return false; }
+        }
+
+        /// <summary>JsonNode reads objects and strings on first use: a key written twice or a broken escape would throw
+        /// there, at a page or half way through a load, after the text had passed as a good file.</summary>
+        private static void ReadAll(JsonNode? node)
+        {
+            if (node is JsonObject o)
+                foreach (var (_, value) in o) ReadAll(value);
+            else if (node is JsonArray a)
+                foreach (var value in a) ReadAll(value);
+            else if (node is JsonValue v && v.GetValueKind() == JsonValueKind.String)
+                v.GetValue<string>();
         }
 
         /// <summary>True when a write may replace the file: it is missing, empty, or readable (and, for JSON, an object).

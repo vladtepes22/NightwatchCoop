@@ -25,6 +25,7 @@ internal static class SettingsSafetyTests
             Ini(dir);
             Ipv6(dir);
             Json(dir);
+            Damaged(dir);
         }
         finally
         {
@@ -100,6 +101,54 @@ internal static class SettingsSafetyTests
         ini.Load();
         ini.MigrateRev();
         Check(ini.Get("party_ipv6", "") == "1", "a new bbport.ini has IPv6 off");
+    }
+
+    /// <summary>A damaged or locked settings.json never stops a start and is never replaced by the defaults unnoticed.</summary>
+    private static void Damaged(string dir)
+    {
+        var file = Path.Combine(dir, "damaged.json");
+        var language = Localization.Language;
+        // A key written twice and a broken escape parse, then throw at the first use: damaged like any other.
+        foreach (var text in new[]
+                 {
+                     "{\"ui_language\":\"de\",\"ui_language\":\"fr\"}",
+                     "{\"party_name\":\"a\",\"key_bindings\":{\"x\":\"1\",\"x\":\"2\"}}",
+                     "{\"ui_language\":\"\\ud800\"}",
+                     "{\"ui_language\":\"de\", ",
+                     "[1]",
+                 })
+        {
+            File.Delete(file + ".broken");
+            File.Delete(file + ".bak");
+            File.WriteAllText(file, text);
+            try
+            {
+                Localization.InitializeFrom(file);
+                Check(Localization.Language == "en", "A damaged settings.json set the language: " + text);
+                var settings = new LauncherSettings(file);
+                settings.Load();
+                settings.Map("key_bindings");
+                Check(settings.Str("ui_language") == "en", "A damaged settings.json was half read: " + text);
+                Check(File.Exists(file + ".broken") && File.ReadAllText(file + ".broken") == text, "A damaged settings.json was not kept: " + text);
+            }
+            catch (Exception e) { Check(false, $"A damaged settings.json threw {e.GetType().Name}: {text}"); }
+        }
+
+        const string Good = "{\"ui_language\":\"de\"}";
+        File.WriteAllText(file, Good);
+        Localization.InitializeFrom(file);
+        Check(Localization.Language == "de", "The language was not read from settings.json");
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Localization.InitializeFrom(file);
+            Check(Localization.Language == "en", "A locked settings.json set a language");
+            var settings = new LauncherSettings(file);
+            settings.Load();
+            settings.Set("ui_language", "fr");
+            settings.Save();
+        }
+        Check(File.ReadAllText(file) == Good, "A locked settings.json was written over");
+        Localization.Initialize(language);
     }
 
     private static void Json(string dir)
