@@ -82,7 +82,7 @@ struct Slot {
     Window window;
 };
 std::mutex g_lock;
-std::array<Slot, 64> g_slots;
+std::array<Slot, 512> g_slots;  // Cathedral Ward alone has over 64: they took each other's place before a second was full
 std::uint64_t g_global_dt = 0;
 bool g_track = false;
 
@@ -126,7 +126,14 @@ void Moved(bool hunter, const std::uint64_t* saved) {
     const std::uint64_t chr = saved[kSavedRdi];
     float v[3];
     std::memcpy(v, reinterpret_cast<const void*>(saved[kSavedRsi]), sizeof v);
-    const int held = hunter ? *reinterpret_cast<const std::uint8_t*>(chr + 0x140) : -1;
+    int held = 0;
+    if (hunter) held = *reinterpret_cast<const std::uint8_t*>(chr + 0x140);
+    else {  // the stick the enemy's last update gave (+0x60): 0.5 walk, 1.0 run
+        float stick[3];
+        std::memcpy(stick, reinterpret_cast<const void*>(chr + 0x60), sizeof stick);
+        const float tilt = std::sqrt(stick[0] * stick[0] + stick[2] * stick[2]);
+        held = tilt > 0.75f ? Run : tilt > 0.01f ? Walk : Still;
+    }
     Window w;
     {
         std::scoped_lock lock(g_lock);
