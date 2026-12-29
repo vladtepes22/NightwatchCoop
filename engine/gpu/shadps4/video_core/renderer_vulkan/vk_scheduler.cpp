@@ -38,7 +38,6 @@ namespace Vulkan {
 
 std::mutex Scheduler::submit_mutex;
 
-namespace {
 // bbport: a failed queue submit (bbport_submit_result.h). Every failure, not only a device lost,
 // is named in one critical line and stops as the device-lost assert always did.
 // BB_SUBMIT_FAIL_STOP=0: only a device lost stops.
@@ -55,6 +54,7 @@ void CheckSubmit(vk::Result result) {
                vk::to_string(result), BbSubmit::Meaning(code));
 }
 
+namespace {
 // bbport: ProducerScope state of this thread: the producer function it is in (any scheduler).
 thread_local const char* producer_scope_where = nullptr;
 std::atomic<u32> producer_reports{0};

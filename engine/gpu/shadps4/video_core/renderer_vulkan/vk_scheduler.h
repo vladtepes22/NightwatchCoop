@@ -68,6 +68,10 @@ struct RenderState {
 };
 static_assert(std::has_unique_object_representations_v<RenderState>);
 
+/// bbport: stops the game on a failed vkQueueSubmit / vkQueueBindSparse, naming the result
+/// (BB_SUBMIT_FAIL_STOP=0: on a device lost only).
+void CheckSubmit(vk::Result result);
+
 struct SubmitInfo {
     std::array<vk::Semaphore, 4> wait_semas;
     std::array<u64, 4> wait_ticks;

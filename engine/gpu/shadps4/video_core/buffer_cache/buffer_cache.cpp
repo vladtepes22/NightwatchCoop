@@ -4045,7 +4045,7 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
             .pSignalSemaphores = &signal_sema,
         };
         const auto bind_start = std::chrono::steady_clock::now();
-        auto submit_result = instance.GetGraphicsQueue().bindSparse(sparse_info);
+        const auto submit_result = instance.GetGraphicsQueue().bindSparse(sparse_info);
         const u64 ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                            std::chrono::steady_clock::now() - bind_start)
                            .count();
@@ -4062,10 +4062,9 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
         for (u64 longest = bind_max_ns.load(std::memory_order_relaxed);
              ns > longest && !bind_max_ns.compare_exchange_weak(longest, ns);) {
         }
-        if (submit_result == vk::Result::eErrorDeviceLost) {
-            Vulkan::Breadcrumbs::ReportDeviceLost("submit");
-        }
-        ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+        // bbport: any failure, as a queue submit's. A refused bind never signals signal_sema, and
+        // the submission right after it waits for that: a hang with nothing in the log.
+        Vulkan::CheckSubmit(submit_result);
     });
     QueueCopyBacks(submitted); // bound with the next submission
     QueuePromotions(submitted);
