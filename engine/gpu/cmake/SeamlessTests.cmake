@@ -1047,7 +1047,7 @@ target_include_directories(eye-adapt-test PRIVATE shim/engine)
 add_test(NAME eye-adapt-test COMMAND eye-adapt-test)
 add_dependencies(seamless-tests eye-adapt-test)
 
-# Loading screen pace rules (shim/engine/loading_rules.h; BB_LOADING_UNPACED, idea from Lantern a4b92fcc6).
+# Loading screen pace rules (shim/engine/loading_rules.h; BB_LOADING_FPS, idea from Lantern a4b92fcc6).
 add_executable(loading-rules-test EXCLUDE_FROM_ALL ../tests/test_loading_rules.cpp)
 target_compile_options(loading-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(loading-rules-test PRIVATE shim/engine)

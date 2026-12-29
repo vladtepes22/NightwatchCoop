@@ -346,9 +346,8 @@ __attribute__((sysv_abi)) void LiveClockTick(u8* pacer, float* out) {
     const float dt = PrerollStep(g_state, measured, target, max_dt_hz, interval, hidden && g_preroll_on);
     HoldCloth(pacer, hidden && g_preroll_on);
     LogPreroll(hidden, dt);
-    // 0.2.7 drew loading screens at the live target: fast loading's 30 FPS pace (loading.cpp writes it
-    // into the pacer's mode setups) was overwritten here every frame.
-    interval = BbEngine::LoadingRules::Interval(interval, Loading::FastPace(), Loading::Unpaced());
+    // Fast loading's own pace (loading.cpp writes it into the pacer's mode setups) would be overwritten here every frame.
+    interval = BbEngine::LoadingRules::Interval(interval, Loading::FastPace(), Loading::Target());
     std::memcpy(pacer + 0x18, &interval, 4);
     g_shortest = interval;
     // The patch's code caves sample the pacer's measured time and the global step: both get the step.

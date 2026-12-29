@@ -555,10 +555,12 @@ void VideoOutDriver::Flip(const Request& req) {
     {
         static auto last_flip = std::chrono::steady_clock::now();
         const u32 background_fps = Frontend::BackgroundFrameLimit();
+        // By the thread's own high resolution timer: Windows 11 ends plain sleeps on the 15.6 ms tick while the game has
+        // no visible window (minimised, covered), so 30 FPS became 21.
         if (background_fps && Frontend::WindowInBackground()) {
             const auto due = last_flip + std::chrono::nanoseconds(1000000000 / background_fps);
-            if (std::chrono::steady_clock::now() < due) {
-                std::this_thread::sleep_until(due);
+            if (const auto now = std::chrono::steady_clock::now(); now < due) {
+                LanternPacing::Sleep(due - now);
             }
         }
         last_flip = std::chrono::steady_clock::now();
