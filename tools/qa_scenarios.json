@@ -744,5 +744,103 @@
         "the host answers directly now"
       ]
     ]
+  },
+  "trouble": {
+    "about": "What goes wrong in a session, in one pair of games. The guest's password is wrong: it is told so and plays online alone; 20 s later it gives the right one (BB_PARTY_TEST_REJOIN_PASSWORD, as typed in System > Party) and joins. Both lose the network for 15 s (BB_NET_SIM): the guest stays in the host's world and the session goes on without a load. Then the host's game is killed (\"kill\"): the guest goes home, is ready for the party again, waits as long as BB_PARTY_HOST_WAIT_S says (10 s here, 180 for players) and leaves the party.",
+    "covers": [
+      "@session",
+      "@link",
+      "engine/gpu/shim/party/party_watchdog*",
+      "engine/gpu/shim/net/party_host_service*"
+    ],
+    "seconds": 240,
+    "env": {
+      "BB_NET_SIM": "lat=0"
+    },
+    "host_env": {
+      "BB_PARTY_PASSWORD": "qa-right"
+    },
+    "guest_env": {
+      "BB_PARTY_PASSWORD": "qa-wrong",
+      "BB_PARTY_CODE": "127.0.0.1:47912",
+      "BB_PARTY_TEST_REJOIN_PASSWORD": "qa-right",
+      "BB_PARTY_HOST_WAIT_S": "10"
+    },
+    "host": "host_outage=15000@16",
+    "guest": "guest_outage=15000@16",
+    "kill": {
+      "host": [
+        "guest",
+        "outage over: the game session survived"
+      ]
+    },
+    "expect": [
+      [
+        "guest",
+        "refused by the host: Wrong or missing party password"
+      ],
+      [
+        "guest",
+        "refused: playing online alone in this world"
+      ],
+      [
+        "guest",
+        "refusal notice \\(modal\\): Wrong or missing party password"
+      ],
+      [
+        "guest",
+        "connected to the host as slot 1"
+      ],
+      [
+        "host",
+        "cooperators 0 -> 1"
+      ],
+      [
+        "host",
+        "link: lost GuestSmoke \\(slot 1\\)"
+      ],
+      [
+        "host",
+        "GuestSmoke is back \\(slot 1\\)"
+      ],
+      [
+        "guest",
+        "link silent \\(.*we stay in the host's world"
+      ],
+      [
+        "guest",
+        "back in the party after [\\d.]+ s \\(session resumed\\)"
+      ],
+      [
+        "guest",
+        "outage over: the game session survived"
+      ],
+      [
+        "guest",
+        "home now \\(OnLeave_Limit\\)"
+      ],
+      [
+        "guest",
+        "cooperators 1 -> 0"
+      ],
+      [
+        "guest",
+        "loading screen gone"
+      ],
+      [
+        "guest",
+        "-> READY for party summons"
+      ],
+      [
+        "guest",
+        "host wait: the host did not come back within 10 s: leaving the party"
+      ]
+    ],
+    "forbid": [
+      [
+        "host",
+        "cooperators 1 -> 0"
+      ]
+    ]
   }
 }

@@ -142,6 +142,8 @@ saves), gives each its own chain and judges **log lines, in order, per role**. T
 }
 ```
 
+- `trouble` is what goes wrong in a session, in one pair of games: a wrong password, a 15 s link drop, the host's game
+  killed (a row's `"kill": {role: [ROLE, REGEX]}` ends that game once ROLE's log shows the line).
 - `fiverejoin` (four guests, the fourth Leaves and Rejoins) is run by hand only (`by_hand`): five games need about 40 GB of free commit.
 - The basic rows (every row: the JSON file): `join` (session up), `core` (Leave / Rejoin,
   guest death + bloodstain + respawn, party lamp
