@@ -372,6 +372,8 @@ Check(SeamlessSettings.Validate(settings) == null, "Join without a password (ope
 settings.SetJoinPassword("127.0.0.1:47890", "join secret");
 settings.Set("party_port", "65536");
 Check(SeamlessSettings.Validate(settings) != null, "Invalid port accepted");
+settings.Set("party_port", PartyDiscovery.Port.ToString());
+Check(SeamlessSettings.Validate(settings)?.Contains(PartyDiscovery.Port.ToString()) == true, "The discovery port was accepted as the party port");
 settings.Set("party_port", "47890");
 settings.Set("party_name", "bad name");
 Check(SeamlessSettings.Validate(settings) == null && settings.Str("party_name") == "bad_name", "Stored name was not repaired");

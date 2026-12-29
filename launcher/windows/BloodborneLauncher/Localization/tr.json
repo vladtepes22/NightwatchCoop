@@ -1887,6 +1887,7 @@
   "connected": "bağlı",
   "disconnected": "bağlantı kesildi",
   "Party port must be between 1 and 65535.": "Parti portu 1 ile 65535 arasında olmalıdır.",
+  "Port {0} is used to find parties on your network. Choose another party port.": "{0} portu ağınızdaki partileri bulmak için kullanılır. Başka bir parti portu seçin.",
   "Enter the host's party code or address before joining.": "Katılmadan önce host'un parti kodunu veya adresini girin.",
   "The party code or address contains invalid characters.": "Parti kodu veya adres geçersiz karakterler içeriyor.",
   "Start hosting to generate your party codes.": "Parti kodlarınızı oluşturmak için host olmaya başlayın.",

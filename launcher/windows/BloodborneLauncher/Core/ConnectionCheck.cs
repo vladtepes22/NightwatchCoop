@@ -157,7 +157,7 @@ public static class ConnectionCheck
             facts = facts with { FirewallBlock = firewall.Block, FirewallAllowMissing = firewall.AllowMissing };
             if (!gameRunning && !PortFree(port))
             {
-                var next = Enumerable.Range(port + 1, 20).FirstOrDefault(p => p <= 65535 && PortFree(p));
+                var next = Enumerable.Range(port + 1, 20).FirstOrDefault(p => p <= 65535 && p != PartyDiscovery.Port && PortFree(p));
                 facts = facts with { PortBusy = true, PortHolder = HolderName(port), NextFreePort = next };
             }
         }

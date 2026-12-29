@@ -1887,6 +1887,7 @@
   "connected": "연결됨",
   "disconnected": "연결 끊김",
   "Party port must be between 1 and 65535.": "파티 포트는 1~65535 사이여야 합니다.",
+  "Port {0} is used to find parties on your network. Choose another party port.": "{0} 포트는 네트워크에서 파티를 찾는 데 사용됩니다. 다른 파티 포트를 선택하세요.",
   "Enter the host's party code or address before joining.": "참가하기 전에 호스트의 파티 코드 또는 주소를 입력하세요.",
   "The party code or address contains invalid characters.": "파티 코드 또는 주소에 잘못된 문자가 있습니다.",
   "Start hosting to generate your party codes.": "파티 코드를 생성하려면 호스트를 시작하세요.",

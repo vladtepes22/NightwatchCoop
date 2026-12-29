@@ -204,6 +204,8 @@ public static partial class SeamlessSettings
         if (s.Str("party_port").Length > 0 &&
             (!int.TryParse(s.Str("party_port"), out var port) || port is < 1 or > 65535))
             return L.T("Party port must be between 1 and 65535.");
+        if (int.TryParse(s.Str("party_port"), out var taken) && taken == PartyDiscovery.Port)
+            return L.F($"Port {PartyDiscovery.Port} is used to find parties on your network. Choose another party port.");
         if (s.Str("party_mode") == "join" && Code(s).Trim().Length == 0)
             return L.T("Enter the host's party code or address before joining.");
         var code = Code(s);
