@@ -6,6 +6,7 @@
 // cmake --build out/gpu --target game-menu-pages-test && out/gpu/game-menu-pages-test
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -15,11 +16,13 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
 #include "gpu/shim/bbport_game_menu_pages.h"
 #include "gpu/shim/bbport_settings.h"
+#include "gpu/shim/party/online_ask.h"
 #include "gpu/shim/party/party_balance_rules.h"
 #include "gpu/shim/party/party_status.h"
 
@@ -815,6 +818,31 @@ static void DumpLabels(const char* path) {
     }
 }
 
+/// A friend row's Invite, a guest's into the host's party too: one press, no "Press again to confirm" (user, 12 Dec).
+static void InviteOnePress() {
+    const auto dir = std::filesystem::temp_directory_path() / "bb-game-menu-pages-test";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "party_friends.json", std::ios::binary)
+        << R"({"friends":[{"id":"0123456789abcdef0123456789abcdef","name":"Ann","state":"online","can_invite":true}]})";
+#ifdef _WIN32
+    _putenv_s("BB_GPU_USER_DIR", dir.string().c_str());
+#else
+    setenv("BB_GPU_USER_DIR", dir.string().c_str(), 1);
+#endif
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));  // Friends() reads the file every 2 s
+    Advance(1000);
+    const P::Row& row = PageNamed(u"Party: friends").rows.front();
+    assert(std::u16string(P::Text(row.name, false)) == u"Ann");
+    assert(std::u16string(P::Text(row.help, false)) == u"Press: invite to the party");
+    assert(P::Runs(row.field) && !P::Confirmed(row.field));
+    const auto seq = party::online::RequestsSeq();
+    Press(row);
+    assert(party::online::RequestsSeq() == seq + 1);
+    assert(party::online::RequestsJson().find("0123456789abcdef0123456789abcdef") != std::string::npos);
+    assert(std::u16string(P::Text(row.help, false)) == u"Press: invite to the party");
+    std::filesystem::remove_all(dir);
+}
+
 int main(int argc, char** argv) {
     ini = std::filesystem::temp_directory_path() / "bbport-game-menu-pages-test.ini";
     {
@@ -855,6 +883,7 @@ int main(int argc, char** argv) {
     assert(ReadIni()["key.cross"] == "X, Space"); // the launcher's keys stay
     Party();
     RulesPages();
+    InviteOnePress();
     std::filesystem::remove(ini);
     std::printf("game menu pages: %zu pages, %d fields, %zu texts: ok\n", P::All().size(), P::FieldCount(),
                 P::TextCount());
