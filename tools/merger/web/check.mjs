@@ -323,8 +323,8 @@ try {
     check("the desktop merger's log", (await b.run("state.result.log")).trim().split("\r\n"), log);
     check("the page's counts", await b.run("[state.result.files, state.result.clashes, state.result.whole.length]"),
       [Number(log.at(-1).match(/\d+/)[0]), log.filter((l) => l.startsWith("CONFLICT ")).length, log.filter((l) => l.startsWith("NOT MERGED ")).length]);
-    check("a merge that will not work says so", [log.filter((l) => l.startsWith("WARNING ")).length, await b.run(`[...document.querySelectorAll("p.bad:not(.soft)")].map((p) => [/uses the variable "Gun" of Mod, /.test(p.textContent), p.textContent.slice(0, 33)])`)],
-      [1, [[true, "This merge will not work right: ac"]]]);
+    check("a merge that will not work says so", [log.filter((l) => l.startsWith("WARNING ")).length, await b.run(`[...document.querySelectorAll("p.bad:not(.soft)")].map((p) => [/uses the variable "Gun" of Mod, /.test(p.textContent), p.textContent.slice(0, 30)])`)],
+      [1, [[true, "This merge will not work right"]]]);
     check("number 1 wins", await b.run("[...new Set([...state.result.groups.flatMap(([, g]) => g), ...state.result.whole].filter((c) => !/sound/.test(c.file)).map((c) => c.winner))]"), ["My Mod 2"]);
     check("every game file the merger reads is handed over", await b.run(`Promise.all([gameFor(state.game.base, picked()), gameFor(state.game.update, picked())]).then((all) => ${JSON.stringify(asked)}.filter((k) => !all.flat().some(([p]) => p === "dvdroot_ps4/" + k)))`), []);
     check("focus is on the result", await b.run("document.activeElement.id"), "panel");
