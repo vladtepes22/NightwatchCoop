@@ -112,5 +112,6 @@ void runtime_thread_census(uint64_t* made, uint64_t* finished, uint64_t* found, 
     *made = *finished = *found = *steps = 0;
 }
 uint64_t runtime_memory_regions() { return 0; }
+int (*runtime_dcx_unpacks)(const uint8_t*, size_t, uint32_t);
 }
 
