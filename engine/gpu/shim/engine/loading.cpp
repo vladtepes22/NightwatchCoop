@@ -2,6 +2,7 @@
 #include "loading.h"
 #include "engine_hooks.h"
 #include "frame_rate.h"
+#include "live_clock.h"
 #include "loading_rules.h"
 #include "bbport_platform.h"
 #include "bbport_settings.h"
@@ -87,7 +88,7 @@ Pace PaceOf(std::uint64_t pacer) {
 void Install(std::uint8_t* image) {
     g_image = image;
     g_started = Clock::now();
-    const int loading_fps = LoadingRules::Fps(std::getenv("BB_LOADING_FPS"), std::getenv("BB_LOADING_UNPACED"));
+    const int loading_fps = LoadingRules::Fps(std::getenv("BB_LOADING_FPS"), std::getenv("BB_LOADING_UNPACED"), LiveClock::Active());
     g_loading_target = LoadingRules::Target(loading_fps);
     if (loading_fps > 0) std::snprintf(g_pace_name, sizeof g_pace_name, "%dfps", loading_fps);
     else std::snprintf(g_pace_name, sizeof g_pace_name, "unpaced");

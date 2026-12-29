@@ -1488,7 +1488,7 @@
   "A high-resolution timer and even spacing between frames: steadier frame times and less VRR flicker. Uses a little CPU. On by default": "고해상도 타이머와 일정한 프레임 간격으로 프레임 시간을 안정시키고 VRR 깜박임을 줄입니다. CPU를 조금 사용합니다. 기본값은 켜기입니다",
   "Runs the engine's graphics threads at a higher CPU priority than the game's other threads, so a frame isn't held up behind them. On by default": "엔진 그래픽 스레드의 CPU 우선순위를 다른 게임 스레드보다 높여 프레임 처리가 지연되지 않도록 합니다. 기본값은 켜기입니다",
   "The game's many short sleeps busy-wait only as long as the timer needs (about 0.2–0.4 ms instead of 0.6 ms), leaving that CPU time to the graphics threads. On by default": "게임의 잦은 짧은 대기에서 타이머에 필요한 시간만 바쁜 대기를 수행합니다(0.6ms 대신 약 0.2~0.4ms). 절약한 CPU 시간을 그래픽 스레드에 할당합니다. 기본값은 켜기입니다",
-  "Loading screens run at 30 FPS: fewer frames leave the CPU to the loading work itself. Not before cutscenes. On by default": "로딩 화면을 30 FPS로 실행하여 CPU가 로딩 작업에 집중하도록 합니다. 컷신 직전에는 적용하지 않습니다. 기본값은 켜기입니다",
+  "Loading screens run at up to 120 FPS, so loads end sooner. Not before cutscenes. On by default": "로딩 화면을 최대 120 FPS로 실행하여 로딩이 더 빨리 끝납니다. 컷신 직전에는 적용하지 않습니다. 기본값은 켜기입니다",
   "Memory the game rewrites before almost every use is no longer watched for changes, saving up to about 2 ms a frame in busy areas. On by default": "게임이 거의 매번 사용 전에 다시 쓰는 메모리는 변경을 감시하지 않아 복잡한 지역에서 프레임당 최대 약 2ms를 절약합니다. 기본값은 켜기입니다",
   "PC memory model": "PC 메모리 모델",
   "The GPU reads the game's memory where it is instead of copies, so far less memory is watched and copied: more of the CPU and GPU used. On by default; turn it off if textures look wrong or the game stutters": "GPU가 복사본 대신 게임 메모리를 직접 읽어 감시 및 복사량을 크게 줄이고 CPU와 GPU를 더 활용합니다. 기본값은 켜기입니다. 텍스처가 잘못 보이거나 게임이 끊기면 끄세요",

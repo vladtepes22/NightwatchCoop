@@ -7,13 +7,14 @@
 namespace R = BbEngine::LoadingRules;
 
 int main() {
-    // Nothing asked for: the game's 30.
-    assert(R::Fps(nullptr, nullptr) == R::kGameFps && R::Fps("", "0") == R::kGameFps && R::Fps("x", "off") == R::kGameFps);
+    // Nothing asked for: the fast rate under the Live FPS clock, else the game's 30.
+    assert(R::Fps(nullptr, nullptr, true) == R::kFastFps && R::Fps("", "0", true) == R::kFastFps);
+    assert(R::Fps(nullptr, nullptr, false) == R::kGameFps && R::Fps("x", "off", false) == R::kGameFps);
     // Asked for: kept in range.
-    assert(R::Fps("60", nullptr) == 60 && R::Fps("5", nullptr) == R::kGameFps && R::Fps("999", nullptr) == R::kMaxFps);
-    for (const char* on : {"1", "on", "true"}) assert(R::Fps("60", on) == 0);
+    assert(R::Fps("60", nullptr, true) == 60 && R::Fps("5", nullptr, true) == R::kGameFps && R::Fps("999", nullptr, false) == R::kMaxFps);
+    for (const char* on : {"1", "on", "true"}) assert(R::Fps("60", on, true) == 0);
     // Never faster than the Live FPS clock's shortest step: game time does not outrun the clock on a paced load.
-    assert(R::kMaxFps <= BbEngine::LiveClock::LiveCeiling);
+    assert(R::kFastFps < R::kMaxFps && R::kMaxFps <= BbEngine::LiveClock::LiveCeiling);
     assert(R::Target(30) == 1.0f / 30 && R::Target(120) == 1.0f / 120 && R::Target(0) == 0.0f);
     // Not a fast-loading screen: the live interval is left alone.
     assert(R::Interval(1.0f / 60, false, R::Target(30)) == 1.0f / 60);

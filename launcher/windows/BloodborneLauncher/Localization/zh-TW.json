@@ -1495,7 +1495,7 @@
   "A high-resolution timer and even spacing between frames: steadier frame times and less VRR flicker. Uses a little CPU. On by default": "高精度計時器與均勻的影格間隔：影格時間更穩定，VRR 閃爍更少。會佔用少量 CPU。預設開啟",
   "Runs the engine's graphics threads at a higher CPU priority than the game's other threads, so a frame isn't held up behind them. On by default": "讓引擎的圖形執行緒以高於遊戲其他執行緒的 CPU 優先權執行，影格不會被它們拖住。預設開啟",
   "The game's many short sleeps busy-wait only as long as the timer needs (about 0.2–0.4 ms instead of 0.6 ms), leaving that CPU time to the graphics threads. On by default": "遊戲大量的短暫休眠只會依計時器所需忙等（約 0.2–0.4 毫秒，而非 0.6 毫秒），把這部分 CPU 時間留給圖形執行緒。預設開啟",
-  "Loading screens run at 30 FPS: fewer frames leave the CPU to the loading work itself. Not before cutscenes. On by default": "載入畫面以 30 FPS 執行：較少的影格讓 CPU 專注於載入工作本身。過場動畫前不生效。預設開啟",
+  "Loading screens run at up to 120 FPS, so loads end sooner. Not before cutscenes. On by default": "載入畫面以最高 120 FPS 執行，載入更快結束。過場動畫前不生效。預設開啟",
   "Memory the game rewrites before almost every use is no longer watched for changes, saving up to about 2 ms a frame in busy areas. On by default": "遊戲幾乎每次使用前都會重寫的記憶體，不再被監看變化，在繁忙區域每影格最多可節省約 2 毫秒。預設開啟",
   "PC memory model": "PC 記憶體模型",
   "The GPU reads the game's memory where it is instead of copies, so far less memory is watched and copied: more of the CPU and GPU used. On by default; turn it off if textures look wrong or the game stutters": "GPU 直接讀取遊戲記憶體本身而非副本，需要監看與複製的記憶體大幅減少：CPU 與 GPU 的使用率更高。預設開啟；若材質顯示異常或遊戲卡頓，請關閉",

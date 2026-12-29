@@ -3,6 +3,7 @@
 #include <cstdint>
 
 namespace BbEngine::Loading {
+/// After LiveClock::Install: the loading rate depends on that clock.
 void Install(std::uint8_t* image);
 void Tick(std::uint64_t pacer);
 bool ScreenUp();

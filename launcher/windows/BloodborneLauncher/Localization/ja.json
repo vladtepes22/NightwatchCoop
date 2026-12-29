@@ -1488,7 +1488,7 @@
   "A high-resolution timer and even spacing between frames: steadier frame times and less VRR flicker. Uses a little CPU. On by default": "高精度タイマーでフレーム間隔を均等にし、フレーム時間を安定させ、VRR のちらつきを抑えます。CPU を少し使用します。既定ではオン",
   "Runs the engine's graphics threads at a higher CPU priority than the game's other threads, so a frame isn't held up behind them. On by default": "エンジンの描画スレッドをゲームの他のスレッドより高い CPU 優先度で実行し、描画の待ち時間を抑えます。既定ではオン",
   "The game's many short sleeps busy-wait only as long as the timer needs (about 0.2–0.4 ms instead of 0.6 ms), leaving that CPU time to the graphics threads. On by default": "ゲーム内の多数の短いスリープで、タイマーに必要な時間だけビジーウェイトします (0.6 ms ではなく約 0.2～0.4 ms)。その分の CPU 時間を描画スレッドに回します。既定ではオン",
-  "Loading screens run at 30 FPS: fewer frames leave the CPU to the loading work itself. Not before cutscenes. On by default": "ロード画面を 30 FPS に制限し、CPU を読み込み処理に回します。カットシーンの前は対象外です。既定ではオン",
+  "Loading screens run at up to 120 FPS, so loads end sooner. Not before cutscenes. On by default": "ロード画面を最大 120 FPS で実行し、読み込みを早く終わらせます。カットシーンの前は対象外です。既定ではオン",
   "Memory the game rewrites before almost every use is no longer watched for changes, saving up to about 2 ms a frame in busy areas. On by default": "ほぼ毎回使用前に書き換えられるメモリーの変更監視を省き、負荷の高いエリアで 1 フレームあたり最大約 2 ms を短縮します。既定ではオン",
   "PC memory model": "PC メモリーモデル",
   "The GPU reads the game's memory where it is instead of copies, so far less memory is watched and copied: more of the CPU and GPU used. On by default; turn it off if textures look wrong or the game stutters": "GPU がゲームのメモリーをコピーせず直接読み取ります。監視とコピーを大幅に減らし、CPU と GPU を有効活用します。既定ではオン。テクスチャがおかしい場合やカクつく場合はオフにしてください",

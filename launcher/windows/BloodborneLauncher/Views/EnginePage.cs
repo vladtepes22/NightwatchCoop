@@ -93,7 +93,7 @@ namespace BloodborneLauncher.Views
                 L.T("While a new shader compiles, the objects that need it appear a moment later instead of the game freezing. New: turn it off if something stays missing"),
                 "exp_compile_skip", exp);
             SettingToggle(SymbolRegular.ArrowForward24, L.T("Fast loading"),
-                L.T("Loading screens run at 30 FPS: fewer frames leave the CPU to the loading work itself. Not before cutscenes. On by default"),
+                L.T("Loading screens run at up to 120 FPS, so loads end sooner. Not before cutscenes. On by default"),
                 "exp_fast_loading", exp);
             if (ZstdFiles.Supported) ZstdRows(exp);
             ToggleRow(SymbolRegular.Flash24, L.T("Faster fades around loading screens"),

@@ -115,7 +115,6 @@ void Install(std::uint8_t* image, std::size_t size) {
         host_log("engine features off: the game's code is not 1.09's (or no memory for the hooks)");
         return;
     }
-    Loading::Install(image);
     LightList::Install(image);
     StateInitialize(reinterpret_cast<std::uint64_t>(image));
 
@@ -153,6 +152,7 @@ void Install(std::uint8_t* image, std::size_t size) {
     const bool guard = RenderGuard::Install(image, size);
     const bool timing = EffectTiming::Install(image, size);
     LiveClock::Install(image, size); // before the native rate, which stands aside while it runs
+    Loading::Install(image);         // its rate depends on that clock
     const bool frame_rate = FrameRate::Install(image, size);
     EyeAdapt::Install(image, size); // after both: it looks at the frame-time code they leave
     const bool slots = JobSlots::Install(image, size);
