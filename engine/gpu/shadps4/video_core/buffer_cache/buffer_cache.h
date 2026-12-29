@@ -667,6 +667,24 @@ private:
     u64 paced_free = 0, paced_shared = 0, paced_waits = 0;
     u32 bind_report_second = 0;
     void ReportBinds(u32 now);
+    /// bbport BB_BIND_VERIFY=1: a block that changed its backing is copied out through the arena by the
+    /// first submission that sees the new one, and compared with the game's memory.
+    struct BindCheck {
+        u64 block;
+        bool in_place;
+        u64 tick = 0;
+        u32 slot = 0;
+        std::vector<u8> before; ///< the game's bytes when the copy was recorded
+    };
+    static constexpr u32 BindCheckSlots = 256;
+    std::vector<BindCheck> bind_checks_queued;
+    std::deque<BindCheck> bind_checks_sent;
+    std::vector<u32> bind_check_slots;
+    std::unique_ptr<Buffer> bind_check_buffer;
+    std::array<u64, 2> bind_checks_done{}, bind_checks_wrong{}; ///< [in place]
+    u64 bind_checks_skipped = 0, bind_check_worst = 0;
+    void QueueBindCheck(u64 block, bool in_place);
+    void ProcessBindChecks();
     u32 residency_report_second = 0;
     u64 residency_report_frame = 0;
     void ReportResidency(u32 now);

@@ -2681,6 +2681,7 @@ void BufferCache::ProcessDemotions() {
             }
         }
         bind_wait_tick = std::max(bind_wait_tick, wait);
+        QueueBindCheck(block, true);
         // Never uploaded or protected again: writes go to the memory the GPU reads.
         memory_tracker->MarkRegionAsCpuModified(address, block_size);
         if (idle) {
@@ -2809,8 +2810,94 @@ void BufferCache::ProcessPromoteFills() {
         }
         SynchronizeMemory(GetArena(block, block), block << block_shift, static_cast<u32>(block_size),
                           false, false);
+        QueueBindCheck(block, false);
     }
     promote_fills.clear();
+}
+
+/// BB_BIND_VERIFY: 1 checks (QueueBindCheck), 2 tests the check: it reads the block after the moved one.
+static u32 BindVerify() {
+    static const u32 mode = [] {
+        const char* env = std::getenv("BB_BIND_VERIFY");
+        return env && (env[0] == '1' || env[0] == '2') ? u32(env[0] - '0') : 0u;
+    }();
+    return mode;
+}
+
+void BufferCache::QueueBindCheck(u64 block, bool in_place) {
+    if (BindVerify() != 0) {
+        bind_checks_queued.push_back({.block = block, .in_place = in_place});
+    }
+}
+
+void BufferCache::ProcessBindChecks() {
+    if (bind_checks_queued.empty() && bind_checks_sent.empty()) {
+        return;
+    }
+    if (!bind_check_buffer) {
+        bind_check_buffer = std::make_unique<Buffer>(instance, 0, u64{BindCheckSlots} * block_size,
+                                                     MemoryType::HostCached, "Bind checks");
+        for (u32 slot = 0; slot < BindCheckSlots; ++slot) {
+            bind_check_slots.push_back(slot);
+        }
+    }
+    // The game may write meanwhile: every 64 bytes must be what they were when the copy was recorded or
+    // what they are once it is done.
+    constexpr u64 Unit = 64;
+    std::vector<u8> after(block_size);
+    while (!bind_checks_sent.empty() && scheduler.GetWorkSemaphore()->IsFree(bind_checks_sent.front().tick)) {
+        const auto check = std::move(bind_checks_sent.front());
+        bind_checks_sent.pop_front();
+        bind_check_slots.push_back(check.slot);
+        const VAddr address = check.block << block_shift;
+        u64 phys = 0;
+        uintptr_t mapping_end = 0;
+        if (!runtime_memory_direct_phys(address, &phys, &mapping_end) || mapping_end - address < block_size) {
+            ++bind_checks_skipped;
+            continue;
+        }
+        memory->CopySparseMemory(address, after.data(), block_size);
+        const u64 offset = u64{check.slot} * block_size;
+        bind_check_buffer->Invalidate(offset, block_size);
+        const u8* const seen = bind_check_buffer->mapped_data.data() + offset;
+        u64 wrong = 0;
+        for (u64 at = 0; at < block_size; at += Unit) {
+            wrong += std::memcmp(seen + at, check.before.data() + at, Unit) != 0 &&
+                     std::memcmp(seen + at, after.data() + at, Unit) != 0;
+        }
+        ++bind_checks_done[check.in_place];
+        if (wrong != 0) {
+            ++bind_checks_wrong[check.in_place];
+            bind_check_worst = std::max(bind_check_worst, wrong * Unit);
+        }
+    }
+    for (auto& check : bind_checks_queued) {
+        const VAddr address = check.block << block_shift;
+        // Moved again, written by the GPU (only VRAM has that) or by the CPU since its upload: nothing to
+        // compare with.
+        const bool same = resident_ranges.Contains(check.block) &&
+                          in_place_blocks.Contains(check.block) == check.in_place;
+        if (same) {
+            check.before.resize(block_size);
+            memory->CopySparseMemory(address, check.before.data(), block_size);
+        }
+        if (!same || bind_check_slots.empty() || IsRegionGpuModified(address, block_size) ||
+            gpu_modified_ranges.Intersects(address, block_size) ||
+            (!check.in_place && memory_tracker->IsRegionCpuModified(address, block_size))) {
+            ++bind_checks_skipped;
+            continue;
+        }
+        check.slot = bind_check_slots.back();
+        bind_check_slots.pop_back();
+        check.tick = scheduler.CurrentTick();
+        const auto* arena = GetArena(check.block, check.block);
+        const u64 beside = BindVerify() == 2 ? block_size : 0;
+        const vk::BufferCopy copy{arena->Offset(address) + beside, u64{check.slot} * block_size, block_size};
+        NoteUseTick(address, block_size);
+        runtime.CopyBuffer(arena, bind_check_buffer.get(), std::span{&copy, 1});
+        bind_checks_sent.push_back(std::move(check));
+    }
+    bind_checks_queued.clear();
 }
 
 void BufferCache::ReportBinds(u32 now) {
@@ -2847,6 +2934,16 @@ void BufferCache::ReportBinds(u32 now) {
         paced_free = paced_shared = paced_waits = 0;
     }
     std::printf("\n");
+    if (BindVerify() != 0) {
+        std::printf("Arena bind check (BB_BIND_VERIFY), so far: %llu blocks moved to VRAM read back, %llu wrong; %llu "
+                    "moved in place, %llu wrong; most wrong bytes in one %llu; %llu not checked\n",
+                    static_cast<unsigned long long>(bind_checks_done[0]),
+                    static_cast<unsigned long long>(bind_checks_wrong[0]),
+                    static_cast<unsigned long long>(bind_checks_done[1]),
+                    static_cast<unsigned long long>(bind_checks_wrong[1]),
+                    static_cast<unsigned long long>(bind_check_worst),
+                    static_cast<unsigned long long>(bind_checks_skipped));
+    }
 }
 
 void BufferCache::ReportResidency(u32 now) {
@@ -3616,6 +3713,7 @@ void BufferCache::Maintain() {
     ProcessPendingAssets();
     ProcessLateWrites();
     ProcessPromoteFills();
+    ProcessBindChecks();
     ProcessChunkChecks();
 }
 
