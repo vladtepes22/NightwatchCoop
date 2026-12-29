@@ -66,6 +66,8 @@ class Report:
         self.label = label
         self.lines = []
         self.conflicts = 0
+        self.lost = []  # (kind, name, mod, what is left of it) of behaviour names the result does not have (check_names.py)
+        self.script = None  # the texts a behaviour script holds
         self.written = True  # False: nothing is left of the file, the result does not have it
 
     def conflict(self, place, values, winner):

@@ -3,7 +3,7 @@
   python -I -B -X utf8 merger.py merge --game <game dir> --out <new mod folder> --log <log file> --mod <dir> [--mod ...]
 
 `--mod` order is the merge order: when two mods change the same thing, the later one wins. Every log line is printed
-too: CONFLICT, NOT MERGED, MERGED, COPIED, INFO, and last DONE with the counts of files, conflicts and NOT MERGED lines.
+too: CONFLICT, NOT MERGED, MERGED, COPIED, INFO, WARNING (the result will not work right), and last DONE with the counts of files, conflicts and NOT MERGED lines.
 Exit 0 on success; otherwise "ERROR <message>" on stderr and a non-zero exit. What merges: README.md beside this file.
 """
 import argparse
@@ -16,6 +16,7 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_names import is_script, lost_names, script_texts, warnings  # noqa: E402
 from common import MergeError, Report, containers, dcx_write, plural  # noqa: E402
 from merge_any import Context, describe, keep_unpacked, merge_payload, unpack  # noqa: E402
 from merge_param import Paramdefs  # noqa: E402
@@ -188,7 +189,13 @@ class ItemNames:
 
 def merge_one(key, game, mods, ctx, tmp):
     with keep_unpacked():
-        return _merge_one(key, game, mods, ctx, tmp)
+        report = _merge_one(key, game, mods, ctx, tmp)
+        if is_script(key) and report.written:
+            # A file one mod ships is copied, in the web page not to `tmp`.
+            merged = os.path.join(tmp, "dvdroot_ps4", report.shown.replace("/", os.sep))
+            shipped = [files[key][1] for _, files in mods if key in files]
+            report.script = script_texts(read(merged if os.path.isfile(merged) else shipped[-1]))
+        return report
 
 
 def _merge_one(key, game, mods, ctx, tmp):
@@ -200,6 +207,7 @@ def _merge_one(key, game, mods, ctx, tmp):
     game_path = game.path(key)
     if game_path:
         shown = os.path.relpath(game_path, next(r for r in game.roots if game_path.startswith(r))).replace("\\", "/")
+    report.shown = shown
     target = os.path.join(tmp, "dvdroot_ps4", shown.replace("/", os.sep))
     mod, (_, path) = shippers[-1]
     if len(shippers) == 1 and not path.startswith(tmp) and not any(beside(key) in files for _, files in mods) and not (
@@ -248,12 +256,14 @@ def _merge_one(key, game, mods, ctx, tmp):
         base, base_header = unpack(vanilla) if vanilla is not None else (None, None)
         merged = merge_payload(report, "", key, base, [(n, p) for n, (p, _) in payloads], ctx, counts)
         header = base_header or next((h for _, (_, h) in reversed(payloads) if h), None)
+        report.lost = lost_names(key, vanilla, changed, merged)
         data = dcx_write(merged, header) if header else merged
     except MergeError as error:
         # The failed attempt's lines (NOT MERGED of inner tables included) go.
         del report.lines[settled[0]:]
         report.conflicts = settled[1]
         report.not_merged("", [n for n, _ in changed], changed[-1][0], str(error))
+        report.lost = lost_names(key, vanilla, changed, changed[-1][1])
         _write(target, changed[-1][1] if any(changed[-1][1] is d for d in shipped) else repacked(changed[-1][1]))
         return report
     _write(target, data)
@@ -317,7 +327,9 @@ def merge_files(game, mods, ctx, tmp, move):
         for key in sorted(keys - waiting - set(sizes)):
             jobs[key] = threads.submit(merge_one, key, game, mods, ctx, tmp)
         moved, lines = move()
-        yield lines, 0
+        icons = Report("icons")
+        icons.lines, icons.written = lines, False
+        yield icons
         waiting = {key for _, files in moved for key in files if icon_files(key)}
         for key in sorted(waiting, key=lambda k: (k != SHEETS, k)):
             jobs[key] = threads.submit(merge_one, key, game, moved, ctx, tmp)
@@ -326,7 +338,7 @@ def merge_files(game, mods, ctx, tmp, move):
                 report = jobs.pop(key).result()
             except concurrent.futures.process.BrokenProcessPool:
                 report = merge_one(key, game, mods, ctx, tmp)
-            yield report.lines, report.written
+            yield report
     finally:
         for pool in pools:
             pool.shutdown(cancel_futures=True)
@@ -426,11 +438,14 @@ def steps(args):
         moved = os.path.join(tmp, ".moved-icons")
         files = seen = 0
         total = len({key for _, own in mods for key in own}) + 1  # the icons are a step of their own
-        for lines, written in merge_files(game, mods, ctx, tmp, lambda: move_icons(
+        reports = []
+        for report in merge_files(game, mods, ctx, tmp, lambda: move_icons(
                 game, mods, paramdefs, moved, read, item_names)):
-            for line in lines:
+            for line in report.lines:
                 log(line)
-            files += written
+            files += report.written
+            if report.lost or report.script is not None:
+                reports.append(report)
             seen += 1
             yield min(seen, total), total
         folders = [(name, os.path.abspath(folder)) for (name, _), folder in zip(mods, args.mod)]
@@ -444,6 +459,8 @@ def steps(args):
                            os.path.isfile(os.path.join(folder, e)))
             if extra:
                 log("INFO %s: not copied (beside its game files): %s" % (name, ", ".join(extra)))
+        for line in warnings(reports):
+            log(line)
         shutil.rmtree(moved, ignore_errors=True)
         os.remove(os.path.join(tmp, TMP_MARK))
         os.rename(tmp, out)

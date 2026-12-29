@@ -30,6 +30,7 @@ import os, struct, sys, json
 merger, work = sys.argv[1:3]
 sys.path.insert(0, os.path.join(merger, "tests"))
 import synth
+from test_names import graph
 F = [("u16", "magic", 2), ("u16", "phys", 2), ("s32", "price", 4)]
 def table(*rows): return synth.param("TEST_PARAM_ST", 8, [(i, struct.pack("<HHi", *v), "row") for i, v in rows])
 def put(*path, data): synth.write(os.path.join(work, *path), data)
@@ -47,6 +48,12 @@ game("games/CUSA03173-patch", b"01.09", 7)
 put("games/CUSA03173/dvdroot_ps4", MAP, data=synth.dcx(b"MSB game"))
 for half in ("fev", "fsb"): put("games/CUSA03173/dvdroot_ps4/sound/bank." + half, data=b"game " + half.encode())
 put("games/CUSA03173/dvdroot_ps4/chr/c1000.chrbnd.dcx", data=binder("a.txt", b"game"))
+# Two mods add a variable to the player's behaviour: the merge can keep one, and the script of the other needs its own.
+BEHAVIOUR = "chr/c0000.anibnd.dcx"
+put("games/CUSA03173/dvdroot_ps4", BEHAVIOUR, data=binder("c0000.hkx", graph()))
+put("mods/Mod/dvdroot_ps4", BEHAVIOUR, data=binder("c0000.hkx", graph(("Speed", "Moon", "Gun"), ("one",))))
+put("mods/Mod/dvdroot_ps4/action/script/c0000.hks", data=b'function Act()\n    hkbSetVariable("Gun", 1)\nend\n')
+put("mods/My Mod 2", BEHAVIOUR, data=binder("c0000.hkx", graph(("Speed", "Moon", "Axe"), ("two",))))
 put("games/CUSA03173/dvdroot_ps4/chr/c1000_2.tpf.dcx", data=synth.dcx(synth.tpf([("t", b"0" * 16)])))
 put("games/CUSA03173/dvdroot_ps4/menu/menu_knowledge_00007.tpf.dcx", data=b"large picture")
 def manifest(mod, wav, spelled):
@@ -316,6 +323,8 @@ try {
     check("the desktop merger's log", (await b.run("state.result.log")).trim().split("\r\n"), log);
     check("the page's counts", await b.run("[state.result.files, state.result.clashes, state.result.whole.length]"),
       [Number(log.at(-1).match(/\d+/)[0]), log.filter((l) => l.startsWith("CONFLICT ")).length, log.filter((l) => l.startsWith("NOT MERGED ")).length]);
+    check("a merge that will not work says so", [log.filter((l) => l.startsWith("WARNING ")).length, await b.run(`[...document.querySelectorAll("p.bad:not(.soft)")].map((p) => [/uses the variable "Gun" of Mod, /.test(p.textContent), p.textContent.slice(0, 33)])`)],
+      [1, [[true, "This merge will not work right: ac"]]]);
     check("number 1 wins", await b.run("[...new Set([...state.result.groups.flatMap(([, g]) => g), ...state.result.whole].filter((c) => !/sound/.test(c.file)).map((c) => c.winner))]"), ["My Mod 2"]);
     check("every game file the merger reads is handed over", await b.run(`Promise.all([gameFor(state.game.base, picked()), gameFor(state.game.update, picked())]).then((all) => ${JSON.stringify(asked)}.filter((k) => !all.flat().some(([p]) => p === "dvdroot_ps4/" + k)))`), []);
     check("focus is on the result", await b.run("document.activeElement.id"), "panel");

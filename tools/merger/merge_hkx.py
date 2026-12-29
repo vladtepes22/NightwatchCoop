@@ -131,13 +131,21 @@ def _nodes(base, pack):
             # Some editors insert allocated arrays between the original
             # string table and newly created objects.
             limit = obj + base.ends[key] - key
-            require(not _range(pack.local_sources, limit, end),
+            # A name a mod adds may end past the game's length.
+            for p in _range(pack.local_sources, obj, limit):
+                if obj <= pack.local[p] < end:
+                    limit = max(limit, raw.index(0, pack.local[p]) + 1)
+            require(limit <= end and not _range(pack.local_sources, limit, end),
                     "unknown extra fields in graph string table")
             end = limit
         if not isinstance(key, tuple):
             # A longer child list kept inside the object makes it longer: that room is storage, not an edit.
             limit = obj + base.ends[key] - key
-            if (end > limit and not any(raw[limit:end]) and not _range(pack.local_sources, limit, end)
+            # Not when another list inside the object is longer too: its last values may be zeros.
+            longer = any(field not in arrays[obj] and obj <= pack.local[obj + field] < end
+                         and raw[obj + field + 8:obj + field + 12] != base.data.data[key + field + 8:key + field + 12]
+                         for field in (p - obj for p in _range(pack.local_sources, obj, limit)))
+            if (end > limit and not longer and not any(raw[limit:end]) and not _range(pack.local_sources, limit, end)
                     and slots.issuperset(_range(pack.global_sources, limit, end))):
                 end = limit
         body = bytearray(raw[obj:end])

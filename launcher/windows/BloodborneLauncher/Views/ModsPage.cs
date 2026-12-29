@@ -792,11 +792,11 @@ namespace BloodborneLauncher.Views
             RefreshMods(); // the new mod joins the list, turned off
         }
 
-        /// <summary>One log line, tinted by its prefix. Past ShownLines the box says so once; the file has the rest.</summary>
+        /// <summary>One log line, tinted by its prefix. Past ShownLines the box says so once and shows only warnings; the file has the rest.</summary>
         private void AddLine(string text)
         {
             if (_shown == ShownLines) _lines.Inlines.Add(new Run("\n…") { FontStyle = FontStyles.Italic });
-            if (_shown++ >= ShownLines) return;
+            if (_shown++ >= ShownLines && !text.StartsWith("WARNING ", StringComparison.Ordinal)) return;
             var run = new Run((_lines.Inlines.Count > 0 ? "\n" : "") + text);
             if (text.StartsWith("CONFLICT ", StringComparison.Ordinal)) run.SetResourceReference(TextElement.ForegroundProperty, "WarningTextBrush");
             else if (text.StartsWith("NOT MERGED ", StringComparison.Ordinal))
@@ -804,7 +804,7 @@ namespace BloodborneLauncher.Views
                 run.SetResourceReference(TextElement.ForegroundProperty, "WarningTextBrush");
                 run.FontStyle = FontStyles.Italic;
             }
-            else if (text.StartsWith("ERROR", StringComparison.Ordinal)) run.SetResourceReference(TextElement.ForegroundProperty, "DangerTextBrush");
+            else if (text.StartsWith("ERROR", StringComparison.Ordinal) || text.StartsWith("WARNING ", StringComparison.Ordinal)) run.SetResourceReference(TextElement.ForegroundProperty, "DangerTextBrush");
             _lines.Inlines.Add(run);
             _log?.ScrollToEnd();
         }
