@@ -801,6 +801,7 @@ void Runtime::ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRang
                          const vk::ClearValue& clear_value) {
     scheduler.EndRendering();
     const TransferMark mark{*this, "image clear", *dst}; // bbport: its own GPU profile label
+    if (scene_targets) scene_targets->BeforeClear(*dst, range);
 
     const bool needs_flush =
         Transit(dst, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits2::eClear,
@@ -822,6 +823,7 @@ void Runtime::ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRang
                                                u64(VkImage(image)), 0, 0};
         cmdbuf.clearColorImage(image, vk::ImageLayout::eTransferDstOptimal, color, vk_range);
     });
+    if (scene_targets) scene_targets->AfterClear(*dst, range, clear_value.color);
 
     dst->flags |= VideoCore::ImageFlagBits::GpuModified;
     VideoCore::ImageTrace(*dst, "GPU modified (copy into it)");

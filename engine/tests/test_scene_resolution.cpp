@@ -99,10 +99,12 @@ int main() {
     };
     constexpr u32 stencil_values[] = {0, 255, 128, 85, 170, 7, 13, 255, 0, 170};
     u32 stencil_index = 0;
-    for (int preset : {3,1,4,2,0,3,0,1,0,3}) {
-        const u32 copied_stencil = stencil_values[stencil_index++];
+    // Twice: clears of the native image as before, then BB_SCENE_CLEAR (the proxies are cleared too).
+    for (int preset : {3,1,4,2,0,3,0,1,0,3, 3,1,4,2,0,3,0,1,0,3}) {
+        targets.clear_proxies = stencil_index >= std::size(stencil_values);
+        const u32 copied_stencil = stencil_values[stencil_index++ % std::size(stencil_values)];
         const u32 resolved_stencil = copied_stencil ^ 255;
-        const auto output = stencil_index > 7 ? SceneResolution::Size{3840,2160}
+        const auto output = (stencil_index - 1) % std::size(stencil_values) >= 7 ? SceneResolution::Size{3840,2160}
                                              : SceneResolution::Size{};
         const auto size = SceneResolution::ForPreset(preset, output);
         targets.SetSize(size);
@@ -140,7 +142,15 @@ int main() {
                      vk::ImageLayout::eTransferSrcOptimal,1920,1080))==0.75f);
         assert((pixel(images[depth_id].GetImage(),vk::ImageAspectFlagBits::eStencil,
                      vk::ImageLayout::eTransferSrcOptimal,1920,1080)&255)==resolved_stencil);
+        // Over a proxy the image has not seen yet: the clear is what both hold.
+        (void)targets.Attachment(color_id,cv);
         clear_native(0xff00ff00);
+        assert(targets.ProxyCurrent(images[color_id]) == (targets.clear_proxies && targets.Reduced()));
+        runtime.Transit(&images[color_id],vk::ImageLayout::eTransferSrcOptimal,
+            vk::PipelineStageFlagBits2::eTransfer,vk::AccessFlagBits2::eTransferRead);
+        runtime.FlushBarriers();
+        assert(pixel(images[color_id].GetImage(),vk::ImageAspectFlagBits::eColor,
+                     vk::ImageLayout::eTransferSrcOptimal,1920,1080)==0xff00ff00);
         c=targets.Read(color_id,cv);
         assert(pixel(c.image,vk::ImageAspectFlagBits::eColor,c.layout,size.width,size.height)==0xff00ff00);
         std::printf("Scene targets: %ux%u color/depth/stencil roundtrip PASS\n",size.width,size.height);

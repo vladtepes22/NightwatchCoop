@@ -27,6 +27,8 @@ SceneTargets::SceneTargets(const Instance& i, Scheduler& s, Runtime& r,
 SceneTargets::SceneTargets(const Instance& i, Scheduler& s, Runtime& r, Lookup get)
     : instance{i}, scheduler{s}, runtime{r}, lookup{std::move(get)} {
     runtime.scene_targets = this;
+    const char* clear = std::getenv("BB_SCENE_CLEAR");
+    clear_proxies = clear && clear[0] == '1';
     const char* force = std::getenv("BB_SCENE_STENCIL_BITS");
     force_stencil_bits = force && force[0] == '1';
     // The 16-bit chain is drawn in the proxies: at a 1080p output without an upscaler the scene
@@ -185,6 +187,51 @@ void SceneTargets::NativeAccess(VideoCore::Image& image, vk::AccessFlags2 access
         }
         if (access & writes) entry.state.NativeWrite();
     }
+}
+template <typename F>
+void SceneTargets::ForEachClearedEntry(const VideoCore::Image& image,
+                                       const VideoCore::SubresourceRange& range, F&& func) {
+    // Proxies stand for layer 0 of a colour or depth image; only colour is cleared this way.
+    if (!clear_proxies || copying || !image.scene_proxy || image.info.props.is_depth ||
+        range.base.layer != 0) {
+        return;
+    }
+    const u32 end = std::min<u32>({16u, image.info.resources.levels, range.base.level + range.extent.levels});
+    for (u32 level = range.base.level; level < end; ++level) {
+        if (const auto it = entries.find(Key(image.image_uid, level)); it != entries.end()) {
+            func(*it->second);
+        }
+    }
+}
+void SceneTargets::BeforeClear(VideoCore::Image& image, const VideoCore::SubresourceRange& range) {
+    ForEachClearedEntry(image, range, [&](Entry& entry) {
+        skipped_resolves += entry.state.dirty;
+        entry.state.Resolved();
+    });
+}
+void SceneTargets::AfterClear(VideoCore::Image& image, const VideoCore::SubresourceRange& range,
+                              const vk::ClearColorValue& color) {
+    if (!Reduced()) {
+        return;
+    }
+    ForEachClearedEntry(image, range, [&](Entry& entry) {
+        // A proxy of another format (HDR's 16-bit chain) takes the image's rounded colour, as before.
+        if (entry.image.image_ci.format != image.backing->image.image_ci.format) {
+            return;
+        }
+        Transition(entry, vk::ImageAspectFlagBits::eColor, vk::ImageLayout::eTransferDstOptimal,
+                   vk::PipelineStageFlagBits2::eClear, vk::AccessFlagBits2::eTransferWrite);
+        scheduler.Record([target = vk::Image(entry.image), color](vk::CommandBuffer cmd) {
+            const vk::ImageSubresourceRange whole{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+            cmd.clearColorImage(target, vk::ImageLayout::eTransferDstOptimal, color, whole);
+        });
+        entry.state.CopiedToProxy();
+        if ((++skipped_fills & 0x3FFF) == 0 && BbStats::enabled) {
+            std::printf("Scene clears (BB_SCENE_CLEAR=1): %llu resolves and up to %llu fills left out\n",
+                        static_cast<unsigned long long>(skipped_resolves),
+                        static_cast<unsigned long long>(skipped_fills));
+        }
+    });
 }
 bool SceneTargets::CopyProxies(VideoCore::ImageId src_id, VideoCore::ImageId dst_id) {
     auto& src = *lookup(src_id, 0);

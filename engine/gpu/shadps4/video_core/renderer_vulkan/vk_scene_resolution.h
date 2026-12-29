@@ -50,6 +50,12 @@ public:
                 vk::PipelineStageFlags2 = vk::PipelineStageFlagBits2::eComputeShader,
                 vk::AccessFlags2 = vk::AccessFlagBits2::eShaderRead);
     void NativeAccess(VideoCore::Image&, vk::AccessFlags2);
+    /// bbport BB_SCENE_CLEAR=1: around a colour clear of whole levels of the native image
+    /// (Runtime::ClearImage). BeforeClear: what their proxies hold is gone with it, so it is not resolved
+    /// into the image first. AfterClear: the proxies get the same clear instead of a copy of the image.
+    void BeforeClear(VideoCore::Image&, const VideoCore::SubresourceRange&);
+    void AfterClear(VideoCore::Image&, const VideoCore::SubresourceRange&, const vk::ClearColorValue&);
+    bool clear_proxies; ///< BB_SCENE_CLEAR
     /// bbport HDR, mode 5: a guest copy (a color resolve) between two proxied targets of the
     /// same proxy size and format, done between their proxies; false (nothing done) otherwise.
     bool CopyProxies(VideoCore::ImageId src, VideoCore::ImageId dst);
@@ -103,6 +109,9 @@ private:
     Entry& Get(VideoCore::ImageId, u32 level = 0);
     vk::ImageView View(Entry&, const VideoCore::Image&, const VideoCore::ImageViewInfo&);
     void Copy(Entry&, VideoCore::Image&, bool to_native);
+    template <typename F>
+    void ForEachClearedEntry(const VideoCore::Image&, const VideoCore::SubresourceRange&, F&&);
+    u64 skipped_resolves = 0, skipped_fills = 0;
     // Depth/stencil formats without blit support (D32S8 on RADV) are resampled by a
     // fullscreen draw writing gl_FragDepth and, with stencil export, the stencil value.
     vk::FormatFeatureFlags Features(vk::Format) const;
