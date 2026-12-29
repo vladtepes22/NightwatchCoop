@@ -277,7 +277,7 @@ bool FogCopyOn() {
 GUEST_ABI std::int64_t BeforeFogUpload(std::uint64_t, const std::uint64_t* saved) {
     const std::uint64_t manager = t_fog_manager;
     t_fog_manager = 0;
-    const float k = Setting(BbSettings::Get().graphics_fog, 0.0f, 5.0f);
+    const float k = FogScale::SnapToOne(Setting(BbSettings::Get().graphics_fog, 0.0f, 5.0f));
     if (FogScale::Untouched(On(), k)) return 0;
     std::uint64_t map = 0, table = 0;
     std::uint32_t count = 0;
