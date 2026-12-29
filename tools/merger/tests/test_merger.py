@@ -447,7 +447,9 @@ class HksTests(unittest.TestCase):
         self.assertIn("return 22", out)
         self.assertNotIn("return 21", out)
         self.assertEqual(report.lines, ['CONFLICT action\\script\\c0000.hks function Beta, line 2: A 1 line '
-                                        '"return 21", B 1 line "return 22" -> B wins'])
+                                        '"return 21", B 1 line "return 22" -> B wins',
+                                        'INFO action\\script\\c0000.hks: function Beta, line 2: kept of B: return 22; lost of '
+                                        'A: return 21'])
 
     def test_line_merge_inside_a_function(self):
         a = HKS_BASE.replace("    if x then", "    if y then")
