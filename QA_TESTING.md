@@ -112,7 +112,7 @@ first line says how the run ended.
 
 **No slow check for code that did not change** (`tools/qa_covers.py`). `join` runs whenever the `coop` layer does. Every other
 row names in `covers` the paths whose change could break it, and runs when one of them, or the row itself, changed since the
-newest release tag behind HEAD (merge, release) or the diff base (change; there a covered path outside the party's folders
+newest stable release tag behind HEAD (merge, release; a changed co-op source no row names runs `core` and `deaths`) or the diff base (change; there a covered path outside the party's folders
 brings the `coop` layer in). At merge and release the same goes for the `generator` and `world` layers, `worker`, and native's
 `gpu` tests; the fast native suite, `python`, `tools`, `relay` (a second), `launcher`, the smoke run and a package's `world` and
 `privacy` always run. In doubt a check runs: a row without `covers`, no tag, a row git cannot show at the tag. `plan` says why each

@@ -22,6 +22,9 @@ GROUPS = {
     '@relay': [NET + 'party_srelay*', PARTY + 'online_relay*', 'tools/relay-server/*.js', 'tools/relay-server/package.json'],
 }
 ALWAYS = ('join',)
+# Co-op code that no row names: a change there runs these two, which go through the most of a session.
+BROAD = ('core', 'deaths')
+COOP_CODE = [PARTY + '*.cpp', PARTY + '*.h', NET + '*.cpp', NET + '*.h']
 
 # The slow layers a merge or a release may leave out, with what they depend on ('gpu': native's gpu-labelled tests).
 # The fast native suite, python, tools, relay (a second), launcher, build, smoke and privacy always run.
@@ -57,6 +60,7 @@ def pick_rows(rows, paths, reference, before=None, everything=False):
     """({row: why it runs}, {row: why not}). `paths`: what changed since `reference` (None: no reference); `before`: the
     rows as they were there (None: unknown)."""
     run, skipped = {}, {}
+    orphan = unnamed(rows, paths)
     for name, row in rows.items():
         if row.get('by_hand'):
             skipped[name] = f"by hand only ({row['by_hand']})"
@@ -72,9 +76,17 @@ def pick_rows(rows, paths, reference, before=None, everything=False):
             run[name] = f'the row changed since {reference}'
         elif path := covered(paths, row['covers']):
             run[name] = path
+        elif orphan and name in BROAD:
+            run[name] = f'{orphan[0]} is in no row\'s covers' + (f' ({len(orphan)} such files)' if len(orphan) > 1 else '')
         else:
             skipped[name] = f'unchanged since {reference}'
     return run, skipped
+
+
+def unnamed(rows, paths):
+    """The changed co-op sources that only the rows that always run cover."""
+    named = [p for name, row in rows.items() if name not in ALWAYS for p in expand(row.get('covers') or [])]
+    return [path for path in paths if any(matches(path, p) for p in COOP_CODE) and not any(matches(path, p) for p in named)]
 
 
 def played(row):
@@ -100,8 +112,8 @@ def rows_at(git, reference):
 
 
 def release_tag(git):
-    """The newest release tag (v*) behind HEAD, not one on HEAD itself (its own release compares with the one before),
-    or None."""
+    """The newest stable release tag (v*, no beta: a row that failed or was left out there must not count as run) behind
+    HEAD, not one on HEAD itself (its own release compares with the one before), or None."""
     head = git('rev-parse', 'HEAD').strip()
     tags = git('for-each-ref', '--merged', 'HEAD', '--sort=-creatordate', '--format=%(refname:short)', 'refs/tags/v*').split()
-    return next((tag for tag in tags if git('rev-parse', f'{tag}^{{commit}}').strip() != head), None)
+    return next((tag for tag in tags if '-' not in tag and git('rev-parse', f'{tag}^{{commit}}').strip() != head), None)

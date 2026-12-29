@@ -390,6 +390,12 @@ class Covers(unittest.TestCase):
         self.assertIn('relaykill', self.pick(['tools/relay-server/relay.js'])[0])
         self.assertNotIn('relaykill', self.pick(['tools/relay-server/DEPLOY.md', 'tools/relay-server/test/relay.test.js'])[0])
 
+    def test_co_op_code_no_row_names_runs_the_broad_rows(self):
+        run, skipped = self.pick(['engine/gpu/shim/party/coop_hooks.cpp', 'engine/gpu/shim/net/party_rudp.cpp'])
+        self.assertEqual(run['deaths'], "engine/gpu/shim/party/coop_hooks.cpp is in no row's covers (2 such files)")
+        self.assertIn('relaykill', skipped)
+        self.assertIn('deaths', self.pick(['engine/gpu/shim/party/notes.md'])[1])
+
     def test_join_and_a_row_without_covers_always_run(self):
         run, _ = self.pick([])
         self.assertEqual(run, {'join': 'always', 'new': 'names no covers'})
@@ -432,6 +438,9 @@ class Covers(unittest.TestCase):
         self.assertEqual(qa_covers.release_tag(git), 'v2')  # a tag on HEAD compares with the release before
         tags = 'v2\n'
         self.assertEqual(qa_covers.release_tag(git), 'v2')
+        ids['v2.1-beta.1^{commit}'] = 'c2b'
+        tags = 'v2.1-beta.1\nv2\n'
+        self.assertEqual(qa_covers.release_tag(git), 'v2')  # a beta is no reference
         tags = ''
         self.assertIsNone(qa_covers.release_tag(git))
 
