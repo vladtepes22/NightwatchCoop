@@ -22,6 +22,7 @@
 #include "nr_outage.h"
 #include "nr_rxgap.h"
 #include "party_nw_direct_rules.h"
+#include "party_port_rules.h"
 #include "party_route.h"
 #include "party_srelay.h"  // Nightwatch: the relay of last resort
 #include "party_udp.h"
@@ -1491,10 +1492,11 @@ std::shared_ptr<P2pPort> p2p_port_open(std::uint16_t want) {
     // The port is this instance's alone. With SO_REUSEADDR a second instance on the machine
     // bound it too and the kernel handed it our peers' datagrams (bbhost, 2026-10-06);
     // Windows also lets a later SO_REUSEADDR socket take a port unless the first is
-    // exclusive. When another program has it, the next free port is ours.
+    // exclusive. When another program has it, the next free port is ours (never the discovery
+    // port: party_port_rules.h).
     constexpr int kTries = 16;
-    for (int i = 0; i < kTries; ++i) {
-        const auto at = static_cast<std::uint16_t>(want + i);
+    std::uint16_t at = want;
+    for (int i = 0; i < kTries && at; ++i, at = next_party_port(at)) {
         port->fd = sock_new(SOCK_DGRAM);
         if (!sock_ok(port->fd)) return nullptr;
 #if defined(_WIN32)

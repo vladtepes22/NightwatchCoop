@@ -2,6 +2,7 @@
 // The party network library's C interface (gpu/bbnet.h): settings from the environment, import
 // routing, the status line and the guest-callback dispatcher thread.
 #include "bbnet_internal.h"
+#include "party_port_rules.h"
 #include "netsim.h"
 #include "../../bbnet.h"
 #include "../../party_env.h"
@@ -67,7 +68,9 @@ Settings* load_settings() {
     if (const char* h = env("BB_PARTY_HOST")) s->host = h[0] == '1';
     if (const char* port = env("BB_PARTY_PORT")) {
         const long v = std::strtol(port, nullptr, 10);
-        if (v > 0 && v < 65536) s->party_port = static_cast<std::uint16_t>(v);
+        if (party_port_ok(v)) s->party_port = static_cast<std::uint16_t>(v);
+        else if (v == disc::kDiscoveryPort)
+            std::printf("[coop] Net: BB_PARTY_PORT %ld is the port the launcher finds parties on; using %u\n", v, s->party_port);
         else std::printf("[coop] Net: BB_PARTY_PORT '%s' is not a port; using %u\n", port, s->party_port);
     }
     const char* name = env("BB_PARTY_NAME");

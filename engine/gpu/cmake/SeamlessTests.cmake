@@ -730,6 +730,12 @@ target_include_directories(party-title-rules-test PRIVATE shim)
 target_compile_options(party-title-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 set_target_properties(party-title-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
+# The party port is never the port the launcher's Join list listens on (shim/net/party_port_rules.h).
+add_executable(party-port-rules-test EXCLUDE_FROM_ALL ../tests/test_party_port_rules.cpp)
+target_include_directories(party-port-rules-test PRIVATE shim shim/net)
+target_compile_options(party-port-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(party-port-rules-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
 # UPnP port mapping, the text side (shim/party/upnp_rules.h): SSDP, URLs, HTTP, the description, SOAP.
 add_executable(party-upnp-rules-test EXCLUDE_FROM_ALL ../tests/test_upnp_rules.cpp shim/party/upnp_rules.cpp)
 target_include_directories(party-upnp-rules-test PRIVATE shim)

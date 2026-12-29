@@ -31,6 +31,7 @@
 #pragma once
 
 #include "bbnet_internal.h"
+#include "party_port_rules.h"  // kDiscoveryPort
 #include "party_vpnlobby.h"
 
 #include <cstddef>
@@ -41,7 +42,6 @@
 
 namespace bbnet::disc {
 
-constexpr std::uint16_t kDiscoveryPort = 9308;
 constexpr std::uint8_t kVersion = 1;
 constexpr std::size_t kMaxPacket = 160;
 // The build id field: ours is "nightwatch-coop-<version>-<16 hex>" (about 45 characters); visy's 32

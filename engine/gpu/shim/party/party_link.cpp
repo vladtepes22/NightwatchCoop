@@ -8,6 +8,7 @@
 #include "party_sock.h"
 #include "party_rudp.h"
 #include "../net/netsim.h"
+#include "../net/party_port_rules.h"
 
 #include <algorithm>
 #include <cctype>
@@ -773,7 +774,7 @@ bool sanitize_vitals(MemberVitals& v) {
 void apply_link_env(LinkConfig& cfg) {
     if (const char* v = std::getenv("BB_PARTY_PORT"); v && *v) {
         long p = std::strtol(v, nullptr, 10);
-        if (p > 0 && p <= 65535) cfg.port = static_cast<std::uint16_t>(p);
+        if (bbnet::party_port_ok(p)) cfg.port = static_cast<std::uint16_t>(p);
     }
     if (const char* v = std::getenv("BB_PARTY_MAX"); v && *v) {
         long m = std::strtol(v, nullptr, 10);

@@ -7,7 +7,7 @@ param(
     [int]$Width = 960,
     [int]$Height = 540,
     [int]$HostPort = 9307,
-    [int]$GuestPort = 9308
+    [int]$GuestPort = 9309
 )
 $ErrorActionPreference = 'Stop'
 $package = $PSScriptRoot
