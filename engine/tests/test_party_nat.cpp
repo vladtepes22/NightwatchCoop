@@ -599,7 +599,7 @@ static Ip6 ip6(const char* text) {
 static void test_route_basics() {
     using namespace bbnet::udp;
     // IPv6 text both ways.
-    for (const char* t : {"2001:db8::1", "::1", "2a02:8108:1c0:5e00:1d2:3e4:5f6:789", "fe80::1", "2001:db8:0:1::"}) {
+    for (const char* t : {"2001:db8::1", "::1", "2001:db8:1c0:5e00:1d2:3e4:5f6:789", "fe80::1", "2001:db8:0:1::"}) {
         Ip6 a;
         CHECK(parse_ip6(t, &a));
         CHECK(ip6_text(a) == t);

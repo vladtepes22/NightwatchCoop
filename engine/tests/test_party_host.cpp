@@ -835,7 +835,7 @@ static void test_remote_guest_wait() {
 static void test_remote_guest_lan() {
     bbnet::party::RemoteGuest rg;
     PartyHostService svc;
-    svc.set_host_endpoint("HostVisy", "89.27.12.144", 9307);
+    svc.set_host_endpoint("HostVisy", "203.0.113.7", 9307);
     rg.set_rpc([&](const char* kind, const std::string& rq, std::string& out, std::string& e, int) {
         json::Value v, r;
         if (!json::parse(rq, v, e)) return false;
@@ -846,18 +846,18 @@ static void test_remote_guest_lan() {
     call(svc, "HostVisy", "context_start",
          obj({{"OnlineId", "HostVisy"}, {"SignalingAddr", "192.168.1.112"}, {"SignalingPort", 9307}}));
     call(svc, "HostVisy", "signaling_update",
-         obj({{"OnlineId", "HostVisy"}, {"MappedAddr", "89.27.12.144"}, {"MappedPort", 9307}}));
+         obj({{"OnlineId", "HostVisy"}, {"MappedAddr", "203.0.113.7"}, {"MappedPort", 9307}}));
     json::Value made = call(svc, "HostVisy", "create_room", obj({{"OnlineId", "HostVisy"}}));
     json::Value reply;
     std::string err;
     // Before the fix-up the host's record says its public address.
     CHECK(rg.ok_call("signaling_resolve", obj({{"OnlineId", "HostVisy"}}), reply, err));
-    CHECK(str_of(reply, "Addr") == "89.27.12.144");
+    CHECK(str_of(reply, "Addr") == "203.0.113.7");
     // Public link (an Internet guest): unchanged.
     rg.set_host_online_id("HostVisy");
-    rg.set_host_endpoint(bbnet::party::ip_parse("89.27.12.144"), 9307, false);
+    rg.set_host_endpoint(bbnet::party::ip_parse("203.0.113.7"), 9307, false);
     CHECK(rg.ok_call("signaling_resolve", obj({{"OnlineId", "HostVisy"}}), reply, err));
-    CHECK(str_of(reply, "Addr") == "89.27.12.144");
+    CHECK(str_of(reply, "Addr") == "203.0.113.7");
     // LAN link: the host's LAN address, in signaling_resolve and the join_room records.
     rg.set_host_endpoint(bbnet::party::ip_parse("192.168.1.112"), 9307, false);
     CHECK(rg.ok_call("signaling_resolve", obj({{"OnlineId", "HostVisy"}}), reply, err));
@@ -876,20 +876,20 @@ static void test_remote_guest_lan() {
     CHECK(rg.ok_call("signaling_resolve", obj({{"OnlineId", "Other"}}), reply, err));
     CHECK(str_of(reply, "Addr") == "203.0.113.9");
     // A VPN link outside the private ranges (Radmin 26/8, Hamachi 25/8): the VPN address too.
-    rg.set_host_endpoint(bbnet::party::ip_parse("26.18.40.7"), 9307, false);
+    rg.set_host_endpoint(bbnet::party::ip_parse("26.0.0.7"), 9307, false);
     CHECK(rg.ok_call("signaling_resolve", obj({{"OnlineId", "HostVisy"}}), reply, err));
-    CHECK(str_of(reply, "Addr") == "26.18.40.7" && int_of(reply, "Port", 0) == 9307);
+    CHECK(str_of(reply, "Addr") == "26.0.0.7" && int_of(reply, "Port", 0) == 9307);
     CHECK(rg.ok_call("join_room", obj({{"RoomId", int_of(made, "RoomId", 0)}}), reply, err));
     m = reply.find("Members");
-    CHECK(m && !m->array.empty() && str_of(m->array[0], "Addr") == "26.18.40.7" &&
-          str_of(m->array[0], "MappedAddr") == "26.18.40.7" && int_of(m->array[0], "MappedPort", 0) == 9307);
+    CHECK(m && !m->array.empty() && str_of(m->array[0], "Addr") == "26.0.0.7" &&
+          str_of(m->array[0], "MappedAddr") == "26.0.0.7" && int_of(m->array[0], "MappedPort", 0) == 9307);
     // A symmetric-NAT host: its STUN-mapped port only fits the STUN server; the port the link
     // reached (forwarded / UPnP) is the one that answers.
     call(svc, "HostVisy", "signaling_update",
-         obj({{"OnlineId", "HostVisy"}, {"MappedAddr", "89.27.12.144"}, {"MappedPort", 51234}}));
-    rg.set_host_endpoint(bbnet::party::ip_parse("89.27.12.144"), 9307, false);
+         obj({{"OnlineId", "HostVisy"}, {"MappedAddr", "203.0.113.7"}, {"MappedPort", 51234}}));
+    rg.set_host_endpoint(bbnet::party::ip_parse("203.0.113.7"), 9307, false);
     CHECK(rg.ok_call("signaling_resolve", obj({{"OnlineId", "HostVisy"}}), reply, err));
-    CHECK(str_of(reply, "Addr") == "89.27.12.144" && int_of(reply, "Port", 0) == 9307);
+    CHECK(str_of(reply, "Addr") == "203.0.113.7" && int_of(reply, "Port", 0) == 9307);
     std::printf("remote guest over a LAN / VPN link: host records use the link's address\n");
 }
 

@@ -372,7 +372,7 @@ static void test_aliases() {
     using bbnet::udp::EndpointAliases;
     using bbnet::party::ip_parse;
     EndpointAliases al;
-    const std::uint32_t pub = ip_parse("89.27.12.144"), lan = ip_parse("192.168.1.112");
+    const std::uint32_t pub = ip_parse("203.0.113.7"), lan = ip_parse("192.168.1.112");
     const std::uint16_t p = htons(9307), lp = htons(9307);
     std::uint32_t a = pub;
     std::uint16_t q = p;
@@ -405,22 +405,22 @@ static void test_aliases() {
     CHECK(bbnet::udp::punch_choice(false, true, true, true) == 1);
     {
         using bbnet::udp::OwnIf;
-        const std::vector<OwnIf> own = {{ip_parse("26.121.14.68"), ip_parse("255.0.0.0")},
-                                        {ip_parse("192.168.50.4"), ip_parse("255.255.255.0")}};
-        CHECK(bbnet::udp::on_own_subnet(ip_parse("26.76.171.64"), own));
-        CHECK(!bbnet::udp::on_own_subnet(ip_parse("26.121.14.68"), own));  // ourselves
+        const std::vector<OwnIf> own = {{ip_parse("26.0.0.5"), ip_parse("255.0.0.0")},
+                                        {ip_parse("192.168.1.4"), ip_parse("255.255.255.0")}};
+        CHECK(bbnet::udp::on_own_subnet(ip_parse("26.1.2.3"), own));
+        CHECK(!bbnet::udp::on_own_subnet(ip_parse("26.0.0.5"), own));  // ourselves
         CHECK(!bbnet::udp::on_own_subnet(ip_parse("192.168.2.21"), own));
-        CHECK(!bbnet::udp::on_own_subnet(ip_parse("66.231.158.8"), own));
+        CHECK(!bbnet::udp::on_own_subnet(ip_parse("198.51.100.8"), own));
         // A peer that reports our own VPN address as its local one: never usable.
-        CHECK(!bbnet::udp::local_candidate_usable(ip_parse("26.121.14.68"), htons(9307), htons(9307), own, 0, 0));
+        CHECK(!bbnet::udp::local_candidate_usable(ip_parse("26.0.0.5"), htons(9307), htons(9307), own, 0, 0));
         // Its home address (not on our networks, different public IP): not usable either.
         CHECK(!bbnet::udp::local_candidate_usable(ip_parse("192.168.2.21"), htons(9307), htons(9307), own,
-                                                  ip_parse("66.231.158.8"), ip_parse("203.0.113.9")));
+                                                  ip_parse("198.51.100.8"), ip_parse("203.0.113.9")));
     }
     using bbnet::party::ip_is_private;
     CHECK(ip_is_private(ip_parse("192.168.1.112")) && ip_is_private(ip_parse("10.1.2.3")) &&
           ip_is_private(ip_parse("172.20.0.1")) && ip_is_private(ip_parse("100.100.1.1")));
-    CHECK(!ip_is_private(ip_parse("89.27.12.144")) && !ip_is_private(ip_parse("172.32.0.1")) &&
+    CHECK(!ip_is_private(ip_parse("203.0.113.7")) && !ip_is_private(ip_parse("172.32.0.1")) &&
           !ip_is_private(ip_parse("127.0.0.1")) && !ip_is_private(ip_parse("100.128.0.1")));
     std::printf("endpoint aliases: ok\n");
 }
@@ -1081,7 +1081,7 @@ static void test_discovery() {
     const LanAdapter lan172 = ad("Ethernet 2 / Intel", "172.20.0.5", "255.255.0.0");
     const LanAdapter pub = ad("Ethernet 3 / Intel", "203.0.113.9", "255.255.255.0");
     const LanAdapter pub172 = ad("Ethernet 4 / Intel", "172.32.0.5", "255.255.0.0");  // outside 172.16/12
-    const LanAdapter radmin = ad("Radmin VPN / Famatech Radmin VPN Ethernet Adapter", "26.41.7.9", "255.0.0.0");
+    const LanAdapter radmin = ad("Radmin VPN / Famatech Radmin VPN Ethernet Adapter", "26.0.0.9", "255.0.0.0");
     const LanAdapter hamachi = ad("Hamachi / LogMeIn Hamachi Virtual Ethernet Adapter", "25.4.5.6", "255.0.0.0");
     const LanAdapter zt = ad("ZeroTier One / ZeroTier Virtual Port", "10.147.17.5", "255.255.0.0");
     const LanAdapter tail = ad("Tailscale / Tailscale Tunnel", "100.101.102.103", "255.192.0.0");
@@ -1102,7 +1102,7 @@ static void test_discovery() {
     const auto t = targets_for({lan, pub, radmin, tail, nord, hyperv, lan, loop});
     CHECK(t.size() == 2);
     CHECK(t[0].source == ipv4("192.168.1.20") && t[0].broadcast == ipv4("192.168.1.255"));
-    CHECK(t[1].source == ipv4("26.41.7.9") && t[1].broadcast == ipv4("26.255.255.255"));
+    CHECK(t[1].source == ipv4("26.0.0.9") && t[1].broadcast == ipv4("26.255.255.255"));
     LanAdapter nomask = lan; nomask.mask = 0;
     CHECK(targets_for({nomask}).empty());
     // 0.7.8 extension: a datagram of its own that an old listener drops as junk; strict on its own parser
@@ -1366,7 +1366,7 @@ static void test_vpn_nightwatch(Make adapter) {
     const LanAdapter tap_other = adapter("Ethernet 5 / TAP-Windows Adapter V9", "10.9.0.6", false, false, true);
     const LanAdapter tap_server = adapter("Ethernet 3 / TAP-Windows Adapter V9", "10.8.0.1", false, false, true);
     const LanAdapter home_10_8 = adapter("Ethernet / Intel(R) Ethernet I219-V", "10.8.0.50", true, true, true);
-    const LanAdapter radmin = adapter("Radmin VPN / Famatech Radmin VPN Ethernet Adapter", "26.41.7.9", false, false, true);
+    const LanAdapter radmin = adapter("Radmin VPN / Famatech Radmin VPN Ethernet Adapter", "26.0.0.9", false, false, true);
     CHECK(bbnet::adapter_is_virtual("OpenVPN Data Channel Offload"));
     CHECK(bbnet::vpn_kind(tap) == VpnKind::Nightwatch && bbnet::vpn_kind(dco) == VpnKind::Nightwatch);
     CHECK(bbnet::vpn_kind(wintun) == VpnKind::Nightwatch);
@@ -1403,7 +1403,7 @@ static void test_vpn_nightwatch(Make adapter) {
         const std::vector<int> sec = bbnet::vpn_secondaries(both, "auto", 1);
         CHECK(sec.size() == 1 && sec[0] == 2);
         const std::string line = bbnet::vpn_conflict_line(both, 1, sec);
-        CHECK(line.find("several VPNs are up: Radmin VPN 26.41.7.9, Nightwatch VPN 10.8.0.17") == 0);
+        CHECK(line.find("several VPNs are up: Radmin VPN 26.0.0.9, Nightwatch VPN 10.8.0.17") == 0);
         CHECK(line.find("hosting over Radmin VPN") != std::string::npos && line.find("friends on Nightwatch VPN join at 10.8.0.17:") != std::string::npos);
         CHECK(line.find("BB_PARTY_VPN_PICK=0") != std::string::npos);
         // only one up: no secondary, no line
@@ -1453,7 +1453,7 @@ static void test_vpn_nightwatch(Make adapter) {
     CHECK(!tunnel_candidate_ok(ip_parse("10.8.0.17"), ip_parse("10.8.0.1")));      // the server
     CHECK(tunnel_candidate_ok(ip_parse("10.8.0.17"), ip_parse("10.8.1.9")));
     CHECK(tunnel_candidate_ok(ip_parse("203.0.113.7"), ip_parse("192.168.1.30")));  // not a tunnel peer: unchanged
-    CHECK(tunnel_candidate_ok(ip_parse("26.41.7.9"), ip_parse("192.168.1.30")));     // Radmin: unchanged
+    CHECK(tunnel_candidate_ok(ip_parse("26.0.0.9"), ip_parse("192.168.1.30")));     // Radmin: unchanged
     std::printf("vpn nightwatch: ok\n");
 }
 
@@ -1470,7 +1470,7 @@ static void test_vpn_selection() {
         return a;
     };
     const LanAdapter lan = adapter("Ethernet / Realtek PCIe 2.5GbE Family Controller", "192.168.1.20", true, true, true);
-    const LanAdapter radmin = adapter("Radmin VPN / Famatech Radmin VPN Ethernet Adapter", "26.41.7.9", false, false, true);
+    const LanAdapter radmin = adapter("Radmin VPN / Famatech Radmin VPN Ethernet Adapter", "26.0.0.9", false, false, true);
     const LanAdapter hamachi = adapter("Hamachi / LogMeIn Hamachi Virtual Ethernet Adapter", "25.4.5.6", false, false, true);
     const LanAdapter tail = adapter("Tailscale / Tailscale Tunnel", "100.101.102.103", false, false, false);
     const LanAdapter zt = adapter("ZeroTier One [8056c2e21c000001] / ZeroTier Virtual Port", "10.147.17.5", false, false, true);
@@ -1564,7 +1564,7 @@ static void test_vpn_online() {
     lan.ip = ipv4("192.168.1.20");
     lan.gateway = lan.default_route = lan.physical = true;
     radmin.name = "Radmin VPN / Famatech Radmin VPN Ethernet Adapter";
-    radmin.ip = ipv4("26.41.7.9");
+    radmin.ip = ipv4("26.0.0.9");
     CHECK(bbnet::select_vpn_adapter({lan, radmin}, "auto") == 1);
     radmin.vpn_offline = true;
     CHECK(bbnet::select_vpn_adapter({lan, radmin}, "auto") == -1);
