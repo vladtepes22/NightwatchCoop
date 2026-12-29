@@ -142,6 +142,24 @@ class JoinGate:
         return True
 
 
+def due_kills(kills, logs):
+    """A row's "kill": {role: [ROLE, REGEX]}: the roles whose game ends now, its processes killed (a crash, a power cut),
+    as ROLE's log shows REGEX."""
+    return [seed for seed, (role, line) in kills.items() if re.search(line, logs.get(role, ''))]
+
+
+def take_game(games, children, seed):
+    """The game of `seed`, out of the run: from here on the run (its end, its verdict) is the other games'."""
+    child = games.pop(seed)
+    children.remove(child)
+    return child
+
+
+def exited_games(games):
+    """The roles whose game ended by itself; one the row killed is not among `games` any more."""
+    return [seed for seed, child in games.items() if child.poll() is not None]
+
+
 def load_scenario(name, path=None):
     """A named row from tools/qa_scenarios.json (or `path`): per-role director steps, the log lines each role must
     show (in order) and optional extra environment switches for both games."""
@@ -426,6 +444,8 @@ def main():
                     gate.poll()
                     time.sleep(0.1)
         print(f'{len(players)} headless, muted instances running; evidence: {artifacts}', flush=True)
+        games = dict(zip([seed for _, seed, _ in players], children))
+        kills = dict(scenario.get('kill', {}))
         was_joined = False
         stable_joined_at = None
         stable_seconds = 0
@@ -455,9 +475,15 @@ def main():
                         print(f'Crash line in the {seed} log: ending the run in 5 s.', flush=True)
             if crash_at is not None and time.monotonic() - crash_at >= 5:
                 break
-            if gone_at is None and any(child.poll() is not None for child in children):
+            for seed in due_kills(kills, read_logs(offsets)) if kills else ():
+                del kills[seed]
+                child = take_game(games, children, seed)
+                subprocess.run(['taskkill', '/PID', str(child.pid), '/T', '/F'], capture_output=True)
+                child.wait(timeout=30)
+                print(f'The game of the {seed} killed, as the row says.', flush=True)
+            gone = exited_games(games)
+            if gone_at is None and gone:
                 gone_at = time.monotonic()
-                gone = [seed for (_, seed, _), child in zip(players, children) if child.poll() is not None]
                 print(f'The game of the {", ".join(gone)} exited: ending the run in 5 s.', flush=True)
             if gone_at is not None and time.monotonic() - gone_at >= 5:
                 break

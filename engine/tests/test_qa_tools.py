@@ -447,6 +447,39 @@ class Covers(unittest.TestCase):
                 self.assertTrue(next(root.glob(pattern + '/*' if pattern.endswith('**') else pattern), None), f'{layer}: {pattern}')
 
 
+class KilledGame(unittest.TestCase):
+    """A row's "kill": the killed game is out of the run, and the others keep their own names."""
+
+    class Child:
+        def __init__(self, code=None):
+            self.code = code
+
+        def poll(self):
+            return self.code
+
+    def run_of_three(self):
+        games = {seed: self.Child() for seed in ('host', 'guest', 'guest2')}
+        return games, list(games.values())
+
+    def test_its_line_in_the_other_games_log_is_the_moment(self):
+        kills = {'host': ['guest', 'outage over']}
+        self.assertEqual(coop.due_kills(kills, {'host': 'outage over', 'guest': 'outage'}), [])
+        self.assertEqual(coop.due_kills(kills, {'host': '', 'guest': 'Party: outage over: survived'}), ['host'])
+
+    def test_a_killed_game_does_not_end_the_run(self):
+        games, children = self.run_of_three()
+        killed = coop.take_game(games, children, 'host')
+        killed.code = 1
+        self.assertEqual(coop.exited_games(games), [])
+        self.assertEqual(children, [games['guest'], games['guest2']])
+
+    def test_a_game_that_exits_after_a_kill_is_named_right(self):
+        games, children = self.run_of_three()
+        coop.take_game(games, children, 'host').code = 1
+        children[1].code = 3
+        self.assertEqual(coop.exited_games(games), ['guest2'])
+
+
 class SideBySide(unittest.TestCase):
     """What qa.py runs at the same time, and what must have the PC to itself."""
 
