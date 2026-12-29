@@ -8,13 +8,16 @@ and the mods, so another build, game or mod never gets these files: its first ru
 an entry the engine still checks everything by its own keys (the assets' hashes, the tables' input key, the shader cache's
 identity). Files are copied, never linked: a run cannot change the entry it started from.
 """
+import csv
 import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 
-from artifacts import artifact_root
+from area_check import process_alive
+from artifacts import MACHINE, artifact_root
 
 # The engine's own fault / stop lines (probe.c, runtime_kernel.c), Vulkan errors and visy's common smoke
 # negatives (smoke_party.py check_common: Session lost, boot stall); not the party's
@@ -25,6 +28,21 @@ CRASH_RX = (r'(?i)(?:guest|host) fault|uncaught C\+\+ exception|VK_ERROR|STOP: g
 
 PROGRAMS = ('bb-start.exe', 'bb-engine-assets.exe', 'bb-probe.exe')
 KEEP = 6  # entries: one per engine build, about 30 MB each
+
+
+def listed_games():
+    """[(pid, MB)] of every bb-probe.exe Windows lists."""
+    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq bb-probe.exe', '/FO', 'CSV', '/NH'],
+                         capture_output=True, encoding='oem', errors='replace').stdout  # localized "no tasks" line
+    return [(int(row[1]), int(re.sub(r'\D', '', row[4]) or 0) // 1024) for row in csv.reader(out.splitlines())
+            if len(row) > 4 and row[0].lower() == 'bb-probe.exe']
+
+
+def stuck_games(listed=listed_games, alive=process_alive):
+    """A plain sentence for every game that has exited but that Windows still lists: its last thread hangs in the kernel,
+    nothing can end it, and it keeps its memory."""
+    return [f'A game that has exited is stuck (bb-probe.exe, pid {pid}): it cannot be ended and holds {mb / 1024:.1f} GB '
+            'of memory until the PC is restarted.' for pid, mb in listed() if not alive(pid)]
 
 
 class LogFollower:
@@ -69,7 +87,8 @@ def warm_key(out, probe, game, mods):
 
 
 def warm_entry(key):
-    return artifact_root() / 'warm-cache' / key
+    """One cache for every run on the PC: BB_ARTIFACT_ROOT, a job's own evidence folder, would start each job cold."""
+    return (MACHINE if MACHINE.is_dir() else artifact_root()) / 'warm-cache' / key
 
 
 # What an entry holds -> where it lives under a run's data folder.

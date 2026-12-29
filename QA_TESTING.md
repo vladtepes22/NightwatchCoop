@@ -21,7 +21,7 @@ change report says which layers ran and what stayed unproven.
 | `launcher` | co-op settings, host/join validation, updates, every translated string, display options | `dotnet run --project SeamlessTests`, `tests/LocalizationChecks`, `tests/DisplayChecks` | launcher touched |
 | `build` | the release configuration: LTO, the party build ID re-hash | `cmake out/gpu` + `build.sh` | release, or hooks / start-up changed |
 | `smoke` | the game boots, reaches the world, ticks the party code, no fault line | `tools/smoke-game.py --new-game` (headless, muted, isolated save); ends 20 s after its last proof, the release level starts cold and runs its whole 240 s | engine hooks, start-up, packaging |
-| `coop` | host + guest in one session; scripted co-op rows judged from both logs | `tools/smoke-coop.py --scenario <row>` | party / net code touched; release |
+| `coop` | host + guest in one session; scripted co-op rows judged from both logs | `tools/smoke-coop.py --scenario <row>` | party / net code or a row's covered code touched; release |
 | `generator` | the world generator's own logic: plans, codes, written maps and events, the build id | `python -I -B -m unittest discover -s tools/randomizer/tests` (reads the game's files as `BB_GAME`; cases for a base mod use the newest installed Nocturne and skip without it) | `tools/randomizer` touched; release |
 | `world` | the generator and the launcher agree on what a world is: the launcher runs the generator, accepts the folder it wrote, reads it back as that world (code, manifest, generator major) | `dotnet run --project SeamlessTests -- --world-generate` (no window, no game run; the game's files are only read) | generator or the launcher's randomizer code touched; every merge; release |
 | `privacy` | user names, friends' names, addresses, game-derived files in a package | `tools/privacy-scan.py` + file check | every package |
@@ -65,8 +65,11 @@ another row beside it.
   run 5 s later, red. `--seconds` is the deadline; `--soak` keeps a run going until then.
 - **The release level's smoke is cold and long** (`--cold --soak`, 240 s): players start cold, and what only happens after
   minutes (the texture cache frees what was unused for 120 s) runs only there.
+- **A player's frame rate**: a game without a window counts as in the background, and its 30 FPS limit on Windows' coarse
+  timer gave 21 FPS; the runs set `BB_BACKGROUND_FPS=0` and so keep to `--fps` (60). `--env BB_BACKGROUND_FPS=30` is the old rate.
 - **Co-op rows**: the guests start as soon as the host has its party code and wait at the title; they get the code when the
-  host is in its world, so a guest joins a host in the world in every run. The 15 s of a stable session stay.
+  host is in its world, so a guest joins a host in the world in every run. The 15 s of a stable session stay. A game that
+  exits by itself ends the row 5 s later, red.
 
 **The randomizer layers.** v0.3.2 shipped a generator whose world folders its launcher did not know, so no
 world could be made; `world` is the check for that whole class, and it runs long before a release:
@@ -96,14 +99,21 @@ short note under its layer (also in `failures.txt`): failed tests, first errors,
 role's first missing line, the last line that did match, the party lines after it (no net trace, perf
 tables or periodic dumps) and any crash lines, about 2 KB instead of two ~450 KB session logs. Open a
 session log only for a line the note quotes (`grep -n`, then a line range). A timing-sensitive row:
-`--repeat 3` (the summary says `N/3 runs passed`; only the first failure's note is printed). A new co-op
-check is a new row in `tools/qa_scenarios.json`, run once with `--only coop --scenario <row>`. Game layers
+`--repeat 3` (the summary says `N/3 runs passed`; only the first failure's note is printed). Game layers
 first wait (up to `--wait-games`, 30 min) for games already running on the PC (another session's test, the
 user's game): a `not run: other games still running` row is a busy PC, not a failure to triage. A failing
 row stops 5 s after a crash line, and at its deadline the harness stops every game at once, so the note's
-first line says how the run ended. The release rows are `join`, `sameport`, `bossregion`, `core`, `deaths`, `boss`,
-`guestrest`, `loadgap`, `invade`, `relay`, `relaykill` and `unreachable`: up to ~50 min of game time (2970 s
-of row deadlines; the relay rows and `unreachable` add 810 s). A change runs `join` unless `--scenario` names rows.
+first line says how the run ended.
+
+**No slow check for code that did not change** (`tools/qa_covers.py`). `join` runs whenever the `coop` layer does. Every other
+row names in `covers` the paths whose change could break it, and runs when one of them, or the row itself, changed since the
+newest release tag behind HEAD (merge, release) or the diff base (change; there a covered path outside the party's folders
+brings the `coop` layer in). At merge and release the same goes for the `generator` and `world` layers, `worker`, and native's
+`gpu` tests; the fast native suite, `python`, `tools`, `relay` (a second), `launcher`, the smoke run and a package's `world` and
+`privacy` always run. In doubt a check runs: a row without `covers`, no tag, a row git cannot show at the tag. `plan` says why each
+row runs, the report lists the rest ("unchanged since v0.3.4"), `--all` runs everything. The harness is in no `covers`:
+whoever changes how rows run also runs them once with `--only coop --all`.
+
 `sameport` is the one row outside the loopback test mode (`"lan": true`, smoke-game's `--lan`): two games on one PC
 with the same party port and the PC's LAN address, as a player's splitscreen setup (NW-d57380c); the loopback mode
 hides an endpoint the host records wrongly.
@@ -127,10 +137,11 @@ saves), gives each its own chain and judges **log lines, in order, per role**. T
 }
 ```
 
-- `fiverejoin` (four guests, the fourth Leaves and Rejoins) is run by hand only: five games need about 40 GB of free commit.
-- The basic rows (every row: the JSON file; the release rows: section 1): `join` (session up), `core` (Leave / Rejoin,
+- `fiverejoin` (four guests, the fourth Leaves and Rejoins) is run by hand only (`by_hand`): five games need about 40 GB of free commit.
+- The basic rows (every row: the JSON file): `join` (session up), `core` (Leave / Rejoin,
   guest death + bloodstain + respawn, party lamp
-  travel), `deaths` (host and guest deaths outside a fight: revive at the lamp, session kept), `boss`
+  travel), `deaths` (host and guest deaths outside a fight: revive at the lamp, session kept; then a load in another map
+  without a connection notice), `boss`
   (Gascoigne: the guest goes in first, the host dies in the fight and spectates, then the wipe). A row may
   carry `env` switches for both games (the boss row clears Gascoigne's progress flags).
 - `area_check.py` (the visible bench) settles at each place until nothing compiles or streams and the frame time is even
@@ -142,7 +153,9 @@ saves), gives each its own chain and judges **log lines, in order, per role**. T
 - Logs are the oracle: every party subsystem writes a plain line per state change (`Party: cooperators
   0 -> 1`, `Party travel: ...`, `Party B2: ...`). Rows match those lines; nothing is judged from memory
   reads in the script.
-- **Every co-op fix adds or extends a row** so the bug stays covered. A row that only passes sometimes is
+- **A co-op fix is proven once in a game**: an existing row, or one in a scratch file (`tools/smoke-coop.py --scenarios <file>
+  --scenario <row>`). It becomes a permanent row, with its `covers`, only where a break would be serious and other changes
+  could cause it, and a row that starts the same pair of games is extended before a new one is added. A pass that only comes sometimes is
   not evidence: rerun it (`--only coop --scenario X` a few times) and say how many passed.
 - visy's own `engine/tools/mp/smoke_party.py` has many more phases, but it drives his single-exe build
   (`bbport.exe`); its phases are the source for our rows (same director steps, same log markers).
@@ -151,7 +164,7 @@ saves), gives each its own chain and judges **log lines, in order, per role**. T
   can't see is our tree: Lantern's engine, our launcher and `bbport.ini`, his overlay rows placed by hand,
   the conflicts we resolved. The basic loop (`join`, `core`, `deaths`, `boss`: ~8 min) catches a port that
   broke that. Don't port all his phases or rerun his suite on our side; port one phase as a row only when we
-  change that co-op behaviour ourselves (the "every co-op fix adds a row" rule above).
+  change that co-op behaviour ourselves and it meets the rule for a permanent row above.
 
 Test switches are for tests only. Player-facing behaviour is never controlled by them.
 
@@ -160,7 +173,7 @@ Test switches are for tests only. Player-facing behaviour is never controlled by
 Before a change is committed:
 
 1. `python tools/qa.py run --level change` green (or the layers it names, run by hand).
-2. A co-op behaviour change: a row in `tools/qa_scenarios.json` that shows it, or a note why none can.
+2. A co-op behaviour change: a game run that shows it (section 2 says when it becomes a permanent row), or a note why none can.
 3. Anything a player sees: on the visible checklist for the batch, not claimed as tested.
 4. The change report: root cause with evidence, the QA table, what stayed unproven.
 
@@ -206,7 +219,7 @@ What visy has not run live is not claimed as tested here either: it goes on the 
    IPs hidden.
 4. Severity: S1 blocks play or loses progress, S2 wrong but playable, then features and polish.
 5. Reply with a workaround if one exists and what evidence would help (both players' logs).
-6. The fix adds a co-op row or a native test that reproduces the report.
+6. The fix comes with a native test or a game run that reproduces the report (a permanent co-op row: section 2).
 
 ## 6. A release
 
@@ -214,9 +227,9 @@ What visy has not run live is not claimed as tested here either: it goes on the 
 2. `cmake out/gpu` (re-hashes the party build ID), then `python tools/qa.py run --level release` on the
    final commit (its `privacy` row fails here, there is no package yet: step 3 runs it). Triage every failure:
    regression (fix, rerun), flake (rerun once, write it down), stale check (fix the check). To keep the co-op rows
-   (up to ~50 min) off the critical path: once the release build and the `smoke` layer are done, start
-   `python tools/qa.py run --level release --only coop` in the background (without the level only `join` runs) and do
-   steps 3-5 meanwhile; the release waits only for its PASS (the rows run every release, never skipped).
+   (up to ~20 min) off the critical path: once the release build and the `smoke` layer are done, start
+   `python tools/qa.py run --level release --only coop` in the background and do
+   steps 3-5 meanwhile; the release waits only for its PASS. It runs `join` and every row whose code changed since the last tag.
 3. Package into a **fresh** folder (`tools/package-seamless.ps1 ... -Release`), never one a game ran from;
    rerun the `world` and `privacy` layers on it (`--only world,privacy --package <dir>`): the release level
    without `--package` proved the tree's generator, this proves the package's.

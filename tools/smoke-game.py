@@ -14,7 +14,7 @@ import sys
 import time
 
 from artifacts import artifact_root
-from smoke_common import LogFollower, crash_lines, warm_entry, warm_keep, warm_key, warm_seed
+from smoke_common import LogFollower, crash_lines, stuck_games, warm_entry, warm_keep, warm_key, warm_seed
 
 REPO = Path(__file__).resolve().parent.parent
 # After the last proof, in the world: longer than the slowest of the party's short timers (the desync digest, 15 s), so each
@@ -159,6 +159,9 @@ def main():
     else:
         python = engine / 'tools/python/python.exe'
         command = [str(python) if python.exists() else sys.executable, '-u', str(engine / 'scripts/run_windows.py')]
+    stuck = stuck_games()
+    for line in stuck:
+        print(line, flush=True)
     game = subprocess.Popen(command, env=env, stdout=log, stderr=log, cwd=engine, creationflags=subprocess.CREATE_NO_WINDOW)
     print(f'Launcher PID {game.pid}; isolated user {user}; log {session_log}', flush=True)
     ready = False
@@ -191,6 +194,9 @@ def main():
                 subprocess.run(['taskkill', '/PID', str(game.pid), '/T', '/F'], capture_output=True)
                 game.wait(30)
         print(f'Exit {game.returncode}; party tick seen: {ready}', flush=True)
+        for line in stuck_games():
+            if line not in stuck:
+                print(line, flush=True)
         text = session_log.read_bytes()[log_offset:].decode('utf-8', 'replace') if session_log.exists() else ''
         final = Verdict(args.new_game)  # the whole log once more: the last lines and an unfinished one too
         final.step(text, ready, 0)

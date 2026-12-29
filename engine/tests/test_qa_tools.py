@@ -27,6 +27,7 @@ def load(name, file):
 qa = load('qa', 'qa.py')
 coop = load('smoke_coop', 'smoke-coop.py')
 smoke = load('smoke_game', 'smoke-game.py')
+import qa_covers  # noqa: E402
 import smoke_common  # noqa: E402
 
 
@@ -69,8 +70,6 @@ class LayerChoice(unittest.TestCase):
             self.assertIn(layer, qa.LEVELS['merge'])
             self.assertIn(layer, qa.LEVELS['release'])
         self.assertEqual(set(qa.LEVELS['release']), set(qa.LAYERS))
-        for row in ('relay', 'relaykill', 'unreachable'):
-            self.assertIn(row, qa.RELEASE_SCENARIOS)
 
     def test_tool_suites_by_path(self):
         self.assertEqual(qa.layers_for(['tools/online-worker/src/index.js']), ['worker'])
@@ -197,6 +196,19 @@ class Party(unittest.TestCase):
         self.assertTrue(coop.joined(self.status(True, False)))
         self.assertFalse(coop.joined({'state': 'hosting', 'members': []}))
 
+    def test_a_read_during_the_games_write_does_not_end_the_session(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, now = Path(folder) / 'party_status.json', [0.0]
+            status = coop.StatusFile(path, clock=lambda: now[0])
+            self.assertEqual(status.read(), {})
+            path.write_text(json.dumps(self.status(True)))
+            self.assertTrue(coop.joined(status.read()))
+            path.write_text('')
+            now[0] = 1.0
+            self.assertTrue(coop.joined(status.read()))
+            now[0] = 3.5
+            self.assertFalse(coop.joined(status.read()))
+
     def test_guest_roles(self):
         self.assertEqual(coop.guest_roles(1), ['guest'])
         self.assertEqual(coop.guest_roles(3), ['guest', 'guest2', 'guest3'])
@@ -313,6 +325,12 @@ class WarmCache(unittest.TestCase):
         self.assertEqual(len(left), smoke_common.KEEP)
         self.assertIn('1', left)
 
+    def test_a_game_that_exited_but_stays_listed_is_named(self):
+        lines = smoke_common.stuck_games(listed=lambda: [(7, 11226), (8, 9000)], alive=lambda pid: pid == 8)
+        self.assertEqual(len(lines), 1)
+        self.assertIn('pid 7', lines[0])
+        self.assertIn('11.0 GB', lines[0])
+
     def test_a_log_is_followed_by_whole_lines(self):
         log = self.root / 'session.log'
         follow = smoke_common.LogFollower(log)
@@ -354,11 +372,87 @@ class JoinGate(unittest.TestCase):
         self.assertTrue(self.gate.poll())
 
 
+class Covers(unittest.TestCase):
+    """What a release or a change may leave out: only what nothing changed for, never on doubt."""
+    ROWS = {'join': {'about': 'a', 'covers': ['engine/gpu/shim/party/*'], 'expect': []},
+            'deaths': {'about': 'b', 'covers': ['@session'], 'host': 'host_die@20'},
+            'relaykill': {'about': 'c', 'covers': ['@relay']},
+            'new': {'about': 'd'},
+            'five': {'about': 'e', 'by_hand': 'memory'}}
+
+    def pick(self, paths, reference='v1', before=None, everything=False):
+        return qa_covers.pick_rows(self.ROWS, paths, reference, self.ROWS if before is None else before, everything)
+
+    def test_only_a_covered_change_runs_a_row(self):
+        run, skipped = self.pick(['README.md', 'engine/gpu/shim/party/party_b2.cpp'])
+        self.assertEqual(run['deaths'], 'engine/gpu/shim/party/party_b2.cpp')
+        self.assertEqual(skipped, {'relaykill': 'unchanged since v1', 'five': 'by hand only (memory)'})
+        self.assertIn('relaykill', self.pick(['tools/relay-server/relay.js'])[0])
+        self.assertNotIn('relaykill', self.pick(['tools/relay-server/DEPLOY.md', 'tools/relay-server/test/relay.test.js'])[0])
+
+    def test_join_and_a_row_without_covers_always_run(self):
+        run, _ = self.pick([])
+        self.assertEqual(run, {'join': 'always', 'new': 'names no covers'})
+
+    def test_no_reference_or_all_runs_every_row_but_the_by_hand_ones(self):
+        for run, skipped in (self.pick([], reference=None), self.pick([], everything=True)):
+            self.assertEqual(set(run), set(self.ROWS) - {'five'})
+            self.assertEqual(set(skipped), {'five'})
+
+    def test_a_changed_row_runs_a_reworded_one_does_not(self):
+        before = dict(self.ROWS, deaths=dict(self.ROWS['deaths'], host='host_die@10'),
+                      relaykill={'about': 'other words'})
+        self.assertEqual(set(self.pick([], before=before)[0]), {'join', 'new', 'deaths'})
+        self.assertEqual(self.pick([], before={})[0]['relaykill'], 'the row changed since v1')
+        run, _ = qa_covers.pick_rows(self.ROWS, [], 'v1', None)  # the reference has no readable row file
+        self.assertIn('relaykill', run)
+
+    def test_patterns(self):
+        self.assertTrue(qa_covers.matches('a/b/party_b2_ops.h', 'a/b/party_b2*'))
+        self.assertFalse(qa_covers.matches('a/b/c/x.h', 'a/b/*'))
+        self.assertTrue(qa_covers.matches('a/b/c/x.h', 'a/**'))
+        self.assertFalse(qa_covers.matches('a/bxh', 'a/b.h'))
+
+    def test_slow_layers(self):
+        left_out = lambda paths, **kw: set(qa_covers.pick_layers(qa.LAYERS, paths, kw.pop('ref', 'v1'), **kw))
+        self.assertEqual(left_out(['README.md']), {'gpu', 'generator', 'world', 'worker'})
+        self.assertEqual(left_out(['tools/randomizer/generate.py']), {'gpu', 'worker'})
+        self.assertEqual(left_out(['engine/gpu/shadps4/video_core/x.cpp']), {'generator', 'world', 'worker'})
+        self.assertNotIn('world', left_out(['README.md'], package=True))
+        self.assertEqual(left_out(['README.md'], everything=True), set())
+        self.assertEqual(left_out(['README.md'], ref=None), set())
+        self.assertEqual(set(qa_covers.pick_layers(['worker'], [], 'v1')), {'worker'})
+
+    def test_release_tag(self):
+        ids = {'HEAD': 'c3', 'v3^{commit}': 'c3', 'v2^{commit}': 'c2'}
+
+        def git(*args):
+            return ids[args[-1]] + '\n' if args[0] == 'rev-parse' else tags
+        tags = 'v3\nv2\n'
+        self.assertEqual(qa_covers.release_tag(git), 'v2')  # a tag on HEAD compares with the release before
+        tags = 'v2\n'
+        self.assertEqual(qa_covers.release_tag(git), 'v2')
+        tags = ''
+        self.assertIsNone(qa_covers.release_tag(git))
+
+    def test_the_real_rows_name_code_that_exists(self):
+        rows = json.loads((TOOLS / 'qa_scenarios.json').read_text(encoding='utf-8'))
+        root = TOOLS.parent
+        for name, row in rows.items():
+            self.assertTrue(row.get('covers') or row.get('by_hand'), name)
+            for pattern in qa_covers.expand(row.get('covers', [])):
+                self.assertTrue(list(root.glob(pattern)), f'{name}: {pattern} names no file')
+        for layer, covers in qa_covers.LAYER_COVERS.items():
+            for pattern in covers:
+                self.assertTrue(next(root.glob(pattern + '/*' if pattern.endswith('**') else pattern), None), f'{layer}: {pattern}')
+
+
 class SideBySide(unittest.TestCase):
     """What qa.py runs at the same time, and what must have the PC to itself."""
 
-    def spans(self, layers, native='PASS'):
+    def spans(self, layers, native='PASS', left_out=()):
         run = qa.Run(types.SimpleNamespace(label='t', level='release', only=None))
+        run.left_out = dict(left_out)
         times, lock = {}, threading.Lock()
 
         def layer(name):
@@ -378,7 +472,7 @@ class SideBySide(unittest.TestCase):
             for name in qa.LAYERS:
                 setattr(run, name, layer(name))
             run.report = lambda *a: None
-            run.execute(layers)
+            self.assertEqual(run.execute(layers), native == 'PASS')
         return times, run.results
 
     def overlap(self, times, a, b):
@@ -393,6 +487,11 @@ class SideBySide(unittest.TestCase):
         self.assertTrue(self.overlap(times, 'native', 'launcher'))
         self.assertTrue(self.overlap(times, 'tools', 'worker'))
         self.assertFalse(self.overlap(times, 'launcher', 'world'))  # one build output
+
+    def test_an_unchanged_layer_is_left_out_without_failing(self):
+        times, results = self.spans(['worker', 'generator'], left_out={'generator': 'unchanged since v1'})
+        self.assertEqual(set(times), {'worker'})
+        self.assertEqual(results['generator']['status'], 'UNCHANGED')
 
     def test_no_native_layer_holds_nothing_up(self):
         times, _ = self.spans(['worker', 'tools', 'world'])
@@ -471,10 +570,6 @@ class Scenarios(unittest.TestCase):
                 self.assertIsInstance(row.get(role, ''), str)
                 self.assertIsInstance(row.get(role + '_env', {}), dict)
 
-    def test_release_rows_exist(self):
-        rows = json.loads((TOOLS / 'qa_scenarios.json').read_text(encoding='utf-8'))
-        for name in qa.RELEASE_SCENARIOS:
-            self.assertIn(name, rows)
 
 
 if __name__ == '__main__':

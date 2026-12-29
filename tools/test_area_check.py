@@ -216,8 +216,8 @@ class Waits(unittest.TestCase):
     def test_settles_and_a_mixed_session(self):
         with tempfile.TemporaryDirectory() as folder:
             session = Path(folder)
-            for name, settled in (('01-new', '[area-check] settled lamp in 4.2 s: quiet (3 compiles, 1.0 MB streamed)\n'
-                                             '[area-check] settled woods in 15.0 s: cap: files still streamed in (0 x)\n'),
+            for name, settled in (('01-new', '[area-check] settled lamp in 4.2 s: quiet (3 compiles, 1.0 MB read, 2 new textures)\n'
+                                             '[area-check] settled woods in 15.0 s: cap: files or textures still streamed in (0 x)\n'),
                                   ('02-old', '')):
                 run = session / name
                 run.mkdir()

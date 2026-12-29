@@ -1,6 +1,11 @@
 {
   "join": {
     "about": "Host and guest in one session for 15 s; the guest arrives in the host's world. The guest's own max players (4) differs from the host's (2): it joins and takes the host's.",
+    "covers": [
+      "engine/start/party.cpp",
+      "engine/gpu/shim/party/*",
+      "engine/gpu/shim/net/*"
+    ],
     "seconds": 180,
     "guest_party_max": 4,
     "host": "",
@@ -22,6 +27,15 @@
   },
   "sameport": {
     "about": "NW-d57380c: two games on one PC with the same party port (splitscreen; every install has the default), the guest joining by 127.0.0.1 with the party password. Not in the loopback test mode (\"lan\"): the games use the PC's LAN address, which is what hid the bug from the other rows. The guest's game finds the port taken and moves to the next one; the host must record the guest's game there, not at the configured port (0.3.4 sent the guest's sign-in, built before the port was open, after its wait for the party link).",
+    "covers": [
+      "@link",
+      "engine/gpu/shim/net/bbnet_glue.cpp",
+      "engine/gpu/shim/net/bbnet_internal.h",
+      "engine/gpu/shim/net/net_socket.cpp",
+      "engine/gpu/shim/net/np_session*",
+      "engine/gpu/shim/net/np_signaling*",
+      "engine/gpu/shim/net/party_host_service*"
+    ],
     "seconds": 180,
     "lan": true,
     "guest_port_same": true,
@@ -52,6 +66,9 @@
   },
   "bossregion": {
     "about": "NW-dc104e5: a guest whose own world has the area boss of its play region killed (flag 2415, Cathedral Ward, where the test save stands) is still joined by the direct summon: the game's summon pickup no longer drops it. The guest's title join is off (it would join from the title, skipping its own world and the bell).",
+    "covers": [
+      "@session"
+    ],
     "seconds": 180,
     "host": "",
     "guest": "",
@@ -86,6 +103,16 @@
   },
   "core": {
     "about": "visy's s1 rows for two players: Party > Leave and Rejoin, a guest death with its bloodstain and respawn, then a party lamp travel (Tomb of Oedon) that the guest follows.",
+    "covers": [
+      "@session",
+      "@link",
+      "@steps",
+      "engine/gpu/shim/party/party_travel*",
+      "engine/gpu/shim/party/party_seam*",
+      "engine/gpu/shim/party/party_stayhome*",
+      "engine/gpu/shim/net/np_matching2.cpp",
+      "engine/gpu/shim/net/np_session*"
+    ],
     "seconds": 300,
     "host": "host_warp=2412953@25^1*2",
     "guest": "echoes=5000,guest_leave@10,guest_rejoin@5,guest_die@12",
@@ -137,10 +164,20 @@
     ]
   },
   "deaths": {
-    "about": "Deaths outside a boss fight (no limbo there): the host dies and is revived at its lamp with its bloodstain while the guest stays in the session, then the guest dies and is revived. A wipe and the host's spectate need a boss arena (visy's s1 Gascoigne phase), which these fixtures don't reach.",
+    "about": "Deaths outside a boss fight, then a load in another map. The host dies and is revived at its lamp with its bloodstain while the guest stays in the session, then the guest dies and is revived (a wipe and the host's spectate need a boss arena: row 'boss'). Then a party lamp travel to another map, Cathedral Ward, which the guest really loads (visy 0.7.7 loadgap; a lamp in the same map loads nothing): the deaths and the loading screens raise no 'connection unstable' notice, relay switch or outage resume. (A guest's Party > Leave, its own home load, still does: visy's, not checked here.)",
+    "covers": [
+      "@session",
+      "@steps",
+      "engine/gpu/shim/party/party_travel*",
+      "engine/gpu/shim/party/party_seam*",
+      "engine/gpu/shim/party/party_connwarn*",
+      "engine/gpu/shim/net/net_socket.cpp",
+      "engine/gpu/shim/net/nr_*",
+      "engine/gpu/shim/net/party_udp*"
+    ],
     "seconds": 240,
-    "host": "host_die@20",
-    "guest": "guest_die@40",
+    "host": "host_die@10,host_warp=2402950@25%m24_01",
+    "guest": "guest_die@25",
     "expect": [
       [
         "host",
@@ -169,11 +206,54 @@
       [
         "guest",
         "guest: respawned at the host's lamp|guest: died alone: revived|revived at"
+      ],
+      [
+        "host",
+        "travel step \\d+/\\d+: host_warp to lamp 2402950"
+      ],
+      [
+        "guest",
+        "loading screen gone"
+      ],
+      [
+        "guest",
+        "2402950"
+      ],
+      [
+        "guest",
+        "loading screen gone"
+      ]
+    ],
+    "env": {
+      "BB_NET_RXGAP_LOG": "1"
+    },
+    "forbid": [
+      [
+        "any",
+        "connection to .* unstable"
+      ],
+      [
+        "any",
+        "repeated game traffic gaps, through the host relay"
+      ],
+      [
+        "any",
+        "outage resume: \\S+ heard again after"
       ]
     ]
   },
   "boss": {
     "about": "visy's s1 boss rows for two players: party lamp travel to the Tomb of Oedon, the guest walks into Gascoigne's fog first (the intro plays for the host too), the host dies in the fight (limbo: spectates the guest), then the guest dies: one wipe, the party respawns together.",
+    "covers": [
+      "@session",
+      "@steps",
+      "engine/gpu/shim/party/party_travel*",
+      "engine/gpu/shim/party/party_progress*",
+      "engine/gpu/shim/party/party_worldact*",
+      "engine/gpu/shim/party/party_fightfx*",
+      "engine/gpu/shim/party/party_story*",
+      "engine/gpu/shim/party/lua_events*"
+    ],
     "seconds": 360,
     "env": {
       "BB_PARTY_PROGRESS_TEST_CLEAR": "12411800,12411802,12411803,12414800,12414801,12414802,12414223,2412,9457,2410"
@@ -212,15 +292,26 @@
     ]
   },
   "three": {
+    "about": "A host and two guests in one session (0.7.6 guest mesh): the host counts both, each guest arrives in the host's world. The party is open (party_open_rules.h: passwordless, party_open on) and the guests join by plain address, without the party code; the refusals of that rule are party-link-test's and party-open-test's.",
+    "covers": [
+      "engine/gpu/shim/party/party_fourp*",
+      "engine/gpu/shim/party/party_open_rules.h",
+      "engine/gpu/shim/net/peer_ping.h",
+      "engine/gpu/shim/net/np_matching2.cpp",
+      "engine/gpu/shim/net/np_signaling*"
+    ],
     "env": {
       "BB_PEER_PING_LOG": "1"
     },
-    "about": "A host and two guests in one session (0.7.6 guest mesh): the host counts both, each guest arrives in the host's world.",
     "seconds": 240,
     "guests": 2,
     "host": "",
     "guest": "",
     "expect": [
+      [
+        "host",
+        "open party: a player joins by plain address"
+      ],
       [
         "host",
         "cooperators 0 -> 1"
@@ -245,10 +336,20 @@
         "guest2",
         "guest peer round trip: [1-9][0-9]* ms"
       ]
-    ]
+    ],
+    "host_env": {
+      "BB_PARTY_OPEN": "1"
+    },
+    "guest_env": {
+      "BB_PARTY_CODE": "127.0.0.1:47912"
+    },
+    "guest2_env": {
+      "BB_PARTY_CODE": "127.0.0.1:47912"
+    }
   },
   "fiverejoin": {
-    "about": "Five players (visy CL-de2e94, not a release row: five games need about 40 GB of free commit): the host counts four guests; the fourth Leaves and Rejoins by the direct summon, not refused as a full world.",
+    "about": "Five players (visy CL-de2e94): the host counts four guests; the fourth Leaves and Rejoins by the direct summon, not refused as a full world.",
+    "by_hand": "five games need about 40 GB of free commit",
     "seconds": 480,
     "guests": 4,
     "host": "",
@@ -289,6 +390,12 @@
   },
   "guestrest": {
     "about": "visy 0.7.7 guestrest (his phase gr): the guest travels from the map to Central Yharnam's lamp, in the host's map; the host does not move, rest-load, transform or travel. Not checked: the guest's own load. With guest lamps on (the default) the travel becomes a request the host ignores (same map) and nobody loads: open in visy's tree, reported 29 Oct.",
+    "covers": [
+      "engine/gpu/shim/party/lamp_travel*",
+      "engine/gpu/shim/party/party_guestsvc*",
+      "engine/gpu/shim/party/party_travel*",
+      "engine/gpu/shim/party/party_split*"
+    ],
     "seconds": 240,
     "env": {
       "BB_PARTY_PROGRESS_TEST_SET": "12417830,12417831,72410201,12307810,12307811,72300200",
@@ -329,101 +436,14 @@
       "BB_LAMP_TRAVEL_TEST": "members,wait=15,guestmap=2412951"
     }
   },
-  "loadgap": {
-    "about": "visy 0.7.7 loadgap (his phase lg, two players): a party lamp travel to another map, Cathedral Ward (the guest really loads; a lamp in the same map loads nothing, and the guest's only loading screen would be its trip home when the games stop); the loading screens raise no 'connection unstable' notice, relay switch or outage resume. (A guest's Party > Leave, its own home load, still does: visy's, not checked here.)",
-    "seconds": 240,
-    "env": {
-      "BB_NET_RXGAP_LOG": "1"
-    },
-    "host": "host_warp=2402950@25^1",
-    "guest": "",
-    "expect": [
-      [
-        "host",
-        "cooperators 0 -> 1"
-      ],
-      [
-        "host",
-        "travel step \\d+/\\d+: host_warp to lamp 2402950"
-      ],
-      [
-        "guest",
-        "loading screen gone"
-      ],
-      [
-        "guest",
-        "2402950"
-      ],
-      [
-        "guest",
-        "loading screen gone"
-      ]
-    ],
-    "forbid": [
-      [
-        "any",
-        "connection to .* unstable"
-      ],
-      [
-        "any",
-        "repeated game traffic gaps, through the host relay"
-      ],
-      [
-        "any",
-        "outage resume: \\S+ heard again after"
-      ]
-    ]
-  },
-  "openparty": {
-    "about": "Open party (party_open_rules.h): a passwordless host with party_open on takes a guest that joins by plain address, without the party code.",
-    "seconds": 180,
-    "host_env": {
-      "BB_PARTY_OPEN": "1"
-    },
-    "guest_env": {
-      "BB_PARTY_CODE": "127.0.0.1:47912"
-    },
-    "host": "",
-    "guest": "",
-    "expect": [
-      [
-        "host",
-        "open party: a player joins by plain address"
-      ],
-      [
-        "host",
-        "cooperators 0 -> 1"
-      ]
-    ]
-  },
-  "openparty_off": {
-    "about": "Open party off (the default): the same plain-address join is refused and nobody enters the session.",
-    "seconds": 120,
-    "no_join": true,
-    "guest_env": {
-      "BB_PARTY_CODE": "127.0.0.1:47912"
-    },
-    "host": "",
-    "guest": "",
-    "expect": [
-      [
-        "host",
-        "open party: a plain-address join refused \\(this party is not open\\)"
-      ]
-    ],
-    "forbid": [
-      [
-        "host",
-        "open party: a player joins"
-      ],
-      [
-        "host",
-        "cooperators 0 -> 1"
-      ]
-    ]
-  },
   "invade": {
     "about": "visy 0.7.8 invasions (docs/party/invasions.md): the host has a password and Allow invaders on; the second game starts as an invader (BB_PARTY_INVADE=1, no password, what the launcher's Invade button sets), is admitted past the password and stands in the host's world. 0.3.0 G1: cheats are off on both (host: Allow invaders; guest: invading).",
+    "covers": [
+      "engine/gpu/shim/engine/cheats*",
+      "engine/gpu/shim/party/party_invade*",
+      "engine/gpu/shim/party/party_pvp*",
+      "engine/gpu/shim/net/party_game_admit.h"
+    ],
     "seconds": 240,
     "host": "",
     "guest": "",
@@ -461,6 +481,16 @@
   },
   "mailbox": {
     "about": "Online features step 3 (friends.md A): the guest's connection code reaches the host only through the mailbox of a local Worker, sealed to the host's hello, with no paste: both games behind the simulated NAT (BB_NET_SIM nat=1: no TCP listener on the host, unsolicited UDP dropped; the DHT is off), the launchers' online services beside the games (smoke-coop.py \"online\" rows start wrangler dev and SeamlessTests --online-watch per game; their logs are <seed>-online.log). Needs npm ci in tools/online-worker and a built SeamlessTests.",
+    "covers": [
+      "tools/online-worker/src/hub.js",
+      "tools/online-worker/src/mailbox.js",
+      "launcher/windows/BloodborneLauncher/Core/Online/Mailbox*",
+      "launcher/windows/BloodborneLauncher/Core/Online/GuestCodes.cs",
+      "launcher/windows/BloodborneLauncher/Core/Online/OnlineService.cs",
+      "engine/gpu/shim/party/online_ask_queue.cpp",
+      "engine/gpu/shim/party/online_commands_rules*",
+      "engine/gpu/shim/party/party_rdv*"
+    ],
     "seconds": 240,
     "online": true,
     "host": "",
@@ -489,6 +519,13 @@
   },
   "unreachable": {
     "about": "Online features, a failed direct join (A7, B11, B12): the guest's simulated NAT is symmetric (BB_NET_SIM nat=sym) and the host's port-restricted (nat=1: no TCP listener, unsolicited UDP dropped; the DHT is off), so the host's 60 s punch towards the guest's code (handed over through a shared code file, without a NAT word) and the guest's UDP never meet, and no relay of last resort is given (no token). The guest (BB_PARTY_SERVER_RELAY=1, as the launcher starts every join since the relay replaced the VPN move, 11 Dec) waits BB_PARTY_LOGIN_WAIT (30 s) for the link with the game's own 15 s request timer raised, so the login dialog opens only after the wait ran out, with the verdict text in place (the cause and 'no relay server was available'; OK tries again, no question); one verdict line in each log (guest: strict NAT, the host's port, no relay; host: the punch ended, the party is not on the relay).",
+    "covers": [
+      "engine/gpu/shim/party/online_ask*",
+      "engine/gpu/shim/party/online_verdict*",
+      "engine/gpu/shim/party/party_nat*",
+      "engine/gpu/shim/party/party_link*",
+      "engine/gpu/shim/net/netsim*"
+    ],
     "seconds": 240,
     "no_join": true,
     "host": "",
@@ -546,10 +583,100 @@
       ]
     ]
   },
-  "relay": {
-    "about": "The relay of last resort (tools/relay-server, gpu/shim/net/party_srelay.h): the direct path is blocked: as in 'unreachable' (guest nat=sym, host nat=1: no TCP listener, no unsolicited UDP) and every UDP datagram between the two games' party ports dropped both ways (block=, at the default port base 47912: host 47912, guest 47913), so not even the host's punch or the guest's direct probes get through, and a local relay server runs with host and guest tokens of one party (test-only key; \"relay\": true). The host registers with the relay; the guest, 8 s without a link, opens a session, proves the party's key to the host through it (CPace, everything sealed end to end), and its party link and game traffic go through the relay: it joins the host's world. Both logs name the relay path. Without the block the host's punch opens the direct path after the join and the guest's probes move the session there (seen on 11 Dec); the block keeps it on the relay for the whole run.",
-    "seconds": 240,
+  "relayinvaderetry": {
+    "about": "An invader of a party with a password through the relay of last resort (the launcher's invade request, PROTOCOL.md 3.4 and 11): as 'relaykill' without the kill, but the host has a password and Allow invaders on, and the second game starts as an invader by the host's plain address with no password, a guest token and a one-off relay secret (BB_PARTY_RELAY_KEY); the harness hands the host's game the same secret as the launcher's \"relay_invader\" command once it is registered (\"relay_invader\": true). The invader proves that secret to the host through the relay (not the party's key, which it does not have), is admitted as an invader and stands in the host's world. An invader's game tries the relay from its first dial (its link does not keep dialing), so the relay line comes before the invade line. First the host's game reads as in a boss fight for its first 45 s in the world (BB_PARTY_INVADE_TEST view=boss), so the invader's first dial through the relay is refused for now and its quiet retries (a new link each, party_runtime.cpp rejoin_main) must reach the host through the relay too: a later refusal still names the boss fight, none says the host cannot be reached, and the invader is in the host's world once the fight is over. Before the fix every retry dialed the host straight from its own socket (seen on real networks, 15 Dec).",
+    "covers": [
+      "@relay",
+      "engine/gpu/shim/party/party_invade*"
+    ],
+    "seconds": 360,
     "relay": true,
+    "relay_invader": true,
+    "host": "",
+    "guest": "",
+    "host_env": {
+      "BB_NET_SIM": "nat=1,block=47913",
+      "BB_PARTY_PASSWORD": "qa-invade-secret",
+      "BB_PARTY_INVADERS": "1",
+      "BB_PARTY_INVADE_TEST": "view=boss@0,view=none@45"
+    },
+    "guest_env": {
+      "BB_NET_SIM": "nat=sym,block=47912"
+    },
+    "expect": [
+      [
+        "host",
+        "server relay: host: registered with the relay server"
+      ],
+      [
+        "host",
+        "server relay: the launcher let one invader in through the relay",
+        "anywhere"
+      ],
+      [
+        "guest",
+        "server relay: guest: the host is out of reach directly; trying the relay server"
+      ],
+      [
+        "guest",
+        "Party: invade: this game invades the host's world",
+        "anywhere"
+      ],
+      [
+        "guest",
+        "invasion refused for now \\(a boss fight is on in the host's world\\): asking again in \\d+ s \\(attempt 1\\)"
+      ],
+      [
+        "guest",
+        "Rejoin: connecting to "
+      ],
+      [
+        "guest",
+        "invasion refused for now \\(a boss fight is on in the host's world\\): asking again in \\d+ s \\(attempt [2-9]\\)"
+      ],
+      [
+        "guest",
+        "Rejoin: connecting to "
+      ],
+      [
+        "guest",
+        "network path: party link over UDP through the relay server"
+      ],
+      [
+        "host",
+        "server relay: host: an invader at 127\\.0\\.0\\.1:[0-9]+ joined through the relay server",
+        "anywhere"
+      ],
+      [
+        "host",
+        "Party: invade: an invader is admitted into slot \\d+"
+      ],
+      [
+        "host",
+        "Party: invade: invader slot \\d+: in the world"
+      ]
+    ],
+    "forbid": [
+      [
+        "guest",
+        "the host answers directly now"
+      ],
+      [
+        "guest",
+        "invasion refused for now \\(the host cannot be reached"
+      ]
+    ]
+  },
+  "relaykill": {
+    "about": "The relay of last resort (tools/relay-server, gpu/shim/net/party_srelay.h), used and then lost. The direct path is blocked: as in 'unreachable' (guest nat=sym, host nat=1: no TCP listener, no unsolicited UDP) and every UDP datagram between the two games' party ports dropped both ways (block=, at the default port base 47912: host 47912, guest 47913), so not even the host's punch or the guest's direct probes get through, and a local relay server runs with host and guest tokens of one party (test-only key; \"relay\": true). The host registers with the relay; the guest, 8 s without a link, opens a session, proves the party's key to the host through it (CPace, everything sealed end to end), and its party link and game traffic go through the relay: it joins the host's world. Both logs name the relay path. Without the block the host's punch opens the direct path after the join and the guest's probes move the session there (seen on 11 Dec); the block keeps it on the relay for the whole run. Then, once the session stood for 17 s, the harness kills the relay server (\"relay_kill_after_join\"). The guest hears nothing from its host through it for 10 s, tries to prove the key again and then to open again; the host notices nothing comes from the relay for 50 s and opens again; both give up with 'the relay server did not answer' (the guest's datagrams for the host go their usual, blocked, way again: no hang on a dead path) and the guest's link is lost; neither game crashes.",
+    "covers": [
+      "@relay",
+      "engine/gpu/shim/party/party_link*",
+      "engine/gpu/shim/net/party_transport*"
+    ],
+    "seconds": 330,
+    "relay": true,
+    "relay_kill_after_join": 17,
     "host": "",
     "guest": "",
     "env": {
@@ -585,165 +712,6 @@
       [
         "host",
         "cooperators 0 -> 1"
-      ]
-    ],
-    "forbid": [
-      [
-        "guest",
-        "join failed"
-      ],
-      [
-        "guest",
-        "the host answers directly now"
-      ]
-    ]
-  },
-  "relayinvade": {
-    "about": "An invader of a party with a password through the relay of last resort (the launcher's invade request, PROTOCOL.md 3.4 and 11): as 'relay' (the direct path blocked both ways, a local relay server), but the host has a password and Allow invaders on, and the second game starts as an invader by the host's plain address with no password, a guest token and a one-off relay secret (BB_PARTY_RELAY_KEY); the harness hands the host's game the same secret as the launcher's \"relay_invader\" command once it is registered (\"relay_invader\": true). The invader proves that secret to the host through the relay (not the party's key, which it does not have), is admitted as an invader and stands in the host's world. An invader's game tries the relay from its first dial (its link does not keep dialing), so the relay line comes before the invade line.",
-    "seconds": 240,
-    "relay": true,
-    "relay_invader": true,
-    "host": "",
-    "guest": "",
-    "host_env": {
-      "BB_NET_SIM": "nat=1,block=47913",
-      "BB_PARTY_PASSWORD": "qa-invade-secret",
-      "BB_PARTY_INVADERS": "1"
-    },
-    "guest_env": {
-      "BB_NET_SIM": "nat=sym,block=47912"
-    },
-    "expect": [
-      [
-        "host",
-        "server relay: host: registered with the relay server"
-      ],
-      [
-        "host",
-        "server relay: the launcher let one invader in through the relay"
-      ],
-      [
-        "guest",
-        "server relay: guest: the host is out of reach directly; trying the relay server"
-      ],
-      [
-        "guest",
-        "Party: invade: this game invades the host's world"
-      ],
-      [
-        "guest",
-        "network path: party link over UDP through the relay server"
-      ],
-      [
-        "host",
-        "server relay: host: an invader at 127\\.0\\.0\\.1:[0-9]+ joined through the relay server",
-        "anywhere"
-      ],
-      [
-        "host",
-        "Party: invade: an invader is admitted into slot \\d+"
-      ],
-      [
-        "host",
-        "Party: invade: invader slot \\d+: in the world"
-      ]
-    ],
-    "forbid": [
-      [
-        "guest",
-        "the host answers directly now"
-      ]
-    ]
-  },
-  "relayinvaderetry": {
-    "about": "An invader's retry through the relay of last resort: as 'relayinvade', but the host's game reads as in a boss fight for its first 100 s in the world (BB_PARTY_INVADE_TEST view=boss), so the invader's first dial through the relay is refused for now and its quiet retries (a new link each, party_runtime.cpp rejoin_main) must reach the host through the relay too: a later refusal still names the boss fight, none says the host cannot be reached, and the invader is in the host's world once the fight is over. Before the fix every retry dialed the host straight from its own socket (seen on real networks, 15 Dec).",
-    "seconds": 360,
-    "relay": true,
-    "relay_invader": true,
-    "host": "",
-    "guest": "",
-    "host_env": {
-      "BB_NET_SIM": "nat=1,block=47913",
-      "BB_PARTY_PASSWORD": "qa-invade-secret",
-      "BB_PARTY_INVADERS": "1",
-      "BB_PARTY_INVADE_TEST": "view=boss@0,view=none@100"
-    },
-    "guest_env": {
-      "BB_NET_SIM": "nat=sym,block=47912"
-    },
-    "expect": [
-      [
-        "host",
-        "server relay: host: registered with the relay server"
-      ],
-      [
-        "guest",
-        "server relay: guest: the host is out of reach directly; trying the relay server"
-      ],
-      [
-        "guest",
-        "invasion refused for now \\(a boss fight is on in the host's world\\): asking again in \\d+ s \\(attempt 1\\)"
-      ],
-      [
-        "guest",
-        "Rejoin: connecting to "
-      ],
-      [
-        "guest",
-        "invasion refused for now \\(a boss fight is on in the host's world\\): asking again in \\d+ s \\(attempt [2-9]\\)"
-      ],
-      [
-        "guest",
-        "Rejoin: connecting to "
-      ],
-      [
-        "guest",
-        "network path: party link over UDP through the relay server"
-      ],
-      [
-        "host",
-        "Party: invade: an invader is admitted into slot \\d+"
-      ],
-      [
-        "host",
-        "Party: invade: invader slot \\d+: in the world"
-      ]
-    ],
-    "forbid": [
-      [
-        "guest",
-        "the host answers directly now"
-      ],
-      [
-        "guest",
-        "invasion refused for now \\(the host cannot be reached"
-      ]
-    ]
-  },
-  "relaykill": {
-    "about": "The relay of last resort dies mid-session: as 'relay', then 30 s into the joined session the harness kills the relay server (\"relay_kill_after_join\"). The guest hears nothing from its host through it for 10 s, tries to prove the key again and then to open again; the host notices nothing comes from the relay for 50 s and opens again; both give up with 'the relay server did not answer' (the guest's datagrams for the host go their usual, blocked, way again: no hang on a dead path) and the guest's link is lost; neither game crashes.",
-    "seconds": 330,
-    "relay": true,
-    "relay_kill_after_join": 30,
-    "host": "",
-    "guest": "",
-    "env": {
-      "BB_PARTY_GUEST_CODE_FILE": "{artifacts}\\guest_code.txt"
-    },
-    "host_env": {
-      "BB_NET_SIM": "nat=1,block=47913"
-    },
-    "guest_env": {
-      "BB_NET_SIM": "nat=sym,block=47912"
-    },
-    "expect": [
-      [
-        "guest",
-        "network path: party link over UDP through the relay server"
-      ],
-      [
-        "host",
-        "cooperators 0 -> 1"
       ],
       [
         "guest",
@@ -764,6 +732,16 @@
       [
         "host",
         "server relay: host: the relay server did not answer"
+      ]
+    ],
+    "forbid": [
+      [
+        "guest",
+        "join failed"
+      ],
+      [
+        "guest",
+        "the host answers directly now"
       ]
     ]
   }
