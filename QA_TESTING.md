@@ -33,6 +33,11 @@ when an executable named `*-test` is not built by `seamless-tests` or has no `ad
 `engine/tests/test_*.c` / `test_*.cpp` source is built by no target; the exceptions are a commented list there.
 The Python layers run through pytest, so a plain `def test_` function counts as much as a `unittest` class.
 
+The restart cover has its own check, run by hand when `RestartCover*.cs` or the join's restart changes (about 7 s):
+`SeamlessTests --restart-cover` runs the launcher's real cover over two stand-in games far off the screen and looks every
+few milliseconds: one cover, up before the old window goes, gone within a second after the new one shows, no moment
+without a window. `--restart-cover late` (the game stopped first) must fail. It takes the keyboard for a moment.
+
 `tools/qa.py` runs the layers for you and prints one table:
 
 ```

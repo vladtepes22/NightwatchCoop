@@ -21,6 +21,12 @@ if (args.Length == 1 && args[0] == "--lobby")
     LobbyTests.Run();
     return;
 }
+// --restart-cover [late]: the launcher's restart cover over two stand-in games off the screen (CoverCheck); --cover-game is
+// one of those games.
+if (args.Length is 1 or 2 && args[0] == "--restart-cover")
+    Environment.Exit(CoverCheck.Run(late: args.Length == 2 && args[1] == "late"));
+if (args.Length == 1 && args[0] == "--cover-game")
+    Environment.Exit(CoverCheck.Game());
 // --commands: the launcher -> game command channel's tests alone (CommandQueueTests).
 if (args.Length == 1 && args[0] == "--commands")
 {
