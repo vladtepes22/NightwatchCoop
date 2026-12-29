@@ -10,8 +10,10 @@
 // when the player stayed at the view (3 m across, 5 m up or down) with no loading screen in it.
 //
 //   BB_AREA_CHECK = all | <place>+<place>... , then ",key=value" items: settle=S (15), window=S (20),
-//                   passes=N (1: the whole list N times in one session), quiet=S (3): the settle ends once
-//                   everything has been quiet for S seconds, settle= at the latest (0: always the whole settle)
+//                   passes=N (1: the whole list N times in one session), quiet=S (0): 0 waits the whole
+//                   settle; else it ends once everything has been quiet for S seconds, settle= at the latest. For
+//                   warm-up runs: one-off slow frames about 10 s after an arrival then fall into the window, which
+//                   lowers its 1% and 0.1% lows
 #pragma once
 
 #include <algorithm>
@@ -91,7 +93,7 @@ inline bool View(const Place& p, float out[4]) {
 struct Options {
     bool on = false;
     std::vector<int> places;  ///< indexes into kPlaces, in run order
-    double settle = 15.0, window = 20.0, quiet = 3.0;
+    double settle = 15.0, window = 20.0, quiet = 0.0;
     int passes = 1;
     std::string error;        ///< an unknown place name (the run does not start)
 };
@@ -157,7 +159,7 @@ inline bool AtView(const float v[3], const float p[3]) {
 }
 
 /// When a place has settled: nothing compiled, nothing streamed in and an even frame time for `quiet` seconds, or the
-/// whole settle at the latest. It only looks at the run itself, so both sides of an A/B wait by the same rule. The
+/// whole settle at the latest (only with quiet=; the default waits the whole settle). It only looks at the run itself, so both sides of an A/B wait by the same rule. The
 /// counters are totals since the game started.
 struct SettleSample {
     double t = 0, frame_ms = 0;

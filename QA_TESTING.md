@@ -144,9 +144,11 @@ saves), gives each its own chain and judges **log lines, in order, per role**. T
   without a connection notice), `boss`
   (Gascoigne: the guest goes in first, the host dies in the fight and spectates, then the wipe). A row may
   carry `env` switches for both games (the boss row clears Gascoigne's progress flags).
-- `area_check.py` (the visible bench) settles at each place until nothing compiles or streams and the frame time is even
-  for 3 s, `--settle` (15 s) at the latest, by one rule for every variant (`SettleRule` in `area_check_rules.h`); the report
-  says how long it took and names the places that needed the whole settle. Against an engine from before the rule: `--quiet 0`.
+- `area_check.py` (the visible bench) waits the whole `--settle` (15 s) before every counted window. `--quiet 1`, and always the
+  uncounted `--warmup` run, ends it once nothing compiles or streams and the frame time is even for 3 s (`SettleRule` in
+  `area_check_rules.h`). Not for counted runs: FPS and GPU time stay the same, but one-off slow frames about 10 s after an
+  arrival fall into the window and lower the 1% lows by 3 to 17%. A report refuses runs that settled by different rules
+  (`--mixed-settle` shows them all the same).
 - A run ends as soon as every expected line is there, or at its deadline; each row prints PASS / FAIL and
   `result.json` keeps the matching line. Any engine fault, `C++ exception`, `VK_ERROR` or `STOP:` line in
   either log fails the run.

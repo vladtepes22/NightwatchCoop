@@ -45,7 +45,7 @@ int main() {
     Options badopt = ParseOptions("all,fast");
     assert(!badopt.on && badopt.error.find("fast") != std::string::npos);
 
-    assert(all.quiet == 3.0 && ParseOptions("all,quiet=0").quiet == 0.0 && ParseOptions("all,quiet=5").quiet == 5.0);
+    assert(all.quiet == 0.0 && ParseOptions("all,quiet=0").quiet == 0.0 && ParseOptions("all,quiet=5").quiet == 5.0);
 
     // The settle: `feed` makes the sample at a time since its start; the result is when and why it was over.
     struct Over {

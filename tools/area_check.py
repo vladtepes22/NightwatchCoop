@@ -27,10 +27,11 @@ the runs' own spread is marked as noise.
           <data>\\saves\\SPRJ0005), so every run starts from the same save. The game's own save is kept once beside it
           (*.before-area-check).
 --variant NAME[:ENV=VALUE;ENV=VALUE]  one per variant; runs alternate A B, then B A (drift cancels out).
---settle S  the longest wait at a place before its window (15). Our engine ends it earlier, once streaming, shader and
-          pipeline compiles and the frame time have been quiet for --quiet S (3; 0: always the whole settle); the log
-          says how long it took and why it ended. The same rule for every variant. An engine from before that rule
-          always waits the whole settle: compare against one with --quiet 0. bbhost waits the whole settle too.
+--settle S  the wait at a place before its window (15), the same for every counted run.
+--quiet 1   end the settle early, once streaming, compiles and the frame time have been quiet for 3 s (--settle at the
+          latest). Off by default: one-off slow frames about 10 s after an arrival then fall into the window and lower
+          its 1% and 0.1% lows (3 to 17% in the 22 Dec sessions). The uncounted --warmup run always does it, where the
+          engine can. A report refuses runs that settled by different rules (--mixed-settle: show them all the same).
 --cooldown S  the longest pause between runs (90): it ends once the GPU is as cool as when the first run started.
 --gpu-clock MHz  lock the GPU clock for the session (nvidia-smi -lgc, needs an elevated prompt): a laptop's power
           and heat limits otherwise move the numbers between runs. Reset at the end (-rgc).
@@ -75,6 +76,7 @@ MAPVAL_TRAVEL_FAILED = re.compile(r'mapval travel-failed (\S+) ([\d.]+)')
 MAPVAL_DONE = 'mapval tour-done'
 BBHOST_WORLD = re.compile(r'\] world: the first in-game frame')
 
+QUIET_SECONDS = 3  # --quiet 1 and the warm-up run
 STAY_ACROSS, STAY_UP, VIEW_REACH, QUIET = 3.0, 5.0, 3.0, 40.0  # as area_check_rules.h
 
 
@@ -536,6 +538,22 @@ def bbhost_windows(log, run_dir, places):
     return wins, skips, MAPVAL_DONE in log
 
 
+def quiet_supported(root):
+    """Whether this root's engine knows the area check's quiet= item (an older one refuses to start with it)."""
+    return b'[area-check] ' in (data := (root / 'engine' / 'out' / 'bb-probe.exe').read_bytes()) and b'settled %s in' in data
+
+
+def area_spec(a, places, quiet, supported):
+    """BB_AREA_CHECK for a run. quiet= is always named to an engine that knows it: its default changed once."""
+    spec = f"{'+'.join(p['id'] for p in places)},settle={a.settle:g},window={a.window:g},passes={a.passes}"
+    return spec + (f',quiet={QUIET_SECONDS if quiet else 0}' if supported else '')
+
+
+def settle_rule(result):
+    """'quiet' or 'fixed': how a run's settles ended (only the quiet rule logs them)."""
+    return 'quiet' if result.get('settles') else 'fixed'
+
+
 def analyze_run(run_dir):
     """Each window of the game log, with PresentMon's frames in it (CPUStartQPCTimeInMs inside the window)."""
     log = (run_dir / 'game.log').read_text(encoding='utf-8', errors='replace') if (run_dir / 'game.log').exists() else ''
@@ -612,8 +630,9 @@ def video_memory(run_dir):
     return (statistics.median(used), max(used)) if used else None
 
 
-def report(sessions):
-    """One table over the runs of one or more sessions (e.g. a Nightwatch and a bbhost session)."""
+def report(sessions, mixed_settle=False):
+    """One table over the runs of one or more sessions (e.g. a Nightwatch and a bbhost session). Refuses runs that settled
+    by different rules, unless `mixed_settle`."""
     sessions = [sessions] if isinstance(sessions, Path) else list(sessions)
     runs = []
     dirs = {}
@@ -627,6 +646,14 @@ def report(sessions):
             name = d.name if len(sessions) == 1 else f'{session_dir.name}/{d.name}'
             runs.append((variant, name, res))
             dirs[name] = d
+    rules = {}
+    for _, name, r in runs:
+        if r['windows']:
+            rules.setdefault(settle_rule(r), []).append(name)
+    if len(rules) > 1 and not mixed_settle:
+        sys.exit('No report: these runs settled by different rules, which shifts the 1% and 0.1% lows (quiet: '
+                 f'{", ".join(rules["quiet"])}; fixed: {", ".join(rules["fixed"])}). Run one side again with the other '
+                 'side\'s --quiet, or give --mixed-settle to see the table all the same.')
     out_dir = sessions[0]
     variants = list(dict.fromkeys(v for v, _, _ in runs))
     places = list(dict.fromkeys(w['place'] for _, _, r in runs for w in r['windows']))
@@ -703,10 +730,9 @@ def report(sessions):
         lines += ['', f'Settle before a window: {statistics.median(s for _, s, _ in timed):.1f} s median, '
                   f'{max(s for _, s, _ in timed):.1f} s longest' +
                   (f'; the whole settle at {", ".join(capped)}' if capped else '') + '.']
-        fixed = [name for _, name, r in runs if r['windows'] and not r.get('settles')]
-        if fixed:
-            lines += [f'NOT the same settle on both sides: {", ".join(fixed)} waited a fixed time (an engine without '
-                      'the rule, or bbhost). Run the other side again with --quiet 0.']
+    if len(rules) > 1:
+        lines += ['', f'NOT the same settle on both sides (--mixed-settle): {", ".join(rules["fixed"])} waited the whole '
+                  'settle, the others ended it early. Do not compare the lows.']
     bad = [(name, w['place'], w['reason']) for _, name, r in runs for w in r['windows'] if not w['valid']]
     skips = [(name, s[0], s[2]) for _, name, r in runs for s in r['skips']]
     unfinished = [name for _, name, r in runs if not r['finished']]
@@ -746,9 +772,10 @@ def run(a):
     if game_pids(proc):
         sys.exit('A game is already running: close it first.')
     variants = [parse_variant(v) for v in (a.variant or ['bbhost' if a.product == 'bbhost' else 'base'])]
-    spec = f"{'+'.join(p['id'] for p in places)},settle={a.settle:g},window={a.window:g},passes={a.passes}"
-    if a.quiet != 3:  # the engine's own default is left out: an engine from before the rule refuses the item
-        spec += f',quiet={a.quiet:g}'
+    supported = a.product == 'nw' and quiet_supported(a.root)
+    if a.quiet and not supported:
+        sys.exit('--quiet 1: this engine always waits the whole settle.')
+    spec = area_spec(a, places, a.quiet, supported)
     session = a.out / (a.session or time.strftime('%Y%m%d-%H%M%S'))
     session.mkdir(parents=True)
     (session / 'session.json').write_text(json.dumps({'product': a.product, 'root': str(a.root), 'save': str(a.save),
@@ -774,14 +801,14 @@ def run(a):
             if a.product == 'bbhost':
                 res = one_run_bbhost(a, session / name, v, places)
             else:
-                res = one_run(a, session / name, v, spec)
+                res = one_run(a, session / name, v, area_spec(a, places, True, supported) if name == 'warmup' else spec)
             ok = sum(1 for w in res['windows'] if w['valid'])
             print(f'  {ok} of {len(res["windows"])} windows counted, {len(res["skips"])} skipped, '
                   f'{"finished" if res["finished"] else "NOT finished"}')
     finally:
         if locked:
             gpu_clock(0)
-    report(session)
+    report(session, a.mixed_settle)
 
 
 def main():
@@ -792,8 +819,10 @@ def main():
     r.add_argument('--root', type=Path, required=True)
     r.add_argument('--save', type=Path, required=True)
     r.add_argument('--places', default='all', help='all, or place ids joined with + (area_check_rules.h)')
-    r.add_argument('--settle', type=float, default=15.0, help='the longest wait before a window (s)')
-    r.add_argument('--quiet', type=float, default=3.0, help='the settle ends after this many quiet seconds (0: never early)')
+    r.add_argument('--settle', type=float, default=15.0, help='the wait before a window (s)')
+    r.add_argument('--quiet', type=int, choices=[0, 1], default=0,
+                   help='1: end a settle early once the place is quiet (shifts the lows; the warm-up run always does)')
+    r.add_argument('--mixed-settle', action='store_true', help='report runs that settled by different rules too')
     r.add_argument('--window', type=float, default=20.0)
     r.add_argument('--passes', type=int, default=1, help='the place list this many times in one run')
     r.add_argument('--runs', type=int, default=2, help='runs per variant')
@@ -811,11 +840,12 @@ def main():
     r.add_argument('--options', type=Path, help='bbhost: its options file (BBHOST_OPTIONS_PATH)')
     p = sub.add_parser('report')
     p.add_argument('sessions', type=Path, nargs='+')
+    p.add_argument('--mixed-settle', action='store_true', help='report runs that settled by different rules too')
     a = ap.parse_args()
     if a.cmd == 'run':
         run(a)
     else:
-        report(a.sessions)
+        report(a.sessions, a.mixed_settle)
 
 
 if __name__ == '__main__':

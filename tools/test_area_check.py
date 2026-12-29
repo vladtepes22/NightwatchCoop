@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import io
 import json
@@ -224,11 +225,29 @@ class Waits(unittest.TestCase):
                 write(run / 'variant.json', json.dumps({'name': name[3:], 'env': {}}))
                 write(run / 'game.log', settled + wline('lamp', 0, 1, 90) + '\n[area-check] finished\n')
             self.assertEqual(ac.analyze_run(session / '01-new')['settles'][0][:2], ['lamp', 4.2])
-            with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as refused:
                 ac.report(session)
+            self.assertIn('quiet: 01-new; fixed: 02-old', str(refused.exception))
+            self.assertFalse((session / 'report.md').exists())
+            with contextlib.redirect_stdout(io.StringIO()):
+                ac.report(session, mixed_settle=True)
             text = (session / 'report.md').read_text(encoding='utf-8')
             self.assertIn('9.6 s median, 15.0 s longest; the whole settle at woods', text)
-            self.assertIn('NOT the same settle on both sides: 02-old', text)
+            self.assertIn('NOT the same settle on both sides (--mixed-settle): 02-old', text)
+
+    def test_quiet_only_where_asked_and_known(self):
+        a = argparse.Namespace(settle=15.0, window=20.0, passes=1)
+        spec = lambda quiet, supported: ac.area_spec(a, [{'id': 'lamp'}], quiet, supported)
+        self.assertEqual(spec(0, True), 'lamp,settle=15,window=20,passes=1,quiet=0')
+        self.assertEqual(spec(True, True), 'lamp,settle=15,window=20,passes=1,quiet=3')
+        self.assertEqual(spec(True, False), 'lamp,settle=15,window=20,passes=1')  # an older engine refuses the item
+        with tempfile.TemporaryDirectory() as folder:
+            probe = Path(folder) / 'engine' / 'out' / 'bb-probe.exe'
+            probe.parent.mkdir(parents=True)
+            probe.write_bytes(b'x[area-check] %s y settling %.0f s')
+            self.assertFalse(ac.quiet_supported(Path(folder)))
+            probe.write_bytes(b'x[area-check] %s y settled %s in %.1f s')
+            self.assertTrue(ac.quiet_supported(Path(folder)))
 
 
 class Bbhost(unittest.TestCase):
