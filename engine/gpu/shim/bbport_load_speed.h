@@ -21,4 +21,6 @@ void SampleStreams(unsigned long long now_ns);
 /// The state behind a load that stands still, one line each (`prefix` first): every open stream (its file, bytes
 /// unpacked, the last chunk, how long unchanged), the streams no post-processor owns, the file loaders' queues and gates.
 void ReportStreams(const char* prefix, unsigned long long now_ns);
+/// The last result code the game's file manager got for a file (its cap's address), 0 = none seen.
+int LastFileResult(unsigned long long cap);
 } // namespace BbLoadSpeed

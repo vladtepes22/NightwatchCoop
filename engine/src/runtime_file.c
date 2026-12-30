@@ -855,12 +855,23 @@ static void rando_note(const char *guest,uint64_t at_ns) {
     if (__atomic_fetch_add(&lines,1,__ATOMIC_RELAXED)<MAX_LINES)
         printf("[rando] %.1f s load %s (last map file %s)\n",s,chr,runtime_rando_map[0] ? runtime_rando_map : "none");
 }
+/* An open that failed for another reason than "not found" (no access, held by another program, too many files): the game
+ * asks for such a file again and again and says nothing. The first 16 are named. */
+static void note_open_failure(const char *guest,int error) {
+    static unsigned noted;
+    const unsigned n=__atomic_fetch_add(&noted,1,__ATOMIC_RELAXED);
+    if (n<16) {
+        printf("Runtime: open(%s) failed: %s (error %d)%s\n",guest,strerror(error),error,
+               n==15 ? "; further ones are not named" : "");
+        fflush(stdout);
+    }
+}
 static int64_t do_open(const char *guest,int flags,int mode) {
     if (game_path(guest) && (flags & (3|0x8|0x200|0x400|0x800))) return -EROFS;
     char path[1024];
     int converted=0;
     int e=translate_to(guest,path,sizeof(path),&converted);
-    if (e) return -e;
+    if (e) { if (e!=ENOENT) note_open_failure(guest,e); return -e; }
     char current[1024], *commit=NULL, *temp=NULL;
     snprintf(current,sizeof(current),"%s",path);
     if (save_path(guest)) current_copy(current,sizeof(current),0);
@@ -895,6 +906,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     if (host<0) {
         e=errno;
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
+        else if (e!=EEXIST) note_open_failure(guest,e);
         return -e;
     }
     if (!host_fstat(host,&s)) {
@@ -915,7 +927,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     host_lock(&lock);
     int fd=-1;
     for (int i=3;i<MAX_FILES;++i) if (!files[i].used) { fd=i; break; }
-    if (fd<0) { host_unlock(&lock); if (host>=0) close(host); free_listing(dir); if (temp) unlink(temp); free(commit); free(temp); return -EMFILE; }
+    if (fd<0) { host_unlock(&lock); if (host>=0) close(host); free_listing(dir); if (temp) unlink(temp); free(commit); free(temp); note_open_failure(guest,EMFILE); return -EMFILE; }
     files[fd]=(File){.used=1,.host=host,.dir=dir,.opened_ns=open_start,.loader=loader && !dir,.commit=commit,.temp=temp,.dirty=!!dirty_on_open};
     snprintf(files[fd].path,sizeof(files[fd].path),"%s",guest);
     ++opens;

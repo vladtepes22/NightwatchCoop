@@ -918,16 +918,19 @@ void InstallInflate() { std::printf("Load speed: this build has no zlib-ng; the 
 // ---- a file's result (FUN_00f80e60, the call at +0xf80f04 reads the event's code) ------------------------------------
 constexpr u64 kFileResultCall = 0xf80f04, kFileResultGet = 0x20bd060;
 constexpr int kGoOnWithout = -0xfe;
+bbport::loadpolicy::LastResults g_last_results;  // for the stuck loading screen's report
 BB_COOP_SYSV int FileResultHook(u64 event) {
     using bbport::loadpolicy::FileResult;
     int code = 0;
     u64 cap = 0;
     coop::SafeGet(event + 0x28, &code);
     const FileResult r = bbport::loadpolicy::ClassifyFileResult(code);
+    coop::SafeGet(event + 0x30, &cap);
+    g_last_results.Note(cap, code);
     if (r == FileResult::kRead || r == FileResult::kStep) return code;
     u64 at = 0, limit = 0;
     char path[160] = "?";
-    if (coop::SafeGet(event + 0x30, &cap) && cap && coop::SafeGet(cap + 0x30, &limit)) {
+    if (cap && coop::SafeGet(cap + 0x30, &limit)) {
         at = cap + 0x18;
         if (limit < 8 || coop::SafeGet(cap + 0x18, &at)) GuestText(at, path, sizeof path);
     }
@@ -965,6 +968,8 @@ void DescribeWorkers(char* out, unsigned long size) {
                            static_cast<unsigned long long>(QueueLen(pp, 0x428, 0x48)), *reinterpret_cast<const int*>(pp + 0x4c0));
     }
 }
+
+int LastFileResult(unsigned long long cap) { return g_last_results.Of(cap); }
 
 void SampleStreams(unsigned long long now_ns) {
     if (!coop::Image()) return;

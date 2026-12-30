@@ -229,6 +229,20 @@ int main(void) {
         runtime_file_redirect=NULL; runtime_file_redirect_drop=NULL;
         remove(path); remove(copy);
     }
+    /* an open refused for another reason than "not found" is named, the first 16 times (a file held by another program) */
+    {
+        snprintf(path,sizeof(path),"%s/whole.bin",map);
+        HANDLE held=CreateFileA(path,GENERIC_READ,0,NULL,OPEN_EXISTING,0,NULL); assert(held!=INVALID_HANDLE_VALUE);
+        char out[900]; snprintf(out,sizeof(out),"%s/log.txt",root);
+        fflush(stdout); const int keep=dup(1), to=open(out,O_WRONLY|O_CREAT|O_TRUNC,0644); assert(keep>=0 && to>=0); dup2(to,1);
+        for (int i=0;i<40;++i) assert(do_open(whole,0,0)==-EACCES);
+        assert(do_open("/app0/dvdroot_ps4/map/none.bin",0,0)==-ENOENT);
+        fflush(stdout); dup2(keep,1); close(keep); close(to); CloseHandle(held);
+        char line[1024]; int named=0; FILE *f=fopen(out,"r"); assert(f);
+        while (fgets(line,sizeof(line),f)) named+=strstr(line,"map/whole.bin) failed: ")!=NULL;
+        fclose(f); remove(out);
+        printf("refused opens named: %d\n",named); assert(named==16);
+    }
 
     snprintf(path,sizeof(path),"%s/whole.bin",map); remove(path);
     snprintf(path,sizeof(path),"%s/empty.bin",map); remove(path);

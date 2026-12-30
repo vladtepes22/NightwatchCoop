@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -107,6 +108,48 @@ inline FileResult ClassifyFileResult(int code) {
     if (code == -0xfd || code == -0xfc) return FileResult::kAgain;
     if (code == 2 || code == -0xf7) return FileResult::kStep;
     return FileResult::kUnknown;
+}
+
+/// The last result code of each file (by the address of its cap), for the stuck loading screen's report. One writer (the
+/// main thread), any reader; two files in one slot: the later one stays. Cheap enough for every event of a load.
+class LastResults {
+public:
+    void Note(std::uint64_t cap, int code) {
+        if (!cap) return;
+        Slot& s = slots_[Index(cap)];
+        s.cap.store(0, std::memory_order_relaxed);
+        s.code.store(code, std::memory_order_release);
+        s.cap.store(cap, std::memory_order_release);
+    }
+    /// 0: none seen.
+    int Of(std::uint64_t cap) const {
+        const Slot& s = slots_[Index(cap)];
+        if (!cap || s.cap.load(std::memory_order_acquire) != cap) return 0;
+        const int code = s.code.load(std::memory_order_acquire);
+        return s.cap.load(std::memory_order_relaxed) == cap ? code : 0;
+    }
+
+private:
+    static constexpr std::size_t kSlots = 8192;
+    static std::size_t Index(std::uint64_t cap) { return std::size_t((cap >> 4) * 0x9e3779b97f4a7c15ull >> 51); }
+    struct Slot {
+        std::atomic<std::uint64_t> cap{0};
+        std::atomic<int> code{0};
+    };
+    Slot slots_[kSlots];
+};
+
+/// What a last result says about a file that still counts as "loading", in the report's words.
+inline const char* LastResultText(int code) {
+    if (code == 0) return "none yet";
+    if (code == 2) return "being read";
+    if (code == -0xf7) return "the game has no memory left for it";
+    switch (ClassifyFileResult(code)) {
+    case FileResult::kRead: return "read";
+    case FileResult::kWithout: return "goes on without it";
+    case FileResult::kAgain: return "failed, asked for again";
+    default: return "a result the game ignores";
+    }
 }
 
 }  // namespace bbport::loadpolicy

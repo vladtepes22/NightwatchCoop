@@ -740,9 +740,19 @@ void ReportFileWaits(int dump_no, u64 now, u64 step) {
                     g_queue_head_ns[p] ? Ms(g_queue_head_ns[p], now) / 1e3 : 0.0);
         for (int i = 0; i < r.count && i < 3; ++i) {
             const u64 cap = RingEntry(r, i);
-            std::printf("%s %s state %d", i ? "," : "", CapName(cap).c_str(), CapState(cap));
+            const int last = BbLoadSpeed::LastFileResult(cap);
+            std::printf("%s %s state %d (last result %d: %s)", i ? "," : "", CapName(cap).c_str(), CapState(cap), last,
+                        bbport::loadpolicy::LastResultText(last));
         }
         std::printf("\n");
+        int no_memory = 0;
+        std::string first;
+        for (int i = 0; i < r.count && i < 20000; ++i) {
+            const u64 cap = RingEntry(r, i);
+            if (CapState(cap) != 1 || BbLoadSpeed::LastFileResult(cap) != -0xf7) continue;
+            if (no_memory++ == 0) first = CapName(cap);
+        }
+        if (no_memory) std::printf("%s: file queue %d: %d files wait for the game's memory, first %s\n", prefix, p, no_memory, first.c_str());
     }
     // MoveMapStep 1 waits for the cutscene file at step+0x168 (when there is one) and for the preload list's flag.
     u64 remo = 0, pre = 0;
