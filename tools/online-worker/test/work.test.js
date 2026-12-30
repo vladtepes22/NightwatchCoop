@@ -95,7 +95,9 @@ describe("registration work: the route", () => {
 
   it("work for another day is refused", async () => {
     const a = await newIdentity();
-    for (const day of [today() - 1, today() + 1, today() - 400, 0]) {
+    // Yesterday's still counts for the first minutes of a UTC day (POW_DAY_GRACE_MS), so it is asked only after them.
+    const early = Date.now() % 86_400_000 < L.POW_DAY_GRACE_MS + 60_000;
+    for (const day of [early ? today() - 2 : today() - 1, today() + 1, today() - 400, 0]) {
       const r = await call(a, "/v1/id/register", regBody(a, await solve(a, { bits: FLOOR, day })));
       expect([day, r.status, r.json]).toEqual([day, 428, { error: "pow_required", pow: { bits: FLOOR, day: today() } }]);
     }
