@@ -27,6 +27,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from party_saves import put_back_left_aside
+
 FOLDERS = ("savedata", "savedata_party")
 SESSIONS = Path("save_backups") / "party_sessions"
 INFO = "SESSION.txt"
@@ -261,31 +263,47 @@ def describe(user, session=None) -> list:
 
 
 def undo(user, session=None):
-    """Put the snapshot back (both folders, byte for byte). Returns (session, before-undo snapshot)."""
+    """Put the snapshot back (both folders, byte for byte). Returns (session, before-undo snapshot).
+    Both or neither: both copies are made and checked first, and a swap that fails puts both live folders back."""
     user = Path(user)
     session = session or last_session(user)
     if session is None:
         raise FileNotFoundError("no party session snapshot to restore")
-    backup = snapshot_now(user, "before-undo")
     for folder in FOLDERS:
-        src, dst = session.path / folder, user / folder
-        staging, old = user / (folder + ".undo"), user / (folder + ".undo-old")
-        for p in (staging, old):
-            if p.exists():
-                shutil.rmtree(p)
-        if src.is_dir():
-            shutil.copytree(src, staging)
-        else:
-            staging.mkdir()
-        if _files(staging) != _files(src):
+        put_back_left_aside(user / folder)
+    backup = snapshot_now(user, "before-undo")
+    swaps = [(session.path / f, user / f, user / (f + ".undo"), user / (f + ".undo-old")) for f in FOLDERS]
+    started = []
+    try:
+        for src, dst, staging, old in swaps:
+            for p in (staging, old):
+                if p.exists():
+                    shutil.rmtree(p)
+            if src.is_dir():
+                shutil.copytree(src, staging)
+            else:
+                staging.mkdir()
+            if _files(staging) != _files(src):
+                raise OSError(f"the copy of {src} is incomplete; your saves are unchanged (backup: {backup})")
+        for src, dst, staging, old in swaps:
+            started.append((dst, staging, old))
+            if dst.exists():
+                dst.rename(old)
+            staging.rename(dst)
+    except OSError:
+        for dst, staging, old in reversed(started):
+            try:
+                if dst.exists() and not staging.exists():
+                    dst.rename(staging)
+                if old.exists() and not dst.exists():
+                    old.rename(dst)
+            except OSError:
+                pass  # the other folder still goes back; this one is in `old` and in the backup
+        for _, _, staging, _ in swaps:
             shutil.rmtree(staging, ignore_errors=True)
-            raise OSError(f"the copy of {src} is incomplete; {dst} is unchanged (backup: {backup})")
-        if dst.exists():
-            dst.rename(old)
-        staging.rename(dst)
+        raise
+    for _, _, _, old in swaps:
         shutil.rmtree(old, ignore_errors=True)
-        if _files(dst) != _files(src):
-            raise OSError(f"{dst} differs from {src} after the restore (your saves before it: {backup})")
     mark_checked(user, session, [])
     return session, backup
 
