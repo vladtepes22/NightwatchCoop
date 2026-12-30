@@ -176,7 +176,7 @@
       "engine/gpu/shim/net/party_udp*"
     ],
     "seconds": 240,
-    "host": "host_die@10,host_warp=2402950@25%m24_01",
+    "host": "host_die@10,host_warp=2402950@45%m24_01",
     "guest": "guest_die@25",
     "expect": [
       [
