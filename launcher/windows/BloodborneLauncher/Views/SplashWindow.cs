@@ -12,8 +12,8 @@ namespace BloodborneLauncher.Views;
 
 /// <summary>The boot splash: the blood moon GIF (moon turns red, a lamp lights) while the game starts.
 /// The launcher is minimized meanwhile; the splash fades out when the game's window shows (or the game ends).
-/// While the start compiles shaders, a bar with their count stands under the name; before the count is known, a
-/// piece of the bar moves to and fro.</summary>
+/// While the start compiles shaders, a bar with their count stands under the name. Before that the
+/// bar shows how far the preparation is, and a piece of it moves to and fro while even that is not known.</summary>
 internal sealed class SplashWindow : Window
 {
     // The GIF plays once (66 frames, 3.3 s) and holds on the lit lamp before the fade.
@@ -40,9 +40,10 @@ internal sealed class SplashWindow : Window
         Foreground = new SolidColorBrush(Color.FromRgb(0xED, 0xE3, 0xCF)),
     };
     private readonly FrameworkElement _progress;
+    private enum Bar { None, Waiting, Preparing, Compiling }
     private readonly TranslateTransform _slide = new();
     private bool _progressShown;
-    private bool _preparing;
+    private Bar _bar;
     private bool _closing;
     private bool _closed;
 
@@ -120,23 +121,7 @@ internal sealed class SplashWindow : Window
     /// <summary>Puts the shader count on the splash, or takes it away when that run is over.</summary>
     internal void ShowCount(ShaderCount? count, bool animate)
     {
-        if (count is { Preparing: true })
-        {
-            if (count.Running) Prepare(animate);
-        }
-        else if (count != null)
-        {
-            if (_preparing)
-            {
-                _preparing = false;
-                _slide.BeginAnimation(TranslateTransform.XProperty, null);
-                _slide.X = 0;
-                _fill.BeginAnimation(WidthProperty, null);
-                _fill.Width = 0;
-            }
-            _countText.Text = L.F($"Compiling shaders {count.Done} / {count.Total}");
-            Move(_fill, WidthProperty, PictureSize * count.Done / count.Total, CountEvery * 1.5, animate);
-        }
+        if (count != null && (count.Running || !count.Preparing)) ShowBar(count, animate);
         var show = count is { Running: true };
         if (show == _progressShown) return;
         _progressShown = show;
@@ -145,14 +130,26 @@ internal sealed class SplashWindow : Window
         Move(_progress, OpacityProperty, show ? 1 : 0, time, animate);
     }
 
-    /// <summary>No count yet: a quarter of the bar moves to and fro.</summary>
-    private void Prepare(bool animate)
+    /// <summary>The bar and the text of a count. Preparing without one yet: a quarter of the bar moves to and fro.</summary>
+    private void ShowBar(ShaderCount count, bool animate)
     {
-        if (_preparing) return;
-        _preparing = true;
-        _countText.Text = L.T("Preparing shaders");
-        _fill.BeginAnimation(WidthProperty, null);
-        _fill.Width = PictureSize / 4;
+        var kind = !count.Preparing ? Bar.Compiling : count.Total > 0 ? Bar.Preparing : Bar.Waiting;
+        if (kind != _bar)
+        {
+            // Each kind starts its own bar: it never runs back from the one before.
+            _bar = kind;
+            _slide.BeginAnimation(TranslateTransform.XProperty, null);
+            _fill.BeginAnimation(WidthProperty, null);
+            _slide.X = 0;
+            _fill.Width = kind == Bar.Waiting ? PictureSize / 4 : 0;
+            if (kind == Bar.Waiting) Slide(animate);
+        }
+        _countText.Text = count.Preparing ? L.T("Preparing shaders") : L.F($"Compiling shaders {count.Done} / {count.Total}");
+        if (count.Total > 0) Move(_fill, WidthProperty, PictureSize * count.Done / count.Total, CountEvery * 1.5, animate);
+    }
+
+    private void Slide(bool animate)
+    {
         const double room = PictureSize * 3 / 4;
         if (animate)
             _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, room, TimeSpan.FromSeconds(1.4))

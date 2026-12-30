@@ -50,14 +50,19 @@ int main() {
 
     out.clear();
     Relay early([&](const std::string& line) { out.push_back(line); });
-    for (std::uint64_t t = 0; t < 5000; t += 250) early.Take("@PREPARE", 1000 + t);
-    expect(out == std::vector<std::string>(5, "Shader progress: preparing\n"), "preparing at once, then once a second");
-    early.Take("@PROGRESS 0 9", 5800);
+    for (std::uint64_t t = 0; t < 1000; t += 50) early.Take("@PREPARE", 5000 + t);
+    expect(out == std::vector<std::string>(5, "Shader progress: preparing\n"), "preparing at once, then five times a second");
+    early.Take("@PREPARE 5 4", 5798);
+    early.Take("@PREPAREDNESS", 5799);
+    expect(out.size() == 5, "no step");
+    early.Take("@PREPARE 3 40", 6000);
+    expect(out.back() == "Shader progress: preparing 3 / 40\n", "a step of the list it goes through");
+    early.Take("@PROGRESS 0 9", 6010);
     expect(out.back() == "Shader progress: 0 / 9\n", "the first count right after it");
-    early.Take("@PREPARE", 5900);
+    early.Take("@PREPARE", 6100);
     expect(out.back() == "Shader progress: 0 / 9\n", "a count was sign enough");
-    early.Take("@PREPARE", 6900);
-    early.Take("@PROGRESS 1 9", 7100);
+    early.Take("@PREPARE", 6300);
+    early.Take("@PROGRESS 1 9", 6450);
     expect(out[out.size() - 2] == "Shader progress: preparing\n" && out.back() == "Shader progress: 1 / 9\n", "work between counts");
     early.End();
     expect(out.back() == "Shader progress: none\n", "the end after it");

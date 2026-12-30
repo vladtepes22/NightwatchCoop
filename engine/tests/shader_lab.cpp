@@ -1810,15 +1810,22 @@ int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cac
             if (!line.empty()) own.insert(line);
         }
     }
-    // Asked once per file of the catalog, so it also tells the launcher that the seed goes on.
+    // Asked once per shader state and pipeline key of the catalog, so it also tells the launcher how far the seed is.
     bool show = false;
+    size_t asked = 0, listed = 0;
     shaderprogress::Preparing working;
     const auto in_catalog = [&](const fs::path& path) {
-        if (show) working();
+        if (show) working(std::min(++asked, listed), listed);
         return own.empty() || own.count(path.filename().string()) != 0;
     };
     show = shaderprogress::Wanted() && LacksAny(catalog, cache, in_catalog);
-    if (show) working();
+    if (show) {
+        working();
+        for (const auto& entry : fs::directory_iterator(catalog, error)) {
+            const auto type = entry.path().extension();
+            listed += type == Native::StateExtension || type == ".key";
+        }
+    }
     CodeIndex index;
     for (const auto& entry : fs::directory_iterator(game / "dvdroot_ps4" / "shader", error)) {
         if (show) working();

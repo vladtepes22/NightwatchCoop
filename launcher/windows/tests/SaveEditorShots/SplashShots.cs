@@ -16,6 +16,7 @@ internal static class SplashShots
     {
         var none = Shot(output, "splash-none.png", new ShaderCount?[] { null });
         Shot(output, "splash-preparing.png", Preparing);
+        Shot(output, "splash-preparing-list.png", Preparing, new ShaderCount(1400, 2110, true, DateTime.UtcNow, true));
         Shot(output, "splash-start.png", new ShaderCount(0, 941, true, DateTime.UtcNow));
         Shot(output, "splash-early.png", Preparing, new ShaderCount(37, 941, true, DateTime.UtcNow));
         Shot(output, "splash-done.png", new ShaderCount(941, 941, true, DateTime.UtcNow));
@@ -43,7 +44,7 @@ internal static class SplashShots
         Console.WriteLine($"splash renders: {Directory.GetFiles(output, "splash-*.png").Length}; card without a bar {none}, with it {card}");
     }
 
-    private static ShaderCount Preparing => new(0, 0, true, DateTime.UtcNow);
+    private static ShaderCount Preparing => new(0, 0, true, DateTime.UtcNow, true);
 
     private static Rect Shot(string output, string name, params ShaderCount?[] counts) => Shot(output, name, 1, counts);
 

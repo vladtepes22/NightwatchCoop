@@ -25,12 +25,14 @@ internal static class ShaderProgressTests
         ShaderProgress.Clear();
         Check(ShaderProgress.Current == null, "a new start kept the old count");
         const string preparing = "Shader progress: preparing";
-        Check(ShaderProgress.Take(preparing, t) && ShaderProgress.Current == new ShaderCount(0, 0, true, t) && ShaderProgress.Current.Preparing, "preparing was not read");
-        Check(ShaderProgress.Take(preparing, t.AddSeconds(3)) && ShaderProgress.Current == new ShaderCount(0, 0, true, t.AddSeconds(3)), "preparing did not count as a move");
+        Check(ShaderProgress.Take(preparing, t) && ShaderProgress.Current == new ShaderCount(0, 0, true, t, true), "preparing was not read");
+        Check(ShaderProgress.Take(preparing, t.AddSeconds(3)) && ShaderProgress.Current == new ShaderCount(0, 0, true, t.AddSeconds(3), true), "preparing did not count as a move");
+        Check(ShaderProgress.Take(preparing + " 40 / 2110", t.AddSeconds(3)) && ShaderProgress.Current == new ShaderCount(40, 2110, true, t.AddSeconds(3), true), "a step of the preparation");
+        Check(ShaderProgress.Take(preparing + " 9 / 8", t.AddSeconds(4)) && ShaderProgress.Current == new ShaderCount(40, 2110, true, t.AddSeconds(3), true), "taken as a step");
         Check(ShaderProgress.Take("Shader progress: 5 / 9", t.AddSeconds(4)) && ShaderProgress.Current is { Preparing: false }, "a count after preparing");
         Check(ShaderProgress.Take(preparing, t.AddSeconds(5)) && ShaderProgress.Current == new ShaderCount(5, 9, true, t.AddSeconds(5)), "work after a count lost the count");
         ShaderProgress.Take("Shader progress: none", t.AddSeconds(6));
-        Check(ShaderProgress.Take(preparing, t.AddSeconds(7)) && ShaderProgress.Current == new ShaderCount(0, 0, true, t.AddSeconds(7)), "a second run kept the first one's count");
+        Check(ShaderProgress.Take(preparing, t.AddSeconds(7)) && ShaderProgress.Current == new ShaderCount(0, 0, true, t.AddSeconds(7), true), "a second run kept the first one's count");
         ShaderProgress.Clear();
 
         Check(!ShaderProgress.GiveUp(t, null, none, t.AddSeconds(89), limit) && ShaderProgress.GiveUp(t, null, none, t.AddSeconds(90), limit), "90 s without a count");
@@ -43,7 +45,9 @@ internal static class ShaderProgressTests
         Check(ShaderProgress.StepUtc == none, "a new start kept the old step");
         var moving = new ShaderCount(3000, 4000, true, t.AddSeconds(200));
         Check(!ShaderProgress.GiveUp(t, moving, none, t.AddSeconds(201), limit), "gave up while the count moved");
-        Check(ShaderProgress.GiveUp(t, moving, none, t.AddSeconds(290), limit), "a stuck count kept the splash");
+        Check(!ShaderProgress.GiveUp(t, moving, none, t.AddSeconds(379), limit), "gave up before the start ends a stuck compiler");
+        Check(ShaderProgress.GiveUp(t, moving, none, t.AddSeconds(380), limit), "a stuck count kept the splash");
+        Check(ShaderProgress.GiveUp(t, moving with { Running = false }, none, t.AddSeconds(290), limit), "the end of a run kept the splash longer");
         Check(!ShaderProgress.GiveUp(t, moving with { MovedUtc = t.AddSeconds(-5) }, none, t.AddSeconds(89), limit), "an older count shortened the wait");
     }
 }
