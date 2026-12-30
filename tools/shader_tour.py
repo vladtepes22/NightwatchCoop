@@ -89,6 +89,14 @@ def rest_point(state):
     return count, not under_way
 
 
+def forget_start(state):
+    """Takes back a place's start when this script ended the game there: the warper gives a place up after two starts."""
+    text = state.read_text(encoding='utf-8', errors='replace') if state.exists() else ''
+    head, sep, last = text.rstrip('\n').rpartition('\n')
+    if last.startswith('start '):
+        state.write_text(head + sep, encoding='utf-8', newline='\n')
+
+
 def tree_bytes(folder):
     return sum(p.stat().st_size for p in folder.rglob('*') if p.is_file())
 
@@ -304,6 +312,8 @@ def main():
         before = finished_places(state)[0]
         t0 = time.monotonic()
         why, place, done = one_run(a, root, number)
+        if why.startswith(('made room', 'disk:', RESTART.partition('{')[0])):
+            forget_start(state)
         places, finished = finished_places(state)
         over = done or finished
         pipelines, shaders = cache_counts(root / 'user' / 'cache' / catalog_intake.GAME)

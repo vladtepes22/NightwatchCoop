@@ -35,6 +35,10 @@ class ShaderTour(unittest.TestCase):
                                ('start 1\ndone 1\nstart 2\n', (1, False))):
                 state.write_text(text)
                 self.assertEqual(st.rest_point(state), rest)
+            for text, left in (('done 1\nstart 2\n', 'done 1\n'), ('start 2\nremo 5\n', 'start 2\nremo 5\n'), ('start 1\n', '')):
+                state.write_text(text)
+                st.forget_start(state)
+                self.assertEqual(state.read_text(), left)
             ini = Path(tmp) / 'bbport.ini'
             ini.write_text('# x\nfullscreen=1\nupscaler=off\n')
             st.set_ini(ini, ['fullscreen=0', 'new=1'])
