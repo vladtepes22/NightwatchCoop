@@ -38,6 +38,48 @@ namespace BloodborneLauncher.Core
             return Randomizer.Active(s) != null ? Path.Combine(profile, WorldSaves.RootName, Path.GetFileName(GameEnvironment.UserDir(s))) : profile;
         }
 
+        // Which randomized world a world's backup folder belongs to: the backups outlive a deleted world, its name goes to the next.
+        private const string WorldFile = "world.txt";
+
+        /// <summary>The backup folders of the world folder <paramref name="name"/> of a profile (Folder, from the profile's
+        /// folder: saves\ itself for Main, saves\profiles\&lt;name&gt; for the others).</summary>
+        private static IEnumerable<string> WorldFolders(string profileFolder, string name)
+        {
+            yield return Path.Combine(profileFolder, "launcher-backups", PlayerProfiles.Main, WorldSaves.RootName, name);
+            if (Path.GetDirectoryName(profileFolder) is { } profiles && Path.GetFileName(profiles) == "profiles" && Path.GetDirectoryName(profiles) is { } root)
+                yield return Path.Combine(root, "launcher-backups", Path.GetFileName(profileFolder), WorldSaves.RootName, name);
+        }
+
+        /// <summary>Notes that the backups of this world folder are this world's (called before the world is deleted).</summary>
+        internal static void MarkWorld(string profileFolder, string name, string code, string check)
+        {
+            foreach (var folder in WorldFolders(profileFolder, name)) MarkWorld(folder, code, check);
+        }
+
+        private static void MarkWorld(string folder, string code, string check)
+        {
+            try
+            {
+                var file = Path.Combine(folder, WorldFile);
+                if (Directory.Exists(folder) && !File.Exists(file)) File.WriteAllText(file, code + " " + check + "\n");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        /// <summary>True when the backups under this folder name are another world's. Backups of earlier launchers say no world:
+        /// they stay with the name.</summary>
+        internal static bool OfAnotherWorld(string profileFolder, string name, string code, string check)
+        {
+            foreach (var folder in WorldFolders(profileFolder, name))
+                try
+                {
+                    var file = Path.Combine(folder, WorldFile);
+                    if (File.Exists(file) && File.ReadAllText(file).Trim() != code + " " + check) return true;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return false;
+        }
+
         /// <summary>This profile's backups, newest first.</summary>
         public static List<Backup> List(LauncherSettings s) => ListIn(Folder(s));
 
@@ -88,6 +130,7 @@ namespace BloodborneLauncher.Core
                 try { DeleteTree(staging); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                 throw;
             }
+            if (Randomizer.Active(s) is { } world) MarkWorld(Folder(s), world.Code, world.Hash);
             Prune(s, keep);
             return target;
         }

@@ -126,8 +126,9 @@ namespace BloodborneLauncher.Core
 
         /// <summary>A folder name for this name under worlds\: ASCII letters (accents dropped), digits, spaces, - and _, at most 40
         /// characters, never a Windows device name, and not taken yet (" 2", " 3" ... when it is). ASCII only: the folder is the
-        /// game's BB_USER_DIR, which the engine's C side opens with narrow (code page) paths.</summary>
-        public static string SafeFolder(string worldsDir, string name)
+        /// game's BB_USER_DIR, which the engine's C side opens with narrow (code page) paths. For a <paramref name="world"/>, a
+        /// name whose launcher backups are a deleted other world's counts as taken.</summary>
+        public static string SafeFolder(string worldsDir, string name, Randomizer.World? world = null)
         {
             var plain = new string(name.Normalize(System.Text.NormalizationForm.FormD)
                 .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
@@ -140,7 +141,8 @@ namespace BloodborneLauncher.Core
                 text = "World " + text;
             var folder = text;
             for (var n = 2; Directory.Exists(Path.Combine(worldsDir, folder)) || Directory.Exists(Path.Combine(worldsDir, folder + Staging)) ||
-                            File.Exists(Path.Combine(worldsDir, folder)); n++)
+                            File.Exists(Path.Combine(worldsDir, folder)) ||
+                            (world != null && SaveBackups.OfAnotherWorld(Path.GetDirectoryName(worldsDir)!, folder, world.Code, world.Hash)); n++)
                 folder = text + " " + n;
             return folder;
         }
@@ -234,7 +236,7 @@ namespace BloodborneLauncher.Core
                 Directory.CreateDirectory(root);
                 var clean = CleanName(name);
                 if (clean.Length == 0) clean = world.Code;
-                var entry = new Entry(Path.Combine(root, SafeFolder(root, clean)), world.Code, world.Hash, clean, named, joined, generatorBuild);
+                var entry = new Entry(Path.Combine(root, SafeFolder(root, clean, world)), world.Code, world.Hash, clean, named, joined, generatorBuild);
                 Write(entry);
                 return entry;
             }
@@ -248,6 +250,8 @@ namespace BloodborneLauncher.Core
             var deleted = false;
             lock (MigrationLock)
             {
+                if (Find(profileFolder, world.Code, world.Hash) is { } entry)
+                    SaveBackups.MarkWorld(profileFolder, Path.GetFileName(entry.Folder), world.Code, world.Hash);
                 foreach (var folder in new[] { Find(profileFolder, world.Code, world.Hash)?.Folder, LegacyFolder(profileFolder, world) })
                     if (folder != null && Directory.Exists(folder))
                     {
@@ -357,7 +361,7 @@ namespace BloodborneLauncher.Core
                     lock (Lock)
                     {
                         var name = DefaultName(profileFolder);
-                        folder = SafeFolder(root, name);
+                        folder = SafeFolder(root, name, world);
                         staging = Path.Combine(root, folder + Staging);
                         // world.json first: an interrupted copy is recognised above and cleaned up.
                         WriteStaging(new Entry(staging, world.Code, world.Hash, name));
