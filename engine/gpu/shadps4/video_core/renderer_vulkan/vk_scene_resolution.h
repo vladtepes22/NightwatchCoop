@@ -50,7 +50,7 @@ public:
                 vk::PipelineStageFlags2 = vk::PipelineStageFlagBits2::eComputeShader,
                 vk::AccessFlags2 = vk::AccessFlagBits2::eShaderRead);
     void NativeAccess(VideoCore::Image&, vk::AccessFlags2);
-    /// bbport BB_SCENE_CLEAR=1: around a colour clear of whole levels of the native image
+    /// bbport (BB_SCENE_CLEAR=0: off): around a colour clear of whole levels of the native image
     /// (Runtime::ClearImage). BeforeClear: what their proxies hold is gone with it, so it is not resolved
     /// into the image first. AfterClear: the proxies get the same clear instead of a copy of the image.
     void BeforeClear(VideoCore::Image&, const VideoCore::SubresourceRange&);

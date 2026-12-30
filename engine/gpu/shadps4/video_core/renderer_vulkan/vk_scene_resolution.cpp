@@ -28,7 +28,7 @@ SceneTargets::SceneTargets(const Instance& i, Scheduler& s, Runtime& r, Lookup g
     : instance{i}, scheduler{s}, runtime{r}, lookup{std::move(get)} {
     runtime.scene_targets = this;
     const char* clear = std::getenv("BB_SCENE_CLEAR");
-    clear_proxies = clear && clear[0] == '1';
+    clear_proxies = !(clear && clear[0] == '0');
     const char* force = std::getenv("BB_SCENE_STENCIL_BITS");
     force_stencil_bits = force && force[0] == '1';
     // The 16-bit chain is drawn in the proxies: at a 1080p output without an upscaler the scene
@@ -227,7 +227,7 @@ void SceneTargets::AfterClear(VideoCore::Image& image, const VideoCore::Subresou
         });
         entry.state.CopiedToProxy();
         if ((++skipped_fills & 0x3FFF) == 0 && BbStats::enabled) {
-            std::printf("Scene clears (BB_SCENE_CLEAR=1): %llu resolves and up to %llu fills left out\n",
+            std::printf("Scene clears (BB_SCENE_CLEAR=0: off): %llu resolves and up to %llu fills left out\n",
                         static_cast<unsigned long long>(skipped_resolves),
                         static_cast<unsigned long long>(skipped_fills));
         }
