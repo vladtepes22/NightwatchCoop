@@ -173,6 +173,30 @@ class SamePlace(unittest.TestCase):
                                           "c then")
 
 
+    def test_a_condition_both_changed_at_different_terms(self):
+        """The game's line is known by its hash only; one mod writes the game's texts, the other the names for them."""
+        head = 'Kind = "\u7a2e\u985e"\nAct_R2 = 1\n'
+        line = head + "function Act()\n    if env(Act, Act_R2) == 1 and (%s) then\n        go()\n    end\nend\n"
+        game = line % " or ".join("env(Kind, Right) == %d" % n for n in (22, 37, 38, 155, 157))
+        a = line % "env(Kind, Right) == 22 or env(Kind, Right) == 37 or env(Kind, Right) == 38 or (env(Kind, Right) == 155 or env(Kind, Right) == 162) or env(Kind, Right) == 157"
+        b = (line % " or ".join("env(Kind, Right) == %d" % n for n in (22, 37, 157, 38, 155))).replace("Kind,", '"\u7a2e\u985e",').replace("Act_R2)", "1)")
+        for mods in ((a, b), (b, a)):
+            out, report = self.merge(*mods, game)
+            got = out.replace('"\u7a2e\u985e",', "Kind,").replace("Act_R2)", "1)").split(" and (")[1].split(") then")[0]
+            self.assertEqual(got.replace("env(Kind, Right) == ", ""), "22 or 37 or 157 or 38 or (155 or 162)")
+            self.assertEqual(report.conflicts, 0)
+            self.assertIn("the conditions of A and B in one line", report.lines[0])
+
+    def test_conditions_that_do_not_combine(self):
+        game = GAME.replace("if a then", "if a or b or c then")
+        for a, b in (("if a or b or c or x then", "if a or b or c or y then"),   # one place
+                     ("if g and a or b or c then", "if a or b or c or x then"),  # an `and`: what it guards is unclear
+                     ("if a or x or c then", "if a or y or c then")):
+            out, report = self.merge(*(game.replace("if a or b or c then", c) for c in (a, b)), game)
+            self.assertIn(b, out)
+            self.assertEqual(report.conflicts, 1)
+
+
 class LostNames(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="merger-test-")

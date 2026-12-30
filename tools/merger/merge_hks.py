@@ -19,6 +19,7 @@ change the same lines, the later mod's lines win with a CONFLICT line and an INF
 """
 import difflib
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -280,6 +281,56 @@ def _weapon_condition(original_hash, versions, names):
     return result
 
 
+_TERM = r"env\([^()]*\) (?:==|~=|<=|>=|<|>) -?\w+\b"
+_PARTS = re.compile(r"\((" + _TERM + r") or " + _TERM + r"\)|" + _TERM + r'|"[^"]*"|\w+|\s+|.')
+_CHOICES = 12  # differences between two mods' lines, each tried both ways
+
+
+def _condition(original_hash, versions, names):
+    """One condition whose `or` terms mods changed in different places, or None. Only the hash of the game's line is known. But
+    where two mods' lines differ and only one of them made that change, the other still has the game's text: so the game's
+    line is one of the mixtures of the two, and its hash tells which. The merged line takes the changed text everywhere."""
+    if any(len(lines) != 1 for _, lines in versions):
+        return None
+    texts = [lines[0][1] for _, lines in versions]
+    if any("--" in text or "[[" in text or not re.fullmatch(r"\s*(?:else)?if\b.*\bthen\s*", text) for text in texts):
+        return None
+    merged = texts[0]
+    for text in texts[1:]:
+        sides = []
+        for line in (merged, text):
+            parts = []  # (what is compared, the whole piece as compared, as written)
+            for m in _PARTS.finditer(line):
+                parts.append((norm(m[1] or m[0], names) or " ", norm(m[0], names) or " ", m[0]))
+            sides.append(parts)
+        a, b = sides
+        pieces = []  # (one side, other side or None where they agree)
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [x[0] for x in a], [x[0] for x in b],
+                                                           autojunk=False).get_opcodes():
+            if tag != "equal":
+                # Only whole terms, `or x` or `x or`: with a new `and` the two changes could mean something else together.
+                if any(side and not re.match(r"or\b|.*\bor$", "".join(x[2] for x in side).strip())
+                       for side in (a[i1:i2], b[j1:j2])):
+                    return None
+                pieces.append((a[i1:i2], b[j1:j2]))
+                continue
+            for x, y in zip(a[i1:i2], b[j1:j2]):  # (155 or 162) against 155: the same place, another piece
+                pieces.append(([x], None if x[1] == y[1] else [y]))
+        open_ = [i for i, (_, other) in enumerate(pieces) if other is not None]
+        if len(open_) > _CHOICES:
+            return None
+
+        def line(choice):
+            picked = dict(zip(open_, choice))
+            return "".join(x[2] for i, piece in enumerate(pieces) for x in piece[picked.get(i, 0)])
+        found = next((c for c in itertools.product((0, 1), repeat=len(open_))
+                      if line_hash(norm(line(c), names)) == original_hash), None)
+        if found is None:
+            return None
+        merged = line([1 - c for c in found])
+    return merged
+
+
 def _shape(items):
     """What lines two mods insert at one place are made of: (keywords outside any block, names declared there, all words,
     statement lines), or None when they are not whole statements."""
@@ -410,8 +461,12 @@ def merge_lines(label, key, base, values, names, report):
         owners = sorted({h[2] for h in own})
         versions = [(side, version(side, start, end, [h for h in own if h[2] == side])) for side in owners]
         if len({tuple(h for h, _ in v) for _, v in versions}) > 1:
-            condition = _weapon_condition(base[start], versions, names) if end == start + 1 else None
+            condition = None
+            if end == start + 1:
+                condition = _weapon_condition(base[start], versions, names) or _condition(base[start], versions, names)
             if condition:
+                report.info("%s %s: the conditions of %s in one line: %s" % (label, key, " and ".join(
+                    sides[side][0] for side, _ in versions), _shown([(None, condition)])))
                 out.append((line_hash(norm(condition, names)), condition))
                 pos = end
                 continue
