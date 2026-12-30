@@ -7,7 +7,9 @@ Rules (docs/superpowers/specs/2026-10-28-save-editor-design.md 4):
     <user>\\save_backups\\<savedata|savedata_party>\\<time>-before-edit (the game's own backup layout, so
     user\\save_backups\\README.txt's restore steps apply); the newest KEEP of those stay;
   * the slot file is written through a temp file and os.replace, read back, parsed again, and compared
-    byte for byte with what was meant; on any mismatch the backup is put back.
+    byte for byte with what was meant before it replaces the save;
+  * a save the running game writes meanwhile is newer than the edit: it stays, and the edit is refused
+    (EditConflict). Nothing is ever copied back over a slot file.
 """
 import os
 import shutil
@@ -151,30 +153,32 @@ def apply_edit(user, kind, slot, model, running, update_party=None):
     tmp = path.with_name(path.name + ".editor-tmp")
     try:
         tmp.write_bytes(new)
-        os.replace(tmp, path)
-        back = path.read_bytes()
-        SaveModel(back)
-        if back != new:
+        if tmp.read_bytes() != new:
             raise OSError("the written file differs from the edit")
+        # Again, right before the replace: the backup takes a while, and a running game may have saved since.
+        if path.read_bytes() != getattr(model, "disk_bytes", model.orig):
+            raise EditConflict("the save changed on disk while it was backed up; open it again")
+        os.replace(tmp, path)
     except Exception:
         try:
             tmp.unlink()
         except OSError:
             pass
-        _put_back(backup, path)
         raise
+    try:
+        back = path.read_bytes()
+    except OSError:
+        back = new  # held open for a moment; what moved in was checked above
+    if back != new:
+        raise EditConflict("the game saved over the edit; open it again")
     if kind == "party" and update_party is not None:
         update_party(user, slot, new)
     return backup
 
 
-def _put_back(backup, path):
-    rel = None
-    for p in Path(backup).rglob(path.name):
-        rel = p
-        break
-    if rel is not None:
-        shutil.copyfile(rel, path)
+def _contents(folder):
+    return {p.relative_to(folder): p.read_bytes() for p in Path(folder).rglob("*")
+            if p.is_file() and not p.name.endswith(".bbtmp") and p.relative_to(folder) != Path(INFO)}
 
 
 def restore_backup(user, kind, backup, running):
@@ -182,6 +186,8 @@ def restore_backup(user, kind, backup, running):
     _refuse_if_running(running)
     backup = Path(backup)
     folder = Path(user) / KINDS[kind]
+    from party_saves import put_back_left_aside
+    put_back_left_aside(folder)
     keep = make_backup(user, kind, "before-restore") if folder.is_dir() else None
     staging = folder.with_name(folder.name + ".restore")
     old = folder.with_name(folder.name + ".replaced")
@@ -195,6 +201,9 @@ def restore_backup(user, kind, backup, running):
             shutil.copytree(child, staging / child.name)
         else:
             shutil.copyfile(child, staging / child.name)
+    if keep is not None and _contents(folder) != _contents(keep):
+        shutil.rmtree(staging, ignore_errors=True)
+        raise EditConflict("the saves changed on disk while they were backed up; try again")
     if folder.is_dir():
         os.replace(folder, old)
     try:

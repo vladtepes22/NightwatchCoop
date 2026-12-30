@@ -199,6 +199,18 @@ class SaveSwapTests(unittest.TestCase):
         self.assertFalse(folder.with_name(folder.name + ".restore").exists())
         self.assertFalse(folder.with_name(folder.name + ".replaced").exists())
 
+    def test_a_cut_off_swap_gives_the_folder_back_before_the_next_one(self):
+        """Power lost between the two renames: the saves are only under the side name, which the next swap cleared."""
+        put(self.user / ps.SOLO / SAVE / "userdata0000", b"solo" * 100)
+        put(self.user / (ps.PARTY + ".replaced") / SAVE / "userdata0000", b"party progress")
+        backup = ps.copy_solo_to_party(self.user, replace=True)
+        self.assertEqual((backup / SAVE / "userdata0000").read_bytes(), b"party progress")
+
+        put(self.user / "x-before-edit" / SAVE / "userdata0000", b"older character")
+        (self.user / ps.SOLO).rename(self.user / (ps.SOLO + ".replaced"))
+        keep = store.restore_backup(self.user, "solo", self.user / "x-before-edit", None)
+        self.assertEqual((keep / SAVE / "userdata0000").read_bytes(), b"solo" * 100)
+
     def test_editor_restore_puts_the_backup_in(self):
         folder = self.user / store.KINDS["solo"]
         put(folder / SAVE / "userdata0000", b"live character")
