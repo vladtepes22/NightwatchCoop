@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 
 from area_check import process_alive
 from artifacts import MACHINE, artifact_root
@@ -38,11 +39,17 @@ def listed_games():
             if len(row) > 4 and row[0].lower() == 'bb-probe.exe']
 
 
-def stuck_games(listed=listed_games, alive=process_alive):
+def stuck_games(listed=listed_games, alive=process_alive, wait=time.sleep):
     """A plain sentence for every game that has exited but that Windows still lists: its last thread hangs in the kernel,
-    nothing can end it, and it keeps its memory."""
+    nothing can end it, and it keeps its memory. A game on its way out is listed for some seconds too: only one
+    that stays for 15 s is named."""
+    for _ in range(30):
+        gone = [(pid, mb) for pid, mb in listed() if not alive(pid)]
+        if not gone:
+            return []
+        wait(0.5)
     return [f'A game that has exited is stuck (bb-probe.exe, pid {pid}): it cannot be ended and holds {mb / 1024:.1f} GB '
-            'of memory until the PC is restarted.' for pid, mb in listed() if not alive(pid)]
+            'of memory until the PC is restarted.' for pid, mb in gone]
 
 
 class LogFollower:

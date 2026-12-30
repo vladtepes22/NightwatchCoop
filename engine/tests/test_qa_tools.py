@@ -326,7 +326,10 @@ class WarmCache(unittest.TestCase):
         self.assertIn('1', left)
 
     def test_a_game_that_exited_but_stays_listed_is_named(self):
-        lines = smoke_common.stuck_games(listed=lambda: [(7, 11226), (8, 9000)], alive=lambda pid: pid == 8)
+        lines = smoke_common.stuck_games(listed=lambda: [(7, 11226), (8, 9000)], alive=lambda pid: pid == 8,
+                                          wait=lambda _: None)
+        leaving = iter([[(7, 11226)], [(7, 11226)], []])
+        self.assertEqual(smoke_common.stuck_games(lambda: next(leaving), lambda pid: False, lambda _: None), [])
         self.assertEqual(len(lines), 1)
         self.assertIn('pid 7', lines[0])
         self.assertIn('11.0 GB', lines[0])
