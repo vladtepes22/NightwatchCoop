@@ -368,22 +368,86 @@ def test_conflict_when_the_save_changed(user):
         S.apply_edit(user, "solo", 0, m, not_running)
 
 
-def test_failed_verify_puts_the_backup_back(user, monkeypatch):
+def test_a_save_the_game_writes_during_the_backup_stays(user, monkeypatch):
     path = S.slot_files(user, "solo")[0]
-    before = path.read_bytes()
+    newer = make_save("Alfred", echoes=4321)
+    m = S.open_slot(user, "solo", 0)
+    m.set_echoes(77)
+    real = S.make_backup
+
+    def slow_backup(*args, **kwargs):
+        made = real(*args, **kwargs)
+        path.write_bytes(newer)  # the running game saved meanwhile
+        return made
+
+    monkeypatch.setattr(S, "make_backup", slow_backup)
+    with pytest.raises(S.EditConflict):
+        S.apply_edit(user, "solo", 0, m, not_running)
+    assert path.read_bytes() == newer
+    assert not list(path.parent.glob("*.editor-tmp"))
+
+
+def test_a_save_the_game_writes_right_after_the_edit_stays(user, monkeypatch):
+    path = S.slot_files(user, "solo")[0]
+    newer = make_save("Alfred", echoes=4321)
     m = S.open_slot(user, "solo", 0)
     m.set_echoes(77)
     real = os.replace
 
-    def bad_replace(a, b):
+    def replace_then_game(a, b):
         real(a, b)
-        Path(b).write_bytes(before[:-1] + b"\x07")  # something else wrote it
+        Path(b).write_bytes(newer)
 
-    monkeypatch.setattr(S.os, "replace", bad_replace)
+    monkeypatch.setattr(S.os, "replace", replace_then_game)
+    with pytest.raises(S.EditConflict):
+        S.apply_edit(user, "solo", 0, m, not_running)
+    assert path.read_bytes() == newer
+
+
+def test_restore_keeps_a_save_the_game_writes_meanwhile(user, monkeypatch):
+    path = S.slot_files(user, "solo")[0]
+    m = S.open_slot(user, "solo", 0)
+    m.set_echoes(77)
+    backup = S.apply_edit(user, "solo", 0, m, not_running)
+    newer = make_save("Alfred", echoes=4321)
+    real = S.make_backup
+
+    def slow_backup(*args, **kwargs):
+        made = real(*args, **kwargs)
+        path.write_bytes(newer)
+        return made
+
+    monkeypatch.setattr(S, "make_backup", slow_backup)
+    with pytest.raises(S.EditConflict):
+        S.restore_backup(user, "solo", backup, not_running)
+    assert path.read_bytes() == newer
+    assert not (user / "savedata.restore").exists() and not (user / "savedata.replaced").exists()
+
+
+def test_a_failed_write_touches_no_character(user, monkeypatch):
+    """Two game ids each hold a userdata0000: the other one's character never lands in the edited slot."""
+    path = S.slot_files(user, "solo")[0]
+    before = path.read_bytes()
+    other = user / "savedata" / "1" / "CUSA03173" / "SPRJ0005" / "userdata0000"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(make_save("Other"))
+    m = S.open_slot(user, "solo", 0)
+    m.set_echoes(77)
+    real_write, real_rglob = Path.write_bytes, Path.rglob
+
+    def full_drive(self, data):
+        if self.name.endswith(".editor-tmp"):
+            real_write(self, data[:100])
+            raise OSError("no space left")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", full_drive)
+    monkeypatch.setattr(Path, "rglob", lambda self, pattern: iter(sorted(real_rglob(self, pattern), reverse=True)))
     with pytest.raises(OSError):
         S.apply_edit(user, "solo", 0, m, not_running)
     monkeypatch.undo()
-    assert path.read_bytes() == before
+    assert path.read_bytes() == before and other.read_bytes() == make_save("Other")
+    assert not list(path.parent.glob("*.editor-tmp"))
 
 
 def test_restore_gives_the_old_save_back_and_keeps_the_current(user):

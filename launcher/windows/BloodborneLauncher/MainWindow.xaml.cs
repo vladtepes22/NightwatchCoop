@@ -1297,6 +1297,9 @@ namespace BloodborneLauncher
                 if (choice == 1) s.Set("memory_check_off", true);
             }
 
+            // A restore or import that was cut off halfway: the saves get their folder back first.
+            SaveBackups.Recover(GameEnvironment.UserDir(s));
+
             // bbport: the current profile has no saves, but saves were found elsewhere (a folder used
             // before, or SaveGuard's safety copies): asked before the game starts a new one.
             var savesRoot = GameEnvironment.SavesRoot(s);

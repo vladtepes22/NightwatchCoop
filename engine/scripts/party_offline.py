@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from saveedit.model import SaveModel, SaveFormatError, group_key, SLOT_SIZE  # noqa: E402
 from saveedit import store  # noqa: E402
+import party_saves  # noqa: E402
 
 SOLO = "savedata"
 PARTY = "savedata_party"
@@ -154,14 +155,30 @@ def copy_party_to_offline(user, party_slot: int, solo_slot=None, replace=False, 
             raise CopyError(f"single-player slot {solo_slot + 1} already holds {old.name}")
     backup = None
     solo_dir = user / SOLO
+    party_saves.put_back_left_aside(solo_dir)
     if store_has_files(solo_dir):
         backup = store.make_backup(user, "solo", reason="before-party-copy",
                                    note=f"party slot {party_slot + 1} copied to slot {solo_slot + 1}")
     else:
-        # no single-player save yet: take the party folder's other files (sce_sys etc.) as the frame
-        shutil.copytree(user / PARTY, solo_dir, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("userdata000?", "*.bbtmp"))
+        # no single-player save yet: take the party folder's other files (sce_sys etc.) as the frame. Made beside it
+        # and renamed in: a copy that fails halfway must not pass for a single-player save at the next try.
+        frame = user / (SOLO + ".copying")
+        shutil.rmtree(frame, ignore_errors=True)
+        try:
+            shutil.copytree(user / PARTY, frame, ignore=shutil.ignore_patterns("userdata000?", "*.bbtmp"))
+            if solo_dir.exists():
+                shutil.rmtree(solo_dir)  # holds no file
+            frame.rename(solo_dir)
+        except OSError:
+            shutil.rmtree(frame, ignore_errors=True)
+            raise
     target.parent.mkdir(parents=True, exist_ok=True)
+    system = src.with_name("userdata0010")
+    if system.is_file() and not target.with_name(system.name).exists():
+        # A first copy that failed in an earlier version left this out, and the game can't load saves without it.
+        part = target.with_name(system.name + ".party-copy")
+        shutil.copyfile(system, part)
+        os.replace(part, target.with_name(system.name))
     tmp = target.with_name(target.name + ".party-copy")
     tmp.write_bytes(data)
     if tmp.read_bytes() != data:

@@ -33,6 +33,16 @@ def _files(folder: Path) -> dict:
             for p in folder.rglob("*") if p.is_file() and not p.name.endswith(".bbtmp")}
 
 
+def put_back_left_aside(folder: Path):
+    """A folder swap that was cut off (power, a crash) left the live folder only under its side name: it gets its own
+    name back. A folder that is there is never touched. The launcher does the same before a start (SaveBackups.Recover)."""
+    folder = Path(folder)
+    for suffix in (".replaced", ".undo-old"):
+        aside = folder.with_name(folder.name + suffix)
+        if not folder.exists() and has_saves(aside):
+            aside.rename(folder)
+
+
 def copy_solo_to_party(user: Path, replace: bool = False):
     """Copy <user>\\savedata to <user>\\savedata_party (savedata is only read).
 
@@ -43,6 +53,8 @@ def copy_solo_to_party(user: Path, replace: bool = False):
     """
     user = Path(user)
     solo, party = user / SOLO, user / PARTY
+    put_back_left_aside(solo)
+    put_back_left_aside(party)
     if not has_saves(solo):
         raise FileNotFoundError(f"no single-player save in {solo}")
     backup = None

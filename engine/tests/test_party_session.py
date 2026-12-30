@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import party_session as ps
 
@@ -137,6 +138,77 @@ class PartySessionTests(unittest.TestCase):
         write(self.user / "savedata_party" / SAVE / "userdata0000", self.slot0)
         ps.undo(self.user)
         self.assertEqual(tree(self.user / "savedata_party"), {})
+
+    def played_session(self):
+        """A session start, then progress in both folders: (both folders before the undo)."""
+        self.start_session()
+        for folder in ps.FOLDERS:
+            write(self.user / folder / SAVE / "userdata0000", synthetic_slot(level=50, play_ms=9_000_000))
+        return self.both()
+
+    def both(self):
+        return {folder: tree(self.user / folder) for folder in ps.FOLDERS}
+
+    def test_undo_that_cannot_copy_the_second_folder_changes_neither(self):
+        now = self.played_session()
+        real = ps.shutil.copytree
+
+        def full_drive(src, dst, *args, **kwargs):
+            if Path(dst).name == "savedata_party.undo":
+                raise OSError("no space left")
+            return real(src, dst, *args, **kwargs)
+
+        with mock.patch.object(ps.shutil, "copytree", full_drive):
+            with self.assertRaises(OSError):
+                ps.undo(self.user)
+        self.assertEqual(self.both(), now)
+        self.assertFalse([p.name for p in self.user.iterdir() if ".undo" in p.name])
+
+    def test_undo_that_cannot_rename_changes_neither(self):
+        for held in ("savedata", "savedata.undo", "savedata_party", "savedata_party.undo"):
+            with self.subTest(held=held):
+                now = self.played_session()
+                real, failed = Path.rename, []
+
+                def refuse(self_, target):
+                    if self_.name == held and not failed:
+                        failed.append(held)
+                        raise PermissionError("held")
+                    return real(self_, target)
+
+                with mock.patch.object(Path, "rename", refuse):
+                    with self.assertRaises(OSError):
+                        ps.undo(self.user)
+                self.assertEqual(self.both(), now)
+                self.assertFalse([p.name for p in self.user.iterdir() if ".undo" in p.name])
+
+    def test_undo_refuses_a_snapshot_that_lost_files(self):
+        import shutil
+        now = self.played_session()
+        snapshot = ps.last_session(self.user)
+        shutil.rmtree(snapshot.path / "savedata_party")
+        with self.assertRaises(OSError):
+            ps.undo(self.user)
+        self.assertEqual(self.both(), now)
+        self.assertEqual(ps.last_session(self.user).path, snapshot.path)  # no new snapshot either
+        with self.assertRaises(OSError):
+            ps.describe(self.user)
+
+    def test_undo_of_a_snapshot_without_file_counts(self):
+        """SESSION.txt without the counts (nothing to compare with): restored as before."""
+        before = self.both()
+        self.played_session()
+        info = ps.last_session(self.user).path / ps.INFO
+        info.write_text("".join(ln for ln in info.read_text().splitlines(True) if "_files=" not in ln))
+        ps.undo(self.user)
+        self.assertEqual(self.both(), before)
+
+    def test_undo_after_a_cut_off_undo_keeps_the_saves(self):
+        """Power lost between the renames of an earlier undo: the live folder is only there as .undo-old."""
+        now = self.played_session()
+        (self.user / "savedata_party").rename(self.user / "savedata_party.undo-old")
+        _, backup = ps.undo(self.user)
+        self.assertEqual(tree(backup / "savedata_party"), now["savedata_party"])
 
     def test_check_clean_session(self):
         self.start_session()

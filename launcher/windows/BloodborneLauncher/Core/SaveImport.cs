@@ -147,9 +147,10 @@ namespace BloodborneLauncher.Core
             if (!IsComplete(from))
                 throw new IOException(L.F($"That save is incomplete: it has no {SlotFile}, the file the game needs to find the ") +
                                       L.T("save slots (importing it would make the game crash). Import the whole SPRJ0005 folder."));
+            SaveBackups.Recover(GameEnvironment.UserDir(s));
             if (where != Where.Party)
             {
-                SaveBackups.Create(s, beforeRestore: true);
+                SaveBackups.Create(s, beforeRestore: true, keep: from);
                 CopyInto(Target(s), from);
             }
             if (where != Where.Single)
@@ -181,8 +182,7 @@ namespace BloodborneLauncher.Core
             {
                 foreach (var file in Directory.GetFiles(from).Where(IsSaveFile))
                     File.Copy(file, Path.Combine(staging, Path.GetFileName(file)));
-                if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
-                Directory.Move(staging, target);
+                SaveBackups.Swap(staging, target);
             }
             finally
             {

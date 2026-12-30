@@ -917,6 +917,7 @@ RandomizerTests.Run();
 WorldJoinTests.Run();
 WorldRejoinTests.Run();
 WorldSavesTests.Run();
+SaveBackupsTests.Run();
 PartyCodeTests.Run();
 MapInputTests.Run();
 DamagedFilesTests.Run();

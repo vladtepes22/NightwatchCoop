@@ -31,6 +31,7 @@ internal static class WorldSavesTests
             GuestNames(Path.Combine(root, "guest"));
             EditorList(Path.Combine(root, "editor"));
             Deleting(Path.Combine(root, "delete"));
+            BackupsOfADeletedWorld(Path.Combine(root, "backups"));
         }
         finally
         {
@@ -193,6 +194,49 @@ internal static class WorldSavesTests
         Check(!Directory.Exists(made.Folder) && !Directory.Exists(legacy), "its worlds\\ folder and its old folder are gone");
         Check(WorldSaves.Find(profile, CodeA, CheckA) == null && WorldSaves.List(profile).Single().Folder == kept.Folder, "only the other world is left");
         Check(!WorldSaves.Delete(profile, world), "nothing left to delete");
+    }
+
+    // A deleted world's launcher backups outlive it: another world that gets its name must not offer them.
+    private static void BackupsOfADeletedWorld(string dir)
+    {
+        var (first, second) = (World(CodeA, CheckA), World(CodeB, CheckB));
+        var s = Playing(dir, first);
+        s.Set("player_profiles", "Anna");
+        foreach (var name in new[] { "", "Anna" })
+        {
+            s.Set("player_profile", name);
+            Randomizer.Use(s, first.Folder);
+            var profile = PlayerProfiles.Folder(s, PlayerProfiles.Current(s));
+            void Save(string text)
+            {
+                var file = Path.Combine(GameEnvironment.UserDir(s), "savedata", "1", "CUSA00207", "SPRJ0005", "userdata0000");
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, text);
+            }
+            Save("first world");
+            var made = SaveBackups.Create(s);
+            Check(made != null && SaveBackups.List(s).Count == 1, "the first world has a backup");
+            var folder = SaveBackups.Folder(s);
+            WorldSaves.Delete(profile, first);
+
+            _ = Playing(dir, second);  // its mod folder
+            Randomizer.Use(s, second.Folder);
+            Check(WorldSaves.Read(GameEnvironment.UserDir(s))?.Name == "World 1", "the second world gets the free name");
+            Check(SaveBackups.List(s).Count == 0, "the first world's backups are not offered in the second");
+            Check(Directory.Exists(made!), "they are not deleted either");
+
+            WorldSaves.Delete(profile, second);
+            Randomizer.Use(s, first.Folder);
+            Save("again");
+            Check(SaveBackups.Folder(s) == folder && SaveBackups.List(s).Count == 1, "the first world made again finds its own backups");
+        }
+        // Backups an earlier launcher made say no world: they stay with the folder name.
+        var old = World("R2-0M000-01G74-ZZ", "00c0ffee");
+        s = Playing(Path.Combine(dir, "earlier"), old);
+        var backups = Path.Combine(GameEnvironment.SavesRoot(s), "launcher-backups", PlayerProfiles.Main, WorldSaves.RootName, "World 1", "2026-01-01_12-00-00", "savedata");
+        Directory.CreateDirectory(backups);
+        File.WriteAllText(Path.Combine(backups, "userdata0000"), "earlier");
+        Check(SaveBackups.List(s).Count == 1, "an earlier launcher's backups stay in the list");
     }
 
     private static void NameRoundTrip(string dir)
