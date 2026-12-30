@@ -20,6 +20,11 @@ namespace BloodborneLauncher.Core
         private const string Stamp = "yyyy-MM-dd_HH-mm-ss";
         private const string BeforeRestore = "_before-restore";
         private const string FingerprintFile = "fingerprint.txt";
+        // The live folder's name while its replacement moves in (Swap); the Python save tools use the same one.
+        private const string Aside = ".replaced";
+
+        /// <summary>Tests only: runs when the live folder is aside and its replacement is about to move in.</summary>
+        internal static Action? BeforeInstall;
 
         public sealed record Backup(string Dir, DateTime When, long Bytes, bool MadeBeforeRestore, bool MadeDuringPlay = false);
 
@@ -124,6 +129,7 @@ namespace BloodborneLauncher.Core
             if (!Directory.Exists(from)) throw new DirectoryNotFoundException(L.T("This backup has no savedata folder."));
             if (!Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories).Any())
                 throw new IOException(L.T("This backup is empty, so your saves were left as they are."));
+            Recover(GameEnvironment.UserDir(s));
             Create(s, beforeRestore: true);
 
             var target = SaveData(s);
@@ -131,15 +137,75 @@ namespace BloodborneLauncher.Core
             var staging = target + ".restoring";
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
             Copy(from, staging);
-            if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
-            Directory.Move(staging, target);
+            Swap(staging, target);
         }
 
-        /// <summary>A save import's staging folder (SaveImport): never part of the saves. One left by
-        /// an older import held a whole Downloads folder, copied into every backup.</summary>
+        /// <summary>Moves a finished copy in as the live folder. The live one goes aside first and is deleted only when the copy
+        /// is in place; when that fails it comes back.</summary>
+        internal static void Swap(string staging, string target)
+        {
+            if (!Directory.Exists(target))
+            {
+                Directory.Move(staging, target);
+                return;
+            }
+            var aside = target + Aside;
+            DeleteTree(aside);
+            Directory.Move(target, aside);
+            try
+            {
+                BeforeInstall?.Invoke();
+                Directory.Move(staging, target);
+            }
+            catch
+            {
+                if (!Directory.Exists(target)) Directory.Move(aside, target);
+                throw;
+            }
+            try { DeleteTree(aside); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        /// <summary>A swap that was cut off (power, a crash) left a save folder only under its side name: it gets its own name
+        /// back. Folders that are there are never touched. For the launcher's swaps and the Python tools' (.replaced, .undo-old).</summary>
+        internal static void Recover(string userDir)
+        {
+            foreach (var data in new[] { "savedata", "savedata_party" }.Select(name => Path.Combine(userDir, name)))
+            {
+                PutBack(data);
+                try
+                {
+                    if (!Directory.Exists(data)) continue;
+                    foreach (var game in Directory.GetDirectories(data).SelectMany(Directory.GetDirectories))
+                        PutBack(Path.Combine(game, SaveImport.SaveDir));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
+
+        private static void PutBack(string folder)
+        {
+            foreach (var aside in new[] { folder + Aside, folder + ".undo-old" })
+                try
+                {
+                    if (!Directory.Exists(folder) && SaveGuard.HasFiles(aside)) Directory.Move(aside, folder);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        // Read-only files too (saves copied from a disc or a console export): Directory.Delete refuses those.
+        private static void DeleteTree(string dir)
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(dir, recursive: true);
+        }
+
+        /// <summary>A save import's staging folder (SaveImport) or the folder it replaced (Swap): never part of the saves. One
+        /// left by an older import held a whole Downloads folder, copied into every backup.</summary>
         private static bool Staging(string from, string path) =>
             Path.GetRelativePath(from, path).Split(Path.DirectorySeparatorChar)
-                .Any(part => part.EndsWith(".importing", StringComparison.OrdinalIgnoreCase) || Writing(part));
+                .Any(part => part.EndsWith(".importing", StringComparison.OrdinalIgnoreCase) ||
+                             part.EndsWith(Aside, StringComparison.OrdinalIgnoreCase) || Writing(part));
 
         internal static void Copy(string from, string to)
         {
