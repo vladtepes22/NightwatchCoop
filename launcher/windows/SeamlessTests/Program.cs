@@ -5,6 +5,8 @@ using System.IO;
 // (no language: English, as the renderer has always drawn them).
 if ((args.Length == 2 || args.Length == 3) && args[0] == "--render-ui")
 {
+    // The pages turn the online features on: a dead address on this PC, so a test never signs in at the real server.
+    Environment.SetEnvironmentVariable("BB_ONLINE_SERVER", "http://127.0.0.1:9");
     if (args.Length == 3) Localization.Initialize(args[2]);
     UiRender.Check(args[1]);
     return;
