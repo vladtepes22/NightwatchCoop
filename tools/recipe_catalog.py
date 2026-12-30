@@ -49,6 +49,7 @@ CLIP_DISTANCES = range(15, 23)     # Output::ClipDist0..7
 MOTION_TARGET = 7
 RECT_LIST, QUAD_LIST = 17, 19
 NO_FETCH = 0xFFFFFFFF
+FETCH_DATA = 40                    # sizeof(FetchShaderData)
 MOST_GUESSES = 3
 
 
@@ -165,6 +166,7 @@ def clean_spec(spec):
     if spec.fetch:
         # Typed loads: the fetch shaders his offline baker makes up. The game's never have them (none in 5,061
         # attributes of our own records) and the compare skips the fields: the number class says the same.
+        spec.fetch_size = FETCH_DATA  # another build's sizeof in a few records; the fields are the same
         spec.fetch = (*spec.fetch[:3], [a[:6] + b'\0\0\0' for a in spec.fetch[3]])
     spec.attribs = [a[:9] + b'\0\0\0' for a in spec.attribs]
     spec.buffers = [struct.pack('<I', struct.unpack_from('<I', b)[0] & 0x3FFFFFFF) + b[4:] for b in spec.buffers]
@@ -181,13 +183,34 @@ class Stage:
         if reader.at != len(payload):
             raise ValueError('record longer than its fields')
         clean_spec(self.spec)
+        self.recorded = (len(self.spec.buffers), bindings(self.spec))  # as the later stages of its session count it
         if self.hw == FRAGMENT and self.spec.runtime[FS_CLIP]:
             self.spec.runtime = without_injected_input(self.spec.runtime, self.perm)
 
-    def variant(self, runtime):
+    def variant(self, runtime=None, start=None):
         other = object.__new__(Stage)
-        other.__dict__.update(self.__dict__, spec=self.spec.copy(runtime))
+        other.__dict__.update(self.__dict__, spec=self.spec.copy(runtime or self.spec.runtime))
+        if start is not None:
+            other.spec.start = start
         return other
+
+
+def bindings(spec):
+    return len(spec.buffers) + len(spec.images) + len(spec.samplers)
+
+
+def drop_extra_buffers(stages):
+    """One session's compiler gave some shaders one more engine buffer, last and without a descriptor. Of every program it
+    touched that we know, the file has a record without it too, and that is what this compiler makes."""
+    fewest = {}
+    for s in stages:
+        fewest[s.program] = min(len(s.spec.buffers), fewest.get(s.program, 99))
+    for s in stages:
+        spec, keep, have = s.spec, fewest[s.program], len(s.spec.buffers)
+        if have > keep and not any(spec.bound(i) for i in range(keep, have)):
+            bits = spec.bits[::-1]
+            spec.bits = (bits[:keep] + bits[have:] + b'0' * (have - keep))[::-1]
+            spec.buffers = spec.buffers[:keep]
 
 
 def without_injected_input(runtime, perm):
@@ -377,12 +400,11 @@ class Converter:
                               for s in programs.get(self.program_of(value, programs), ()) if s.hw == VERTEX and s.sw == sw]
             grown = []
             for stages in chosen:
-                bound = [(len(s.spec.buffers), len(s.spec.buffers) + len(s.spec.images) + len(s.spec.samplers))
-                         for s in stages.values()]
-                expected = (sum(u for _, u in bound), sum(b for b, _ in bound))
+                expected = tuple(sum(s.recorded[i] for s in stages.values()) for i in (1, 0))
+                now = (sum(bindings(s.spec) for s in stages.values()), sum(len(s.spec.buffers) for s in stages.values()))
                 for s in candidates:
-                    if (s.spec.start[:2] == expected or s.spec.no_bindings()) and (sw or self.fits_key(s, key, motion)):
-                        grown.append({**stages, sw: s})
+                    if (s.spec.start[:2] in (expected, now) or s.spec.no_bindings()) and (sw or self.fits_key(s, key, motion)):
+                        grown.append({**stages, sw: s.variant(start=(*now, s.spec.start[2]))})
             chosen = grown
         return chosen
 
@@ -400,6 +422,7 @@ class Converter:
                    for i in range(8) if fragment.mrt_mask >> i & 1)
 
     def convert(self, stages, graphics, compute):
+        drop_extra_buffers(stages)
         by_hash, programs = collections.defaultdict(list), collections.defaultdict(list)
         for s in stages:
             by_hash[s.hash].append(s)

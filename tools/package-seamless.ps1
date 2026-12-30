@@ -20,6 +20,9 @@ param(
     # tools\map\build-generator.ps1's output: the launcher makes the in-game map with it. Required
     # for a release; without it the package has no map.
     [string]$MapGenerator = '',
+    # The shader catalogs to ship in place of the base's (CUSA03173, amd\CUSA03173): engine\docs\pipeline_compiles.md,
+    # "Making the shipped catalog".
+    [string]$ShaderCatalog = '',
     # A package to publish: no first-run settings with this PC's folders (the launcher finds its own).
     [switch]$Release
 )
@@ -61,7 +64,8 @@ if (!(Test-Path -LiteralPath (Join-Path $base 'engine\out\bb-start.exe'))) { thr
 # not depend on the compiler it was made with (gpu-cache.id), only on this engine reading its formats:
 # bb-shader-lab --check-catalog checks each catalog folder (a GPU profile, states and specializations).
 $keepCatalog = $true
-$catalogs = @(Get-ChildItem -LiteralPath (Join-Path $base 'engine\shader-catalog') -Recurse -Filter profile.bin -File -ErrorAction SilentlyContinue)
+$catalogRoot = if ($ShaderCatalog) { (Resolve-Path -LiteralPath $ShaderCatalog).Path } else { Join-Path $base 'engine\shader-catalog' }
+$catalogs = @(Get-ChildItem -LiteralPath $catalogRoot -Recurse -Filter profile.bin -File -ErrorAction SilentlyContinue)
 $savedPath = $env:PATH
 $env:PATH = "$native;$env:PATH"
 $savedPreference = $ErrorActionPreference
@@ -74,7 +78,7 @@ try {
     }
 } finally { $env:PATH = $savedPath; $ErrorActionPreference = $savedPreference }
 if (!$catalogs) { $keepCatalog = $false }
-if (!$keepCatalog) { Write-Warning "The base's shader catalog is missing or not readable by this engine: the shader catalog is left out." }
+if (!$keepCatalog) { Write-Warning "The shader catalog is missing or not readable by this engine: the shader catalog is left out." }
 
 if (Test-Path -LiteralPath $destinationRoot) {
     $marker = Join-Path $destinationRoot 'package.json'
@@ -104,6 +108,12 @@ if (Test-Path -LiteralPath (Join-Path $destinationRoot 'bbport.ini')) {
     $ini = Join-Path $destinationRoot 'bbport.ini'
     $text = [IO.File]::ReadAllText($ini) -replace '(?m)^change_appearance=0', 'change_appearance=1' -replace '(?m)^rebirth=1', 'rebirth=0' -replace '(?m)^manual_ng_plus=1', 'manual_ng_plus=0' -replace '(?m)^upscaler=[^\r\n]*', 'upscaler=off'
     [IO.File]::WriteAllText($ini, $text)
+}
+if ($ShaderCatalog) {
+    $shippedCatalog = Join-Path $destinationRoot 'engine\shader-catalog'
+    Remove-Item -LiteralPath $shippedCatalog -Recurse -Force -ErrorAction SilentlyContinue
+    robocopy $catalogRoot $shippedCatalog /E /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copying the shader catalogs failed (robocopy $LASTEXITCODE)." }
 }
 if (!$keepCatalog) { Remove-Item -LiteralPath (Join-Path $destinationRoot 'engine\shader-catalog') -Recurse -Force -ErrorAction SilentlyContinue }
 

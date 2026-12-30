@@ -151,6 +151,15 @@ class RecipeCatalogTest(unittest.TestCase):
             records.append(stage(2, 10 + i, bytes(run), start=AFTER))
         self.assertFalse(self.keys(self.convert(records, 'amd')))
 
+    def test_extra_engine_buffer_of_one_session(self):
+        records = self.draw()
+        extra = stage(1, 1, pixel(color=HDR + RGBA[::-1] + b'\0'), mask=1, buffers=ONE_BUFFER + [bytes(12)], bits=1)
+        records += [extra, stage(2, 1, vertex(), start=(2, 2, 0))]
+        key = bytearray(pipeline(rc.hash_combine(1, 1), rc.hash_combine(2, 1))[1])
+        key[8 + 184:8 + 192] = HDR + RGBA[::-1] + b'\0'
+        keys = self.keys(self.convert(records + [(2, bytes(key))]))
+        self.assertEqual([(len(fs.buffers), vs.start) for fs, vs, _ in keys], [(1, AFTER)] * 2)
+
     def test_left_out(self):
         self.assertFalse(self.keys(self.convert(self.draw(prim=rc.RECT_LIST))))
         self.assertFalse(self.keys(self.convert(self.draw(mask=3))))  # targets the pixel shader does not write
