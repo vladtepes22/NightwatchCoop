@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <atomic>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include "gpu/shim/bbport_settings.h"
 #include "gpu/shim/input/ini_bindings.h"
 #include "gpu/shadps4/video_core/renderer_vulkan/lighting_rules.h"
@@ -945,6 +947,30 @@ int main() {
         assert(Read(path).find("bind.interact=E\n") != std::string::npos);
         BbInputConfig::RegisterBindings(nullptr);
     }
+    {   // Only the launcher edits these; a save by the running game keeps its choice.
+        BbSettings::Save();
+        { std::ofstream file(path); file << "menu_key=F1\nitem_keys_use=1\n"; }
+        BbSettings::Get().item_keys_use = false;
+        BbSettings::Save();
+        assert(Read(path).find("menu_key=F1\n") != std::string::npos);
+        assert(Read(path).find("item_keys_use=1\n") != std::string::npos);
+    }
+#ifdef _WIN32
+    {   // The launcher has the file open for a moment: the save waits for it instead of getting lost.
+        { std::ofstream file(path); file << "camera_controls=0\n"; }
+        BbSettings::Get().camera_controls = true;
+        std::atomic<bool> open{false};
+        std::thread reader([&] {
+            std::ifstream file(path);
+            open = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        });
+        while (!open) std::this_thread::yield();
+        BbSettings::Save();
+        reader.join();
+        assert(Read(path).find("camera_controls=1\n") != std::string::npos);
+    }
+#endif
     {   // Small particles: -1 (the default) is on under TAA and FSR 4 only; 0 and 1 hold under every upscaler.
         using namespace BbSettings;
         auto& d = Get();

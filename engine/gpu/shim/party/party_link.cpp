@@ -919,6 +919,7 @@ struct PartyLink::Impl {
     mutable std::condition_variable state_cv;
     LinkState state = LinkState::Idle;
     bool stopping = false;
+    std::mutex join_mu;  // stop(): one caller joins the threads, a second one waits for it
     std::thread io_thread;
     Clock::time_point start_time = Clock::now();
     Clock::time_point freeze_until{};
@@ -2755,6 +2756,8 @@ void PartyLink::stop(bool graceful) {
         I.publish();
     }
 join:
+    // Leave and the game's exit can both stop the link: two joins of one thread end the process.
+    std::lock_guard<std::mutex> jl(I.join_mu);
     if (I.io_thread.joinable()) I.io_thread.join();
     {
         std::lock_guard<std::mutex> lk(I.dmu);

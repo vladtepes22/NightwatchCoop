@@ -24,6 +24,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -226,6 +227,85 @@ static void test_service() {
     CHECK(has_event(events(s, "GuestB"), "peer_deactivated"));
     CHECK(int_of(call(s, "Host", "signaling_resolve", obj({{"OnlineId", "GuestC"}})), "ResKind", 0) != 0);
     std::printf("service: ok\n");
+}
+
+// F5: the host game's cooperator count falls while a member's link is in an outage. A silent member's membership ends
+// only when it must be the one that went, not when somebody else left.
+static void test_cooperators_dropped() {
+    using Names = std::set<std::string>;
+    PartyHostService s;
+    long long room = 0;
+    std::string sid;
+    const auto open_room = [&](std::initializer_list<const char*> guests) {
+        json::Value made = call(s, "Host", "create_room", obj({{"OnlineId", "Host"}, {"MaxMembers", 5}}));
+        room = int_of(made, "RoomId", 0);
+        sid = str_of(made, "SessionId");
+        for (const char* g : guests) CHECK(int_of(call(s, g, "join_room", obj({{"RoomId", room}})), "ResKind", -1) == 0);
+    };
+    const auto in_room = [&](const char* who) {
+        PartyHostService::RoomView rv;
+        return s.room_of(who, &rv) && static_cast<long long>(rv.room_id) == room;
+    };
+    // A is silent, B leaves with its own LeaveRoom (the room hears it before the count falls): A stays.
+    open_room({"A", "B"});
+    call(s, "B", "leave_room", obj({{"SessionId", sid}, {"MemberId", 3}}));
+    CHECK(s.cooperators_dropped(1, Names{"A"}, Names{}).empty() && in_room("A"));
+    // Then our game drops A too: nobody is counted any more.
+    CHECK(s.cooperators_dropped(0, Names{"A"}, Names{}) == std::vector<std::string>{"A"} && !in_room("A"));
+    CHECK(has_event(events(s, "Host"), "room_member_left", 2));
+    // A is silent and B's game crashed (still in the room, not known to be in the world): A stays.
+    open_room({"A", "B"});
+    CHECK(s.cooperators_dropped(1, Names{"A"}, Names{}).empty() && in_room("A") && in_room("B"));
+    // Our game dropped A while B plays on: B accounts for the one still counted.
+    CHECK(s.cooperators_dropped(1, Names{"A"}, Names{"B"}) == std::vector<std::string>{"A"});
+    CHECK(!in_room("A") && in_room("B"));
+    // Both silent (the host's own outage): the first drop does not say which, the second ends both.
+    open_room({"A", "B"});
+    CHECK(s.cooperators_dropped(1, Names{"A", "B"}, Names{}).empty() && in_room("A") && in_room("B"));
+    CHECK(s.cooperators_dropped(0, Names{"A", "B"}, Names{}).size() == 2 && !in_room("A") && !in_room("B"));
+    CHECK(in_room("Host"));
+    std::printf("cooperators dropped in an outage: ok\n");
+}
+
+// A heartbeat timeout held by a load gives one fresh period when the hold ends, and only then: a heartbeat after the
+// hold, or a new membership, ends the claim to it.
+static void test_held_heartbeat() {
+    PartyHostService s;
+    std::int64_t now = 1000000;
+    bool loading = false;
+    s.set_clock([&] { return now; });
+    s.set_loading_query([&](const std::string& id) { return id == "Guest" && loading; });
+    json::Value made = call(s, "Host", "create_room", obj({{"OnlineId", "Host"}}));
+    const std::string sid = str_of(made, "SessionId");
+    const auto join = [&] {
+        return int_of(call(s, "Guest", "join_room", obj({{"RoomId", int_of(made, "RoomId", 0)}})), "MemberId", 0);
+    };
+    const auto beat = [&](const char* who, long long mid) {
+        CHECK(int_of(call(s, who, "heartbeat", obj({{"SessionId", sid}, {"MemberId", mid}})), "InRoom", 0) == 1);
+    };
+    const auto later = [&](int ms) {  // the host itself always beats
+        now += ms;
+        beat("Host", 1);
+        s.tick();
+    };
+    long long mid = join();
+    loading = true;
+    later(16000);
+    CHECK(s.room_of("Guest", nullptr));  // held
+    loading = false;
+    beat("Guest", mid);  // back before the next tick
+    later(16000);        // unrelated: 16 s without a heartbeat or a hold
+    CHECK(!s.room_of("Guest", nullptr));
+    // Held, then it leaves and joins again: the new membership starts clean.
+    mid = join();
+    loading = true;
+    later(16000);
+    call(s, "Guest", "leave_room", obj({{"SessionId", sid}, {"MemberId", mid}}));
+    loading = false;
+    join();
+    later(16000);
+    CHECK(!s.room_of("Guest", nullptr));
+    std::printf("held heartbeat timeout: ok\n");
 }
 
 // --- guest callbacks --------------------------------------------------------------------------
@@ -778,6 +858,17 @@ static void test_remote_guest() {
     CHECK(rg.on_link_event(R"({"EventId":1,"Name":"guest_invite","HostAddr":"127.0.0.1"})") == 1);  // resend
     CHECK(rg.on_link_event(R"({"EventId":2,"Name":"room_closed"})") == 2);
     CHECK(got.size() == 2 && got[0] == "guest_invite:198.51.100.4" && got[1] == "room_closed:");
+    // Leave (this game plays on alone), the host restarts, Rejoin: a new link to a host that counts from 1 again. Its
+    // first events reach the game, each once.
+    rg.set_solo(true);
+    got.clear();
+    CHECK(rg.set_solo(false));
+    rg.set_rpc([](const char*, const std::string&, std::string&, std::string&, int) { return false; });
+    CHECK(rg.on_link_event(R"({"EventId":1,"Name":"guest_invite","HostAddr":"127.0.0.1","HostPort":9307})") == 1);
+    CHECK(rg.on_link_event(R"({"EventId":1,"Name":"guest_invite","HostAddr":"127.0.0.1"})") == 1);  // resend
+    CHECK(rg.on_link_event(R"({"EventId":2,"Name":"room_member_joined"})") == 2);
+    CHECK(got.size() == 2 && got[0] == "guest_invite:198.51.100.4" && got[1] == "room_member_joined:");
+    rg.stop_events();
     std::printf("remote guest seam: ok\n");
 }
 
@@ -1452,6 +1543,8 @@ int main() {
         test_service_four();  // BB_PARTY_MAX=4 run; the other cases assume the default 3
     } else {
     test_service();
+    test_cooperators_dropped();
+    test_held_heartbeat();
     test_remote_guest();
     test_remote_guest_wait();
     test_remote_guest_relay_member();
