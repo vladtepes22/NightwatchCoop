@@ -156,6 +156,46 @@ def test_copy_with_no_single_player_save_and_refusals(tmp_path):
     assert (user / PO.SOLO / "1/CUSA00207" / "sce_sys" / "param.sfo").is_file()
 
 
+def test_first_copy_that_fails_leaves_nothing_and_the_retry_is_complete(tmp_path, monkeypatch):
+    user = make_user(tmp_path)
+    (user / PO.PARTY / PATH / "userdata0010").write_bytes(b"system")
+    real = PO.shutil.copy2
+
+    def full_drive(src, dst, **kwargs):
+        if Path(src).name == "userdata0010":
+            raise OSError("no space left")
+        return real(src, dst, **kwargs)
+
+    # copytree's default copy_function is bound when shutil loads: pass ours in
+    tree = PO.shutil.copytree
+
+    def copytree(src, dst, symlinks=False, ignore=None, copy_function=None, *rest, **kwargs):  # calls itself by this name
+        return tree(src, dst, symlinks, ignore, full_drive, *rest, **kwargs)
+
+    monkeypatch.setattr(PO.shutil, "copytree", copytree)
+    with pytest.raises(OSError):
+        PO.copy_party_to_offline(user, 0)
+    monkeypatch.undo()
+    assert not PO.store_has_files(user / PO.SOLO)
+    PO.copy_party_to_offline(user, 0)
+    assert (user / PO.SOLO / PATH / "userdata0010").read_bytes() == b"system"
+    assert M.SaveModel((user / PO.SOLO / PATH / "userdata0000").read_bytes()).phantom_mark == 0
+    assert sorted(p.name for p in user.iterdir()) == [PO.SOLO, PO.PARTY]
+
+
+def test_copy_completes_a_single_player_folder_without_its_system_file(tmp_path):
+    """Left by a first copy that failed in an earlier version: the game can't load it."""
+    user = make_user(tmp_path, solo_slots=(1,))
+    (user / PO.PARTY / PATH / "userdata0010").write_bytes(b"system")
+    solo = user / PO.SOLO / PATH
+    mine = (solo / "userdata0001").read_bytes()
+    PO.copy_party_to_offline(user, 0)
+    assert (solo / "userdata0010").read_bytes() == b"system" and (solo / "userdata0001").read_bytes() == mine
+    (solo / "userdata0010").write_bytes(b"own system")
+    PO.copy_party_to_offline(user, 0, replace=True)
+    assert (solo / "userdata0010").read_bytes() == b"own system"
+
+
 @needs_fixtures
 def test_real_fixtures_every_slot_cleans_and_keeps_the_rest():
     files = sorted(TEST_SAVES.glob("*/savedata/**/userdata000[0-9]"))
