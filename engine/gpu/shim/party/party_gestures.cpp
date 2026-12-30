@@ -178,6 +178,7 @@ Step Decide(bool home, int learned, bool summoned_before) {
 
 #include "../bbport_settings.h"
 #include "../net/bbnet_internal.h"
+#include "../../../src/replace_file.h"
 
 #include <chrono>
 #include <cstdarg>
@@ -247,12 +248,10 @@ void SaveLocked() {
         std::filesystem::remove(path, ec);
         return;
     }
-    const std::filesystem::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc | std::ios::binary);
-        f << g_store.Dump();
+    const std::string text = g_store.Dump();
+    if (bb_replace_file(path.string().c_str(), text.data(), text.size())) {
+        Log("warning: %s could not be written; the old one is kept", path.string().c_str());
     }
-    std::filesystem::rename(tmp, path, ec);
 }
 
 bool Off() {

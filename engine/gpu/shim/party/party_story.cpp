@@ -1610,7 +1610,7 @@ void SaveSidecar() {
         }
         text = json::dump(g_guest.ToJson(), 1);
     }
-    // .tmp, remove, rename - on the party's writer thread, never on the game's main thread.
+    // .tmp, rename - on the party's writer thread, never on the game's main thread.
     coop::asyncio::Replace(g_tick.sidecar, std::move(text));
 }
 

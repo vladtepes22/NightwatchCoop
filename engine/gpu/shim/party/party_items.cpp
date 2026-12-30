@@ -14,6 +14,7 @@
 #include "party_perf.h"
 
 #include "../../party_env.h"
+#include "../../../src/replace_file.h"
 
 #include <algorithm>
 #include <random>
@@ -2957,6 +2958,12 @@ std::filesystem::path SummonedGivesPath() {
     return std::filesystem::path(dir) / "party_summoned_gives.txt";
 }
 
+void ReplaceSideFile(const std::filesystem::path& path, const std::string& text) {
+    if (bb_replace_file(path.string().c_str(), text.data(), text.size())) {
+        Log("warning: %s could not be written; the old one is kept", path.string().c_str());
+    }
+}
+
 /// Caller holds g_sgive_mu. Kept on disk so a crash while summoned does not forget them.
 void SaveSummonedGives() {
     std::error_code ec;
@@ -2965,14 +2972,11 @@ void SaveSummonedGives() {
         std::filesystem::remove(path, ec);
         return;
     }
-    const std::filesystem::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        for (const SummonedGive& g : g_sgives) {
-            f << g.bits << ' ' << g.id << ' ' << g.count << ' ' << g.expect << ' ' << g.slot << ' ' << g.cid << "\n";
-        }
+    std::ostringstream f;
+    for (const SummonedGive& g : g_sgives) {
+        f << g.bits << ' ' << g.id << ' ' << g.count << ' ' << g.expect << ' ' << g.slot << ' ' << g.cid << "\n";
     }
-    std::filesystem::rename(tmp, path, ec);
+    ReplaceSideFile(path, f.str());
 }
 
 void LoadSummonedGives() {
@@ -3224,14 +3228,11 @@ void SaveOwedLotsLocked() {
         std::filesystem::remove(path, ec);
         return;
     }
-    const std::filesystem::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        for (const OwedLot& o : g_owed) {
-            f << o.lot << ' ' << o.slot << ' ' << (o.given ? 1 : 0) << ' ' << o.cid << '\n';
-        }
+    std::ostringstream f;
+    for (const OwedLot& o : g_owed) {
+        f << o.lot << ' ' << o.slot << ' ' << (o.given ? 1 : 0) << ' ' << o.cid << '\n';
     }
-    std::filesystem::rename(tmp, path, ec);
+    ReplaceSideFile(path, f.str());
 }
 
 void NoteOwedLot(std::int32_t lot, bool given) {
