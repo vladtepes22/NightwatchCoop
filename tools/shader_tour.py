@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script's folder out
 import catalog_intake
@@ -121,9 +121,10 @@ class Watch:
 
 def in_the_way(a):
     """Another Nightwatch game (not from this tour's folder), or a --yield-to program, that runs now."""
-    own = str(a.work).lower()
+    def own(pid):  # as paths, not text: MSYS2's Python writes --work with forward slashes
+        return PureWindowsPath(program_of(pid)).is_relative_to(PureWindowsPath(a.work))
     # The second look: a game of ours that ended between the list and the question has no path either.
-    if any(not program_of(pid).lower().startswith(own) and pid in game_pids() for pid in game_pids()):
+    if any(not own(pid) and pid in game_pids() for pid in game_pids()):
         return 'another Nightwatch game'
     return next((name for name in a.yield_to if game_pids(name.lower())), None)
 

@@ -43,6 +43,8 @@ class ShaderTour(unittest.TestCase):
                 with mock.patch.object(st, 'game_pids', return_value=[7]), \
                         mock.patch.object(st, 'program_of', return_value=program):
                     self.assertEqual(st.in_the_way(a), blocked)
+                    slashes = types.SimpleNamespace(work=tmp.replace('\\', '/').upper(), yield_to=[])
+                    self.assertEqual(st.in_the_way(slashes), blocked)
             self.assertIsNone(st.disk_trouble(a))
             a.min_free_gb = 10**9
             self.assertIn('GB free', st.disk_trouble(a))
