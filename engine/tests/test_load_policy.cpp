@@ -62,6 +62,20 @@ int main() {
     assert(lp::ClassifyFileResult(2) == R::kStep && lp::ClassifyFileResult(-0xf7) == R::kStep);
     assert(lp::ClassifyFileResult(-0xf6) == R::kUnknown && lp::ClassifyFileResult(-0x101) == R::kUnknown);
     assert(lp::ClassifyFileResult(0) == R::kUnknown);
+    {  // the last result per file, the wait for memory (-0xF7) included
+        static lp::LastResults last;
+        assert(last.Of(0x1000) == 0 && last.Of(0) == 0);
+        last.Note(0x1000, 2);
+        last.Note(0x1000, -0xf7);
+        last.Note(0x2000, -0xf6);
+        last.Note(0, 5);
+        assert(last.Of(0x1000) == -0xf7 && last.Of(0x2000) == -0xf6 && last.Of(0x3000) == 0 && last.Of(0) == 0);
+        for (std::uint64_t cap = 0x10000; cap < 0x10000 + 20000 * 0xa0; cap += 0xa0) {
+            last.Note(cap, 1);
+            assert(last.Of(cap) == 1);
+        }
+        assert(std::strstr(lp::LastResultText(-0xf7), "memory") && std::strstr(lp::LastResultText(-0xf6), "ignores"));
+    }
     std::puts("load-policy-test: ok");
     return 0;
 }

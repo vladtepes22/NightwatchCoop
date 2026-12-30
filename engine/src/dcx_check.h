@@ -23,6 +23,13 @@ static inline int dcx_state(const uint8_t *h,size_t n,int64_t size) {
     if (n<DCX_HEADER) return (int64_t)n==size && n>=4 && !memcmp(h,"DCX",4) ? DCX_SHORT : DCX_FINE;
     return dcx_length(h,n)>size ? DCX_SHORT : DCX_FINE;
 }
+/* Whether the game takes these bytes for a packed file (0x20DE580): "DCX", a version up to 0x11000, "DCS" at +0x18. One it does
+ * not take gets a result it has no answer for, and stays "loading". A converted copy (tools/zstdpack) always has such a
+ * header and is exactly as long as it says; one that is not was damaged after it was written. */
+static inline int dcx_converted_whole(const uint8_t *h,size_t n,int64_t size) {
+    return n>=DCX_HEADER && !memcmp(h,"DCX",4) && !memcmp(h+0x18,"DCS",4) &&
+           (((uint32_t)h[4]<<24)|((uint32_t)h[5]<<16)|((uint32_t)h[6]<<8)|h[7])<=0x11000 && dcx_length(h,n)==size;
+}
 static inline int dcx_ends(const char *name,size_t n,const char *ext) {
     const size_t e=strlen(ext);
     if (n<=e) return 0;

@@ -3,6 +3,7 @@
 // chunks into an output buffer of a given size. Covered: chunked input and output, truncated streams, corrupt data,
 // zlib and zstd streams mixed on one z_stream across resets (the router decides on each stream's first input).
 // ninja -C out/gpu zstd-inflate-test
+#define ZSTD_STATIC_LINKING_ONLY  // ZSTD_createDCtx_advanced: an allocator that fails
 #include "bbport_zstd_inflate.h"
 
 #include <zlib-ng.h>
@@ -12,6 +13,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -267,6 +269,32 @@ int main() {
         h.Reset();
         const Result r = Run(h, s1, 8192, 1 << 16);
         Check(!h.IsZstd() && r.out == d1 && r.calls.back().rc == Z_STREAM_END, "mixed: zlib after an abandoned zstd", 0, 0, 0);
+    }
+
+    // 6. Out of memory at the start of a stream is no damage: nothing is taken, and the same call works once there is memory.
+    {
+        static bool full = false;
+        const ZSTD_customMem memory{[](void*, std::size_t n) -> void* { return full ? nullptr : std::malloc(n); },
+                                    [](void*, void* p) { std::free(p); }, nullptr};
+        const Bytes data = MakeData(300000, 31), stream = Zstd(data, 3, true);
+        BbZstdInflate::State st;
+        st.ctx = ZSTD_createDCtx_advanced(memory);
+        BbFastInflate::GuestZ z{};
+        Bytes out(data.size() + 1);
+        z.next_in = stream.data(), z.avail_in = std::uint32_t(stream.size() / 2);
+        z.next_out = out.data(), z.avail_out = std::uint32_t(out.size());
+        full = true;
+        for (int i = 0; i < 3; ++i) {
+            Check(BbZstdInflate::Step(&z, &st, 3) == Z_MEM_ERROR, "no memory: code", 0, 0, 0);
+            Check(z.total_in == 0 && z.total_out == 0 && z.next_in == stream.data(), "no memory: something was taken", 0, 0, 0);
+        }
+        full = false;
+        Check(BbZstdInflate::Step(&z, &st, 3) == Z_OK, "no memory: the call after it", 0, 0, 0);
+        z.avail_in = std::uint32_t(stream.data() + stream.size() - z.next_in);
+        Check(BbZstdInflate::Step(&z, &st, 3) == Z_STREAM_END, "no memory: the end", 0, 0, 0);
+        out.resize(z.total_out);
+        Check(out == data, "no memory: output", 0, 0, 0);
+        ZSTD_freeDCtx(st.ctx);
     }
 
     if (g_failures) {

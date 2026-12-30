@@ -229,8 +229,9 @@ int (*runtime_file_redirect)(const char *rest,char *host,size_t size)=NULL;
 /* The converted copy of this file is damaged (a path of the game's): 1 = it was in use and is dropped, so the next open
  * finds the original; 0 = the original (or a mod's file) was read. Once per file. */
 int (*runtime_file_redirect_drop)(const char *name)=NULL;
-/* Resolve a guest path to a host path; returns 0 or a host errno. */
-static int translate(const char *guest,char *out,size_t size) {
+/* Resolve a guest path to a host path; returns 0 or a host errno. *converted: it is a converted copy. */
+static int translate_to(const char *guest,char *out,size_t size,int *converted) {
+    *converted=0;
     if (!guest || !*guest) return ENOENT;
     char buffer[1024];
     if (guest[0]!='/') snprintf(buffer,sizeof(buffer),"/app0/%s",guest);
@@ -251,10 +252,11 @@ static int translate(const char *guest,char *out,size_t size) {
     if (!m) result=ENOENT;
     else if ((size_t)snprintf(out,size,"%s%s",m->host,buffer+best)>=size) result=ENAMETOOLONG;
     host_unlock(&lock);
-    if (result==0 && on_app0 && runtime_file_redirect) runtime_file_redirect(buffer+best,out,size); /* visy 0.8.1 zstd081 */
+    if (result==0 && on_app0 && runtime_file_redirect) *converted=runtime_file_redirect(buffer+best,out,size); /* visy 0.8.1 zstd081 */
     if (result==ENOENT) fprintf(stderr,"Runtime: no mount for guest path %s\n",guest);
     return result;
 }
+static int translate(const char *guest,char *out,size_t size) { int converted; return translate_to(guest,out,size,&converted); }
 static int host_flags(int flags) {
     int r;
     switch (flags&3) { case 0: r=O_RDONLY; break; case 1: r=O_WRONLY; break; default: r=O_RDWR; }
@@ -453,13 +455,16 @@ static int dcx_whole_after_all(const uint8_t *header,int host,int64_t size) {
 /* A .dcx the game opens, looked at by its first 0x4c bytes: 0 = open it, 1 = open it as a missing file (the game knows
  * those and goes on), -1 = the converted copy of it is damaged and was dropped: open again, which finds the original.
  * BB_DCX_CHECK=0: opened as it is. */
-static int dcx_damaged(const char *guest,int host,int64_t size) {
+static int dcx_damaged(const char *guest,int host,int64_t size,int converted) {
     static int on=-1;
     if (on<0) { const char *e=getenv("BB_DCX_CHECK"); on=!(e && e[0]=='0'); }
     if (!on || !dcx_name(guest) || strncmp(guest,"/app0/dvdroot_ps4/",18)) return 0;
     uint8_t header[DCX_HEADER]={0};
     const int64_t n=size>0 ? pread(host,header,sizeof(header),0) : 0;
     if (n<0) return 0;
+    /* A converted copy with anything but a packed file's header: the original (the game would never finish loading it). */
+    if (converted && n==(int64_t)sizeof(header) && !dcx_converted_whole(header,(size_t)n,size) &&
+        runtime_file_redirect_drop && runtime_file_redirect_drop(guest)) return -1;
     const int state=dcx_state(header,(size_t)n,size);
     if (state==DCX_FINE || (state==DCX_SHORT && dcx_whole_after_all(header,host,size))) return 0;
     if (runtime_file_redirect_drop && runtime_file_redirect_drop(guest)) return -1;
@@ -850,11 +855,23 @@ static void rando_note(const char *guest,uint64_t at_ns) {
     if (__atomic_fetch_add(&lines,1,__ATOMIC_RELAXED)<MAX_LINES)
         printf("[rando] %.1f s load %s (last map file %s)\n",s,chr,runtime_rando_map[0] ? runtime_rando_map : "none");
 }
+/* An open that failed for another reason than "not found" (no access, held by another program, too many files): the game
+ * asks for such a file again and again and says nothing. The first 16 are named. */
+static void note_open_failure(const char *guest,int error) {
+    static unsigned noted;
+    const unsigned n=__atomic_fetch_add(&noted,1,__ATOMIC_RELAXED);
+    if (n<16) {
+        printf("Runtime: open(%s) failed: %s (error %d)%s\n",guest,strerror(error),error,
+               n==15 ? "; further ones are not named" : "");
+        fflush(stdout);
+    }
+}
 static int64_t do_open(const char *guest,int flags,int mode) {
     if (game_path(guest) && (flags & (3|0x8|0x200|0x400|0x800))) return -EROFS;
     char path[1024];
-    int e=translate(guest,path,sizeof(path));
-    if (e) return -e;
+    int converted=0;
+    int e=translate_to(guest,path,sizeof(path),&converted);
+    if (e) { if (e!=ENOENT) note_open_failure(guest,e); return -e; }
     char current[1024], *commit=NULL, *temp=NULL;
     snprintf(current,sizeof(current),"%s",path);
     if (save_path(guest)) current_copy(current,sizeof(current),0);
@@ -889,11 +906,12 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     if (host<0) {
         e=errno;
         if (e==ENOENT) { ++missing; printf("Runtime: open(%s) -> not found\n",guest); }
+        else if (e!=EEXIST) note_open_failure(guest,e);
         return -e;
     }
     if (!host_fstat(host,&s)) {
         if (S_ISDIR(s.st_mode)) dir=list_directory(path);
-        else if (game_read && (e=dcx_damaged(guest,host,(int64_t)s.st_size))) {
+        else if (game_read && (e=dcx_damaged(guest,host,(int64_t)s.st_size,converted))) {
             close(host);
             if (e<0) return do_open(guest,flags,mode);
             ++missing; return -ENOENT;
@@ -909,7 +927,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     host_lock(&lock);
     int fd=-1;
     for (int i=3;i<MAX_FILES;++i) if (!files[i].used) { fd=i; break; }
-    if (fd<0) { host_unlock(&lock); if (host>=0) close(host); free_listing(dir); if (temp) unlink(temp); free(commit); free(temp); return -EMFILE; }
+    if (fd<0) { host_unlock(&lock); if (host>=0) close(host); free_listing(dir); if (temp) unlink(temp); free(commit); free(temp); note_open_failure(guest,EMFILE); return -EMFILE; }
     files[fd]=(File){.used=1,.host=host,.dir=dir,.opened_ns=open_start,.loader=loader && !dir,.commit=commit,.temp=temp,.dirty=!!dirty_on_open};
     snprintf(files[fd].path,sizeof(files[fd].path),"%s",guest);
     ++opens;
