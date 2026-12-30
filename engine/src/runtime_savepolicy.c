@@ -2,6 +2,7 @@
  * Self-contained (C library + Win32 only) so tests/test_save_policy.c can build it alone. */
 #define _GNU_SOURCE
 #include "save_policy.h"
+#include "replace_file.h"
 #include "../gpu/party_env.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,7 +124,7 @@ static int write_all(const char *path,const void *data,size_t size) {
 
 /* ---- the file list of a save folder (relative paths, sorted) ---- */
 typedef struct { char rel[400]; long long size; } Entry;
-typedef struct { Entry *items; int count, cap; } List;
+typedef struct { Entry *items; int count, cap, incomplete; } List; /* incomplete: something in it could not be listed */
 static int skipped(const char *name,int depth) {
     size_t n=strlen(name);
     return name[0]=='.' || (n>6 && !strcmp(name+n-6,".bbtmp")) || (depth==0 && !strcmp(name,INFO_NAME));
@@ -131,19 +132,22 @@ static int skipped(const char *name,int depth) {
 static void walk(const char *root,const char *rel,int depth,List *l) {
     char path[1024]; snprintf(path,sizeof(path),"%s%s%s",root,*rel ? "/" : "",rel);
     DIR *d=opendir(path);
-    if (!d) return;
-    for (struct dirent *e; (e=readdir(d));) {
+    if (!d) { if (errno!=ENOENT) l->incomplete=1; return; }
+    for (;;) {
+        errno=0;
+        struct dirent *e=readdir(d);
+        if (!e) { if (errno && errno!=ENOENT) l->incomplete=1; break; }
         if (skipped(e->d_name,depth)) continue;
         char child_rel[400], child[1100];
         if ((size_t)snprintf(child_rel,sizeof(child_rel),"%s%s%s",rel,*rel ? "/" : "",e->d_name)>=sizeof(child_rel)) continue;
         snprintf(child,sizeof(child),"%s/%s",root,child_rel);
         struct stat s;
-        if (stat(child,&s)) continue;
+        if (stat(child,&s)) { if (errno!=ENOENT) l->incomplete=1; continue; }
         if (S_ISDIR(s.st_mode)) { if (depth<6) walk(root,child_rel,depth+1,l); continue; }
         if (l->count==l->cap) {
             int cap=l->cap ? l->cap*2 : 32;
             Entry *grown=realloc(l->items,(size_t)cap*sizeof(Entry));
-            if (!grown) continue;
+            if (!grown) { l->incomplete=1; continue; }
             l->items=grown; l->cap=cap;
         }
         snprintf(l->items[l->count].rel,sizeof(l->items[0].rel),"%s",child_rel);
@@ -392,6 +396,7 @@ int runtime_savepolicy_backup(const char *user,const char *dir,const char *reaso
         failed=write_all(to,data,size)!=0;
         free(data);
     }
+    const int incomplete=l.incomplete;
     free(l.items);
     runtime_file_save_activity(&gen1,&open1);
     if (failed || gen1!=gen0 || open1) {
@@ -402,6 +407,7 @@ int runtime_savepolicy_backup(const char *user,const char *dir,const char *reaso
     char ref[900]; int have_ref=!runtime_savepolicy_newest_good(user,dir,ref,sizeof(ref));
     SavePolicyCheck c, r;
     runtime_savepolicy_check(partial,have_ref ? ref : NULL,0,&c);
+    if (incomplete) { ++c.errors; printf("Saves: part of %s could not be listed for the backup\n",src); }
     if (!c.errors && have_ref) {
         runtime_savepolicy_check(ref,NULL,0,&r);
         if (r.hash==c.hash) {
@@ -431,7 +437,8 @@ int runtime_savepolicy_backup(const char *user,const char *dir,const char *reaso
 /* Every file of src (relative paths kept) into dst. Files copied, or -1. */
 static int copy_folder(const char *src,const char *dst) {
     List l=list_files(src);
-    int n=0, failed=make_dirs(dst);
+    int n=0, failed=make_dirs(dst) || l.incomplete;
+    if (l.incomplete) printf("Saves: part of %s could not be listed for the session snapshot\n",src);
     for (int i=0;i<l.count && !failed;++i) {
         char from[1100], to[1400];
         snprintf(from,sizeof(from),"%s/%s",src,l.items[i].rel);
@@ -778,6 +785,27 @@ static SlotCharacter slot_character(const unsigned char *d,size_t size) {
     }
     return c;
 }
+static int is_missing(const char *path) {
+#ifdef _WIN32
+    if (GetFileAttributesA(path)!=INVALID_FILE_ATTRIBUTES) return 0;
+    const DWORD e=GetLastError();
+    return e==ERROR_FILE_NOT_FOUND || e==ERROR_PATH_NOT_FOUND;
+#else
+    struct stat s;
+    return stat(path,&s) && errno==ENOENT;
+#endif
+}
+/* One file of a slot. 1: read, *out its character (used 0: an empty slot); 0: not there; -1: there, but not readable now
+ * or not whole. */
+static int read_character(const char *folder,const char *kind,int slot,SlotCharacter *out) {
+    char path[900]; snprintf(path,sizeof(path),"%s/%s%04d",folder,kind,slot);
+    unsigned char *d; size_t n;
+    if (read_all(path,&d,&n)) return is_missing(path) ? 0 : -1;
+    const int whole=n==SLOT_SIZE;
+    if (whole) *out=slot_character(d,n);
+    free(d);
+    return whole ? 1 : -1;
+}
 /* Drops the lines of user/name whose save slot (token `field`, after `lead` when given) is in `gone`. */
 static int drop_slot_lines(const char *user,const char *name,const char *lead,int field,int gone) {
     char path[800]; snprintf(path,sizeof(path),"%s/%s",user,name);
@@ -800,18 +828,18 @@ static int drop_slot_lines(const char *user,const char *name,const char *lead,in
         line+=len;
     }
     if (out && dropped) {
-        if (used) write_all(path,out,used); else remove(path);
+        if (used) bb_replace_file(path,out,used); else remove(path);
     }
     free(out); free(data);
     return dropped;
 }
 int runtime_savepolicy_side_files(const char *user,const char *save_folder) {
-    SlotCharacter now[10], was[10]; int known[10]={0};
+    SlotCharacter now[10]={0}, was[10]; int known[10]={0}, unsure[10]={0};
     for (int s=0;s<10;++s) {
-        char path[900]; snprintf(path,sizeof(path),"%s/userdata%04d",save_folder,s);
-        unsigned char *d; size_t n;
-        memset(&now[s],0,sizeof(now[s]));
-        if (!read_all(path,&d,&n)) { now[s]=slot_character(d,n); free(d); }
+        int r=read_character(save_folder,"userdata",s,&now[s]);
+        /* Without the save the game loads its backup (0x283FF80): the save before a write that failed. */
+        if (r==0) r=read_character(save_folder,"backup",s,&now[s]);
+        unsure[s]=r<0;
     }
     char list[800]; snprintf(list,sizeof(list),"%s/%s",user,CHARACTERS_NAME);
     unsigned char *text; size_t size;
@@ -827,6 +855,11 @@ int runtime_savepolicy_side_files(const char *user,const char *save_folder) {
     }
     int gone=0;
     for (int s=0;s<10;++s) {
+        if (unsure[s]) { /* nothing says that the character left: its records and what is known of it stay */
+            printf("Saves: save slot %d cannot be read now; its party records are kept\n",s);
+            if (known[s]) now[s]=was[s];
+            continue;
+        }
         if (!known[s] || !was[s].used) continue; /* nothing kept for it, or never seen: nothing to drop */
         if (!now[s].used || now[s].name!=was[s].name || now[s].play_ms+60000<was[s].play_ms) gone|=1<<s;
     }
@@ -851,7 +884,7 @@ int runtime_savepolicy_side_files(const char *user,const char *save_folder) {
     for (int s=0;s<10;++s)
         len+=snprintf(out+len,sizeof(out)-(size_t)len,"slot %d used %d play %u name %016llx\n",s,now[s].used,
                       (unsigned)now[s].play_ms,(unsigned long long)now[s].name);
-    write_all(list,out,(size_t)len);
+    bb_replace_file(list,out,(size_t)len);
     fflush(stdout);
     return gone;
 }
@@ -939,7 +972,7 @@ int runtime_savepolicy_world_fix_file(const char *temp,const char *target) {
             if (ok) printf("Saves: %s was written in another player's world without the own world's state (the game "
                            "keeps none on a party join): the %u bytes of %s kept in it, as a save made at home has them\n",
                            name,(unsigned)kept,base_name(from));
-            else { printf("Saves: %s: could not keep the own world's state in it (%s)\n",name,strerror(errno)); r=-4; }
+            else { printf("Saves: %s: could not keep the own world's state in it (%s)\n",name,strerror(errno)); r=WORLD_FIX_BROKEN; }
         } else if (r<0) {
             printf("Saves: %s was written in another player's world without the own world's state; not taken from "
                    "the previous save (%s)\n",name,r==-2 ? "another character or an older save there" : r==-3 ? "no room" : "not a character save");

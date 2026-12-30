@@ -65,6 +65,7 @@
 #include "../net/party_transport.h"
 #include "../net/party_util.h"
 #include "../../bbnet.h"
+#include "../../../src/replace_file.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1801,19 +1802,8 @@ bool stopping() {
 void write_text_file(const fs::path& path, const std::string& text) {
     std::error_code ec;
     if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
-    const fs::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) {
-            plog("warning: cannot write %s", path.string().c_str());
-            return;
-        }
-        f << text;
-    }
-    fs::rename(tmp, path, ec);  // replaces on Windows too (MoveFileEx REPLACE_EXISTING)
-    if (ec) {
-        fs::remove(path, ec);
-        fs::rename(tmp, path, ec);
+    if (bb_replace_file(path.string().c_str(), text.data(), text.size())) {
+        plog("warning: cannot write %s; the old one is kept", path.string().c_str());
     }
 }
 

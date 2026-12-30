@@ -71,7 +71,8 @@ int runtime_savepolicy_adopt(const char *user, const char *dir, int user_id, con
  * queue party_story.json). A save copied over the party save (or a new game in a used slot) put
  * another character in that slot, which then got the old one's rot, bloodstain, prologue reading and
  * owed items. <user>/party_characters.txt remembers each slot's character (its name and play time);
- * a slot whose name changed, whose play time went back, or that was emptied has its entries dropped.
+ * a slot whose name changed, whose play time went back, or that was emptied has its entries dropped. A
+ * save that is there but cannot be read, or is not whole, drops nothing; without the save its backupNNNN counts.
  * save_folder: the folder with userdata0000..0009. Returns a bit per slot that changed. */
 int runtime_savepolicy_side_files(const char *user, const char *save_folder);
 
@@ -87,7 +88,10 @@ int runtime_savepolicy_side_files(const char *user, const char *save_folder);
  * them (the bytes after the data's end are the game's unused buffer), the header updated; size stays SLOT_SIZE. 1 done (*kept: the bytes taken), 0 nothing to do, -1 not a
  * character save, -2 another character or a newer one in old, -3 no room. runtime_savepolicy_world_fix_file:
  * runtime_file.c's commit of a party session's userdata0000..0009 (temp: the new file, target: the
- * file it replaces, else backupNNNN beside it); BB_SAVE_GUEST_WORLD_FIX=0 turns it off. */
+ * file it replaces, else backupNNNN beside it); BB_SAVE_GUEST_WORLD_FIX=0 turns it off. Its result is world_fix's
+ * (the new file is whole, fixed or as the game wrote it), or WORLD_FIX_BROKEN: writing the new file again failed, so it
+ * may be half of each and must not replace anything. */
+#define WORLD_FIX_BROKEN (-4)
 int runtime_savepolicy_world_state(const unsigned char *save, size_t size);
 int runtime_savepolicy_world_fix(unsigned char *save, size_t size, const unsigned char *old, size_t old_size, uint32_t *kept);
 int runtime_savepolicy_world_fix_file(const char *temp, const char *target);

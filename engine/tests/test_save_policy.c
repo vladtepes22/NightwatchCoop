@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <direct.h>
+#include <io.h>
 #include <windows.h>
 #define MKDIR(p) _mkdir(p)
 static void set_env(const char *k,const char *v) { _putenv_s(k,v ? v : ""); }
@@ -363,6 +364,41 @@ int main(void) {
         f=fopen(p,"rb"); n=fread(text,1,sizeof(text)-1,f); text[n]=0; fclose(f);
         assert(!strcmp(text,"slot 5 kinds 1 0 0 0 0\n"));
         assert(runtime_savepolicy_side_files(user,folder)==0);
+        /* A character file that is there but cannot be read (another program holds it), or that is not whole, says nothing
+         * about the character: its records and what is remembered of it stay. */
+        #define PUT_TEXT(name,text) do { snprintf(p,sizeof(p),"%s/" name,user); f=fopen(p,"wb"); fputs(text,f); fclose(f); } while (0)
+        #define HAS_TEXT(name,want) (snprintf(p,sizeof(p),"%s/" name,user), f=fopen(p,"rb"), n=f ? fread(text,1,sizeof(text)-1,f) : 0, \
+                                     text[n]=0, f ? fclose(f) : 0, !strcmp(text,want))
+        char slot0[1100]; snprintf(slot0,sizeof(slot0),"%s/userdata0000",folder);
+        char backup0[1100]; snprintf(backup0,sizeof(backup0),"%s/backup0000",folder);
+        PUT_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\n"); PUT_TEXT("party_story.json","{}");
+        #ifdef _WIN32
+        { HANDLE held=CreateFileA(slot0,GENERIC_READ,0,NULL,OPEN_EXISTING,0,NULL); assert(held!=INVALID_HANDLE_VALUE);
+          assert(runtime_savepolicy_side_files(user,folder)==0); CloseHandle(held); }
+        assert(HAS_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\n") && has(user,"party_story.json"));
+        assert(runtime_savepolicy_side_files(user,folder)==0 && has(user,"party_story.json")); /* readable again: the same one */
+        #endif
+        f=fopen(slot0,"wb"); fputs("cut short",f); fclose(f);
+        assert(runtime_savepolicy_side_files(user,folder)==0 && has(user,"party_story.json"));
+        /* No save but its backup (the game renames the save to its backup, then writing the new one failed): the game loads
+         * the backup, so the character is that one. */
+        CHARACTER(0,"Djura",1000000); assert(!rename(slot0,backup0));
+        assert(runtime_savepolicy_side_files(user,folder)==0 && has(user,"party_story.json"));
+        CHARACTER(0,"Alfred",2000000); assert(!remove(backup0) && !rename(slot0,backup0)); /* another character's backup */
+        assert(runtime_savepolicy_side_files(user,folder)==1 && !has(user,"party_rot.txt") && !has(user,"party_story.json"));
+        /* deleted in the game: an empty save beside the old one's backup */
+        PUT_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\n");
+        { unsigned char *b=calloc(1,SLOT); f=fopen(slot0,"wb"); fwrite(b,1,SLOT,f); fclose(f); free(b); }
+        assert(runtime_savepolicy_side_files(user,folder)==1 && !has(user,"party_rot.txt"));
+        /* The records cannot be written anew: the other characters' ones are not lost. */
+        CHARACTER(0,"Djura",1000000); CHARACTER(5,"Eileen",1000000); assert(runtime_savepolicy_side_files(user,folder)==0);
+        PUT_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\nslot 5 kinds 1 0 0 0 0\n");
+        { char t[1100]; snprintf(t,sizeof(t),"%s/party_rot.txt.tmp",user); assert(!MKDIR(t));
+          CHARACTER(0,"Alfred",1000000); runtime_savepolicy_side_files(user,folder);
+          assert(HAS_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\nslot 5 kinds 1 0 0 0 0\n")); 
+          remove_tree(t); }
+        #undef PUT_TEXT
+        #undef HAS_TEXT
         #undef CHARACTER
         remove_tree(user); mkdirs(user);
         puts("PASS: party side files of a replaced character");
@@ -417,6 +453,10 @@ int main(void) {
         assert(runtime_savepolicy_world_state(copy,SLOT)==3 && !memcmp(copy+0x1000,home+0x1000,0x72));
         remove(target); WRITE(tmp,away); WRITE(backup,home);   /* the game renamed the old one to its backup */
         assert(runtime_savepolicy_world_fix_file(tmp,target)==1); READ(tmp,copy); assert(runtime_savepolicy_world_state(copy,SLOT)==3);
+        #ifdef _WIN32
+        WRITE(tmp,away); assert(!_chmod(tmp,_S_IREAD));        /* the new file cannot be written again: not to be used */
+        assert(runtime_savepolicy_world_fix_file(tmp,target)==WORLD_FIX_BROKEN); assert(!_chmod(tmp,_S_IREAD|_S_IWRITE));
+        #endif
         #undef WRITE
         #undef READ
         set_env("BB_PARTY",NULL); runtime_savepolicy_reset();
@@ -424,6 +464,33 @@ int main(void) {
         remove_tree(user); mkdirs(user);
         puts("PASS: a guest's save written in the host's world keeps the own world's state");
     }
+
+    #ifdef _WIN32
+    /* A folder that cannot be listed for a moment: what is copied without it is no good backup (kept as -suspect, never
+     * counted as one and never pushing one out), and there is no session snapshot without it. */
+    {
+        remove_tree(user); mkdirs(user);
+        put("savedata/1/CUSA00207/SPRJ0005/userdata0000",SLOT,5); put("savedata/1/CUSA00207/SPRJ0005/userdata0010",SYSTEM,5);
+        put("savedata/1/CUSA00207/SPRJ0005.sce_sys/param.bin",1328,5);
+        char good[1024], made[1024], newest[1024], folder[1100], cmd[1400];
+        assert(runtime_savepolicy_backup(user,"savedata","start",1,good,sizeof(good))==1);
+        snprintf(folder,sizeof(folder),"%s/savedata/1/CUSA00207/SPRJ0005",user);
+        for (char *c=folder;*c;++c) if (*c=='/') *c='\\';
+        snprintf(cmd,sizeof(cmd),"icacls \"%s\" /deny *S-1-1-0:(RD) >nul",folder); assert(!system(cmd));
+        const int r=runtime_savepolicy_backup(user,"savedata","timer",1,made,sizeof(made));
+        const int snapshot=runtime_savepolicy_session_snapshot(user,"host",5,NULL,0);
+        snprintf(cmd,sizeof(cmd),"icacls \"%s\" /remove:d *S-1-1-0 >nul",folder); assert(!system(cmd));
+        assert(r!=1 || strstr(made,"-suspect"));
+        assert(!runtime_savepolicy_newest_good(user,"savedata",newest,sizeof(newest)) && !strcmp(newest,good));
+        assert(has(good,"1/CUSA00207/SPRJ0005/userdata0000"));
+        assert(snapshot==-1);
+        put("savedata/1/CUSA00207/SPRJ0005/userdata0000",SLOT,6); /* readable again: a good one as before */
+        assert(runtime_savepolicy_backup(user,"savedata","timer",1,made,sizeof(made))==1 && !strstr(made,"-suspect"));
+        assert(runtime_savepolicy_session_snapshot(user,"host",5,NULL,0)==1);
+        remove_tree(user); mkdirs(user);
+        puts("PASS: a folder that cannot be listed gives no good backup");
+    }
+    #endif
 
     /* Nothing to back up. */
     assert(runtime_savepolicy_backup(user,"savedata_none","start",3,NULL,0)==0);

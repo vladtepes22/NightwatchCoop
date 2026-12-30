@@ -29,6 +29,7 @@
 #include "lua_events.h"
 #include "seamless_rules.h"
 #include "../../party_env.h"
+#include "../../../src/replace_file.h"
 #include "../net/from_api.h"
 #include "../net/bbnet_internal.h"
 #include "../net/np_hle.h"
@@ -4124,14 +4125,13 @@ void WriteStainLocked(int slot) {
         }
         keep.push_back(line + "\n");
     }
-    const std::string path = StainFilePath(), tmp = path + ".tmp";
-    if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
-        for (const std::string& l : keep) {
-            std::fputs(l.c_str(), f);
-        }
-        std::fclose(f);
-        std::remove(path.c_str());
-        std::rename(tmp.c_str(), path.c_str());
+    const std::string path = StainFilePath();
+    std::string text;
+    for (const std::string& l : keep) {
+        text += l;
+    }
+    if (bb_replace_file(path.c_str(), text.data(), text.size())) {
+        Log("warning: %s could not be written; the old one is kept", path.c_str());
     }
 }
 

@@ -96,6 +96,12 @@ target_include_directories(party-log-test PRIVATE shim)
 
 set_target_properties(party-log-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
+# A side file whose replacement fails is left as it was (src/replace_file.h, party_async_io.cpp's Replace).
+add_executable(replace-file-test EXCLUDE_FROM_ALL ../tests/test_replace_file.cpp shim/party/party_async_io.cpp)
+target_compile_options(replace-file-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(replace-file-test PRIVATE shim)
+set_target_properties(replace-file-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+
 add_executable(party-env-test EXCLUDE_FROM_ALL ../tests/test_party_env.cpp)
 
 target_compile_options(party-env-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
@@ -790,6 +796,15 @@ target_compile_options(save-policy-test PRIVATE -UNDEBUG)
 add_test(NAME save-policy-test COMMAND save-policy-test)
 add_dependencies(seamless-tests save-policy-test)
 target_link_libraries(save-policy-test PRIVATE winpthread)
+
+# The save's description, icon and save memory when a write fails (src/runtime_savedata.c).
+add_executable(save-metadata-test EXCLUDE_FROM_ALL ../tests/test_save_metadata.c ../src/win32_compat.c ../src/runtime_savecommit.c)
+target_include_directories(save-metadata-test PRIVATE ../src ..)
+target_compile_options(save-metadata-test PRIVATE -UNDEBUG)
+target_compile_definitions(save-metadata-test PRIVATE _WIN32_WINNT=0x0A00)
+target_link_libraries(save-metadata-test PRIVATE winpthread ws2_32)
+add_test(NAME save-metadata-test COMMAND save-metadata-test)
+add_dependencies(seamless-tests save-metadata-test)
 
 add_executable(atomic-save-test EXCLUDE_FROM_ALL ../tests/test_atomic_save.c ../src/win32_compat.c ../src/runtime_savecommit.c)
 target_include_directories(atomic-save-test PRIVATE ../src ..)
@@ -1558,6 +1573,9 @@ target_include_directories(restart-cover-test PRIVATE .)
 set_target_properties(restart-cover-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 add_test(NAME restart-cover-test COMMAND restart-cover-test)
 add_dependencies(seamless-tests restart-cover-test)
+
+add_test(NAME replace-file-test COMMAND replace-file-test)
+add_dependencies(seamless-tests replace-file-test)
 
 # Keep this check last. A test that is defined but not in the suite is never run: cloud-overlay-test (built by no
 # suite, ctest "Not Run"), game-menu-pages-test and world-warper-test (sources without a target) went unseen that

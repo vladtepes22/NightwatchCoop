@@ -18,6 +18,7 @@
 #include "party_balance.h"
 
 #include "../../party_env.h"
+#include "../../../src/replace_file.h"
 #include "../bbport_settings.h"
 #include "../net/bbnet_internal.h"
 #include "coop_hooks.h"
@@ -284,8 +285,9 @@ void WriteRotLocked() {
         return;
     }
     std::filesystem::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
-    f << text;
+    if (bb_replace_file(p.string().c_str(), text.data(), text.size())) {
+        Log("warning: %s could not be written; the old one is kept", p.string().c_str());
+    }
 }
 
 void LoadRot() {

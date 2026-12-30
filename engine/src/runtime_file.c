@@ -45,8 +45,9 @@ _Static_assert(sizeof(GuestStat)==120,"FreeBSD stat layout");
 
 typedef struct { char *names; size_t count, *offsets; unsigned char *types; } Listing;
 /* opened_ns/loader: a game file a resource loader thread opened (streaming statistics).
- * commit/temp/dirty: a save file written through its copy (open_for_commit). */
-typedef struct { int used, host, dirty; Listing *dir; size_t position; uint64_t opened_ns; int loader; char path[512]; char *commit, *temp; } File;
+ * commit/temp/dirty: a save file written through its copy (open_for_commit); failed: the errno of the first write to
+ * that copy that failed or stopped short (it never replaces the save then). */
+typedef struct { int used, host, dirty, failed; Listing *dir; size_t position; uint64_t opened_ns; int loader; char path[512]; char *commit, *temp; } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
 static Mount mounts[MAX_MOUNTS];
@@ -516,18 +517,21 @@ static int copy_contents(int from,int to) {
         for (ssize_t done=0; done<n;) {
             ssize_t w=write(to,buffer+done,(size_t)(n-done));
             if (w<0 && errno==EINTR) continue;
-            if (w<0) return -1;
+            if (w<=0) return -1;
             done+=w;
         }
     }
 }
 /* A save file open for writing is its copy to the operations by path too (the game stats the
  * file it is writing, which may not exist yet: it renames the old one to its backup first). */
-static void current_copy(char *path,size_t size,int write) {
+static int current_copy(char *path,size_t size,int write) { /* the copy's descriptor, or -1 */
+    int fd=-1;
+    runtime_savecommit_wait_file(path); /* closed a moment ago and still being committed in the background */
     host_lock(&lock);
     for (int i=3;i<MAX_FILES;++i)
-        if (files[i].used && files[i].commit && !strcmp(files[i].commit,path)) { snprintf(path,size,"%s",files[i].temp); files[i].dirty|=write; break; }
+        if (files[i].used && files[i].commit && !strcmp(files[i].commit,path)) { snprintf(path,size,"%s",files[i].temp); files[i].dirty|=write; fd=i; break; }
     host_unlock(&lock);
+    return fd;
 }
 /* Returns the descriptor of the copy, or -(errno). */
 static int open_for_commit(const char *path,const char *source,int flags,int mode,char **commit,char **temp) {
@@ -548,7 +552,7 @@ static int open_for_commit(const char *path,const char *source,int flags,int mod
         if (in<0 || copy_contents(in,out)) e=errno ? errno : EIO;
         if (in>=0) close(in);
     }
-    if (out>=0) close(out);
+    if (out>=0 && close(out) && !e) e=errno ? errno : EIO;
     int host=e ? -1 : open_host(t,hf&~(O_CREAT|O_EXCL|O_TRUNC),0,1);
     if (host<0) {
         if (!e) e=errno;
@@ -570,8 +574,17 @@ static void sync_directory(const char *file) {
     int d=open(dir,O_RDONLY|O_DIRECTORY|O_CLOEXEC);
     if (d>=0) { fsync(d); close(d); }
 }
+static int not_replaced(const File *f,int e) {
+    fprintf(stderr,"Runtime: save file %s not replaced (%s); the old one is kept\n",f->path,strerror(e));
+    unlink(f->temp);
+    return -e;
+}
+/* On an error the good save stays: under its own name, or as backupNNNN when the game renamed it there before it wrote
+ * (it does so for every save, looks only at the writes' results, not at the close's, and reads backupNNNN when
+ * userdataNNNN is missing: 0x2842B80, 0x283FF80). Its next save finds no userdataNNNN to rename and keeps that backup. */
 static int commit_file(const File *f) {
     if (!f->dirty) { close(f->host); unlink(f->temp); return 0; } /* opened for writing, not written */
+    if (f->failed) { close(f->host); return not_replaced(f,f->failed); } /* part of the save is missing in the copy */
     if (runtime_savecommit_enabled()) {
         static int configured;
         if (!configured) {
@@ -590,17 +603,13 @@ static int commit_file(const File *f) {
     uint64_t t1=host_monotonic_ns();
     slow_io_note("commit: flush to disk",f->commit,t0,t1);
     /* A party guest's character save written in the host's world keeps the own world's state. */
-    if (!e) runtime_savepolicy_world_fix_file(f->temp,f->commit);
+    if (!e && runtime_savepolicy_world_fix_file(f->temp,f->commit)==WORLD_FIX_BROKEN) e=EIO; /* the copy is half rewritten */
     uint64_t t2=host_monotonic_ns();
     slow_io_note("commit: party world fix",f->commit,t1,t2);
     if (!e && rename(f->temp,f->commit)) e=errno;
     uint64_t t3=host_monotonic_ns();
     slow_io_note("commit: rename",f->commit,t2,t3);
-    if (e) {
-        fprintf(stderr,"Runtime: save file %s not replaced (%s); the old one is kept\n",f->path,strerror(e));
-        unlink(f->temp);
-        return -e;
-    }
+    if (e) return not_replaced(f,e);
     sync_directory(f->commit);
     return 0;
 }
@@ -997,6 +1006,10 @@ static int host_fd_written(int fd) {
     f->dirty=1;
     return f->host;
 }
+static void write_failed(int fd,int error) {
+    File *f=get(fd);
+    if (f && f->temp && !f->failed) f->failed=error ? error : EIO;
+}
 /* The GPU side is told of the write first (runtime_memory_note_write: its tracking unprotects the
  * range). Pages protected again meanwhile would make the kernel's copy fail with EFAULT instead
  * of faulting to our handler: a user-mode write to each page first goes through the handler. */
@@ -1117,6 +1130,7 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     ssize_t n=write(h,buffer,size);
     int e=errno;
     offset_unlock(fd,held);
+    if (n<0 || (uint64_t)n!=size) write_failed(fd,n<0 ? e : ENOSPC);
     if (n<0) return -e;
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
     return n;
@@ -1128,6 +1142,7 @@ static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset)
     ssize_t n=pwrite(h,buffer,size,offset);
     int e=errno;
     offset_unlock(fd,held);
+    if (n<0 || (uint64_t)n!=size) write_failed(fd,n<0 ? e : ENOSPC);
     return n<0 ? -e : n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
@@ -1199,6 +1214,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
+    if (save_path(guest)) runtime_savecommit_wait_dir(path);
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
     if (!r && save_path(guest)) save_changed();
     return r ? -errno : 0;
@@ -1209,6 +1225,8 @@ static int64_t do_rename(const char *from,const char *to) {
     int e=translate(from,a,sizeof(a));
     if (!e) e=translate(to,b,sizeof(b));
     if (e) return -e;
+    if (save_path(from)) runtime_savecommit_wait_dir(a);
+    if (save_path(to)) runtime_savecommit_wait_dir(b);
     uint64_t t0=host_monotonic_ns();
     int result=rename(a,b) ? -errno : 0;
     if (save_path(from) || save_path(to)) slow_io_note("rename",a,t0,host_monotonic_ns());
@@ -1218,17 +1236,31 @@ static int64_t do_rename(const char *from,const char *to) {
 static int64_t do_ftruncate(int fd,int64_t length) {
     int h=host_fd_written(fd);
     if (h<0) return -EBADF;
-    return ftruncate(h,length) ? -errno : 0;
+    if (!ftruncate(h,length)) return 0;
+    const int e=errno;
+    write_failed(fd,e);
+    return -e;
 }
 static int64_t do_truncate(const char *guest,int64_t length) {
     if (game_path(guest)) return -EROFS;
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
-    if (save_path(guest)) { current_copy(path,sizeof(path),1); save_changed(); }
-    return truncate(path,length) ? -errno : 0;
+    int copy=-1;
+    if (save_path(guest)) { copy=current_copy(path,sizeof(path),1); save_changed(); }
+    if (!truncate(path,length)) return 0;
+    e=errno;
+    if (copy>=0) write_failed(copy,e);
+    return -e;
 }
-static int64_t do_fsync(int fd) { int h=host_fd(fd); if (h<0) return -EBADF; return fsync(h) ? -errno : 0; }
+static int64_t do_fsync(int fd) {
+    int h=host_fd(fd);
+    if (h<0) return -EBADF;
+    if (!fsync(h)) return 0;
+    const int e=errno;
+    write_failed(fd,e);
+    return -e;
+}
 static int64_t do_access(const char *guest,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));

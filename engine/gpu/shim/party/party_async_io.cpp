@@ -2,13 +2,14 @@
 // Background file writer for the party layer (see party_async_io.h).
 #include "party_async_io.h"
 
+#include "../../../src/replace_file.h"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
-#include <fstream>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -39,13 +40,10 @@ Queue& Q() {
 }
 
 void WriteReplace(const std::string& path, const std::string& data) {
-    const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << data;
+    if (bb_replace_file(path.c_str(), data.data(), data.size())) {
+        std::printf("%sParty: warning: %s could not be written; the old one is kept\n", kLogPrefix.c_str(), path.c_str());
+        std::fflush(stdout);
     }
-    std::remove(path.c_str());
-    std::rename(tmp.c_str(), path.c_str());
 }
 
 void WriterMain() {
