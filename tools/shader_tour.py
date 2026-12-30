@@ -18,6 +18,7 @@ import csv
 import ctypes
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -30,6 +31,7 @@ from smoke_common import LogFollower, crash_lines, stuck_games
 
 STATE = 'world_warper_state.txt'
 WARPER = 'World warper: '
+RESTART = 'a fresh game after {} places'
 SAME_PLACE = 3  # starts in a row that end at the same place with none finished: stop (the warper leaves out a place of its
 # tour after two, but not one of the time-of-day pass)
 
@@ -74,6 +76,19 @@ def finished_places(state):
     return sum(line.split(' ')[0] in ('done', 'skip', 'tod', 'remook') for line in lines), 'finished' in lines
 
 
+def rest_point(state):
+    """(places and steps outside one that are over, no place is under way): when a game can be ended without loss. A cutscene
+    counts only in the pass after the tour: before that it is a part of its place."""
+    count, under_way = 0, False
+    for line in state.read_text(encoding='utf-8', errors='replace').splitlines() if state.exists() else []:
+        word = line.split(' ')[0]
+        if word == 'start':
+            under_way = True
+        elif word in ('done', 'skip', 'tod') or (word == 'remook' and not under_way):
+            count, under_way = count + 1, False
+    return count, not under_way
+
+
 def tree_bytes(folder):
     return sum(p.stat().st_size for p in folder.rglob('*') if p.is_file())
 
@@ -100,13 +115,17 @@ class Watch:
         self.place = 'the start'
         self.crashes = []
         self.crashed_at = None
+        self.fps = []  # the engine's 'Load: N FPS' lines since the warp to this place
 
     def step(self, text, now):
         for line in text.splitlines():
+            if m := re.match(r'Load: ([\d.]+) FPS', line):
+                self.fps.append(float(m[1]))
             if WARPER in line and 'curve:' not in line:
                 self.moved_at = now
                 if 'warping to ' in line:
                     self.place, self.place_at = line.split('warping to ', 1)[1], now
+                    self.fps = []
         self.crashes += crash_lines(text)
         if self.crashes and self.crashed_at is None:
             self.crashed_at = now
@@ -155,10 +174,12 @@ def one_run(a, root, number):
                                 creationflags=subprocess.CREATE_NO_WINDOW)
     watch = Watch(time.monotonic(), a.quiet_seconds, a.place_seconds)
     why, places, over, disk_at = None, finished_places(state)[0], False, 0
+    rested = rest_point(state)[0]
     try:
         while game.poll() is None and why is None:
             time.sleep(2)
             text = follow.poll()
+            place, fps = watch.place, watch.fps  # step() starts a new list at the next warp
             why = watch.step(text, time.monotonic())
             over |= WARPER + 'done:' in text  # a cutscenes-only tour writes no "finished"
             for line in text.splitlines():
@@ -168,7 +189,11 @@ def one_run(a, root, number):
             if now_done != places:
                 places = now_done
                 with (a.work / 'places.csv').open('a', newline='') as f:
-                    csv.writer(f).writerow([time.strftime('%H:%M:%S'), number, watch.place, *cache_counts(cache)])
+                    csv.writer(f).writerow([time.strftime('%H:%M:%S'), number, place, *cache_counts(cache),
+                                            statistics.median(fps) if fps else ''])
+                count, safe = rest_point(state)
+                if why is None and a.places_per_run and count - rested >= a.places_per_run and safe:
+                    why = RESTART.format(count - rested)
             if why is None and (blocker := in_the_way(a)):
                 why = f'made room for {blocker}'
             if why is None and time.monotonic() - disk_at > 60:
@@ -245,6 +270,8 @@ def main():
     p.add_argument('--quiet-seconds', type=int, default=330, help='No word from the tour for so long: hung (a load may take 240).')
     p.add_argument('--place-seconds', type=int, default=900, help='The most time for one place (its cutscenes included).')
     p.add_argument('--max-runs', type=int, default=30)
+    p.add_argument('--places-per-run', type=int, default=12,
+                   help='A fresh game after so many places (a long run gets slow: its video memory fills up); 0: never.')
     p.add_argument('--max-gb', type=float, default=4, help='The most --work may take.')
     p.add_argument('--min-free-gb', type=float, default=12, help='Stop when the disk has less.')
     p.add_argument('--wait', action='store_true', help='Wait for a program in the way and go on by itself.')

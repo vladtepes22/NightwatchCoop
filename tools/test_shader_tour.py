@@ -30,6 +30,11 @@ class ShaderTour(unittest.TestCase):
             self.assertEqual(st.finished_places(state), (0, False))
             state.write_text('todorig 0\nstart 1\ndone 1 0 0\nstart 2\nskip 2 no load\nremo 5\ntod 1 1 0\nfinished\n')
             self.assertEqual(st.finished_places(state), (3, True))
+            for text, rest in (('start 1\nremook 5\n', (0, False)), ('start 1\nremook 5\ndone 1 0 0\n', (1, True)),
+                               ('start 1\ndone 1\ntod 1 1 0\nremook 5\nremook 6\n', (4, True)),
+                               ('start 1\ndone 1\nstart 2\n', (1, False))):
+                state.write_text(text)
+                self.assertEqual(st.rest_point(state), rest)
             ini = Path(tmp) / 'bbport.ini'
             ini.write_text('# x\nfullscreen=1\nupscaler=off\n')
             st.set_ini(ini, ['fullscreen=0', 'new=1'])
@@ -51,6 +56,33 @@ class ShaderTour(unittest.TestCase):
             (Path(tmp) / 'x').write_bytes(b'12')
             a.min_free_gb, a.max_gb = 0, 0
             self.assertIn('--max-gb', st.disk_trouble(a))
+
+    def test_a_fresh_game_after_some_places(self):
+        """one_run ends its game at the first safe point after --places-per-run places; the CSV has the FPS there."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'root'
+            (root / 'user').mkdir(parents=True)
+            (root / 'engine').mkdir()
+            state = root / 'user' / st.STATE
+            state.write_text('start 1\ndone 1\n')
+            steps = ['start 2\n', 'done 2\nstart 3\n', 'remook 9\n', 'done 3\n', 'start 4\n']
+            game = mock.Mock(pid=1, returncode=1)
+            game.poll.return_value = None
+
+            def poll():
+                with state.open('a') as f:
+                    f.write(steps.pop(0) if steps else '')
+                return 'Load: 40.0 FPS (0 over 33 ms)\n'
+            a = types.SimpleNamespace(work=Path(tmp), env=[], tour='tour', game='G', quiet_seconds=99, place_seconds=99,
+                                      places_per_run=2, yield_to=[], min_free_gb=0, max_gb=9)
+            with mock.patch.object(st.subprocess, 'Popen', return_value=game), mock.patch.object(st.time, 'sleep'), \
+                    mock.patch.object(st.subprocess, 'run'), mock.patch.object(st, 'in_the_way', return_value=None), \
+                    mock.patch.object(st, 'LogFollower', return_value=mock.Mock(poll=poll)):
+                why, _, over = st.one_run(a, root, 1)
+            self.assertIn('fresh game after 2 places', why)
+            self.assertFalse(over)
+            self.assertEqual(steps, [])  # the last poll is the one after the end
+            self.assertTrue((Path(tmp) / 'places.csv').read_text().splitlines()[0].endswith(',40.0'))
 
     def test_the_tour_is_joined_by_the_lab(self):
         """The shipped catalog and then the tour are seeded into one cache, and its export replaces the shipped folder of
