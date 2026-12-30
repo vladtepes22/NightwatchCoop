@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The count of shaders compiled before the game starts, on its way to the launcher's splash:
-// bb-shader-lab prints "@PROGRESS done total" as it works, bb-start passes it on as
-// "Shader progress: done / total" and "Shader progress: none" at the end of a run. Both only with
+// bb-shader-lab prints "@PROGRESS done total" as it works, and "@PREPARE" while it does the work around
+// that (reading the game's shader files before it, the pipeline keys after it). bb-start passes them on as
+// "Shader progress: done / total" and "Shader progress: preparing", and says "Shader progress: none" at the
+// end of a run. "preparing" after a count only says that work goes on. All only with
 // BB_SHADER_PROGRESS=1, which the launcher sets; it reads the lines in Core/ShaderProgress.cs and
 // keeps them out of the log.
 #pragma once
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -43,6 +47,30 @@ private:
 };
 
 inline constexpr std::string_view LabPrefix = "@PROGRESS ";
+inline constexpr std::string_view LabPreparing = "@PREPARE";
+
+/// How long bb-shader-lab may say nothing before bb-start ends it as stuck. Shorter than the splash's own
+/// wait (MaxShown, 90 s), so the splash is still there when the game then starts without it.
+inline constexpr std::uint64_t QuietLimitMs = 75'000;
+
+/// The lab's side: called for each step of work that has no count, says so at most four times a second.
+class Preparing {
+public:
+    void operator()() {
+        if (!on_) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (said_ && now - at_ < std::chrono::milliseconds(250)) return;
+        said_ = true;
+        at_ = now;
+        std::printf("\n@PREPARE\n");
+        std::fflush(stdout);
+    }
+
+private:
+    const bool on_ = Wanted();
+    bool said_ = false;
+    std::chrono::steady_clock::time_point at_{};
+};
 
 /// "@PROGRESS done total"; false for any other line and for a count that makes no sense.
 inline bool Parse(std::string_view line, std::uint64_t& done, std::uint64_t& total) {
@@ -56,14 +84,21 @@ inline bool Parse(std::string_view line, std::uint64_t& done, std::uint64_t& tot
 }
 
 /// One run's counts for the launcher: the first and the last one always, the others at most every
-/// IntervalMs, never backwards.
+/// IntervalMs, never backwards. "preparing" at once, then once a second while it goes on.
 class Relay {
 public:
-    static constexpr std::uint64_t IntervalMs = 100;
+    static constexpr std::uint64_t IntervalMs = 100, PreparingMs = 1000;
 
     explicit Relay(std::function<void(const std::string&)> write) : write_(std::move(write)) {}
 
     void Take(std::string_view line, std::uint64_t now_ms) {
+        if (line == LabPreparing) {
+            if (said_ && now_ms - at_ < PreparingMs) return;
+            said_ = true;
+            at_ = now_ms;
+            write_("Shader progress: preparing\n");
+            return;
+        }
         std::uint64_t done = 0, total = 0;
         if (!Parse(line, done, total)) return;
         if (said_ && total == total_ && (done <= done_ || (done < total && now_ms - at_ < IntervalMs))) return;

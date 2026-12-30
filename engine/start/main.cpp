@@ -51,7 +51,8 @@ std::optional<std::string> SettingValue(const fs::path& config, const std::strin
     return Setting(ReadSettings(config), key);
 }
 
-/// bb-shader-lab with its count passed on to the launcher as it works (shader_progress.h).
+/// bb-shader-lab with its count passed on to the launcher as it works (shader_progress.h). One that hangs is
+/// ended: the game then starts with the shaders compiled so far, and the others compile in play.
 int RunShaderLab(const fs::path& lab, const std::vector<std::wstring>& arguments, std::string* output) {
     if (!shaderprogress::Wanted()) return RunProgram(lab, arguments, output);
     shaderprogress::Lines lines;
@@ -59,9 +60,11 @@ int RunShaderLab(const fs::path& lab, const std::vector<std::wstring>& arguments
         std::fwrite(line.data(), 1, line.size(), stdout);
         std::fflush(stdout);
     });
+    const unsigned long long quiet_ms = std::strtoull(Env("BB_SHADER_QUIET_MS", std::to_string(shaderprogress::QuietLimitMs)).c_str(), nullptr, 10);
     const int code = RunProgram(lab, arguments, output, nullptr, [&](std::string_view piece) {
         lines.Feed(piece, [&](std::string_view line) { relay.Take(line, GetTickCount64()); });
-    });
+    }, quiet_ms);
+    if (code == kQuietExit) Log("GPU cache: the shader compiler said nothing for %llu s and was ended", quiet_ms / 1000);
     relay.End();
     return code;
 }

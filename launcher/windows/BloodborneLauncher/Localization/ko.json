@@ -3230,6 +3230,7 @@
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "퀵 아이템 1~6의 키나 버튼이 칸을 선택하고 바로 아이템을 사용합니다. 끔: 선택만 하며, 사용은 아이템 사용으로 합니다",
   "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "이 칸 전용 컨트롤러 버튼입니다. PC 조작이 꺼져 있어도 작동합니다. 클릭한 다음 컨트롤러의 버튼을 누르세요.",
   "Conflicts: {0}. Not merged: {1}.": "충돌: {0}. 병합되지 않음: {1}.",
+  "Preparing shaders": "셰이더 준비 중",
   "Compiling shaders {0} / {1}": "셰이더 컴파일 중 {0} / {1}",
   "Only on the first start and after some updates": "첫 실행과 일부 업데이트 후에만 표시됩니다"
 }

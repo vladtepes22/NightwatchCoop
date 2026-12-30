@@ -15,7 +15,10 @@ internal static class SplashShots
     internal static void Run(string output)
     {
         var none = Shot(output, "splash-none.png", new ShaderCount?[] { null });
+        Shot(output, "splash-preparing.png", Preparing);
         Shot(output, "splash-start.png", new ShaderCount(0, 941, true, DateTime.UtcNow));
+        Shot(output, "splash-early.png", Preparing, new ShaderCount(37, 941, true, DateTime.UtcNow));
+        Shot(output, "splash-done.png", new ShaderCount(941, 941, true, DateTime.UtcNow));
         var card = Shot(output, "splash-mid.png", new ShaderCount(412, 941, true, DateTime.UtcNow));
         Shot(output, "splash-thousands.png", new ShaderCount(3127, 3764, true, DateTime.UtcNow));
         var after = Shot(output, "splash-after.png", new ShaderCount(412, 941, true, DateTime.UtcNow), new ShaderCount(941, 941, false, DateTime.UtcNow));
@@ -24,14 +27,28 @@ internal static class SplashShots
         foreach (var language in L.Languages.Where(l => l.Code != "en"))
         {
             L.Initialize(language.Code);
+            Shot(output, $"splash-{language.Code}-preparing.png", Preparing);
             Shot(output, $"splash-{language.Code}.png", new ShaderCount(3127, 3764, true, DateTime.UtcNow));
         }
         L.Initialize("en");
-        Console.WriteLine($"splash renders: {4 + L.Languages.Count}; card without a bar {none}, with it {card}");
+        // The sizes Windows' display scaling gives: 200 %, English and the longest text.
+        Shot(output, "splash-preparing-200.png", 2, Preparing);
+        Shot(output, "splash-early-200.png", 2, Preparing, new ShaderCount(37, 941, true, DateTime.UtcNow));
+        Shot(output, "splash-mid-200.png", 2, new ShaderCount(412, 941, true, DateTime.UtcNow));
+        Shot(output, "splash-done-200.png", 2, new ShaderCount(941, 941, true, DateTime.UtcNow));
+        L.Initialize("fr");
+        Shot(output, "splash-fr-preparing-200.png", 2, Preparing);
+        Shot(output, "splash-fr-200.png", 2, new ShaderCount(3127, 3764, true, DateTime.UtcNow));
+        L.Initialize("en");
+        Console.WriteLine($"splash renders: {Directory.GetFiles(output, "splash-*.png").Length}; card without a bar {none}, with it {card}");
     }
 
+    private static ShaderCount Preparing => new(0, 0, true, DateTime.UtcNow);
+
+    private static Rect Shot(string output, string name, params ShaderCount?[] counts) => Shot(output, name, 1, counts);
+
     /// <summary>Draws the splash after these counts; the card's place in the window.</summary>
-    private static Rect Shot(string output, string name, params ShaderCount?[] counts)
+    private static Rect Shot(string output, string name, int scale, params ShaderCount?[] counts)
     {
         var window = (SplashWindow)Activator.CreateInstance(typeof(SplashWindow), BindingFlags.Instance | BindingFlags.NonPublic, null,
             new object[] { () => true }, null)!;
@@ -56,7 +73,7 @@ internal static class SplashShots
         var size = root.RenderSize;
         var back = new DrawingVisual();
         using (var dc = back.RenderOpen()) dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x50, 0x54, 0x5A)), null, new Rect(size));
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height), 96, 96, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width) * scale, (int)Math.Ceiling(size.Height) * scale, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(back); bitmap.Render(root);
         var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap));
         using (var file = File.Create(Path.Combine(output, name))) png.Save(file);

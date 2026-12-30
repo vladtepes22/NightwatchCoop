@@ -3230,6 +3230,7 @@
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "Hızlı eşya 1-6 için bir tuş veya düğme yuvayı seçer ve eşyayı hemen kullanır. Kapalı: yalnızca seçer, eşyayı Eşya kullan kullanır",
   "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "Bu yuva için ayrı bir kumanda tuşu. PC kontrolleri kapalıyken de çalışır. Tıklayın, ardından kumandada bir tuşa basın.",
   "Conflicts: {0}. Not merged: {1}.": "Çakışma: {0}. Birleştirilmeyen: {1}.",
+  "Preparing shaders": "Shader'lar hazırlanıyor",
   "Compiling shaders {0} / {1}": "Shader'lar derleniyor: {0} / {1}",
   "Only on the first start and after some updates": "Yalnızca ilk başlatmada ve bazı güncellemelerden sonra"
 }

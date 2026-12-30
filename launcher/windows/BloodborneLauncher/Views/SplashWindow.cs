@@ -12,12 +12,13 @@ namespace BloodborneLauncher.Views;
 
 /// <summary>The boot splash: the blood moon GIF (moon turns red, a lamp lights) while the game starts.
 /// The launcher is minimized meanwhile; the splash fades out when the game's window shows (or the game ends).
-/// While the start compiles shaders, a bar with their count stands under the name.</summary>
+/// While the start compiles shaders, a bar with their count stands under the name; before the count is known, a
+/// piece of the bar moves to and fro.</summary>
 internal sealed class SplashWindow : Window
 {
     // The GIF plays once (66 frames, 3.3 s) and holds on the lit lamp before the fade.
     private static readonly TimeSpan MinShown = TimeSpan.FromSeconds(3.7);
-    /// <summary>Without the game's window, and without a move of the shader count (ShaderProgress.GiveUp).</summary>
+    /// <summary>Without the game's window, and without a move of the shader count or a step of the start (ShaderProgress.GiveUp).</summary>
     private static readonly TimeSpan MaxShown = TimeSpan.FromSeconds(90);
     private const double PictureSize = 316, ProgressHeight = 62;
     private static readonly TimeSpan CountEvery = TimeSpan.FromMilliseconds(100);
@@ -39,8 +40,11 @@ internal sealed class SplashWindow : Window
         Foreground = new SolidColorBrush(Color.FromRgb(0xED, 0xE3, 0xCF)),
     };
     private readonly FrameworkElement _progress;
+    private readonly TranslateTransform _slide = new();
     private bool _progressShown;
+    private bool _preparing;
     private bool _closing;
+    private bool _closed;
 
     /// <summary>Raised once when the splash is gone; the argument is true when the game ended first.</summary>
     public event Action<bool>? Finished;
@@ -57,6 +61,7 @@ internal sealed class SplashWindow : Window
         ShowActivated = false;
         SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        _fill.RenderTransform = _slide;
         _progress = BuildProgress();
         var gif = new Image { Width = PictureSize, Height = PictureSize, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(gif, BitmapScalingMode.HighQuality);
@@ -72,6 +77,8 @@ internal sealed class SplashWindow : Window
         _poll.Start();
         _count.Tick += (_, _) => ShowCount(ShaderProgress.Current, animate: true);
         _count.Start();
+        // Closed by the player (Alt+F4): the poll goes on, so the launcher still comes back when the game ends first.
+        Closed += (_, _) => { _closed = true; _count.Stop(); };
     }
 
     /// <summary>Shows the splash; null when the setting turns it off ("splash_off").</summary>
@@ -113,8 +120,20 @@ internal sealed class SplashWindow : Window
     /// <summary>Puts the shader count on the splash, or takes it away when that run is over.</summary>
     internal void ShowCount(ShaderCount? count, bool animate)
     {
-        if (count != null)
+        if (count is { Preparing: true })
         {
+            if (count.Running) Prepare(animate);
+        }
+        else if (count != null)
+        {
+            if (_preparing)
+            {
+                _preparing = false;
+                _slide.BeginAnimation(TranslateTransform.XProperty, null);
+                _slide.X = 0;
+                _fill.BeginAnimation(WidthProperty, null);
+                _fill.Width = 0;
+            }
             _countText.Text = L.F($"Compiling shaders {count.Done} / {count.Total}");
             Move(_fill, WidthProperty, PictureSize * count.Done / count.Total, CountEvery * 1.5, animate);
         }
@@ -124,6 +143,24 @@ internal sealed class SplashWindow : Window
         var time = TimeSpan.FromMilliseconds(250);
         Move(_progress, HeightProperty, show ? ProgressHeight : 0, time, animate);
         Move(_progress, OpacityProperty, show ? 1 : 0, time, animate);
+    }
+
+    /// <summary>No count yet: a quarter of the bar moves to and fro.</summary>
+    private void Prepare(bool animate)
+    {
+        if (_preparing) return;
+        _preparing = true;
+        _countText.Text = L.T("Preparing shaders");
+        _fill.BeginAnimation(WidthProperty, null);
+        _fill.Width = PictureSize / 4;
+        const double room = PictureSize * 3 / 4;
+        if (animate)
+            _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, room, TimeSpan.FromSeconds(1.4))
+            {
+                AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+            });
+        else _slide.X = room / 2;
     }
 
     private static void Move(UIElement target, DependencyProperty property, double to, TimeSpan time, bool animate)
@@ -227,7 +264,7 @@ internal sealed class SplashWindow : Window
         if (_closing) return;
         var elapsed = DateTime.UtcNow - _opened;
         var ended = !_gameRunning();
-        if (!ended && (elapsed < MinShown || (!ShaderProgress.GiveUp(_opened, ShaderProgress.Current, DateTime.UtcNow, MaxShown) && !GameWindowShown()))) return;
+        if (!ended && (elapsed < MinShown || (!ShaderProgress.GiveUp(_opened, ShaderProgress.Current, ShaderProgress.StepUtc, DateTime.UtcNow, MaxShown) && !GameWindowShown()))) return;
         Fade(ended);
     }
 
@@ -251,6 +288,11 @@ internal sealed class SplashWindow : Window
         _closing = true;
         _poll.Stop();
         _count.Stop();
+        if (_closed)
+        {
+            Finished?.Invoke(gameEnded);
+            return;
+        }
         var time = TimeSpan.FromMilliseconds(600);
         var fade = new DoubleAnimation(0, time);
         fade.Completed += (_, _) =>

@@ -47,6 +47,20 @@ int main() {
     relay.End();
     relay.End();
     expect(out.size() == before + 1 && out.back() == "Shader progress: none\n", "one end per run");
+
+    out.clear();
+    Relay early([&](const std::string& line) { out.push_back(line); });
+    for (std::uint64_t t = 0; t < 5000; t += 250) early.Take("@PREPARE", 1000 + t);
+    expect(out == std::vector<std::string>(5, "Shader progress: preparing\n"), "preparing at once, then once a second");
+    early.Take("@PROGRESS 0 9", 5800);
+    expect(out.back() == "Shader progress: 0 / 9\n", "the first count right after it");
+    early.Take("@PREPARE", 5900);
+    expect(out.back() == "Shader progress: 0 / 9\n", "a count was sign enough");
+    early.Take("@PREPARE", 6900);
+    early.Take("@PROGRESS 1 9", 7100);
+    expect(out[out.size() - 2] == "Shader progress: preparing\n" && out.back() == "Shader progress: 1 / 9\n", "work between counts");
+    early.End();
+    expect(out.back() == "Shader progress: none\n", "the end after it");
     if (!failures) std::printf("shader progress: ok\n");
     return failures ? 1 : 0;
 }
