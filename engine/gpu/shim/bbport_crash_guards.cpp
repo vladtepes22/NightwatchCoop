@@ -8,7 +8,7 @@
 //   BB_SF_TEXT_GUARD=0     a text shown before its layout exists is not guarded (+0x12d5e0 / +0x12df80)
 //   BB_FMOD_RING_GUARD=0   a sound freed while still in FMOD's sound ring is not taken out first (+0xdab3a0)
 //   BB_MOVIE_DRAW_WAIT=0   the attract movie's frame draw / close (+0x28fe7c0 / +0x28fe2e0) do not wait for GXRenderThread
-//   BB_SF_MESH_GUARD=0     a UI mesh fill into a buffer with no memory (+0x10b3406, +0x11df6b) is not skipped
+//   BB_SF_MESH_GUARD=0     a UI mesh fill into a buffer with no memory (+0x10b3406, +0x11df72) is not skipped
 //   BB_FACEGEN_LOCK=0      a face job's removal does not wait for FaceGenMan's worker (+0x184b921 tries the lock again)
 //   BB_FACEGEN_GUARD=0     a face job whose part data is released (+0x18562ba) is run again (null read at +0x18562dc)
 //   BB_ARENA_GUARD=0       a render command the frame arena had no memory for (+0x21d5b35, +0x2199303) is not dropped
@@ -818,6 +818,9 @@ bool InstallMovieWait() {
 // co-op crashed three times with that pointer null (memcpy to 0x20), mostly at the host's lamp travel.
 // The cause of the null buffer is not traced (no dump); a fill whose destination lies in the null page
 // is skipped (to the function's epilogue at +0x10b349f), so that mesh misses its draw data once.
+// The "null page" is all of the low 4 GB: the data pointer is the mesh's place in a chunk of 0xc0000 bytes (+0x33f310;
+// the size is set at +0x33cc9f) added to the chunk's base, so with a null base it is any number up to that size. The
+// runtime gives the guest no memory below 0x800000000. (Until 0.3.5 beta 1 the limit was 0x10000.)
 //
 // The batch loop that calls it (+0x11dee0) has a second branch for meshes whose vertices are
 // converted (+0x11df30, NW-a08f4da: a host crashed there as the glyph screen opened): it maps the
@@ -826,18 +829,27 @@ bool InstallMovieWait() {
 // (+0xe5c00; null write at +0xe5abc), then copies the indices (+0xe6430). With the vertex pointer
 // in the null page both copies are skipped: the loop goes on at +0x11df1d, where the first branch
 // does the same bookkeeping (next mesh, offsets), with r12d and [rbp-0x1e0] set as that code has them.
+// The buffer is mapped once a batch: a later mesh finds [rbp-0x1c8] set and jumps (+0x11df41) over the map call to
+// +0x11df72. The check sits there, where both ways meet, so every converted mesh passes it once. (Before, it sat at
+// +0x11df6b, behind the map call only: after a mesh skipped at 0x6250 the next one was written there, NW-4838380.)
 // ======================================================================================
 constexpr u64 kMeshFillAdd = 0x10b3406;  // add r13, [rbp-0x50]; mov [rbp-0x50], r13
 constexpr u8 kMeshFillAddBytes[] = {0x4c, 0x03, 0x6d, 0xb0, 0x4c, 0x89, 0x6d, 0xb0};
 constexpr u64 kMeshFillNext = 0x10b340e; // and rbx, -2
 constexpr u64 kMeshFillEnd = 0x10b349f;  // the stack check and epilogue
 constexpr u8 kMeshFillEndBytes[] = {0x48, 0x8b, 0x05}; // mov rax, [rip + ...]
-constexpr u64 kBatchMapLoad = 0x11df6b; // mov rcx, [rbp-0x1c8] (after the map call)
-constexpr u8 kBatchMapLoadBytes[] = {0x48, 0x8b, 0x8d, 0x38, 0xfe, 0xff, 0xff};
-constexpr u64 kBatchMapCall = 0x11df65; // call [rax+0x78]; mov r8, r12
-constexpr u8 kBatchMapCallBytes[] = {0xff, 0x50, 0x78, 0x4d, 0x89, 0xe0};
-constexpr u64 kBatchConvert = 0x11df72; // mov [rbp-0x1e0], r8: the converting copy's set-up
+// mov [rbp-0x1ec], r12d; mov rcx, [rbp-0x1c8]; test rcx, rcx; jne +0x11df72: the pointer of the batch's first map
+constexpr u64 kBatchMapped = 0x11df30;
+constexpr u8 kBatchMappedBytes[] = {0x44, 0x89, 0xa5, 0x14, 0xfe, 0xff, 0xff, 0x48, 0x8b, 0x8d,
+                                    0x38, 0xfe, 0xff, 0xff, 0x48, 0x85, 0xc9, 0x75, 0x2f};
+constexpr u64 kBatchMapCall = 0x11df65; // call [rax+0x78]; mov r8, r12; mov rcx, [rbp-0x1c8]
+constexpr u8 kBatchMapCallBytes[] = {0xff, 0x50, 0x78, 0x4d, 0x89, 0xe0, 0x48, 0x8b, 0x8d, 0x38, 0xfe, 0xff, 0xff};
+constexpr u64 kBatchConvert = 0x11df72; // mov [rbp-0x1e0], r8: the converting copy's set-up, both ways
 constexpr u8 kBatchConvertBytes[] = {0x4c, 0x89, 0x85, 0x20, 0xfe, 0xff, 0xff};
+constexpr u64 kBatchConvertNext = kBatchConvert + sizeof(kBatchConvertBytes); // mov [rbp-0x1d1], r14b
+constexpr u8 kBatchConvertNextBytes[] = {0x44, 0x88, 0xb5, 0x2f, 0xfe, 0xff, 0xff};
+static_assert(kBatchMapped + sizeof(kBatchMappedBytes) + kBatchMappedBytes[sizeof(kBatchMappedBytes) - 1] == kBatchConvert);
+static_assert(kBatchMapCall + sizeof(kBatchMapCallBytes) == kBatchConvert);
 constexpr u64 kBatchNext = 0x11df1d;    // lea rax, [r15+0x44]; add r15, 0x48; jmp +0x11dffc
 constexpr u8 kBatchNextBytes[] = {0x49, 0x8d, 0x47, 0x44, 0x49, 0x83, 0xc7, 0x48, 0xe9, 0xd2, 0x00, 0x00, 0x00};
 std::atomic<u64> mesh_skipped{0};
@@ -866,10 +878,11 @@ bool InstallMeshGuard() {
     }
     const u64 base = reinterpret_cast<u64>(image);
     Emitter e = NewStub();
-    e.Bytes({0x4c, 0x03, 0x6d, 0xb0});                   // add r13, [rbp-0x50]
-    e.Bytes({0x49, 0x81, 0xfd, 0x00, 0x00, 0x01, 0x00}); // cmp r13, 0x10000
-    e.Bytes({0x72, 0x09});                               // jb skip (over the next 9 bytes)
-    e.Bytes({0x4c, 0x89, 0x6d, 0xb0});                   // mov [rbp-0x50], r13
+    e.Bytes({0x4c, 0x03, 0x6d, 0xb0}); // add r13, [rbp-0x50]
+    e.Bytes({0x4c, 0x89, 0xe8});       // mov rax, r13 (rax: the map call's, written next at +0x10b3416)
+    e.Bytes({0x48, 0xc1, 0xe8, 0x20}); // shr rax, 32
+    e.Bytes({0x74, 0x09});             // jz skip (over the next 9 bytes)
+    e.Bytes({0x4c, 0x89, 0x6d, 0xb0}); // mov [rbp-0x50], r13
     e.JmpTo(base + kMeshFillNext);
     // skip: only callee-saved registers and the frame are live here (the call before clobbered the rest).
     e.SaveVolatile();
@@ -887,21 +900,22 @@ bool InstallMeshGuard() {
 
 /// The converting branch of the batch loop: both copies skipped when the map gave no memory.
 bool InstallBatchFillGuard() {
-    if (!MatchesBytes(kBatchMapLoad, kBatchMapLoadBytes, sizeof(kBatchMapLoadBytes)) ||
+    if (!MatchesBytes(kBatchMapped, kBatchMappedBytes, sizeof(kBatchMappedBytes)) ||
         !MatchesBytes(kBatchMapCall, kBatchMapCallBytes, sizeof(kBatchMapCallBytes)) ||
         !MatchesBytes(kBatchConvert, kBatchConvertBytes, sizeof(kBatchConvertBytes)) ||
+        !MatchesBytes(kBatchConvertNext, kBatchConvertNextBytes, sizeof(kBatchConvertNextBytes)) ||
         !MatchesBytes(kBatchNext, kBatchNextBytes, sizeof(kBatchNextBytes))) {
-        std::printf("Stability: sf mesh: guest +0x%llx is not the expected code; left alone\n", ull(kBatchMapLoad));
+        std::printf("Stability: sf mesh: guest +0x%llx is not the expected code; left alone\n", ull(kBatchConvert));
         return false;
     }
     const u64 base = reinterpret_cast<u64>(image);
     Emitter e = NewStub();
-    e.Bytes({0x48, 0x8b, 0x8d, 0x38, 0xfe, 0xff, 0xff}); // mov rcx, [rbp-0x1c8]
-    e.Bytes({0x48, 0x81, 0xf9, 0x00, 0x00, 0x01, 0x00}); // cmp rcx, 0x10000
-    e.Bytes({0x72, 0x05});                               // jb skip (over the next 5 bytes)
-    e.JmpTo(base + kBatchConvert);
-    // skip: r8 holds the mesh's vertex offset again (+0x11df68); the rest is callee-saved or the frame.
     e.Bytes({0x4c, 0x89, 0x85, 0x20, 0xfe, 0xff, 0xff}); // mov [rbp-0x1e0], r8 (read at +0x11e007)
+    e.Bytes({0x48, 0x89, 0xc8});                         // mov rax, rcx (rax: written next at +0x11df80)
+    e.Bytes({0x48, 0xc1, 0xe8, 0x20});                   // shr rax, 32 (the flags are written before they are read)
+    e.Bytes({0x74, 0x05});                               // jz skip (over the next 5 bytes)
+    e.JmpTo(base + kBatchConvertNext);
+    // skip: what the loop goes on with is callee-saved or in the frame.
     e.SaveVolatile();
     e.Bytes({0x48, 0x89, 0xcf}); // mov rdi, rcx
     e.CallAbs(reinterpret_cast<const void*>(&MeshSkipped));
@@ -913,7 +927,7 @@ bool InstallBatchFillGuard() {
         std::printf("Stability: sf mesh: no stub space; left alone\n");
         return false;
     }
-    return WriteBranch(kBatchMapLoad, 0xe9, stub, sizeof(kBatchMapLoadBytes) - 5);
+    return WriteBranch(kBatchConvert, 0xe9, stub, sizeof(kBatchConvertBytes) - 5);
 }
 
 // ======================================================================================

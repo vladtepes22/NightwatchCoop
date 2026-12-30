@@ -1166,6 +1166,14 @@ add_executable(crash-guards-test EXCLUDE_FROM_ALL ../tests/test_crash_guards.cpp
 target_compile_options(crash-guards-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(crash-guards-test PRIVATE shim)
 set_target_properties(crash-guards-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+# The crash guards' code patches, installed into a made-up image and run (shim/bbport_crash_guards.cpp).
+add_executable(crash-guard-sites-test EXCLUDE_FROM_ALL ../tests/test_crash_guard_sites.cpp shim/bbport_crash_guards.cpp)
+target_compile_options(crash-guard-sites-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(crash-guard-sites-test PRIVATE shim)
+set_target_properties(crash-guard-sites-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME crash-guard-sites-test COMMAND crash-guard-sites-test)
+set_tests_properties(crash-guard-sites-test PROPERTIES TIMEOUT 60)
+add_dependencies(seamless-tests crash-guard-sites-test)
 # The sun's far shadow cascades at a set rate (BB_CSM_RATE; shim/engine/csm_cadence_rules.h, shim/bbport_csm_clear.h).
 add_executable(csm-cadence-test EXCLUDE_FROM_ALL ../tests/test_csm_cadence.cpp shim/engine/engine_hooks.cpp)
 target_compile_options(csm-cadence-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
