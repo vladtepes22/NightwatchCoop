@@ -1888,6 +1888,7 @@
   "disconnected": "rozłączono",
   "Party port must be between 1 and 65535.": "Port drużyny musi mieścić się w zakresie 1–65535.",
   "Port {0} is used to find parties on your network. Choose another party port.": "Port {0} służy do wyszukiwania drużyn w twojej sieci. Wybierz inny port drużyny.",
+  "The party port was {0}, which is used to find parties on your network: it is {1} now.": "Port drużyny to był {0}, który służy do wyszukiwania drużyn w twojej sieci: teraz jest to {1}.",
   "Enter the host's party code or address before joining.": "Przed dołączeniem wpisz kod drużyny lub adres gospodarza.",
   "The party code or address contains invalid characters.": "Kod drużyny lub adres zawiera nieprawidłowe znaki.",
   "Start hosting to generate your party codes.": "Zacznij jako gospodarz, aby wygenerować kody drużyny.",

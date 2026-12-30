@@ -1888,6 +1888,7 @@
   "disconnected": "disconnesso",
   "Party port must be between 1 and 65535.": "La porta del gruppo deve essere compresa tra 1 e 65535.",
   "Port {0} is used to find parties on your network. Choose another party port.": "La porta {0} serve a trovare i gruppi nella tua rete. Scegli un’altra porta del gruppo.",
+  "The party port was {0}, which is used to find parties on your network: it is {1} now.": "La porta del gruppo era {0}, che serve a trovare i gruppi nella tua rete: ora è {1}.",
   "Enter the host's party code or address before joining.": "Inserisci il codice gruppo o l'indirizzo dell'host prima di unirti.",
   "The party code or address contains invalid characters.": "Il codice gruppo o l'indirizzo contiene caratteri non validi.",
   "Start hosting to generate your party codes.": "Inizia a ospitare per generare i codici gruppo.",

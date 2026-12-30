@@ -58,6 +58,11 @@ namespace BloodborneLauncher.Core
             SettingsFile.Warned -= OnSettingsWarned;
             SettingsFile.Warned += OnSettingsWarned;
             Settings.Load();
+            if (SeamlessSettings.MoveDiscoveryPort(Settings))
+            {
+                Log(L.F($"The party port was {PartyDiscovery.Port}, which is used to find parties on your network: it is {NetworkRoute.DefaultPort} now."), LogLevel.Warn);
+                SaveSoon();
+            }
             ResolvePort();
             MoveWorldSaves();
 

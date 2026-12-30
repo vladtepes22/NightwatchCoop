@@ -1888,6 +1888,7 @@
   "disconnected": "відключено",
   "Party port must be between 1 and 65535.": "Порт групи має бути від 1 до 65535.",
   "Port {0} is used to find parties on your network. Choose another party port.": "Порт {0} використовується для пошуку груп у вашій мережі. Виберіть інший порт групи.",
+  "The party port was {0}, which is used to find parties on your network: it is {1} now.": "Порт групи був {0}, а він використовується для пошуку груп у вашій мережі: тепер це {1}.",
   "Enter the host's party code or address before joining.": "Перед приєднанням введіть код або адресу групи хоста.",
   "The party code or address contains invalid characters.": "Код або адреса групи містить недопустимі символи.",
   "Start hosting to generate your party codes.": "Запустіть хостинг, щоб створити коди вашої групи.",

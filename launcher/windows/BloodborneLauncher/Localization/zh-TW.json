@@ -1895,6 +1895,7 @@
   "disconnected": "已斷線",
   "Party port must be between 1 and 65535.": "隊伍連接埠必須介於 1 到 65535 之間。",
   "Port {0} is used to find parties on your network. Choose another party port.": "連接埠 {0} 用於在區域網路中尋找隊伍。請選擇其他隊伍連接埠。",
+  "The party port was {0}, which is used to find parties on your network: it is {1} now.": "隊伍連接埠原為 {0}，該連接埠用於在區域網路中尋找隊伍：現已改為 {1}。",
   "Enter the host's party code or address before joining.": "加入前，請先輸入房主的隊伍代碼或位址。",
   "The party code or address contains invalid characters.": "隊伍代碼或位址包含無效字元。",
   "Start hosting to generate your party codes.": "開始主持後會產生你的隊伍代碼。",

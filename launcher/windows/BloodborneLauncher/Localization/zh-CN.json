@@ -1888,6 +1888,7 @@
   "disconnected": "未连接",
   "Party port must be between 1 and 65535.": "队伍端口必须在 1 到 65535 之间。",
   "Port {0} is used to find parties on your network. Choose another party port.": "端口 {0} 用于在局域网中查找队伍。请选择其他队伍端口。",
+  "The party port was {0}, which is used to find parties on your network: it is {1} now.": "队伍端口原为 {0}，该端口用于在局域网中查找队伍：现已改为 {1}。",
   "Enter the host's party code or address before joining.": "加入前请填写房主的队伍代码或地址。",
   "The party code or address contains invalid characters.": "队伍代码或地址含有无效字符。",
   "Start hosting to generate your party codes.": "开始作为房主即可生成你的队伍代码。",

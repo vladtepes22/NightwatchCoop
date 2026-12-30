@@ -192,6 +192,20 @@ public static partial class SeamlessSettings
         return name;
     }
 
+    /// <summary>0.3.4 took 9308 as a party port, and its own "Move" fix saved it when 9307 was busy; it is the discovery
+    /// port and is refused now (<see cref="Validate"/>). A saved one is changed once to the default, as the engine reads it;
+    /// one typed afterwards gets the message. True when the port was changed.</summary>
+    public static bool MoveDiscoveryPort(LauncherSettings s)
+    {
+        if (s.Bool(DiscoveryPortMarker)) return false;
+        s.Set(DiscoveryPortMarker, true);
+        if (!int.TryParse(s.Str("party_port"), out var port) || port != PartyDiscovery.Port) return false;
+        s.Set("party_port", NetworkRoute.DefaultPort.ToString());
+        return true;
+    }
+
+    private const string DiscoveryPortMarker = "party_port_9308_moved";
+
     /// <summary>The password is optional for everyone: a host without one is joined by its party code, or by plain address
     /// when it shows the party (bbport.ini party_open). Only a password of nothing but spaces is refused.</summary>
     public static string? Validate(LauncherSettings s)

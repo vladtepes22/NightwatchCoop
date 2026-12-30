@@ -1888,6 +1888,7 @@
   "disconnected": "切断済み",
   "Party port must be between 1 and 65535.": "パーティーポートは 1～65535 の範囲で指定してください。",
   "Port {0} is used to find parties on your network. Choose another party port.": "ポート{0}はネットワーク内のパーティー検索に使われています。別のパーティーポートを選んでください。",
+  "The party port was {0}, which is used to find parties on your network: it is {1} now.": "パーティーポートはネットワーク内のパーティー検索に使われる{0}でした。{1}に変更しました。",
   "Enter the host's party code or address before joining.": "参加する前にホストのパーティーコードまたはアドレスを入力してください。",
   "The party code or address contains invalid characters.": "パーティーコードまたはアドレスに無効な文字が含まれています。",
   "Start hosting to generate your party codes.": "ホストを開始するとパーティーコードが生成されます。",

@@ -27,6 +27,7 @@ internal static class SettingsSafetyTests
             Reload(dir);
             Json(dir);
             Damaged(dir);
+            DiscoveryPort(dir);
         }
         finally
         {
@@ -184,6 +185,33 @@ internal static class SettingsSafetyTests
 
         using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             Check(!ini.Reload() && ini.Get("upscaler") == "taa", "A locked ini changed the values held");
+    }
+
+    /// <summary>A 0.3.4 settings file with the party port 9308 (its own "Move" fix saved it) hosts and joins again.</summary>
+    private static void DiscoveryPort(string dir)
+    {
+        var file = Path.Combine(dir, "port.json");
+        foreach (var mode in new[] { "host", "join" })
+        {
+            File.WriteAllText(file, "{\"party_mode\":\"" + mode + "\",\"party_name\":\"Hunter\",\"party_port\":\"9308\",\"party_code\":\"BBP3-X\",\"perf_defaults_b4\":true}");
+            var settings = new LauncherSettings(file);
+            settings.Load();
+            Check(SeamlessSettings.MoveDiscoveryPort(settings) && settings.Str("party_port") == "9307" && SeamlessSettings.Validate(settings) == null,
+                $"A saved port 9308 was not moved ({mode})");
+            settings.Save();
+            settings = new LauncherSettings(file);
+            settings.Load();
+            Check(!SeamlessSettings.MoveDiscoveryPort(settings) && settings.Str("party_port") == "9307", "The moved port was not saved");
+            settings.Set("party_port", "9308");  // typed now: kept, and refused with the message
+            settings.Save();
+            settings = new LauncherSettings(file);
+            settings.Load();
+            Check(!SeamlessSettings.MoveDiscoveryPort(settings) && SeamlessSettings.Validate(settings) != null, "A port 9308 typed now was changed or accepted");
+            File.Delete(file);
+        }
+        var fresh = new LauncherSettings(file);
+        fresh.Load();
+        Check(!SeamlessSettings.MoveDiscoveryPort(fresh) && fresh.Str("party_port") == "", "A new settings file got a port");
     }
 
     private static void Json(string dir)
