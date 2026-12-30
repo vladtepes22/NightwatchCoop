@@ -102,6 +102,7 @@ class ZstdPackTests(unittest.TestCase):
             self.assertEqual(usize, len(payload))
             self.assertEqual(0x4c + csize, len(dst), 'the compressed size field matches the file')
             self.assertEqual(dst[0x4c:0x50], ZSTD_MAGIC)
+            self.assertTrue(dst[0x50] & 4, 'the frame ends with a checksum')
         self.assertFalse((converted / 'chr' / 'odd.dcx').exists())
         self.assertFalse((converted / 'chr' / 'readme.txt').exists())
         manifest = (self.out / 'bbzstd.manifest').read_text().splitlines()
@@ -122,6 +123,18 @@ class ZstdPackTests(unittest.TestCase):
         for rel, payload in self.files.items():
             frame = (converted / rel).read_bytes()[0x4c:]
             self.assertEqual(zstandard.ZstdDecompressor().decompress(frame, max_output_size=len(payload) + 1), payload)
+
+    def test_damaged_originals_are_named_and_left_alone(self):
+        chars = self.game / 'dvdroot_ps4' / 'chr'
+        whole = (chars / 'c1000.chrbnd.dcx').read_bytes()
+        (chars / 'cut.dcx').write_bytes(whole[:len(whole) // 2])
+        (chars / 'zeros.dcx').write_bytes(bytes(5000))
+        (chars / 'none.dcx').write_bytes(b'')
+        p = self.convert()
+        self.assertIn('3 damaged in the game folder, 0 failed', p.stdout)
+        for name in ('cut.dcx', 'zeros.dcx', 'none.dcx'):
+            self.assertIn(f'DAMAGED chr/{name}', p.stderr)
+            self.assertFalse((self.out / 'dvdroot_ps4' / 'chr' / name).exists())
 
     def test_verify_passes_and_catches_damage(self):
         self.convert()

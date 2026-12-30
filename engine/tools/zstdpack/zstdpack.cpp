@@ -34,6 +34,8 @@
 #include <thread>
 #include <vector>
 
+#include "../../src/dcx_check.h"
+
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
 
@@ -199,7 +201,7 @@ std::map<std::string, Entry> ReadManifest(const fs::path& out, bool* done) {
 
 // ---- convert --------------------------------------------------------------------------------------------------
 struct Progress {
-    std::atomic<std::uint64_t> files{0}, in_bytes{0}, out_bytes{0}, skipped{0}, failed{0}, kept{0}, unsupported{0};
+    std::atomic<std::uint64_t> files{0}, in_bytes{0}, out_bytes{0}, skipped{0}, failed{0}, kept{0}, unsupported{0}, damaged{0};
 };
 
 int Convert(const Options& o) {
@@ -303,7 +305,15 @@ int Convert(const Options& o) {
                 continue;
             }
             std::uint32_t usize = 0, csize = 0;
-            if (!ReadFile(in_path, &src) || src.size() < kHeader || !HeaderOk(src.data(), &usize, &csize) ||
+            const bool read = ReadFile(in_path, &src);
+            if (!read || dcx_state(src.data(), std::min(src.size(), kHeader), std::int64_t(src.size())) != DCX_FINE) {
+                std::fprintf(stderr, "DAMAGED %s: the game's own file %s: copy the game again\n", e.rel.c_str(),
+                             !read ? "cannot be read" : "is empty, cut short or zeros");
+                pr.damaged++;
+                pr.files++;
+                continue;
+            }
+            if (src.size() < kHeader || !HeaderOk(src.data(), &usize, &csize) ||
                 kHeader + std::uint64_t(csize) != src.size()) {
                 pr.unsupported++;  // another layout: the game folder serves it as it is
                 pr.files++;
@@ -317,7 +327,9 @@ int Convert(const Options& o) {
             }
             ZSTD_CCtx_reset(cctx, ZSTD_reset_session_and_parameters);
             ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, o.level);
-            ZSTD_CCtx_setParameter(cctx, ZSTD_c_checksumFlag, 0);
+            // Without it one zeroed 4 KiB block in eight still decodes, to wrong bytes; with it the game notices and reads
+            // the original.
+            ZSTD_CCtx_setParameter(cctx, ZSTD_c_checksumFlag, 1);
             ZSTD_CCtx_setParameter(cctx, ZSTD_c_contentSizeFlag, 1);
             if (o.window_log) ZSTD_CCtx_setParameter(cctx, ZSTD_c_windowLog, o.window_log);
             ZSTD_CCtx_setPledgedSrcSize(cctx, raw.size());
@@ -330,7 +342,7 @@ int Convert(const Options& o) {
                 continue;
             }
             frame.resize(zn);
-            if (double(zn) > double(csize) * o.max_ratio) {  // too large: leave the original
+            if (double(zn) - 4 > double(csize) * o.max_ratio) {  // too large without its checksum: leave the original
                 pr.kept++;
                 pr.files++;
                 pr.in_bytes += e.size;
@@ -399,11 +411,11 @@ int Convert(const Options& o) {
     for (auto& t : pool) t.join();
     const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("\nDone in %.0f s: %llu files (%llu already done, %llu kept as they are, %llu other layout), %s -> %s, "
-                "%llu failed.\n",
+                "%llu damaged in the game folder, %llu failed.\n",
                 el, (unsigned long long)pr.files.load(), (unsigned long long)pr.skipped.load(),
                 (unsigned long long)pr.kept.load(), (unsigned long long)pr.unsupported.load(),
                 Gb(double(pr.in_bytes.load())).c_str(), Gb(double(pr.out_bytes.load())).c_str(),
-                (unsigned long long)pr.failed.load());
+                (unsigned long long)pr.damaged.load(), (unsigned long long)pr.failed.load());
     if (pr.failed.load() == 0) {
         std::lock_guard<std::mutex> lk(mu);
         man << "DONE\t" << todo.size() << "\n";
