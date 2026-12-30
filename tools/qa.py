@@ -15,7 +15,7 @@ Layers (QA_TESTING.md has the why of each):
   build     cmake out/gpu + build.sh (LTO default; re-hashes the party build ID)
   native    ninja seamless-tests + ctest -j8 (change level: ctest -LE gpu; the gpu-labelled tests run at merge and release)
   python    engine/tests through pytest (CLANG64 Python 3.12): unittest classes and plain pytest functions alike
-  tools     tools/ Python tests through pytest: area_check, catalog_intake, tools/merger/tests (the merger's game
+  tools     tools/ Python tests through pytest: area_check, catalog_intake, recipe_catalog, tools/merger/tests (the merger's game
             round trip reads the game, --game; skips without it)
   worker    tools/online-worker: npm test (vitest in the Workers pool + the protocol vectors); npm ci first when
             node_modules is missing. Never deploys, never starts wrangler dev
@@ -67,7 +67,7 @@ LEVELS = {
                 'privacy'],
 }
 # The Python tests of tools/ (the generator's own tests are the generator layer).
-TOOLS_TESTS = ['tools/test_area_check.py', 'tools/test_catalog_intake.py', 'tools/merger/tests']
+TOOLS_TESTS = ['tools/test_area_check.py', 'tools/test_catalog_intake.py', 'tools/test_recipe_catalog.py', 'tools/merger/tests']
 # Touched path -> layers; the first matching rule wins (a party-only change needs the co-op rows, not the solo
 # smoke). The order of LAYERS decides the run order.
 RULES = [
@@ -86,7 +86,7 @@ RULES = [
     (r'^tools/(smoke[-_]|qa|artifacts)', ['python']),
     (r'^tools/online-worker/', ['worker']),
     (r'^tools/relay-server/', ['relay']),
-    (r'^tools/(merger/|(test_)?(area_check|catalog_intake)\.py$)', ['tools']),
+    (r'^tools/(merger/|(test_)?(area_check|catalog_intake|recipe_catalog)\.py$)', ['tools']),
 ]
 GAME_FILES = ('eboot.elf', 'boot-linked.bin')
 GENERATOR = REPO / 'tools' / 'randomizer'
