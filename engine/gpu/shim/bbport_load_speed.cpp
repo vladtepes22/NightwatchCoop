@@ -605,6 +605,7 @@ struct BadData {
 };
 thread_local BadData t_bad;   // the first bad inflate step of this unpack call
 thread_local u64 t_item = 0;  // the chunk: +8 the file's path, +0x18 set on a file's first, +0x40 the task's result word
+thread_local u64 t_size = 0;  // the unpacked size of the file whose chunk this thread unpacks right now, else 0
 bool g_skip_damaged = true;
 /// The streams of this thread's units (a thread is one post-processor): where the unpacked file goes, when that is one
 /// buffer (the reader's +0x48 / +0x50 before its first chunk; not when it hands the data on to a sink, +0x40).
@@ -686,7 +687,9 @@ BB_COOP_SYSV int UnpackHook(u64 reader, int once) {
     StreamState& stream = StreamOfChunk(reader);
     if (stream.held) return KeepWaiting(reader);
     t_bad = {};
+    t_size = __builtin_bswap32(*reinterpret_cast<const u32*>(reader + 0x24));
     const int r = reinterpret_cast<UnpackFn>(coop::Guest(kUnpack))(reader, once);
+    t_size = 0;
     u64 result = 0;
     if (!t_bad.bad || !coop::SafeGet(t_item + 0x40, &result) || !result) return r;
     char path[160];
@@ -727,11 +730,30 @@ void NoteDamaged(const Z* z, std::int64_t rc) {
 }
 inline bool DamagedCode(std::int64_t rc) { return rc < 0 && rc != Z_BUF_ERROR; }
 
+/// What an inflate step (`step` runs it) says about the file. Damaged data can also unpack to nonsense without an error: then the
+/// file's full size is reached before the stream's end, or the end comes too early.
+template <typename Step>
+void CheckStep(Z* z, std::int64_t rc, Step&& step) {
+    if (DamagedCode(rc)) return NoteDamaged(z, rc);
+    if (t_size == 0) return;
+    if (rc == Z_STREAM_END) {
+        if (z->total_out < t_size) NoteDamaged(z, Z_DATA_ERROR);
+        return;
+    }
+    if (z->total_out != t_size || z->avail_in == 0 || z->avail_out != 0) return;
+    const std::int64_t last = step();  // no room left: only the end of the stream can still be read
+    if (last != Z_STREAM_END && (DamagedCode(last) || z->avail_in > 0)) NoteDamaged(z, Z_DATA_ERROR);
+}
+
 BB_COOP_SYSV std::int64_t InflateHook(Z* z, std::int32_t flush) {
     if (z && z->reserved && z->state) {
 #ifdef BB_HAVE_ZSTD
         if (std::int64_t zrc; ZstdInflate(z, flush, &zrc)) {
-            if (DamagedCode(zrc)) NoteDamaged(z, zrc);
+            CheckStep(z, zrc, [&] {
+                std::int64_t last = 0;
+                ZstdInflate(z, flush, &last);
+                return last;
+            });
             return zrc;
         }
 #endif
@@ -744,7 +766,7 @@ BB_COOP_SYSV std::int64_t InflateHook(Z* z, std::int32_t flush) {
 #else
         const std::int64_t rc = BbFastInflate::Step(z, StreamOf(z->reserved), flush);
 #endif
-        if (DamagedCode(rc)) NoteDamaged(z, rc);
+        CheckStep(z, rc, [&] { return std::int64_t(BbFastInflate::Step(z, StreamOf(z->reserved), flush)); });
         g_in_bytes.fetch_add(z->total_in - in0, std::memory_order_relaxed);
         g_out_bytes.fetch_add(z->total_out - out0, std::memory_order_relaxed);
         if (n % 1000 == 0) {
@@ -835,23 +857,32 @@ void InstallInflate() { std::printf("Load speed: this build has no zlib-ng; the 
 
 // ---- a file's result (FUN_00f80e60, the call at +0xf80f04 reads the event's code) ------------------------------------
 constexpr u64 kFileResultCall = 0xf80f04, kFileResultGet = 0x20bd060;
+constexpr int kGoOnWithout = -0xfe;
 BB_COOP_SYSV int FileResultHook(u64 event) {
     using bbport::loadpolicy::FileResult;
     int code = 0;
     u64 cap = 0;
     coop::SafeGet(event + 0x28, &code);
     const FileResult r = bbport::loadpolicy::ClassifyFileResult(code);
-    if (r != FileResult::kAgain && r != FileResult::kUnknown) return code;  // a missing file is everyday (gi, decals)
+    if (r == FileResult::kRead || r == FileResult::kStep) return code;
+    u64 at = 0, limit = 0;
+    char path[160] = "?";
+    if (coop::SafeGet(event + 0x30, &cap) && cap && coop::SafeGet(cap + 0x30, &limit)) {
+        at = cap + 0x18;
+        if (limit < 8 || coop::SafeGet(cap + 0x18, &at)) GuestText(at, path, sizeof path);
+    }
+    if (r == FileResult::kUnknown) {
+        // The game has no answer: the file would stay "loading" for ever (-246: a damaged entry of a collision archive).
+        char what[64];
+        std::snprintf(what, sizeof what, "does not load (result %d)", code);
+        return runtime_file_note_damaged(path, what) ? kGoOnWithout : code;
+    }
     static std::atomic<u32> logged{0};
-    if (logged.fetch_add(1, std::memory_order_relaxed) < 20) {
-        u64 at = 0, limit = 0;
-        char path[160] = "?";
-        if (coop::SafeGet(event + 0x30, &cap) && cap && coop::SafeGet(cap + 0x30, &limit)) {
-            at = cap + 0x18;
-            if (limit < 8 || coop::SafeGet(cap + 0x18, &at)) GuestText(at, path, sizeof path);
-        }
+    if (logged.load(std::memory_order_relaxed) < 20) {
+        if (r == FileResult::kWithout && dcx_picture_only(path)) return code;  // everyday (gi, decals)
+        logged.fetch_add(1, std::memory_order_relaxed);
         std::printf("Load speed: file %s: result %d (%s)\n", path, code,
-                    r == FileResult::kAgain ? "failed, the game asks for it again" : "not a result this build knows");
+                    r == FileResult::kAgain ? "failed, the game asks for it again" : "the game goes on without it");
         std::fflush(stdout);
     }
     return code;
