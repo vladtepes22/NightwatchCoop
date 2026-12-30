@@ -31,7 +31,7 @@
 
 #define SIZE (1<<20)
 static char dir[512];
-static int fix_delay_ms, fixes;
+static int fix_delay_ms, fixes, fix_result;
 static const char *stop_stage;
 static void hold(const char *stage) {
     if (stop_stage && !strcmp(stop_stage,stage)) {
@@ -45,7 +45,7 @@ static int fix(const char *temp,const char *commit) {
     ++fixes;
     if (fix_delay_ms) MSLEEP(fix_delay_ms);
     hold("before-rename");
-    return 0;
+    return fix_result;
 }
 static void note(const char *what,const char *path,uint64_t t0,uint64_t t1) {
     (void)path; (void)t0; (void)t1;
@@ -130,6 +130,16 @@ static void inline_default(const char *where) {
     assert(!runtime_savecommit_enabled());
     assert(submit("file.dat",0xB2)==0);
     assert(runtime_savecommit_pending()==0 && content(path)==0xB2);
+    /* A world fix that broke the copy (-4) keeps the old save; one that does not apply (-3..-1) does not. */
+    for (fix_result=-4;fix_result<=1;++fix_result) {
+        fill(path,0xA1);
+        const int r=submit("file.dat",0xC3);
+        if ((r<0)!=(fix_result==-4) || content(path)!=(fix_result==-4 ? 0xA1 : 0xC3)) {
+            printf("FAIL: world fix %d: result %d, file %02x\n",fix_result,r,(unsigned)content(path)); exit(1);
+        }
+        char temp[600]; snprintf(temp,sizeof(temp),"%s/file.dat.%u.bbtmp",dir,0xC3u);
+        assert(content(temp)==0);
+    }
     printf("savecommit-test inline ok\n");
 }
 int main(int argc,char **argv) {

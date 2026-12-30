@@ -1,5 +1,6 @@
 /* Save commit steps and their background thread: see runtime_savecommit.h. */
 #include "runtime_savecommit.h"
+#include "save_policy.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -54,7 +55,7 @@ int runtime_savecommit_run(int host,const char *temp,const char *commit) {
     uint64_t t1=now_ns();
     note("commit: flush to disk",commit,t0,t1);
     /* A party guest's character save written in the host's world keeps the own world's state. */
-    if (!e && ops.fix) ops.fix(temp,commit);
+    if (!e && ops.fix && ops.fix(temp,commit)==WORLD_FIX_BROKEN) e=EIO; /* the copy is half rewritten */
     uint64_t t2=now_ns();
     note("commit: party world fix",commit,t1,t2);
     if (!e && rename(temp,commit)) e=errno;

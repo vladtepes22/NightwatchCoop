@@ -597,7 +597,7 @@ static int commit_file(const File *f) {
     uint64_t t1=host_monotonic_ns();
     slow_io_note("commit: flush to disk",f->commit,t0,t1);
     /* A party guest's character save written in the host's world keeps the own world's state. */
-    if (!e) runtime_savepolicy_world_fix_file(f->temp,f->commit);
+    if (!e && runtime_savepolicy_world_fix_file(f->temp,f->commit)==WORLD_FIX_BROKEN) e=EIO; /* the copy is half rewritten */
     uint64_t t2=host_monotonic_ns();
     slow_io_note("commit: party world fix",f->commit,t1,t2);
     if (!e && rename(f->temp,f->commit)) e=errno;

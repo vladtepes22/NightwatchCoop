@@ -10,7 +10,8 @@
 #include <stdint.h>
 
 typedef struct {
-    /* Own world state kept in a party guest's save (runtime_savepolicy_world_fix_file); may be NULL. */
+    /* Own world state kept in a party guest's save (runtime_savepolicy_world_fix_file; WORLD_FIX_BROKEN
+     * keeps the old file, any other result goes on); may be NULL. */
     int (*fix)(const char *temp, const char *commit);
     /* Called for every step (name, file, start/end ns); NULL = none. */
     void (*note)(const char *what, const char *path, uint64_t t0, uint64_t t1);

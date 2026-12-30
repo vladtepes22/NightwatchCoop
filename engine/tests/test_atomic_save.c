@@ -42,8 +42,13 @@ int runtime_memory_guest_writable(uintptr_t address,uint64_t size) { (void)addre
 int32_t *runtime_errno(void) { return &guest_errno; }
 int32_t runtime_guest_errno(int error) { return error; }
 void runtime_memory_note_write(uintptr_t address,uint64_t size) { (void)address; (void)size; }
-/* The guest-save world-state fix (runtime_savepolicy.c): nothing to fix in these test saves. */
-int runtime_savepolicy_world_fix_file(const char *temp,const char *target) { (void)temp; (void)target; return 0; }
+/* The guest-save world-state fix (runtime_savepolicy.c): nothing to fix, or `fix_result`; -4: stopped while it rewrote. */
+static int fix_result;
+int runtime_savepolicy_world_fix_file(const char *temp,const char *target) {
+    (void)target;
+    if (fix_result==-4) { FILE *f=fopen(temp,"r+b"); assert(f); fputs("XX",f); fclose(f); }
+    return fix_result;
+}
 /* Lantern's streaming statistics and prefetch (runtime_file.c): no loader threads here, and no
  * prefetch thread is ever started. */
 int runtime_thread_is_loader(void) { return 0; }
@@ -121,6 +126,20 @@ static void failed_writes(const char *root) {
     unlink(save); unlink(backup);
     puts("PASS: a save whose writing failed never replaces the good one");
 }
+/* Only a fix that broke the copy (-4) stops the save; "does not apply" (-3..-1), "nothing to do" and "done" do not. */
+static void world_fix_results(const char *root) {
+    char save[600]; snprintf(save,sizeof(save),"%s/userdata0000",root);
+    for (fix_result=-4;fix_result<=1;++fix_result) {
+        put_file(save,"original");
+        int fd=(int)do_open("/savedata0/userdata0000",2|0x400,0); assert(fd>=3);
+        assert(do_write(fd,"complete",8)==8);
+        const int64_t closed=do_close(fd);
+        if ((closed<0)!=(fix_result==-4)) { printf("FAIL: world fix %d, close %lld\n",fix_result,(long long)closed); exit(1); }
+        expect_file(save,fix_result==-4 ? "original" : "complete"); assert(!temps_in(root));
+    }
+    fix_result=0; unlink(save);
+    puts("PASS: a world fix that broke the copy keeps the old save");
+}
 int main(int argc,char **argv) {
     char root[512],save[600];
     if (argc==2) {
@@ -172,6 +191,7 @@ int main(int argc,char **argv) {
     assert(!do_close(writer));
     char created[600]; snprintf(created,sizeof(created),"%s/new-empty",root); expect_file(created,"");
     failed_writes(root);
+    world_fix_results(root);
     assert(!runtime_win_remove_tree(root));
     puts("PASS: atomic save commit, existing reader, interrupted write, stale cleanup and backup activity");
 }

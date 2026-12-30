@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <direct.h>
+#include <io.h>
 #include <windows.h>
 #define MKDIR(p) _mkdir(p)
 static void set_env(const char *k,const char *v) { _putenv_s(k,v ? v : ""); }
@@ -417,6 +418,10 @@ int main(void) {
         assert(runtime_savepolicy_world_state(copy,SLOT)==3 && !memcmp(copy+0x1000,home+0x1000,0x72));
         remove(target); WRITE(tmp,away); WRITE(backup,home);   /* the game renamed the old one to its backup */
         assert(runtime_savepolicy_world_fix_file(tmp,target)==1); READ(tmp,copy); assert(runtime_savepolicy_world_state(copy,SLOT)==3);
+        #ifdef _WIN32
+        WRITE(tmp,away); assert(!_chmod(tmp,_S_IREAD));        /* the new file cannot be written again: not to be used */
+        assert(runtime_savepolicy_world_fix_file(tmp,target)==WORLD_FIX_BROKEN); assert(!_chmod(tmp,_S_IREAD|_S_IWRITE));
+        #endif
         #undef WRITE
         #undef READ
         set_env("BB_PARTY",NULL); runtime_savepolicy_reset();

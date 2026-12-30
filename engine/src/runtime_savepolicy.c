@@ -939,7 +939,7 @@ int runtime_savepolicy_world_fix_file(const char *temp,const char *target) {
             if (ok) printf("Saves: %s was written in another player's world without the own world's state (the game "
                            "keeps none on a party join): the %u bytes of %s kept in it, as a save made at home has them\n",
                            name,(unsigned)kept,base_name(from));
-            else { printf("Saves: %s: could not keep the own world's state in it (%s)\n",name,strerror(errno)); r=-4; }
+            else { printf("Saves: %s: could not keep the own world's state in it (%s)\n",name,strerror(errno)); r=WORLD_FIX_BROKEN; }
         } else if (r<0) {
             printf("Saves: %s was written in another player's world without the own world's state; not taken from "
                    "the previous save (%s)\n",name,r==-2 ? "another character or an older save there" : r==-3 ? "no room" : "not a character save");
