@@ -192,6 +192,12 @@ struct PartyHostService::Impl {
 
     std::int64_t now() const { return clock(); }
 
+    // `m` was heard: its heartbeat clock starts over, and an earlier hold gives it no second fresh start later.
+    void beat_locked(Member& m) {
+        m.last_heartbeat_ms = now();
+        held_late.erase(m.online_id);
+    }
+
     std::uint64_t push_locked(const std::string& online_id, json::Value ev) {
         Queue& q = queues[online_id];
         const std::uint64_t id = q.next_id++;
@@ -295,6 +301,7 @@ struct PartyHostService::Impl {
         const Member gone = mit->second;
         room.members.erase(mit);
         loading.erase(gone.online_id);
+        held_late.erase(gone.online_id);
         if (kicked_opt) {
             json::Value ev = json::Value::make_object();
             ev.set("Name", "room_member_kicked");
@@ -502,7 +509,7 @@ struct PartyHostService::Impl {
         json::Value r = ok_reply();
         if (find_session_locked(sid, mid, &m)) {
             if (!caller_is(who, m->online_id)) return not_yours(who, "heartbeat", *m);
-            m->last_heartbeat_ms = now();
+            beat_locked(*m);
             r.set("InRoom", 1);
         } else {
             r.set("InRoom", 0);
@@ -565,7 +572,7 @@ struct PartyHostService::Impl {
                 if (m.online_id != id) continue;
                 m.ep.mapped_addr = c.ep.mapped_addr;
                 m.ep.mapped_port = c.ep.mapped_port;
-                m.last_heartbeat_ms = now();
+                beat_locked(m);
                 const json::Value rec = record_locked(id, &m.ep, mid);
                 for (const auto& [oid, other] : room.members) {
                     if (oid == mid) continue;
@@ -662,7 +669,7 @@ void PartyHostService::set_member_loading(const std::string& online_id, bool loa
             (void)rid;
             for (auto& [mid, m] : room.members) {
                 (void)mid;
-                if (m.online_id == online_id) m.last_heartbeat_ms = d_->now();
+                if (m.online_id == online_id) d_->beat_locked(m);
             }
         }
     }

@@ -267,6 +267,47 @@ static void test_cooperators_dropped() {
     std::printf("cooperators dropped in an outage: ok\n");
 }
 
+// A heartbeat timeout held by a load gives one fresh period when the hold ends, and only then: a heartbeat after the
+// hold, or a new membership, ends the claim to it.
+static void test_held_heartbeat() {
+    PartyHostService s;
+    std::int64_t now = 1000000;
+    bool loading = false;
+    s.set_clock([&] { return now; });
+    s.set_loading_query([&](const std::string& id) { return id == "Guest" && loading; });
+    json::Value made = call(s, "Host", "create_room", obj({{"OnlineId", "Host"}}));
+    const std::string sid = str_of(made, "SessionId");
+    const auto join = [&] {
+        return int_of(call(s, "Guest", "join_room", obj({{"RoomId", int_of(made, "RoomId", 0)}})), "MemberId", 0);
+    };
+    const auto beat = [&](const char* who, long long mid) {
+        CHECK(int_of(call(s, who, "heartbeat", obj({{"SessionId", sid}, {"MemberId", mid}})), "InRoom", 0) == 1);
+    };
+    const auto later = [&](int ms) {  // the host itself always beats
+        now += ms;
+        beat("Host", 1);
+        s.tick();
+    };
+    long long mid = join();
+    loading = true;
+    later(16000);
+    CHECK(s.room_of("Guest", nullptr));  // held
+    loading = false;
+    beat("Guest", mid);  // back before the next tick
+    later(16000);        // unrelated: 16 s without a heartbeat or a hold
+    CHECK(!s.room_of("Guest", nullptr));
+    // Held, then it leaves and joins again: the new membership starts clean.
+    mid = join();
+    loading = true;
+    later(16000);
+    call(s, "Guest", "leave_room", obj({{"SessionId", sid}, {"MemberId", mid}}));
+    loading = false;
+    join();
+    later(16000);
+    CHECK(!s.room_of("Guest", nullptr));
+    std::printf("held heartbeat timeout: ok\n");
+}
+
 // --- guest callbacks --------------------------------------------------------------------------
 
 struct Cb {
@@ -1503,6 +1544,7 @@ int main() {
     } else {
     test_service();
     test_cooperators_dropped();
+    test_held_heartbeat();
     test_remote_guest();
     test_remote_guest_wait();
     test_remote_guest_relay_member();
