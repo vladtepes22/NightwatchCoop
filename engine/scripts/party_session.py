@@ -236,12 +236,23 @@ def _describe_slot(data):
     return f"{who}{lvl}{ng}, {minutes // 60} h {minutes % 60:02d} min played"
 
 
+def _require_complete(session):
+    """OSError when a snapshot holds fewer files than its SESSION.txt counted: a folder missing from it would
+    otherwise pass for one that was empty at the time, and the undo would empty the live one."""
+    for folder in FOLDERS:
+        count = session.info.get(folder + "_files", "")
+        found = len(_files(session.path / folder))
+        if count.isdigit() and found < int(count):
+            raise OSError(f"the snapshot {session.path} is incomplete ({folder}: {found} of {count} files); nothing was changed")
+
+
 def describe(user, session=None) -> list:
     """Lines for the confirmation dialog: what the undo replaces with what."""
     user = Path(user)
     session = session or last_session(user)
     if session is None:
         return []
+    _require_complete(session)
     lines = []
     for folder in FOLDERS:
         now, then = _files(user / folder), _files(session.path / folder)
@@ -269,6 +280,7 @@ def undo(user, session=None):
     session = session or last_session(user)
     if session is None:
         raise FileNotFoundError("no party session snapshot to restore")
+    _require_complete(session)
     for folder in FOLDERS:
         put_back_left_aside(user / folder)
     backup = snapshot_now(user, "before-undo")

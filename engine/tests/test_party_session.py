@@ -182,6 +182,27 @@ class PartySessionTests(unittest.TestCase):
                 self.assertEqual(self.both(), now)
                 self.assertFalse([p.name for p in self.user.iterdir() if ".undo" in p.name])
 
+    def test_undo_refuses_a_snapshot_that_lost_files(self):
+        import shutil
+        now = self.played_session()
+        snapshot = ps.last_session(self.user)
+        shutil.rmtree(snapshot.path / "savedata_party")
+        with self.assertRaises(OSError):
+            ps.undo(self.user)
+        self.assertEqual(self.both(), now)
+        self.assertEqual(ps.last_session(self.user).path, snapshot.path)  # no new snapshot either
+        with self.assertRaises(OSError):
+            ps.describe(self.user)
+
+    def test_undo_of_a_snapshot_without_file_counts(self):
+        """SESSION.txt without the counts (nothing to compare with): restored as before."""
+        before = self.both()
+        self.played_session()
+        info = ps.last_session(self.user).path / ps.INFO
+        info.write_text("".join(ln for ln in info.read_text().splitlines(True) if "_files=" not in ln))
+        ps.undo(self.user)
+        self.assertEqual(self.both(), before)
+
     def test_undo_after_a_cut_off_undo_keeps_the_saves(self):
         """Power lost between the renames of an earlier undo: the live folder is only there as .undo-old."""
         now = self.played_session()
