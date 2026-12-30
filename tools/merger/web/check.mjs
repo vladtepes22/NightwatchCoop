@@ -127,11 +127,13 @@ async function open(url, port) {
   for (let i = 0; i < 80 && !tab; i++) { await sleep(250); tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((t) => t.find((x) => x.type === "page")).catch(() => null); }
   if (!tab) throw new Error("the browser did not start");
   const socket = new WebSocket(tab.webSocketDebuggerUrl), waiting = new Map(), trouble = [];
+  let loaded;
   await new Promise((r) => (socket.onopen = r));
   let id = 0;
   socket.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) { waiting.get(m.id)?.(m); waiting.delete(m.id); }
+    else if (m.method === "Page.loadEventFired") loaded?.();
     else if (m.method === "Runtime.exceptionThrown") trouble.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     else if (m.method === "Network.requestWillBeSent" && !/^(blob|data):/.test(m.params.request.url) && m.params.request.url !== url) trouble.push("asked the network for " + m.params.request.url);
   };
@@ -142,8 +144,10 @@ async function open(url, port) {
     return result.result.value;
   };
   for (const d of ["Runtime", "Page", "Network"]) await send(d + ".enable");
+  // A script or a drop before the page is there gets lost: 9 MB take more than a moment on a busy PC.
+  const there = new Promise((r) => (loaded = r));
   await send("Page.navigate", { url });
-  await sleep(500);
+  await there;
   const until = async (test, limit = 30000) => { for (const end = Date.now() + limit; Date.now() < end; await sleep(40)) if (await run(test)) return; throw new Error("waited too long for " + test); };
   return {
     send, run, until, trouble,
@@ -398,8 +402,9 @@ try {
     await b.run("T.hook((name) => name.includes('UNFINISHED') ? 0 : new Promise((r) => setTimeout(r, 700)))");
     await b.click("Merge 3 mods");
     await b.until("state.run?.of > 0");
-    await b.click("Stop");
-    check("the button says so, and the focus is kept", [await b.run("document.activeElement.id"), ...await b.run(`[...document.querySelectorAll(".actions button")].map((x) => [x.textContent, x.disabled])`)], ["panel", ["Stopping…", true]]);
+    // Looked at in the same moment: on a busy PC the merge has stopped before the next message.
+    check("the button says so, and the focus is kept", await b.run(`(() => { [...document.querySelectorAll(".actions button")].find((x) => x.textContent === "Stop").click();
+      return [document.activeElement.id, ...[...document.querySelectorAll(".actions button")].map((x) => [x.textContent, x.disabled])]; })()`), ["panel", ["Stopping…", true]]);
     await over();
     check("while files are being saved", [await b.run("state.error"), await left()], [stopped, {}]);
     await sleep(900);
