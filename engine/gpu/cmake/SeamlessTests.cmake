@@ -1126,6 +1126,16 @@ if (WIN32)
 endif()
 add_test(NAME lds-barrier-test COMMAND lds-barrier-test)
 add_dependencies(seamless-tests lds-barrier-test)
+# Which stored shader a draw may take (StageSpecialization), and pipeline keys renumbered when a catalog joins a
+# cache. No GPU. ninja -C out/gpu shader-records-test
+add_executable(shader-records-test EXCLUDE_FROM_ALL ../tests/test_shader_records.cpp ../tests/test_gpu_runtime_stubs.cpp)
+target_include_directories(shader-records-test PRIVATE shim shadps4 third_party/gcn/include)
+target_link_libraries(shader-records-test PRIVATE bbgpu)
+if (WIN32)
+    target_link_libraries(shader-records-test PRIVATE winmm ws2_32 psapi onecore)
+endif()
+add_test(NAME shader-records-test COMMAND shader-records-test)
+add_dependencies(seamless-tests shader-records-test)
 
 set(bb_gpu_tests scene-resolution-test taa-shader-test particle-mask-shader-test camera-motion-test indirect-clamp-test
     hdr-native-shader-test motion-shader-test motion-blur-shader-test effect-pipelines-test

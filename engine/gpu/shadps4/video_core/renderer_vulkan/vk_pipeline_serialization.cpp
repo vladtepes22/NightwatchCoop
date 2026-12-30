@@ -122,18 +122,23 @@ std::vector<u8> SerializeShaderMeta(const Shader::Info& info, const Shader::Stag
 }
 
 bool ReadShaderMetaSpec(std::vector<u8>&& blob, Shader::StageSpecialization& spec, size_t& perm_idx) {
-    Serialization::Archive ar{std::move(blob)};
-    Serialization::Reader meta{ar};
-    u32 meta_version{}, binary_version{};
-    u64 perm_hash{};
-    meta.Read(meta_version);
-    if (meta_version != Serialization::ShaderMetaVersion) {
+    // A record cut short or with a wrong count is one that cannot be read, not the end of the seed.
+    try {
+        Serialization::Archive ar{std::move(blob)};
+        Serialization::Reader meta{ar};
+        u32 meta_version{}, binary_version{};
+        u64 perm_hash{};
+        meta.Read(meta_version);
+        if (meta_version != Serialization::ShaderMetaVersion) {
+            return false;
+        }
+        meta.Read(binary_version);
+        meta.Read(perm_hash);
+        meta.Read(perm_idx);
+        return spec.Deserialize(ar);
+    } catch (const std::exception&) {
         return false;
     }
-    meta.Read(binary_version);
-    meta.Read(perm_hash);
-    meta.Read(perm_idx);
-    return spec.Deserialize(ar);
 }
 
 void RegisterShaderMeta(const Shader::Info& info,
@@ -869,7 +874,7 @@ void PipelineCache::WarmUp() {
     }
     threads = u32(std::min<size_t>(threads, std::max<size_t>(batch.jobs.size(), 1)));
     std::atomic<size_t> next_job{0};
-    std::atomic<u32> refused{0};
+    std::vector<const std::string*> refused; // under guard_mutex
     const auto worker = [&] {
         for (size_t i; (i = next_job.fetch_add(1)) < batch.jobs.size();) {
             {
@@ -884,7 +889,10 @@ void PipelineCache::WarmUp() {
                 write_guard();
             }
             if (!created) {
-                refused.fetch_add(1);
+                {
+                    std::scoped_lock lock{guard_mutex};
+                    refused.push_back(job_names[i]);
+                }
                 LOG_WARNING(Render, "Skipping pipeline {}: the driver refused it", *job_names[i]);
             }
             std::scoped_lock lock{progress_mutex};
@@ -900,8 +908,22 @@ void PipelineCache::WarmUp() {
     for (auto& thread : pool) {
         thread.join();
     }
-    // A pipeline the driver refuses is a damaged cache entry, as one whose record fails to load.
-    damaged += refused.load();
+    // A pipeline the driver refuses is left out alone and compiles again when a draw needs it: its
+    // record was read whole, and one from the shader catalog may come from another GPU. (It counted
+    // as damaged and the whole cache was emptied, at every start once the catalog was seeded again.)
+    if (!refused.empty()) {
+        for (const auto* name : refused) {
+            database.Remove(Storage::BlobType::PipelineKey, *name);
+        }
+        const auto drop_refused = [](auto& pipelines) {
+            for (auto it = pipelines.begin(); it != pipelines.end();) {
+                it = it->second && it->second->IsReady() && !it->second->Handle() ? pipelines.erase(it)
+                                                                                 : std::next(it);
+            }
+        };
+        drop_refused(graphics_pipelines);
+        drop_refused(compute_pipelines);
+    }
     sel = {.regs = regs};
     if (guard.is_open()) {
         guard.close();

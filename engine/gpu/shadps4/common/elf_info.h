@@ -154,6 +154,12 @@ public:
         return npCommIds;
     }
 
+    /// bbport: the cache folder's name for bb-shader-lab, which has no game loaded.
+    void SetSerial(std::string serial) {
+        game_serial = std::move(serial);
+        initialized = true;
+    }
+
     void SetNpCommIds(std::vector<std::string> ids) {
         npCommIds = std::move(ids);
     }

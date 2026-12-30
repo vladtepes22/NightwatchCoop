@@ -4,6 +4,7 @@
 #pragma once
 
 #include <bitset>
+#include <cstddef>
 
 #include "common/types.h"
 #include "shader_recompiler/backend/bindings.h"
@@ -17,9 +18,15 @@ struct VsAttribSpecialization {
     u32 divisor{};
     AmdGpu::NumberClass num_class{};
     AmdGpu::CompMapping dst_select{};
+    /// bbport: the module converts the values it fetches (USCALED, SSCALED, SNORM_NZ, UNORM of 32
+    /// bits) by the V#'s format, which the number class does not tell apart from plain integers: a
+    /// module made for one was taken for the other. In what was padding (zero, None, in older records).
+    u8 num_conversion{};
 
     bool operator==(const VsAttribSpecialization&) const = default;
 };
+static_assert(sizeof(VsAttribSpecialization) == 12 &&
+              offsetof(VsAttribSpecialization, num_conversion) == 9);
 
 struct BufferSpecialization {
     u32 stride : 14;
@@ -111,6 +118,7 @@ struct StageSpecialization {
                              }
                              spec.num_class = AmdGpu::GetNumberClass(sharp.GetNumberFmt());
                              spec.dst_select = sharp.DstSelect();
+                             spec.num_conversion = static_cast<u8>(sharp.GetNumberConversion());
                          });
         }
         u32 binding{};
