@@ -3,8 +3,9 @@
 //   BB_LOAD_WORKERS=N   the resource post-processor threads (the game starts 3). Default (0.8.1): min(4, max(3, usable
 //                       CPUs - 2)), bbport.ini load_workers=0 or BB_LOAD_WORKERS=0 = the game's own count; N = 4..8 wins.
 //   BB_FAST_INFLATE=0   the engine's zlib 1.2.3 inflate is the game's own (default: zlib-ng, bbport_fast_inflate.h).
-//   BB_LOAD_SKIP_DAMAGED=0  a file whose packed data is damaged keeps its load waiting for ever, as in the game (default:
-//                       it is named in the log and the game goes on without it).
+//   BB_LOAD_SKIP_DAMAGED=0  a file whose packed data is damaged is only named, and its load waits for ever as in the game
+//                       (default: a picture file is left out, a converted copy is replaced by the original, any other
+//                       file stops the load with a note on the screen; runtime_file.c runtime_file_note_damaged).
 #pragma once
 
 namespace BbLoadSpeed {

@@ -16,6 +16,7 @@ struct Entry {
 };
 
 constexpr Entry kSpanish[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "Un archivo del juego está dañado: %s. Repara o vuelve a copiar el juego."},
     {"Deeper parallax surfaces", "Superficies de parallax más profundas"},
     {"Hide mouse cursor",
      "Ocultar el cursor del ratón"},
@@ -322,6 +323,7 @@ constexpr Entry kSpanish[] = {
 };
 
 constexpr Entry kPortugueseBrazil[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "Um arquivo do jogo está danificado: %s. Repare ou copie o jogo de novo."},
     {"Deeper parallax surfaces", "Superfícies de parallax mais profundas"},
     {"Hide mouse cursor",
      "Ocultar o cursor do mouse"},
@@ -627,6 +629,7 @@ constexpr Entry kPortugueseBrazil[] = {
 };
 
 constexpr Entry kFrench[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "Un fichier du jeu est endommagé : %s. Réparez ou recopiez le jeu."},
     {"Deeper parallax surfaces", "Surfaces parallax plus profondes"},
     {"Hide mouse cursor",
      "Masquer le curseur de la souris"},
@@ -934,6 +937,7 @@ constexpr Entry kFrench[] = {
 };
 
 constexpr Entry kGerman[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "Eine Spieldatei ist beschädigt: %s. Repariere oder kopiere das Spiel erneut."},
     {"Deeper parallax surfaces", "Tiefere Parallax-Oberflächen"},
     {"Hide mouse cursor",
      "Mauszeiger ausblenden"},
@@ -1241,6 +1245,7 @@ constexpr Entry kGerman[] = {
 };
 
 constexpr Entry kItalian[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "Un file del gioco è danneggiato: %s. Ripara o copia di nuovo il gioco."},
     {"Deeper parallax surfaces", "Superfici parallax più profonde"},
     {"Hide mouse cursor",
      "Nascondi il cursore del mouse"},
@@ -1548,6 +1553,7 @@ constexpr Entry kItalian[] = {
 };
 
 constexpr Entry kPolish[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "Plik gry jest uszkodzony: %s. Napraw lub skopiuj grę ponownie."},
     {"Deeper parallax surfaces", "Głębsze powierzchnie parallax"},
     {"Hide mouse cursor",
      "Ukryj kursor myszy"},
@@ -1852,6 +1858,7 @@ constexpr Entry kPolish[] = {
 };
 
 constexpr Entry kTurkish[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "Bir oyun dosyası bozuk: %s. Oyunu onar veya yeniden kopyala."},
     {"Deeper parallax surfaces", "Daha derin paralaks yüzeyler"},
     {"Hide mouse cursor",
      "Fare imlecini gizle"},
@@ -2156,6 +2163,7 @@ constexpr Entry kTurkish[] = {
 };
 
 constexpr Entry kChinese[] = {
+    {"A game file is damaged: %s. Repair or copy the game again.", "游戏文件已损坏：%s。请修复或重新复制游戏。"},
     {"Deeper parallax surfaces", "更深的视差表面"},
     {"Off", "关闭"},
     {"Infinite", "无限"},

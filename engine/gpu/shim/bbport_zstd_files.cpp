@@ -15,6 +15,7 @@
 
 extern "C" {
 extern int (*runtime_file_redirect)(const char* rest, char* host, size_t size);
+extern int (*runtime_file_redirect_drop)(const char* name);
 }
 
 namespace BbZstdFiles {
@@ -24,6 +25,7 @@ struct Item {
     std::string rel;  // as written by the converter (the case of the game folder)
     std::uint64_t size = 0, new_size = 0;
     std::int64_t mtime = 0;
+    std::atomic<bool> used{false}, dropped{false};
 };
 
 std::string g_dir;                              // converted folder
@@ -44,7 +46,8 @@ int Redirect(const char* rest, char* host, size_t size) {
     if (n < 5 || strncasecmp(rel + n - 4, ".dcx", 4) != 0) return 0;
     const auto it = g_items.find(Lower(rel, n));
     if (it == g_items.end()) return 0;
-    const Item& item = it->second;
+    Item& item = it->second;
+    if (item.dropped.load(std::memory_order_acquire)) return 0;
 #ifdef _WIN32
     struct _stat64 st;
     const int stat_rc = _stat64(host, &st);
@@ -78,11 +81,43 @@ int Redirect(const char* rest, char* host, size_t size) {
         return 0;
     }
     std::memcpy(host, path, std::strlen(path) + 1);
+    item.used.store(true, std::memory_order_relaxed);
     g_redirected.fetch_add(1, std::memory_order_relaxed);
     return 1;
 }
 
+int DropC(const char* name) { return Drop(name) ? 1 : 0; }
+
 }  // namespace
+
+bool Drop(const char* name, std::string* original) {
+    // The part behind the mount or the game's own prefix ("map:"): "/m24_01_00_00/x.flver.dcx". The table is only read
+    // after Enable, so no lock; every item with that ending goes (the original is always right).
+    const char* tail = std::strstr(name, ":/");
+    static const char prefix[] = "/app0/dvdroot_ps4/";
+    if (tail) tail += 1;
+    else if (std::strncmp(name, prefix, sizeof(prefix) - 1) == 0) tail = name + sizeof(prefix) - 2;
+    else return false;
+    std::string end = Lower(tail, std::strlen(tail));
+    if (end.size() < 4 || end.compare(end.size() - 4, 4, ".dcx") != 0) end += ".dcx";
+    int found = 0;
+    for (auto& [key, item] : g_items) {
+        if (!item.used.load(std::memory_order_relaxed)) continue;
+        const std::string full = "/" + key;
+        if (full.size() < end.size() || full.compare(full.size() - end.size(), end.size(), end) != 0) continue;
+        if (item.dropped.exchange(true, std::memory_order_acq_rel)) continue;
+        ++found;
+        if (original) *original = "/app0/dvdroot_ps4/" + item.rel;
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 16) {
+            std::printf("Zstd files: the converted %s is damaged: the original is used (delete the converted files and "
+                        "convert again)\n", item.rel.c_str());
+            std::fflush(stdout);
+        }
+    }
+    if (original && found != 1) original->clear();
+    return found > 0;
+}
 
 bool Enable(const std::string& dir) {
     std::string d = dir;
@@ -101,13 +136,12 @@ bool Enable(const std::string& dir) {
         } else if (line.rfind("F\t", 0) == 0) {
             const std::size_t tab = line.find('\t', 2);
             if (tab == std::string::npos) continue;
-            Item it;
-            it.rel = line.substr(2, tab - 2);
+            const std::string rel = line.substr(2, tab - 2);
             unsigned long long sz = 0, nsz = 0;
             long long mt = 0;
             if (std::sscanf(line.c_str() + tab + 1, "%llu\t%lld\t%llu", &sz, &mt, &nsz) != 3) continue;
-            it.size = sz, it.mtime = mt, it.new_size = nsz;
-            g_items[Lower(it.rel.data(), it.rel.size())] = it;
+            Item& it = g_items[Lower(rel.data(), rel.size())];
+            it.rel = rel, it.size = sz, it.mtime = mt, it.new_size = nsz;
         } else if (line.rfind("DONE", 0) == 0) {
             done = true;
         }
@@ -118,6 +152,7 @@ bool Enable(const std::string& dir) {
         return false;
     }
     g_dir = d;
+    runtime_file_redirect_drop = &DropC;
     runtime_file_redirect = &Redirect;
     std::printf("Zstd files: %zu converted files in %s%s\n", g_items.size(), d.c_str(),
                 done ? "" : " (the conversion was not finished)");

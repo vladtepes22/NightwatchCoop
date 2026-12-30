@@ -1267,6 +1267,14 @@ target_link_libraries(damaged-files-test PRIVATE winpthread ws2_32)
 add_test(NAME damaged-files-test COMMAND damaged-files-test)
 add_dependencies(seamless-tests damaged-files-test)
 
+# Converted game files (shim/bbport_zstd_files.cpp): a damaged converted copy gives the original.
+add_executable(zstd-files-test EXCLUDE_FROM_ALL ../tests/test_zstd_files.cpp shim/bbport_zstd_files.cpp)
+target_include_directories(zstd-files-test PRIVATE shim)
+target_compile_options(zstd-files-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(zstd-files-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME zstd-files-test COMMAND zstd-files-test)
+add_dependencies(seamless-tests zstd-files-test)
+
 # The display refresh watch (gpu/shim/lantern_vblank_watch.h): a burst of irregular wakes must not switch the
 # vblank lock off for the whole session. LANTERN_VBLANK_WATCH_MUTANTS runs the suite against deliberately broken
 # copies of each rule (mutant 8 = the rule before 0.3.3) and fails if one survives.

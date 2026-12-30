@@ -28,7 +28,7 @@ static int unpacks_answer;
 static size_t unpacks_size;
 static uint32_t unpacks_to;
 static int unpacks(const uint8_t *packed,size_t size,uint32_t to) { (void)packed; unpacks_size=size; unpacks_to=to; return unpacks_answer; }
-static void forget(void) { damaged_count=0; memset(damaged,0,sizeof(damaged)); stuck_noted=0; stuck_path[0]=0; }
+static void forget(void) { noted_count=skipped_count=0; stuck_certain=0; damaged_count=0; memset(damaged,0,sizeof(damaged)); stuck_noted=0; stuck_path[0]=0; }
 static unsigned seen(const char *guest) {
     for (unsigned i=0;i<damaged_count;++i) if (!strcmp(damaged[i].path,guest)) return damaged[i].seen;
     return 0;
@@ -140,6 +140,49 @@ int main(void) {
         const int fd=(int)do_open("/app0/dvdroot_ps4/map/a.bin",0,0); assert(fd>=3); assert(!do_close(fd));
         remove(path);
     }
+
+    /* which files the game may go on without: only picture, whatever way the name is written */
+    {
+        static const char *const picture[]={"/app0/dvdroot_ps4/map/m24_01_00_00/m24_01_00_00_001228.flver.dcx","map:/m24/x.FLVER",
+            "maptpf:/m24/m24_9999.tpf","tpfbnd:/a_l.tpf","parts:/HD_M_1000.partsbnd","sfxbnd:/FRPG_SfxBnd_m24.ffxbnd","gparam:/m24.gparam"};
+        static const char *const stop[]={"/app0/dvdroot_ps4/event/m24_00_00_00.emevd.dcx","hkxbnd:/h24_01_00_00/h24_01_00_00_000100.hkx",
+            "chr:/c0000.chrbnd","chranibnd:/c0000.anibnd","objbnd:/o000100.objbnd","mapstudio:/m24_00_00_00.msb","param:/GameParam/GameParam.parambnd",
+            "msg:/engus/item.msgbnd","map:/m24_00_00_00/m24_00_00_00.nva","aiscript:/aiCommon.luabnd","remo:/s24.remobnd","sound:/x.fsb",
+            "shader:/GXShader.shaderbnd","x.dcx","tpf","",".tpf","/savedata/userdata0000"};
+        for (size_t i=0;i<sizeof(picture)/sizeof(picture[0]);++i) assert(dcx_picture_only(picture[i]));
+        for (size_t i=0;i<sizeof(stop)/sizeof(stop[0]);++i) assert(!dcx_picture_only(stop[i]));
+    }
+    /* a plain file under a .dcx name is a mod's business; zeros count only when nothing else is there */
+    {
+        uint8_t h[DCX_HEADER]={0};
+        assert(dcx_state(h,0,0)==DCX_EMPTY && dcx_state(h,DCX_HEADER,5000)==DCX_ZEROS);
+        h[70]=1; assert(dcx_state(h,DCX_HEADER,5000)==DCX_FINE);
+        memcpy(h,"BND4",4); assert(dcx_state(h,64,64)==DCX_FINE);
+    }
+    /* a picture file is left out, noted once; an event file cut short opens, holds its load and is the note's file */
+    forget();
+    {
+        uint8_t h[DCX_HEADER+100]={'D','C','X',0,0,1,0,0,0,0,0,0x18,0,0,0,0x24,0,0,0,0x44,0,0,0,0x4c,'D','C','S',0,0,0,2,0,0,0,0,100};
+        runtime_dcx_unpacks=NULL;
+        static const char *const name[]={"b.flver.dcx","b.emevd.dcx"};
+        for (int i=0;i<2;++i) {
+            snprintf(path,sizeof(path),"%s/%s",map,name[i]);
+            FILE *f=fopen(path,"wb"); assert(f); assert(fwrite(h,1,DCX_HEADER+50,f)==DCX_HEADER+50); assert(!fclose(f));
+        }
+        for (int i=0;i<3;++i) assert(do_open("/app0/dvdroot_ps4/map/b.flver.dcx",0,0)==-ENOENT);
+        assert(!strcmp(runtime_file_skipped(0),"b.flver.dcx") && !runtime_file_skipped(1));
+        expect("a picture file cut short",NULL);
+        const int fd=(int)do_open("/app0/dvdroot_ps4/map/b.emevd.dcx",0,0); assert(fd>=3); assert(!do_close(fd));
+        expect("an event file cut short","/app0/dvdroot_ps4/map/b.emevd.dcx");
+        assert(runtime_file_damaged_certain() && !runtime_file_skipped(1));
+        for (int i=0;i<2*DAMAGED_MAX;++i) {  /* more than the table holds: still left out */
+            char many[64]; snprintf(many,sizeof(many),"map:/m24/n%d.flver.dcx",i);
+            assert(runtime_file_note_damaged(many,"does not unpack")==1);
+        }
+        assert(runtime_file_skipped(DAMAGED_MAX-2) && !runtime_file_skipped(DAMAGED_MAX-1));
+        for (int i=0;i<2;++i) { snprintf(path,sizeof(path),"%s/%s",map,name[i]); remove(path); }
+    }
+    forget();
 
     snprintf(path,sizeof(path),"%s/whole.bin",map); remove(path);
     snprintf(path,sizeof(path),"%s/empty.bin",map); remove(path);

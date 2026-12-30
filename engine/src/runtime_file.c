@@ -226,6 +226,9 @@ void runtime_file_configure(const char *app0,const char *user) {
  * /app0 or /hostapp with the guest path after the mount ("/dvdroot_ps4/chr/x.dcx") and the host path made for it; it
  * may rewrite the host path to the converted file. */
 int (*runtime_file_redirect)(const char *rest,char *host,size_t size)=NULL;
+/* The converted copy of this file is damaged (a path of the game's): 1 = it was in use and is dropped, so the next open
+ * finds the original; 0 = the original (or a mod's file) was read. Once per file. */
+int (*runtime_file_redirect_drop)(const char *name)=NULL;
 /* Resolve a guest path to a host path; returns 0 or a host errno. */
 static int translate(const char *guest,char *out,size_t size) {
     if (!guest || !*guest) return ENOENT;
@@ -367,7 +370,7 @@ static void note_damaged(const char *guest,int64_t size,int64_t offset) {
     host_unlock(&lock);
     if (seen==1) {
         if (size==0)
-            printf("Game files: %s is empty (0 bytes): the game copy is incomplete. An area that needs this file loads "
+            printf("Game files: %s is empty (or holds only zeros): the game copy is incomplete. An area that needs this file loads "
                    "without it or never finishes loading. Copy the game again from your dump (base game plus the 1.09 "
                    "update).\n",guest);
         else
@@ -380,10 +383,58 @@ static void note_damaged(const char *guest,int64_t size,int64_t offset) {
                "screen). Copy the game again from your dump (base game plus the 1.09 update).\n",
                guest,size==0 ? "empty" : "cut short",seen);
 }
-/* A packed game file (.dcx) that is empty, shorter than its own header says (dcx_check.h) or starts with zeros (space a
- * copy reserved and never filled). The game waits for the rest of such a file, or opens it again every frame, for ever,
- * and every file behind it in the queue waits with it. So it is opened as a missing file: the game knows those and goes
- * on without them. Each open is noted, the first ones are named. BB_DCX_CHECK=0: opened as it is. */
+/* A damaged packed file, by its path of the game's (at its open here, or while it unpacks: bbport_load_speed.cpp). The game
+ * takes files out of its queues in order, so one that never finishes holds back every file behind it. One that is only
+ * picture (dcx_check.h) is left out: 1 returned, and the overlay says so once per file (runtime_file_skipped). For any
+ * other the load stops where it is: 0 returned, and the overlay's note names the file (runtime_file_damaged). Each
+ * file is named once in the log. Any thread. */
+static char skipped[DAMAGED_MAX][64];
+static unsigned skipped_count;
+static char noted_names[DAMAGED_MAX][160];
+static unsigned noted_count;
+static int stuck_certain;
+int runtime_file_note_damaged(const char *name,const char *what) {
+    const int without=dcx_picture_only(name);
+    int first=0,full=0;
+    host_lock(&lock);
+    unsigned i=0;
+    while (i<noted_count && strncmp(noted_names[i],name,sizeof(noted_names[0])-1)) ++i;
+    if (i==noted_count) {
+        if ((full=noted_count==DAMAGED_MAX)==0) {
+            snprintf(noted_names[noted_count++],sizeof(noted_names[0]),"%s",name);
+            first=1;
+            if (without) {
+                const char *base=strrchr(name,'/');
+                snprintf(skipped[skipped_count],sizeof(skipped[0]),"%s",base ? base+1 : name);
+                __atomic_store_n(&skipped_count,skipped_count+1,__ATOMIC_RELEASE);
+            }
+        }
+        if (!without && !stuck_noted) {
+            snprintf(stuck_path,sizeof(stuck_path),"%s",name);
+            __atomic_store_n(&stuck_certain,1,__ATOMIC_RELAXED);
+            __atomic_store_n(&stuck_noted,1,__ATOMIC_RELEASE);
+            first=1;
+        }
+    }
+    host_unlock(&lock);
+    static int more;
+    if (first && without)
+        printf("Game files: %s %s: it is damaged. The game goes on without this file, so something may look wrong or be "
+               "missing. Copy the game again from your dump (base game plus the 1.09 update), or the mod that brings the "
+               "file. (A note on the screen names it.)\n",name,what);
+    else if (first)
+        printf("Game files: %s %s: it is damaged, and the game cannot safely go on without it, so this load never finishes. "
+               "Quit the game and copy it again from your dump (base game plus the 1.09 update), or the mod that brings the "
+               "file. (A note on the screen names it.)\n",name,what);
+    else if (full && !__atomic_exchange_n(&more,1,__ATOMIC_RELAXED))
+        printf("Game files: more than %d files are damaged; the others are not named\n",DAMAGED_MAX);
+    if (first || full) fflush(stdout);
+    return without;
+}
+/* The names of the files left out so far, in order; NULL past the last. */
+const char *runtime_file_skipped(unsigned i) { return i<__atomic_load_n(&skipped_count,__ATOMIC_ACQUIRE) ? skipped[i] : NULL; }
+/* runtime_file_damaged's file is known to hold its load for ever (not only seen again and again). */
+int runtime_file_damaged_certain(void) { return __atomic_load_n(&stuck_certain,__ATOMIC_RELAXED); }
 /* Set by the loader hooks (bbport_load_speed.cpp): whether these packed bytes unpack to the full size after all. */
 int (*runtime_dcx_unpacks)(const uint8_t *packed,size_t size,uint32_t unpacked);
 /* A mod's tool may have written a wrong packed size into a file that is whole: only one that really ends early counts. */
@@ -399,6 +450,9 @@ static int dcx_whole_after_all(const uint8_t *header,int host,int64_t size) {
     free(packed);
     return whole;
 }
+/* A .dcx the game opens, looked at by its first 0x4c bytes: 0 = open it, 1 = open it as a missing file (the game knows
+ * those and goes on), -1 = the converted copy of it is damaged and was dropped: open again, which finds the original.
+ * BB_DCX_CHECK=0: opened as it is. */
 static int dcx_damaged(const char *guest,int host,int64_t size) {
     static int on=-1;
     if (on<0) { const char *e=getenv("BB_DCX_CHECK"); on=!(e && e[0]=='0'); }
@@ -406,20 +460,20 @@ static int dcx_damaged(const char *guest,int host,int64_t size) {
     uint8_t header[DCX_HEADER]={0};
     const int64_t n=size>0 ? pread(host,header,sizeof(header),0) : 0;
     if (n<0) return 0;
-    const int zeros=n>=4 && !memcmp(header,"\0\0\0\0",4);
-    const int64_t want=zeros ? 0 : dcx_length(header,(size_t)n);
-    if (!zeros && !(n<DCX_HEADER ? n==size : want>size)) return 0;
-    if (want>size && dcx_whole_after_all(header,host,size)) return 0;
-    static unsigned noted;
-    if (__atomic_fetch_add(&noted,1,__ATOMIC_RELAXED)<DAMAGED_MAX) {
-        char what[96];
-        if (!size) snprintf(what,sizeof(what),"is empty (0 bytes)");
-        else if (zeros) snprintf(what,sizeof(what),"holds no data (it starts with zeros)");
-        else snprintf(what,sizeof(what),"is cut short (%lld of %lld bytes)",(long long)size,(long long)(want ? want : DCX_HEADER));
-        printf("Game files: %s %s: the game copy is incomplete. The game goes on without this file, so something may be "
-               "missing. Copy the game again from your dump (base game plus the 1.09 update).\n",guest,what);
+    const int state=dcx_state(header,(size_t)n,size);
+    if (state==DCX_FINE || (state==DCX_SHORT && dcx_whole_after_all(header,host,size))) return 0;
+    if (runtime_file_redirect_drop && runtime_file_redirect_drop(guest)) return -1;
+    char what[96];
+    if (state==DCX_EMPTY) snprintf(what,sizeof(what),"is empty (0 bytes)");
+    else if (state==DCX_ZEROS) snprintf(what,sizeof(what),"holds no data (it starts with zeros)");
+    else {
+        const int64_t want=dcx_length(header,(size_t)n);
+        snprintf(what,sizeof(what),"is cut short (%lld of %lld bytes)",(long long)size,(long long)(want ? want : DCX_HEADER));
     }
-    return 1;
+    if (dcx_picture_only(guest) || state==DCX_SHORT) return runtime_file_note_damaged(guest,what);
+    /* The game only skips some empty files: note_damaged waits until one is opened again and again. */
+    if (state==DCX_ZEROS) note_damaged(guest,0,0);
+    return 0;
 }
 /* The damaged game file the game keeps reopening (guest path; its load never finishes), or NULL. Any thread. */
 const char *runtime_file_damaged(void) { return __atomic_load_n(&stuck_noted,__ATOMIC_ACQUIRE) ? stuck_path : NULL; }
@@ -839,7 +893,11 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     }
     if (!host_fstat(host,&s)) {
         if (S_ISDIR(s.st_mode)) dir=list_directory(path);
-        else if (game_read && dcx_damaged(guest,host,(int64_t)s.st_size)) { close(host); ++missing; return -ENOENT; }
+        else if (game_read && (e=dcx_damaged(guest,host,(int64_t)s.st_size))) {
+            close(host);
+            if (e<0) return do_open(guest,flags,mode);
+            ++missing; return -ENOENT;
+        }
         else if (game_read && s.st_size==0) note_damaged(guest,0,0);
     }
     }

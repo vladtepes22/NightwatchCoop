@@ -35,6 +35,7 @@
 #include "video_core/renderer_vulkan/vk_optiscaler.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "map/map_page.h"
+#include "party/game_state.h"
 
 #ifdef _WIN32
 #pragma GCC diagnostic push
@@ -83,8 +84,11 @@ extern "C" const unsigned char bb_font_cjk_end[];
 #endif
 
 extern "C" void runtime_restart(void);
-// The first empty or cut-short game file the game read (runtime_file.c note_damaged), or null.
+// The damaged game file that keeps its load from ending (runtime_file.c), or null; whether that is certain; and the
+// names of the damaged picture files the game goes on without.
 extern "C" const char* runtime_file_damaged(void);
+extern "C" int runtime_file_damaged_certain(void);
+extern "C" const char* runtime_file_skipped(unsigned i);
 
 namespace Vulkan {
 extern std::atomic<u64> g_bb_compile_ns_total;
@@ -2641,10 +2645,38 @@ void MapNote(const char* text) {
 
 // A damaged game copy (runtime_file.c note_damaged, clinic NW-9c4f91d): the game keeps reopening an empty or
 // cut-short file behind a loading screen that never ends, so while that screen is up the note names the file and
-// what to do. Upper middle, above the loading screen's own text.
+// what to do. Upper middle, above the loading screen's own text. A file known to hold its load for ever (the game cannot
+// safely go on without it) is named wherever the game stands: it may be the world around the player that waits.
 const char* DamagedFileShown() {
     const char* damaged = runtime_file_damaged();
-    return damaged && BbEngine::Loading::ScreenUp() ? damaged : nullptr;
+    return damaged && (runtime_file_damaged_certain() || BbEngine::Loading::ScreenUp()) ? damaged : nullptr;
+}
+
+// A damaged picture file the game goes on without: one short line per file and session, top centre like the map's note, never
+// over a loading screen or a cutscene (one it was cut off by shows it again in full). The first four; the log has them all.
+const char* SkippedFileText() {
+    constexpr unsigned kMostShown = 4;
+    constexpr auto kShownFor = std::chrono::seconds(8);
+    static unsigned next = 0;
+    static std::string text;
+    static std::chrono::steady_clock::time_point until{};
+    const char* name = next < kMostShown ? runtime_file_skipped(next) : nullptr;
+    if (text.empty() && !name) return nullptr;
+    const auto now = std::chrono::steady_clock::now();
+    if (BbEngine::Loading::ScreenUp() || coop::CutscenePlaying() || BbMapPage::NoteText()) {
+        until = now + kShownFor;
+        return nullptr;
+    }
+    if (!text.empty() && now < until) return text.c_str();
+    text.clear();
+    if (!name) return nullptr;
+    ++next;
+    text = BbSettings::MenuText("A game file is damaged: %s. Repair or copy the game again.",
+                                "Файл игры повреждён: %s. Исправьте или скопируйте игру заново.");
+    if (const auto at = text.find("%s"); at != std::string::npos) text.replace(at, 2, name);
+    until = now + kShownFor;
+    std::printf("Overlay: the damaged file note is up (%s)\n", name);
+    return text.c_str();
 }
 
 void DamagedFileNote(const char* guest) {
@@ -3180,7 +3212,7 @@ bool Visible() {
     // the game runs turn the map on, no restart.
     BbMapPage::Poll();
     return initialized && (menu_open || map_open || prompt_active || BbSettings::Get().show_fps || CompileNoteActive() ||
-                           BbMapPage::NoteText() || DamagedFileShown() ||
+                           BbMapPage::NoteText() || DamagedFileShown() || SkippedFileText() ||
                            SeamlessOverlay::Visible());
 }
 
@@ -3240,6 +3272,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
     if (const char* note = BbMapPage::NoteText(); note && !menu_open && !map_open) {
         MapNote(note);
+    }
+    if (const char* skipped = SkippedFileText(); skipped && !menu_open && !map_open) {
+        MapNote(skipped);
     }
     if (prompt_active && !menu_open) {
         TextPrompt();
