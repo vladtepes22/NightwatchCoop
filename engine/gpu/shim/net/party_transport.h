@@ -142,7 +142,8 @@ public:
                                      std::string& error, int timeout_ms)>;
     RemoteGuest();
     const char* name() const override { return "remote-guest"; }
-    // The PartyLink call; until it is set every rpc fails with "no party link".
+    // The PartyLink call; until it is set every rpc fails with "no party link". Called once per link: the event cursor
+    // starts over with it.
     void set_rpc(RpcFn fn);
     // Online features: true once a request waited the whole BB_PARTY_LOGIN_WAIT for the party link and it never came
     // (the host cannot be reached); false again when the link is up.

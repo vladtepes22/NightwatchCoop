@@ -778,6 +778,17 @@ static void test_remote_guest() {
     CHECK(rg.on_link_event(R"({"EventId":1,"Name":"guest_invite","HostAddr":"127.0.0.1"})") == 1);  // resend
     CHECK(rg.on_link_event(R"({"EventId":2,"Name":"room_closed"})") == 2);
     CHECK(got.size() == 2 && got[0] == "guest_invite:198.51.100.4" && got[1] == "room_closed:");
+    // Leave (this game plays on alone), the host restarts, Rejoin: a new link to a host that counts from 1 again. Its
+    // first events reach the game, each once.
+    rg.set_solo(true);
+    got.clear();
+    CHECK(rg.set_solo(false));
+    rg.set_rpc([](const char*, const std::string&, std::string&, std::string&, int) { return false; });
+    CHECK(rg.on_link_event(R"({"EventId":1,"Name":"guest_invite","HostAddr":"127.0.0.1","HostPort":9307})") == 1);
+    CHECK(rg.on_link_event(R"({"EventId":1,"Name":"guest_invite","HostAddr":"127.0.0.1"})") == 1);  // resend
+    CHECK(rg.on_link_event(R"({"EventId":2,"Name":"room_member_joined"})") == 2);
+    CHECK(got.size() == 2 && got[0] == "guest_invite:198.51.100.4" && got[1] == "room_member_joined:");
+    rg.stop_events();
     std::printf("remote guest seam: ok\n");
 }
 

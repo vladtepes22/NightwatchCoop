@@ -147,6 +147,10 @@ void RemoteGuest::set_rpc(RpcFn fn) {
     {
         std::lock_guard<std::mutex> lk(st_->mu);
         st_->rpc = std::move(fn);
+        // A new link is a new session with the host, which may have restarted since the last one (a Rejoin after Leave
+        // or after it ended the party): its EventIds start at 1 again. With the old cursor its first events, the invites
+        // among them, counted as resends and were dropped. PartyLink itself never delivers an event twice.
+        st_->last_event = 0;
     }
     st_->rpc_cv.notify_all();
 }
