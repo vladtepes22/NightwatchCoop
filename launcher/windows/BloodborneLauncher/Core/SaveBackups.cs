@@ -74,8 +74,20 @@ namespace BloodborneLauncher.Core
 
             var target = Path.Combine(Folder(s), DateTime.Now.ToString(Stamp, CultureInfo.InvariantCulture) + (beforeRestore ? BeforeRestore : ""));
             if (Directory.Exists(target)) return null; // one a second is plenty
-            Copy(source, Path.Combine(target, "savedata"));
-            File.WriteAllText(Path.Combine(target, FingerprintFile), print);
+            // Copied beside it first: a half-made copy is never in the list.
+            var staging = target + ".copying";
+            try
+            {
+                if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+                Copy(source, Path.Combine(staging, "savedata"));
+                File.WriteAllText(Path.Combine(staging, FingerprintFile), print);
+                Directory.Move(staging, target);
+            }
+            catch
+            {
+                try { DeleteTree(staging); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
             Prune(s, keep);
             return target;
         }

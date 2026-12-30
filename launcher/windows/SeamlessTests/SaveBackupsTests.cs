@@ -17,7 +17,7 @@ internal static class SaveBackupsTests
         var root = Path.Combine(Path.GetTempPath(), "nw-savebackups-" + Guid.NewGuid().ToString("N"));
         var tests = new (string Name, Action<string> Test)[]
         {
-            ("oldest", OldestBackup), ("old-half", OldBackupWithoutFingerprint), ("held-restore", RestoreWithHeldFile),
+            ("oldest", OldestBackup), ("half", HalfMadeBackup), ("old-half", OldBackupWithoutFingerprint), ("held-restore", RestoreWithHeldFile),
             ("held-import", ImportWithHeldFile), ("rollback", SwapRollsBack), ("interrupted", InterruptedSwap),
         };
         try
@@ -74,6 +74,19 @@ internal static class SaveBackupsTests
         Put(Path.Combine(dir, Save, "userdata0000"), "played on");
         SaveBackups.Create(s);
         Check(SaveBackups.List(s).Count == SaveBackups.Keep, "the next backup brings the list back to its limit");
+    }
+
+    private static void HalfMadeBackup(string dir)
+    {
+        var s = Player(dir);
+        var failed = false;
+        using (new FileStream(Path.Combine(dir, Save, "userdata0010"), FileMode.Open, FileAccess.Read, FileShare.None))
+            try { SaveBackups.Create(s); } catch (IOException) { failed = true; }
+        Check(failed, "a file that can't be read fails the backup");
+        Check(SaveBackups.List(s).Count == 0, "a half-made backup is not offered");
+        Check(Directory.GetDirectories(SaveBackups.Folder(s)).Length == 0, "nothing of it is left");
+        Check(SaveBackups.Create(s) is { } made && File.ReadAllText(Path.Combine(made, Save, "userdata0010")) == "live system" &&
+              File.Exists(Path.Combine(made, "fingerprint.txt")) && SaveBackups.List(s).Count == 1, "the next one is whole");
     }
 
     // A backup without its fingerprint (an earlier launcher's, or one put there by hand) stays in the list and restores.
