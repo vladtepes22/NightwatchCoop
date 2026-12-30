@@ -229,8 +229,9 @@ int (*runtime_file_redirect)(const char *rest,char *host,size_t size)=NULL;
 /* The converted copy of this file is damaged (a path of the game's): 1 = it was in use and is dropped, so the next open
  * finds the original; 0 = the original (or a mod's file) was read. Once per file. */
 int (*runtime_file_redirect_drop)(const char *name)=NULL;
-/* Resolve a guest path to a host path; returns 0 or a host errno. */
-static int translate(const char *guest,char *out,size_t size) {
+/* Resolve a guest path to a host path; returns 0 or a host errno. *converted: it is a converted copy. */
+static int translate_to(const char *guest,char *out,size_t size,int *converted) {
+    *converted=0;
     if (!guest || !*guest) return ENOENT;
     char buffer[1024];
     if (guest[0]!='/') snprintf(buffer,sizeof(buffer),"/app0/%s",guest);
@@ -251,10 +252,11 @@ static int translate(const char *guest,char *out,size_t size) {
     if (!m) result=ENOENT;
     else if ((size_t)snprintf(out,size,"%s%s",m->host,buffer+best)>=size) result=ENAMETOOLONG;
     host_unlock(&lock);
-    if (result==0 && on_app0 && runtime_file_redirect) runtime_file_redirect(buffer+best,out,size); /* visy 0.8.1 zstd081 */
+    if (result==0 && on_app0 && runtime_file_redirect) *converted=runtime_file_redirect(buffer+best,out,size); /* visy 0.8.1 zstd081 */
     if (result==ENOENT) fprintf(stderr,"Runtime: no mount for guest path %s\n",guest);
     return result;
 }
+static int translate(const char *guest,char *out,size_t size) { int converted; return translate_to(guest,out,size,&converted); }
 static int host_flags(int flags) {
     int r;
     switch (flags&3) { case 0: r=O_RDONLY; break; case 1: r=O_WRONLY; break; default: r=O_RDWR; }
@@ -453,13 +455,16 @@ static int dcx_whole_after_all(const uint8_t *header,int host,int64_t size) {
 /* A .dcx the game opens, looked at by its first 0x4c bytes: 0 = open it, 1 = open it as a missing file (the game knows
  * those and goes on), -1 = the converted copy of it is damaged and was dropped: open again, which finds the original.
  * BB_DCX_CHECK=0: opened as it is. */
-static int dcx_damaged(const char *guest,int host,int64_t size) {
+static int dcx_damaged(const char *guest,int host,int64_t size,int converted) {
     static int on=-1;
     if (on<0) { const char *e=getenv("BB_DCX_CHECK"); on=!(e && e[0]=='0'); }
     if (!on || !dcx_name(guest) || strncmp(guest,"/app0/dvdroot_ps4/",18)) return 0;
     uint8_t header[DCX_HEADER]={0};
     const int64_t n=size>0 ? pread(host,header,sizeof(header),0) : 0;
     if (n<0) return 0;
+    /* A converted copy with anything but a packed file's header: the original (the game would never finish loading it). */
+    if (converted && n==(int64_t)sizeof(header) && !dcx_converted_whole(header,(size_t)n,size) &&
+        runtime_file_redirect_drop && runtime_file_redirect_drop(guest)) return -1;
     const int state=dcx_state(header,(size_t)n,size);
     if (state==DCX_FINE || (state==DCX_SHORT && dcx_whole_after_all(header,host,size))) return 0;
     if (runtime_file_redirect_drop && runtime_file_redirect_drop(guest)) return -1;
@@ -853,7 +858,8 @@ static void rando_note(const char *guest,uint64_t at_ns) {
 static int64_t do_open(const char *guest,int flags,int mode) {
     if (game_path(guest) && (flags & (3|0x8|0x200|0x400|0x800))) return -EROFS;
     char path[1024];
-    int e=translate(guest,path,sizeof(path));
+    int converted=0;
+    int e=translate_to(guest,path,sizeof(path),&converted);
     if (e) return -e;
     char current[1024], *commit=NULL, *temp=NULL;
     snprintf(current,sizeof(current),"%s",path);
@@ -893,7 +899,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     }
     if (!host_fstat(host,&s)) {
         if (S_ISDIR(s.st_mode)) dir=list_directory(path);
-        else if (game_read && (e=dcx_damaged(guest,host,(int64_t)s.st_size))) {
+        else if (game_read && (e=dcx_damaged(guest,host,(int64_t)s.st_size,converted))) {
             close(host);
             if (e<0) return do_open(guest,flags,mode);
             ++missing; return -ENOENT;

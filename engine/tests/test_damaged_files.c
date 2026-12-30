@@ -29,6 +29,17 @@ static size_t unpacks_size;
 static uint32_t unpacks_to;
 static int unpacks(const uint8_t *packed,size_t size,uint32_t to) { (void)packed; unpacks_size=size; unpacks_to=to; return unpacks_answer; }
 static void forget(void) { noted_count=skipped_count=0; stuck_certain=0; damaged_count=0; memset(damaged,0,sizeof(damaged)); stuck_noted=0; stuck_path[0]=0; }
+/* A converted copy: while it is in use the file's opens go to `converted_to` (bbport_zstd_files.cpp Redirect / Drop). */
+static char converted_to[900];
+static int converted_drops;
+static int to_converted(const char *rest,char *host,size_t size) {
+    if (!converted_to[0] || !strstr(rest,"c.emevd.dcx")) return 0;
+    snprintf(host,size,"%s",converted_to); return 1;
+}
+static int drop_converted(const char *name) {
+    if (!converted_to[0] || !strstr(name,"c.emevd.dcx")) return 0;
+    converted_to[0]=0; ++converted_drops; return 1;
+}
 static unsigned seen(const char *guest) {
     for (unsigned i=0;i<damaged_count;++i) if (!strcmp(damaged[i].path,guest)) return damaged[i].seen;
     return 0;
@@ -183,6 +194,41 @@ int main(void) {
         for (int i=0;i<2;++i) { snprintf(path,sizeof(path),"%s/%s",map,name[i]); remove(path); }
     }
     forget();
+    /* a converted copy whose header is no packed file's (the game would never finish loading it): the original, at the same
+     * open and without a word on the screen; one that is whole is used; the same bytes in the game folder are left alone */
+    {
+        uint8_t h[DCX_HEADER+100]={'D','C','X',0,0,1,0,0,0,0,0,0x18,0,0,0,0x24,0,0,0,0x44,0,0,0,0x4c,'D','C','S',0,0,0,2,0,0,0,0,100};
+        const char *guest="/app0/dvdroot_ps4/map/c.emevd.dcx";
+        char copy[900]; snprintf(copy,sizeof(copy),"%s/converted.bin",root);
+        snprintf(path,sizeof(path),"%s/c.emevd.dcx",map);
+        h[DCX_HEADER]=1;
+        FILE *f=fopen(path,"wb"); assert(f); assert(fwrite(h,1,sizeof(h),f)==sizeof(h)); assert(!fclose(f));
+        runtime_file_redirect=to_converted; runtime_file_redirect_drop=drop_converted;
+        for (int i=0;i<7;++i) {
+            uint8_t c[DCX_HEADER+100]; memcpy(c,h,sizeof(c)); c[DCX_HEADER]=2;
+            if (i==1) c[0]=0x7f;                        /* not DCX */
+            if (i==2) c[0x19]=9;                        /* not DCS */
+            if (i==3) c[5]=2;                           /* a version the game refuses */
+            if (i==4) c[0x23]=99;                       /* shorter than the file */
+            if (i==5) memset(c,0,DCX_HEADER);
+            if (i==6) memset(c,0xe5,sizeof(c));
+            f=fopen(copy,"wb"); assert(f); assert(fwrite(c,1,sizeof(c),f)==sizeof(c)); assert(!fclose(f));
+            snprintf(converted_to,sizeof(converted_to),"%s",copy); converted_drops=0;
+            for (int again=0;again<2;++again) {
+                const int fd=(int)do_open(guest,0,0); assert(fd>=3);
+                assert(do_pread(fd,b,1,DCX_HEADER)==1 && b[0]==(i ? 1 : 2));
+                assert(!do_close(fd));
+            }
+            assert(converted_drops==(i ? 1 : 0));
+            expect("a converted copy with a refused header",NULL);
+            assert(!runtime_file_skipped(0) && !noted_count);
+        }
+        converted_to[0]=0; h[0]=0x7f;                   /* a mod's or the game's own file: opened as it is */
+        f=fopen(path,"wb"); assert(f); assert(fwrite(h,1,sizeof(h),f)==sizeof(h)); assert(!fclose(f));
+        const int fd=(int)do_open(guest,0,0); assert(fd>=3); assert(!do_close(fd));
+        runtime_file_redirect=NULL; runtime_file_redirect_drop=NULL;
+        remove(path); remove(copy);
+    }
 
     snprintf(path,sizeof(path),"%s/whole.bin",map); remove(path);
     snprintf(path,sizeof(path),"%s/empty.bin",map); remove(path);
