@@ -33,6 +33,7 @@
 #include "../party/party_director.h"
 #include "../party/party_isz_chalice.h"
 #include "../bbport_game_menu.h"
+#include "../bbport_nav_faces.h"
 #include "../seamless_launcher.h"
 #include "../map/map_page.h"
 #include "bbport_settings.h"
@@ -64,6 +65,7 @@ std::int64_t __attribute__((sysv_abi)) OnStep(std::uint64_t, const std::uint64_t
 
 std::int64_t __attribute__((sysv_abi)) OnFrame(std::uint64_t, const std::uint64_t* saved) {
     FrameRate::Tick();
+    BbNavFaces::Tick();
     Loading::Tick(saved[5]);
     LightList::Tick();  // bbport: the game's light list for ray traced lamps (Lantern a4b92fcc6)
     // Nightwatch: the co-op tick (or, without a party, direct lamp travel's) and the game menu's

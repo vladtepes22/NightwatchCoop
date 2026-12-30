@@ -666,6 +666,7 @@ bool host_world_hook_name(const std::string& name) {
     return name.rfind("progress:", 0) == 0 || name.rfind("story capture", 0) == 0 ||
            name.rfind("hifps:", 0) == 0 ||
            name.rfind("pool guard:", 0) == 0 ||
+           name.rfind("nav faces:", 0) == 0 ||     // when this PC frees a memory block (bbport_nav_faces.cpp)
            name.rfind("glyph screen:", 0) == 0 ||  // this PC's menu; part of it goes in only with the generated movies
            name.rfind("load speed:", 0) == 0;  // presentation / load speed / graphics memory only (bbport_hifps.cpp, bbport_load_speed.cpp, bbport_pool_guard.cpp), not part of the party identity
 }
