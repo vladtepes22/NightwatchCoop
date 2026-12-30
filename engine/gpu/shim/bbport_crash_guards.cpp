@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // HUD text and sound crash guards (visy 0.8.0 aed502bfb, from droogie/bbhost, GPL-3.0-or-later: 7fea28a, 4b18a86,
-// 46b2f8c, 8551763, 3e609c7, 4d9fb54, f1d4fa3). visy's sections 4 and 5 of his bbport_stability.cpp with the stub
+// 46b2f8c, 8551763, 3e609c7, 4d9fb54, f1d4fa3; e6ec6fa ours). visy's sections 4 and 5 of his bbport_stability.cpp with the stub
 // helpers they use, as a file of their own (our tree has no bbport_stability; as bbport_gx_query_guard.cpp). Each site
 // is compared byte for byte with the 1.09 code first; a site that differs is left alone with a log line. Switches
 // (default on):
 //   BB_SF_MOVIE_LOCK=0     the game's HUD update (+0x1bf7c20) runs without its movie's lock (the game's own)
+//   BB_SF_HUD_FIRST_LOCK=0 a new HUD's first update runs without that lock, as before 0.3.5 beta 1
 //   BB_SF_TEXT_GUARD=0     a text shown before its layout exists is not guarded (+0x12d5e0 / +0x12df80)
 //   BB_FMOD_RING_GUARD=0   a sound freed while still in FMOD's sound ring is not taken out first (+0xdab3a0)
 //   BB_MOVIE_DRAW_WAIT=0   the attract movie's frame draw / close (+0x28fe7c0 / +0x28fe2e0) do not wait for GXRenderThread
@@ -241,11 +242,14 @@ bool WriteBranch(u64 off, u8 opcode, u64 stub, std::size_t pad) {
 //     lock (+0x38, a recursive mutex over the scePthreadMutex at +0x40). BB_SF_MOVIE_LOCK=0: off.
 //     The update now takes that mutex too: a stub in front of it finds the item's movie the way the
 //     update itself does first (+0x1adb8a0: the movie handle at +0x20, whose method 0 returns the
-//     movie; +0x1cfb0 lets that reference go), the movie's wrapper among the Advance jobs seen, and
-//     calls the original under the mutex. A thread that holds it already runs as is; a wait past
+//     movie; +0x1cfb0 lets that reference go), the movie's wrapper by the same handle, and
+//     calls the original under the mutex. (The wrapper used to be looked up among the Advance jobs
+//     seen, so a new HUD's first update, once a loading screen, ran without the lock; bbhost e6ec6fa.
+//     The lookup stays for a handle that names none, and with BB_SF_HUD_FIRST_LOCK=0.) A thread that holds it already runs as is; a wait past
 //     100 ms runs as the game does, counted. Lock order: the game runs the update itself on the main
 //     thread only while holding data_5994200, which NextCapture also takes before +0x38; Advance
-//     never takes it.
+//     never takes it, and neither does anything the update calls. bbhost waits up to ten seconds for
+//     the lock; ours stays at 100 ms, so that an order nobody thought of costs a hitch, not a hang.
 //  b. A text changed after a capture's propagate pass is published with its layout-changed flag set
 //     and no layout, and the text cache node's transform update (+0x12d5e0) reads +0x1c of the null
 //     layout (fault at +0x12d6c0). BB_SF_TEXT_GUARD=0: off. A text node whose displayed data has no
@@ -272,13 +276,14 @@ constexpr u64 kMovieRelease = 0x1cfb0;
 constexpr u8 kMovieReleasePrologue[] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53};
 constexpr u64 kHudItemMovie = 0x20; // the item's movie handle
 constexpr u64 kWrapperMovie = 0x18, kWrapperMutex = 0x40;
+constexpr u64 kWrapperVtable = 0x5356a00;
 
 BbScaleform::WrapperEntry sf_entries[BbScaleform::kWrapperTableSize];
 BbScaleform::WrapperTable sf_table{sf_entries, BbScaleform::kWrapperTableSize};
 BbScaleform::WaitSet sf_waiting;
 std::atomic<u64> sf_runs{0}, sf_waits{0}, sf_wait_us{0}, sf_wait_max{0}, sf_timeouts{0}, sf_no_wrapper{0}, sf_already{0},
-    sf_no_mutex{0}, sf_skipped{0}, sf_marked{0}, sf_unmarked{0};
-bool sf_lock_on = false, sf_guard_on = false;
+    sf_no_mutex{0}, sf_first{0}, sf_skipped{0}, sf_marked{0}, sf_unmarked{0};
+bool sf_lock_on = false, sf_first_on = false, sf_guard_on = false;
 
 bool GameReads(u64 a, std::size_t) { return a >= 0x10000; }
 bool Mapped(u64 a, std::size_t n) { return a >= 0x10000 && runtime_memory_is_mapped(std::uintptr_t(a), n) != 0; }
@@ -309,13 +314,9 @@ void SfReport();
 using GetMovieFn = void(BB_SYSV*)(u64* out, u64 handle);
 using ReleaseFn = void(BB_SYSV*)(u64 movie);
 
-/// The item's movie as its handle's method 0 gives it (a Ptr<Movie> through rdi), the reference that
+/// The movie of the item's handle as the handle's method 0 gives it (a Ptr<Movie> through rdi), the reference that
 /// call took let go again: the handle keeps its own.
-u64 HudMovie(u64 item) {
-    if (item < 0x10000) {
-        return 0;
-    }
-    const u64 handle = Rd64(item + kHudItemMovie);
+u64 HandleMovie(u64 handle) {
     if (handle < 0x10000) {
         return 0;
     }
@@ -334,10 +335,11 @@ u64 HudMovie(u64 item) {
 /// The HUD update's stub, before the original: takes the movie wrapper's mutex when it can. Returns the
 /// mutex slot to give back afterwards (SfHudUnlock), or 0.
 BB_SYSV u64 SfHudLock(u64 item) {
-    const u64 movie = HudMovie(item);
-    BbScaleform::WrapperEntry* e = movie ? BbScaleform::TableFind(sf_table, movie) : nullptr;
-    const u64 w = e ? e->wrapper.load(std::memory_order_acquire) : 0;
-    if (!w || !Mapped(w + kWrapperMovie, 8) || Rd64(w + kWrapperMovie) != movie) {
+    const u64 handle = item >= 0x10000 ? Rd64(item + kHudItemMovie) : 0;
+    const u64 movie = HandleMovie(handle);
+    const auto [w, first] = BbScaleform::FindHudWrapper(sf_table, handle, movie, reinterpret_cast<u64>(image) + kWrapperVtable,
+                                                        sf_first_on, Mapped);
+    if (!w) {
         if (sf_no_wrapper.fetch_add(1, std::memory_order_relaxed) == 0) {
             std::printf("Stability: sf lock: the HUD update ran before its movie's Advance job was seen (movie %#llx): "
                         "it runs as the game has it until then\n", ull(movie));
@@ -363,6 +365,13 @@ BB_SYSV u64 SfHudLock(u64 item) {
                             ull(movie), ull(w));
             } else if (n == 10000 || n == 100000 || n % 1000000 == 0) {
                 SfReport(); // the game is often ended without a normal exit: a running tally
+            }
+            if (first) {
+                const u64 firsts = sf_first.fetch_add(1, std::memory_order_relaxed) + 1;
+                if (LogThis(firsts)) {
+                    std::printf("Stability: sf lock: a new HUD's first update runs under its movie's lock (movie %#llx, "
+                                "wrapper %#llx, %llu so far)\n", ull(movie), ull(w), ull(firsts));
+                }
             }
         }
         break;
@@ -426,11 +435,11 @@ BB_SYSV void SfTextChanged(u64 node, u64 changes) {
 
 void SfReport() {
     if (sf_lock_on && (sf_runs || sf_timeouts || sf_no_wrapper || sf_already)) {
-        std::printf("Stability: sf lock: the HUD update ran %llu time(s) under its movie's lock; %llu waited (%llu us in "
+        std::printf("Stability: sf lock: the HUD update ran %llu time(s) under its movie's lock (%llu a new HUD's first); %llu waited (%llu us in "
                     "all, longest %llu us), %llu waited past %llu ms and ran without it; %llu before its movie's Advance "
                     "job was seen, %llu with the lock held already, %llu without a usable mutex; movie table: %llu "
                     "entries taken again, %llu movies left out\n",
-                    ull(sf_runs), ull(sf_waits), ull(sf_wait_us), ull(sf_wait_max), ull(sf_timeouts),
+                    ull(sf_runs), ull(sf_first), ull(sf_waits), ull(sf_wait_us), ull(sf_wait_max), ull(sf_timeouts),
                     ull(BbScaleform::kLockWaitUs / 1000), ull(sf_no_wrapper), ull(sf_already), ull(sf_no_mutex),
                     ull(sf_table.reused.load()), ull(sf_table.left_out.load()));
     }
@@ -1299,6 +1308,8 @@ void PatchImage(unsigned char* guest_image, std::uint64_t size) {
     auto note = [&](const std::string& s) { active += active.empty() ? s : ", " + s; };
     sf_lock_on = On("BB_SF_MOVIE_LOCK") && stub_page && InstallHudLock();
     note(std::string("sf-movie-lock ") + (sf_lock_on ? "on" : "off"));
+    sf_first_on = sf_lock_on && On("BB_SF_HUD_FIRST_LOCK");
+    note(std::string("sf-hud-first-lock ") + (sf_first_on ? "on" : "off"));
     sf_guard_on = On("BB_SF_TEXT_GUARD") && stub_page && InstallTextGuard();
     note(std::string("sf-text-guard ") + (sf_guard_on ? "on" : "off"));
     const bool fmod_ring = On("BB_FMOD_RING_GUARD") && stub_page && InstallFmodGuard();

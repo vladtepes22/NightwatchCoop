@@ -54,12 +54,23 @@ void PutJump(u64 off, void (*target)()) {
 
 // ---- What the guards take from the runtime ----
 extern "C" void* runtime_low_map(size_t, int) { return g_image + kImageSize; }
-extern "C" int runtime_memory_is_mapped(std::uintptr_t address, std::uint64_t) { return address >= 0x10000; }
-extern "C" int runtime_guest_mutex_acquire(void**, std::uint64_t, std::uint64_t* waited) {
+extern "C" int runtime_memory_is_mapped(std::uintptr_t address, std::uint64_t) { return address >> 32 != 0; }
+static void** g_locked = nullptr; // the mutex slot held
+static int g_locks = 0, g_unlocks = 0, g_lock_answer = 0;
+static std::uint64_t g_lock_wait = 0;
+extern "C" int runtime_guest_mutex_acquire(void** slot, std::uint64_t usec, std::uint64_t* waited) {
     if (waited) *waited = 0;
-    return 3;
+    g_lock_wait = usec;
+    if (g_lock_answer == 0) {
+        g_locked = slot;
+        ++g_locks;
+    }
+    return g_lock_answer;
 }
-extern "C" void runtime_guest_mutex_release(void**) {}
+extern "C" void runtime_guest_mutex_release(void** slot) {
+    if (slot == g_locked) g_locked = nullptr;
+    ++g_unlocks;
+}
 
 // ---- The UI batch loop with converted meshes (+0x11dee0): the game's instructions from +0x11df30 to +0x11df79 are in the
 // image; TestFill and TestNext below stand for the rest of the loop, with the registers and frame slots it uses. ----
@@ -219,14 +230,111 @@ void TestMeshAdd() {
     CHECK(TestAdd(site, 0x10000, 0x40) == 0);
     CHECK(TestAdd(site, 0xbfff0, 0x40) == 0);
 }
+
+// ---- The HUD update's lock (+0x1bf7c20), a new HUD's first update included ----
+struct Movie { u64 references = 1; };
+struct Wrapper { // 0x98 bytes in the game
+    u64 vtable = 0, pad[2] = {}, movie = 0, pad2[4] = {}, mutex = 0, pad3[10] = {};
+};
+static_assert(offsetof(Wrapper, movie) == 0x18 && offsetof(Wrapper, mutex) == 0x40);
+struct Handle { // the object; the item holds its second base
+    u64 vtable = 0, base_vtable = 0, movie = 0, pad[3] = {}, wrapper = 0;
+};
+static_assert(offsetof(Handle, base_vtable) == 8 && offsetof(Handle, movie) == 0x10 && offsetof(Handle, wrapper) == 0x30);
+
+constexpr u64 kHudUpdate = 0x1bf7c20, kAdvance = 0x1f58e50, kRelease = 0x1cfb0, kGetMovie = 0x1ad8e30, kBaseVtable = 0x5336b70,
+              kWrapperVtable = 0x5356a00;
+
+void PutHudCode() {
+    // The HUD update: its first instructions, then one that counts itself at [rdi] and keeps what [rsi] holds (the test
+    // gives it the lock's place) at [rdi + 8].
+    Put(kHudUpdate, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x28, 0x07,
+                     0x00, 0x00});
+    Put(kHudUpdate + 20, {0x48, 0xff, 0x07, 0x48, 0x8b, 0x06, 0x48, 0x89, 0x47, 0x08,              // inc [rdi]; ...
+                          0x48, 0x81, 0xc4, 0x28, 0x07, 0x00, 0x00,                                // add rsp, 0x728
+                          0x5b, 0x41, 0x5c, 0x41, 0x5d, 0x41, 0x5e, 0x41, 0x5f, 0x5d, 0xc3});      // pops; ret
+    // A movie's Advance job: its first instructions, then its return.
+    Put(kAdvance, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x98, 0x00,
+                   0x00, 0x00});
+    Put(kAdvance + 20, {0x48, 0x81, 0xc4, 0x98, 0x00, 0x00, 0x00, 0x5b, 0x41, 0x5c, 0x41, 0x5d, 0x41, 0x5e, 0x41, 0x5f, 0x5d,
+                        0xc3});
+    // The movie's release: dec [rdi].
+    Put(kRelease, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x56, 0x53, 0x48, 0xff, 0x0f, 0x5b, 0x41, 0x5e, 0x5d, 0xc3});
+    // The handle's method: rax = [rsi + 8], a reference taken; [rdi] = rax.
+    Put(kGetMovie, {0x48, 0x8b, 0x46, 0x08, 0x48, 0xff, 0x00, 0x48, 0x89, 0x07, 0x48, 0x89, 0xf8, 0xc3});
+    const u64 method = reinterpret_cast<u64>(g_image + kGetMovie);
+    std::memcpy(g_image + kBaseVtable, &method, 8);
+}
+
+struct Hud {
+    Movie movie;
+    Wrapper wrapper;
+    Handle handle;
+    struct { u64 updates = 0, lock_seen = 0, pad[2] = {}, handle = 0; } item;
+    static_assert(offsetof(decltype(item), handle) == 0x20);
+    Hud() {
+        wrapper.vtable = reinterpret_cast<u64>(g_image + kWrapperVtable);
+        wrapper.movie = reinterpret_cast<u64>(&movie);
+        handle.base_vtable = reinterpret_cast<u64>(g_image + kBaseVtable);
+        handle.movie = wrapper.movie;
+        handle.wrapper = reinterpret_cast<u64>(&wrapper);
+        item.handle = reinterpret_cast<u64>(&handle.base_vtable);
+    }
+    void Advance() { reinterpret_cast<void(SYSV*)(Wrapper*)>(g_image + kAdvance)(&wrapper); }
+    /// One update; whether it ran with this movie's lock.
+    bool Update() {
+        const u64 before = item.updates;
+        reinterpret_cast<void(SYSV*)(void*, void*)>(g_image + kHudUpdate)(&item, &g_locked);
+        CHECK(item.updates == before + 1);
+        CHECK(movie.references == 1);
+        CHECK(g_locked == nullptr && g_locks == g_unlocks);
+        return item.lock_seen == reinterpret_cast<u64>(&wrapper.mutex);
+    }
+};
+
+void TestHudLock(bool first_locked) {
+    // Never freed: the guard remembers a movie by its address, and a new one at the same place would count as seen.
+    Hud& a = *new Hud;
+    CHECK(a.Update() == first_locked); // before any Advance job of its movie
+    a.Advance();
+    CHECK(a.Update());
+    CHECK(g_lock_wait == 100000); // the wait stays bounded at 100 ms
+    // A handle that names no wrapper, or something that is none, or a wrapper with another movie: as before.
+    Hud& b = *new Hud;
+    b.handle.wrapper = 0;
+    CHECK(!b.Update());
+    b.handle.wrapper = reinterpret_cast<u64>(&a.wrapper);
+    CHECK(!b.Update());
+    b.wrapper.vtable = 0;
+    b.handle.wrapper = reinterpret_cast<u64>(&b.wrapper);
+    CHECK(!b.Update());
+    b.handle.wrapper = 0x3f800000;
+    b.Advance();
+    CHECK(b.Update()); // by the job seen
+    // Held already by this thread, waited for too long, no mutex: the update runs, nothing is given back.
+    for (const int answer : {1, 2, 3}) {
+        g_lock_answer = answer;
+        CHECK(!a.Update());
+    }
+    g_lock_answer = 0;
+}
 } // namespace
 
 int main() {
-    g_image = NewImage();
-    PutMeshCode();
-    BbCrashGuards::PatchImage(g_image, kImageSize);
-    TestBatch();
-    TestMeshAdd();
+    for (const bool first_locked : {true, false}) {
+        g_image = NewImage();
+        PutMeshCode();
+        PutHudCode();
+#ifdef _WIN32
+        _putenv_s("BB_SF_HUD_FIRST_LOCK", first_locked ? "1" : "0");
+#else
+        setenv("BB_SF_HUD_FIRST_LOCK", first_locked ? "1" : "0", 1);
+#endif
+        BbCrashGuards::PatchImage(g_image, kImageSize);
+        TestBatch();
+        TestMeshAdd();
+        TestHudLock(first_locked);
+    }
     std::printf("crash-guard-sites-test: %d checks, %s\n", g_checks, g_failures ? "FAILED" : "OK");
     std::fflush(stdout);
     return g_failures ? 1 : 0;

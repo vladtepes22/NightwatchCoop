@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // bbport: the pure rules of the Scaleform HUD guards in bbport_stability.cpp (unit-tested in
 // tests/test_stability_guards.cpp). From droogie/bbhost (GPL-3.0-or-later), src/engine/sf_text_layout.h,
-// commits 7fea28a, 4b18a86, 46b2f8c, 8551763, 3e609c7; rewritten for this port. bbhost names
+// commits 7fea28a, 4b18a86, 46b2f8c, 8551763, 3e609c7, e6ec6fa; rewritten for this port. bbhost names
 // Binary Ninja addresses (image + 0x400000); offsets of structures are the same, code addresses here
 // are guest offsets (image + 0).
 //
@@ -138,6 +138,20 @@ bool WrapperStale(u64 movie, u64 wrapper, Readable readable) {
     return !wrapper || !readable(wrapper + 0x18, 8) || Rd(wrapper + 0x18) != movie;
 }
 
+/// The wrapper a movie's handle names. The in-game HUD's item holds its movie by an object (vtable +0x5336b50) with the
+/// movie at +0x10 and the movie's wrapper at +0x30, a counted reference from the handle's making to its end, and is given
+/// that object's second base at +8 (vtable +0x5336b70, one method: the movie). So the wrapper is known before the movie's
+/// first Advance job, from which the table below learns of it. Another class (vtable +0x5336b30) hands on the same base
+/// with something else there: only an object with the wrapper's vtable that holds this very movie counts. 0: none.
+constexpr u64 kHandleWrapper = 0x28; // from the second base
+template <typename Readable>
+u64 HandleWrapper(u64 handle, u64 movie, u64 vtable, Readable readable) {
+    if (!movie || !readable(handle + kHandleWrapper, 8)) return 0;
+    const u64 w = Rd(handle + kHandleWrapper);
+    // up to and with the mutex at +0x40
+    return readable(w, 0x48) && Rd(w) == vtable && Rd(w + 0x18) == movie ? w : 0;
+}
+
 /// The table of movie wrappers seen (the Advance job names them): an entry per movie, found by the
 /// movie. A new movie takes a free entry; when none is free, one whose wrapper no longer holds its movie
 /// (a long session makes and drops far more movies than are alive at once; bbhost's 64 entries filled
@@ -234,6 +248,22 @@ private:
 enum class LockResult { kLocked = 0, kAlreadyHeld = 1, kTimedOut = 2, kNoMutex = 3 };
 /// Whether the update must give the mutex back afterwards.
 inline bool MustRelease(int acquire_result) { return acquire_result == int(LockResult::kLocked); }
+
+/// The wrapper whose lock a HUD update takes, and whether one of its jobs was seen before (`first` otherwise).
+struct HudWrapper {
+    u64 wrapper;
+    bool first;
+};
+/// By the handle (`by_handle`), else among the wrappers seen; a wrapper that no longer holds the movie does not count.
+template <typename Readable>
+HudWrapper FindHudWrapper(WrapperTable& t, u64 handle, u64 movie, u64 vtable, bool by_handle, Readable readable) {
+    if (!movie) return {0, false};
+    const WrapperEntry* e = TableFind(t, movie);
+    u64 seen = e ? e->wrapper.load(std::memory_order_acquire) : 0;
+    if (WrapperStale(movie, seen, readable)) seen = 0;
+    const u64 named = by_handle ? HandleWrapper(handle, movie, vtable, readable) : 0;
+    return named ? HudWrapper{named, named != seen} : HudWrapper{seen, false};
+}
 
 /// A wait on the wrapper's lock longer than this runs the update as the game has it (a guard against a
 /// lock order the game never takes), counted.
