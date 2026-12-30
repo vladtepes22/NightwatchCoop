@@ -43,7 +43,7 @@ inline float FadeExtra(float prev, float now, float factor, float max_step) {
     return std::min(extra, now * 0.9f);
 }
 
-/// The loading screen watchdog (BB_LOAD_TRACE, bbport_load_trace.cpp): seconds after the screen came up at which its
+/// The loading screen watchdog (bbport_load_trace.cpp): seconds a loading screen has stood still (StandStill) at which its
 /// `dump_no`-th report (1..3) is due: `limit_s`, then 120 s and another 240 s later. 0 when no more reports are due.
 inline double WatchDumpAt(double limit_s, int dump_no) {
     if (dump_no < 1 || dump_no > 3) return 0.0;
@@ -57,9 +57,35 @@ inline double ParseWatchLimit(const char* v) {
     return x >= 1.0 && x <= 3600.0 ? x : 40.0;
 }
 
+/// Since when a loading screen has stood still. Progress is: a new step of the load, a shader built, a cutscene playing over
+/// it, or another MiB of game files read (a slow disk brings that many times over; a file the game opens again every
+/// frame because it is damaged does not). Times in seconds, any origin.
+class StandStill {
+public:
+    void Begin(double now) {
+        since_ = now;
+        first_ = true;
+    }
+    /// Seconds without progress, after this look.
+    double Look(double now, std::uint64_t bytes, std::uint64_t compiles, int step, bool cutscene) {
+        if (first_ || cutscene || step != step_ || compiles != compiles_ || bytes >= bytes_ + (1u << 20)) {
+            first_ = false;
+            since_ = now;
+            bytes_ = bytes, compiles_ = compiles, step_ = step;
+        }
+        return now - since_;
+    }
+
+private:
+    double since_ = 0;
+    std::uint64_t bytes_ = 0, compiles_ = 0;
+    int step_ = 0;
+    bool first_ = true;
+};
+
 /// The watchdog without the rest of the load trace (nothing is logged unless a loading screen stands still). The one
 /// switch for "on by default": BB_LOAD_WATCH=1 / 0 always wins; BB_LOAD_TRACE brings the watchdog with it.
-constexpr bool kWatchByDefault = false;
+constexpr bool kWatchByDefault = true;
 inline bool WatchOn(const char* v, bool by_default = kWatchByDefault) {
     if (!v || !*v) return by_default;
     return std::strcmp(v, "0") != 0 && std::strcmp(v, "off") != 0 && std::strcmp(v, "false") != 0;

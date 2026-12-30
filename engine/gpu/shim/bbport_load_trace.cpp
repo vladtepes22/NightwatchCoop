@@ -853,7 +853,7 @@ void ScreenPoller() {
 // state, the file IO and the threads' CPU since the screen came up, the resource post-processors' queues, every
 // world block / area / map part / collision state (the BB_LOAD_PROFILE probes, forced) and the newest game files
 // opened (a path opened again and again with no reads is a retry loop on one file).
-void ReportScreenStall(double up_s, const Counters& at_up, const std::unordered_map<u32, u64>& threads_up, int dump_no) {
+void ReportScreenStall(double up_s, double still_s, const Counters& at_up, const std::unordered_map<u32, u64>& threads_up, int dump_no) {
     const Counters now = Snapshot();
     int nl_state = -1, nl_style = -1;
     float nl_timer = 0;
@@ -880,10 +880,10 @@ void ReportScreenStall(double up_s, const Counters& at_up, const std::unordered_
         coop::SafeGet(move_obj + kOthers, &others);
         coop::SafeGet(move_obj + kStepMap, &map);
     }
-    std::printf("Load trace: STALL #%d: the loading screen has been up for %.0f s: InGameStep last step %d, MoveMapStep %s%d "
+    std::printf("Load trace: STALL #%d: the loading screen has been up for %.0f s, nothing moved for %.0f s: InGameStep last step %d, MoveMapStep %s%d "
                 "(for %.0f s; map 0x%08x, hold %.2f s, others-gate %.2f s), NowLoading state %d style %d timer %.2f; since the "
                 "screen came up: %llu frames, io %llu opens %llu reads %.1f MB, cpu %.2f s, %llu images\n",
-                dump_no, up_s, ingame, move_step < 0 ? "none seen, " : "", move_step, step_age, map, double(hold), double(others),
+                dump_no, up_s, still_s, ingame, move_step < 0 ? "none seen, " : "", move_step, step_age, map, double(hold), double(others),
                 nl_state, nl_style, double(nl_timer), ull(now.frames - at_up.frames), ull(now.opens - at_up.opens),
                 ull(now.reads - at_up.reads), double(now.bytes - at_up.bytes) / 1e6, double(now.cpu_100ns - at_up.cpu_100ns) / 1e7,
                 ull(now.images - at_up.images));
@@ -973,6 +973,7 @@ void ScreenWatchdog() {
     Counters at_up;
     std::unordered_map<u32, u64> threads_up;
     int dumps = 0;
+    bbport::loadpolicy::StandStill still;
     for (;;) {
         Sleep(250);
         u8 requested = 0;
@@ -991,15 +992,25 @@ void ScreenWatchdog() {
             at_up = Snapshot();
             threads_up = ThreadCpu();
             dumps = 0;
+            still.Begin(double(now) / 1e9);
         } else if (!loading && up) {
             up = false;
         }
         if (up) {
             SampleFileQueues(now);
             BbLoadSpeed::SampleStreams(now);
-        }
-        if (up && dumps < 3 && Ms(up_ns, now) / 1e3 >= bbport::loadpolicy::WatchDumpAt(limit_s, dumps + 1)) {
-            ReportScreenStall(Ms(up_ns, now) / 1e3, at_up, threads_up, ++dumps);
+            u64 opens = 0, reads = 0, bytes = 0, read_ns = 0;
+            runtime_file_io_stats(&opens, &reads, &bytes, &read_ns);
+            int step = 0;
+            {
+                std::lock_guard<std::mutex> lk(g_lock);
+                step = g_ingame_step * 100 + g_move_step;
+            }
+            const double still_s = still.Look(double(now) / 1e9, bytes, Vulkan::g_bb_compiles_total.load(std::memory_order_relaxed),
+                                              step, coop::CutscenePlaying());
+            if (dumps < 3 && still_s >= bbport::loadpolicy::WatchDumpAt(limit_s, dumps + 1)) {
+                ReportScreenStall(Ms(up_ns, now) / 1e3, still_s, at_up, threads_up, ++dumps);
+            }
         }
     }
 }

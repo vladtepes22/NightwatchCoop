@@ -32,6 +32,22 @@ int main() {
     assert(lp::WatchDumpAt(40.0, 0) == 0.0 && lp::WatchDumpAt(40.0, 4) == 0.0);
     assert(lp::ParseWatchLimit(nullptr) == 40.0 && lp::ParseWatchLimit("") == 40.0 && lp::ParseWatchLimit("12") == 12.0);
     assert(lp::ParseWatchLimit("0") == 40.0 && lp::ParseWatchLimit("x") == 40.0 && lp::ParseWatchLimit("99999") == 40.0);
+    // a loading screen that stands still: files read, a step, a shader or a cutscene are progress; a damaged file opened
+    // again and again (a few bytes each time) is not
+    {
+        lp::StandStill s;
+        s.Begin(100.0);
+        assert(s.Look(100.0, 5'000'000, 7, 900, false) == 0.0);
+        for (int i = 1; i <= 400; ++i) assert(s.Look(100.0 + i, 5'000'000 + 2'000'000ull * i, 7, 900, false) == 0.0);  // a slow disk
+        assert(s.Look(530.0, 805'000'000, 7, 900, false) == 30.0);
+        assert(s.Look(540.0, 805'040'000, 7, 900, false) == 40.0);
+        assert(s.Look(541.0, 805'040'000, 8, 900, false) == 0.0);
+        assert(s.Look(551.0, 805'040'000, 8, 901, false) == 0.0);
+        assert(s.Look(651.0, 805'040'000, 8, 901, true) == 0.0 && s.Look(661.0, 805'040'000, 8, 901, false) == 10.0);
+        s.Begin(700.0);  // the next screen starts from nothing
+        assert(s.Look(700.2, 805'040'000, 8, 901, false) == 0.0);
+    }
+    assert(lp::WatchOn(nullptr));
     // the watchdog alone (BB_LOAD_WATCH): off unless asked for, or the default says so
     assert(!lp::WatchOn(nullptr, false) && lp::WatchOn(nullptr, true) && lp::WatchOn("1", false) && !lp::WatchOn("0", true));
     assert(!lp::WatchOn("off", true) && !lp::WatchOn("false", true) && lp::WatchOn("", true));
