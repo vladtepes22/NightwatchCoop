@@ -373,9 +373,10 @@ namespace BloodborneLauncher
             foreach (var (type, page) in _pages.ToArray())
             {
                 if (page is SectionPage sections) sections.RebuildIniSections(page == current);
-                else if (page.ShowsIni)
+                else if (page.ShowsIni && !page.RefreshIni())
                 {
                     _pages.Remove(type);
+                    page.Retire();
                     if (page != current) continue;
                     var view = page.View();
                     var made = PageOf(type);
@@ -390,6 +391,7 @@ namespace BloodborneLauncher
         public void ReloadPages()
         {
             var current = PageFrame.Content as LauncherPage;
+            foreach (var made in _pages.Values) made.Retire();
             _pages.Clear();
             _searchPagesReady = null; // made again for the search when its box is next focused
             if (current == null) return;

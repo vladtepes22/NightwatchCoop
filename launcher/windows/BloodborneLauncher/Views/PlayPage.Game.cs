@@ -101,6 +101,7 @@ public sealed partial class PlayPage
         _map = new InfoBar { IsClosable = false, IsOpen = false, Margin = new Thickness(0, 12, 0, 0), Content = mapContent };
         Body.Children.Add(_map);
         MapPrep.Changed += ShowMap;
+        OnRetire(() => MapPrep.Changed -= ShowMap);
 
         // A package from before this launcher's engine (it updated itself, the engine did not).
         _engineCard = Card(SymbolRegular.ArrowDownload24, L.T("Engine update available"),
@@ -146,6 +147,7 @@ public sealed partial class PlayPage
         _clock.Tick += (_, _) => UpdateRunning();
         Ws.PortChanged += RefreshGame;
         Ws.GameStateChanged += RefreshBackups;
+        OnRetire(() => { Ws.PortChanged -= RefreshGame; Ws.GameStateChanged -= RefreshBackups; });
         return mode;
     }
 

@@ -118,6 +118,7 @@ namespace BloodborneLauncher.Views
                 SmallButton(L.T("Reset…"), SymbolRegular.ArrowReset24, (_, _) => ResetProgress()), out _));
 
             Ws.TrophiesChanged += Refresh;
+            OnRetire(() => Ws.TrophiesChanged -= Refresh);
         }
 
         private void ResetProgress()

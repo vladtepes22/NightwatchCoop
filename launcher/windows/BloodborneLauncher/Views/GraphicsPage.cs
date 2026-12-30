@@ -143,6 +143,7 @@ namespace BloodborneLauncher.Views
             UpdateGlowSize();
 
             Ws.PortChanged += UpdateUpscaler;
+            OnRetire(() => Ws.PortChanged -= UpdateUpscaler);
         }
 
         private void IniSlider(SymbolRegular icon, string title, double min, double max, string key, Panel? into = null,

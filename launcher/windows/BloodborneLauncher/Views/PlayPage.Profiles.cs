@@ -36,6 +36,7 @@ public sealed partial class PlayPage
             L.T("Each profile has its own save files and trophies, so several people can play their own runs on this PC"),
             _profileButton, out _profileHint));
         Ws.TrophiesChanged += RefreshProfile;
+        OnRetire(() => Ws.TrophiesChanged -= RefreshProfile);
     }
 
     /// <summary>The button and the profile line; whether saves exist is looked up on a worker thread.</summary>

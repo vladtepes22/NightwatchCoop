@@ -418,6 +418,33 @@ namespace BloodborneLauncher.Views
         /// <summary>Called each time the page is shown; refresh anything read from disk.</summary>
         public virtual void OnShown() { }
 
+        private readonly List<Action> _retire = new();
+        /// <summary>Puts each bound row's control back on the value its setting has now.</summary>
+        private readonly List<Action> _sync = new();
+        /// <summary>A control is being set from its setting: its change event saves nothing.</summary>
+        private bool _syncing;
+
+        /// <summary><paramref name="remove"/> runs when the page is dropped: every handler a page puts on something that
+        /// outlives it, and every timer it starts, or the page stays alive behind the one built in its place.</summary>
+        protected void OnRetire(Action remove) => _retire.Add(remove);
+
+        /// <summary>The page is dropped for good.</summary>
+        public virtual void Retire()
+        {
+            foreach (var remove in _retire) remove();
+            _retire.Clear();
+        }
+
+        /// <summary>bbport.ini changed: true when the page showed the new values itself and stays.</summary>
+        public virtual bool RefreshIni() => false;
+
+        protected void SyncRows()
+        {
+            _syncing = true;
+            try { foreach (var sync in _sync) sync(); }
+            finally { _syncing = false; }
+        }
+
         /// <summary>The page has controls showing bbport.ini: it is built again when the game changes the file.</summary>
         public virtual bool ShowsIni => false;
 
@@ -754,10 +781,19 @@ namespace BloodborneLauncher.Views
             }
             void Picked(int index)
             {
+                if (_syncing) return;
                 set(choices[index].Value);
                 ShowNote(index);
                 Ws.SaveSoon();
                 changed?.Invoke();
+            }
+
+            void Sync(int shown, Action<int> select)
+            {
+                var index = Choices.IndexOf(choices, get());
+                if (index == shown) return;  // the line under the row may say something else by now
+                select(index);
+                ShowNote(index);
             }
 
             var options = string.Join(" · ", choices.Select(c => c.Label));
@@ -770,6 +806,7 @@ namespace BloodborneLauncher.Views
                 segmented.Select(Choices.IndexOf(choices, get()), notify: false);
                 ShowNote(segmented.SelectedIndex);
                 segmented.Changed += Picked;
+                _sync.Add(() => Sync(segmented.SelectedIndex, i => segmented.Select(i, notify: false)));
                 row.Tag = note;
                 return segmented;
             }
@@ -781,6 +818,7 @@ namespace BloodborneLauncher.Views
                 toggle.Select(Choices.IndexOf(choices, get()), notify: false);
                 ShowNote(toggle.SelectedIndex);
                 toggle.Changed += Picked;
+                _sync.Add(() => Sync(toggle.SelectedIndex, i => toggle.Select(i, notify: false)));
                 row.Tag = note;
                 return toggle;
             }
@@ -795,6 +833,7 @@ namespace BloodborneLauncher.Views
             ShowNote(box.SelectedIndex);
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Picked(box.SelectedIndex); };
             card.Tag = note;
+            _sync.Add(() => Sync(box.SelectedIndex, i => box.SelectedIndex = i));
             return box;
         }
 
@@ -816,6 +855,7 @@ namespace BloodborneLauncher.Views
                 Ws.SaveSoon();
                 changed?.Invoke();
             };
+            _sync.Add(() => toggle.IsChecked = get());
             Add(Card(icon, title, hint, toggle, out _), into);
             return toggle;
         }
@@ -922,8 +962,10 @@ namespace BloodborneLauncher.Views
                 Width = width,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            _sync.Add(() => { if (box.Text != get()) box.Text = get(); });
             box.TextChanged += (_, _) =>
             {
+                if (_syncing) return;
                 set(box.Text);
                 Ws.SaveSoon();
             };

@@ -26,7 +26,9 @@ namespace BloodborneLauncher.Views
             // The log keeps growing while the game runs: Copy waits for the session to end.
             _copy = SmallButton(L.T("Copy"), SymbolRegular.Copy24, (_, _) => Copy());
             _copy.IsEnabled = !Ws.Game.Running;
-            Ws.GameStateChanged += () => _copy.IsEnabled = !Ws.Game.Running;
+            void Running() => _copy.IsEnabled = !Ws.Game.Running;
+            Ws.GameStateChanged += Running;
+            OnRetire(() => Ws.GameStateChanged -= Running);
             var buttons = Row(
                 _copy,
                 SmallButton(L.T("Export…"), SymbolRegular.Save24, (_, _) => Export()),
@@ -45,7 +47,7 @@ namespace BloodborneLauncher.Views
 
             // One append per batch; while the page is hidden nothing is laid out, and it catches up
             // in one go when shown.
-            Ws.GameOutput += batch =>
+            void Appended(IReadOnlyList<string> batch)
             {
                 if (!IsVisible)
                 {
@@ -61,12 +63,15 @@ namespace BloodborneLauncher.Views
                 _output.AppendText(string.Join("\n", batch) + "\n");
                 if (_follow.IsChecked == true)
                     _output.ScrollToEnd();
-            };
-            Ws.OutputCleared += () =>
+            }
+            void Cleared()
             {
                 _output.Clear();
                 _lines = 0;
-            };
+            }
+            Ws.GameOutput += Appended;
+            Ws.OutputCleared += Cleared;
+            OnRetire(() => { Ws.GameOutput -= Appended; Ws.OutputCleared -= Cleared; });
             IsVisibleChanged += (_, _) => { if (IsVisible && _stale) Rebuild(); };
             Rebuild();
         }

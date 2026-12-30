@@ -159,6 +159,7 @@ namespace BloodborneLauncher.Views
 
             Ws.PortChanged += OnShown;
             SwitchChanged += ShowMode;
+            OnRetire(() => { Ws.PortChanged -= OnShown; SwitchChanged -= ShowMode; _dragScroll.Stop(); });
             // Loaded, not OnShown: the Workshop calls OnShown while it builds this page, and the settings search builds pages it
             // never shows; Loaded comes only once the page is in the window.
             Loaded += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, NocturneNewsAsync);

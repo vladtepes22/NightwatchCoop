@@ -252,7 +252,9 @@ namespace BloodborneLauncher.Views
                 _padState = state;
             };
             activity.Start();
-            Ws.PortChanged += () => { Rebuild(); FillProfiles(); };
+            void PortChanged() { Rebuild(); FillProfiles(); }
+            Ws.PortChanged += PortChanged;
+            OnRetire(() => { Ws.PortChanged -= PortChanged; status.Stop(); activity.Stop(); _padTimer.Stop(); });
             Rebuild();
             FillProfiles();
         }

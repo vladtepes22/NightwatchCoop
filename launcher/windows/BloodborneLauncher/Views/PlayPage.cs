@@ -97,15 +97,18 @@ public sealed partial class PlayPage : LauncherPage
         System.Windows.Controls.ComboBox maxInvaders = null!;
         var invasions = ToggleRow(SymbolRegular.Shield24, L.T("Allow invasions"),
             L.T("Other players can invade your world as a hostile phantom with the Invade button in the lobby browser, also when your party has a password (an invader needs none). An invader's launcher is given your party's address, never its code or password."),
-            () => Ini.Get("party_invaders", "0") == "1", v => Ini.Set("party_invaders", v ? "1" : "0"), invadeRows,
-            () => maxInvaders.IsEnabled = Ini.Get("party_invaders", "0") == "1");
+            () => Ini.Get("party_invaders", "0") == "1", v => Ini.Set("party_invaders", v ? "1" : "0"), invadeRows);
         // visy 0.7.9 (CL-7e748c): how many invaders at once, 1 or 2; the host's value, read live. Both count against Max players.
         // Narrow like Player limit, so the title is not cut in the half-width column; only with invasions on.
         maxInvaders = (System.Windows.Controls.ComboBox)ComboRow(SymbolRegular.PeopleTeam24, L.T("Max invaders"),
             L.T("How many invaders can be in your world at once. They count against Max players and the game's four slots."),
             new[] { new Choice("1", "1"), new Choice("2", "2") },
             () => Ini.Get("party_max_invaders", "1") == "2" ? "2" : "1", v => Ini.Set("party_max_invaders", v), invadeRows, width: 90);
-        maxInvaders.IsEnabled = invasions.IsChecked == true;
+        // Checked / Unchecked, not Click: a value the game wrote sets the switch too (RefreshIni).
+        void ShowMaxInvaders() => maxInvaders.IsEnabled = invasions.IsChecked == true;
+        invasions.Checked += (_, _) => ShowMaxInvaders();
+        invasions.Unchecked += (_, _) => ShowMaxInvaders();
+        ShowMaxInvaders();
         // Load mods (Workshop > Mods): which mods the game loads; read-only here.
         Add(Card(SymbolRegular.PuzzlePiece24, L.T("Mods"), null,
             SmallButton(L.T("Change"), SymbolRegular.Open24, (_, _) => OpenModsPage()), out _gameModeHint), modRows);
@@ -115,6 +118,7 @@ public sealed partial class PlayPage : LauncherPage
         _onlineHost = OnlineFeaturesRow(modRows);
         ShowGameMode();
         ModsPage.SwitchChanged += ShowGameMode; // the choice while it downloads, then the result
+        OnRetire(() => ModsPage.SwitchChanged -= ShowGameMode);
         // Friends always see a hosting friend's party with Join, Local too, and there is no "New party code" button (user,
         // 12 Dec 2026): a remove or block renews the secret by itself, and so does "Someone else is using your party code".
         // Local's code is on the Host tab; an Online party's is under Advanced networking (Copy party code). The line, beside
@@ -375,8 +379,13 @@ public sealed partial class PlayPage : LauncherPage
             _patchRows = null;
             _timer.Start(); RefreshRoute(); StartListener(); RunCheck();
             // Play with a typed code: the options of the heard party it points at (its player limit above all)
-            SeamlessSettings.HeardHostOptions = code => _listener == null ? null : PartyDiscovery.HeardOptions(code, _book.Snapshot(PartyDiscovery.NowMs));
+            SeamlessSettings.HeardHostOptions = HeardOptions;
         };
+        OnRetire(() =>
+        {
+            _timer.Stop(); _clock.Stop(); _listener?.Dispose(); _listener = null; _publicBrowser.Forget();
+            if (SeamlessSettings.HeardHostOptions == HeardOptions) SeamlessSettings.HeardHostOptions = null;
+        });
         Unloaded += (_, _) => { _timer.Stop(); _listener?.Dispose(); _listener = null; _publicBrowser.Forget(); };
         ShowMode();
     }
@@ -429,6 +438,21 @@ public sealed partial class PlayPage : LauncherPage
         {
             if (window.FindName("PageFrame") is Frame { Content: WorkshopPage workshop }) workshop.ShowSection("mods");
         });
+    }
+
+    private Dictionary<string, string>? HeardOptions(string code) =>
+        _listener == null ? null : PartyDiscovery.HeardOptions(code, _book.Snapshot(PartyDiscovery.NowMs));
+
+    /// <summary>A change of bbport.ini goes into the rows as they stand: building this page again would run the connection
+    /// check again and empty the found parties with the lobby picked among them.</summary>
+    public override bool RefreshIni()
+    {
+        SyncRows();
+        ShowHostTypeNote();
+        SyncRelay();
+        ShowPreset();
+        UpdateRoute();
+        return true;
     }
 
     public override void OnShown()
@@ -1409,7 +1433,8 @@ public sealed partial class PlayPage : LauncherPage
         var rows = new StackPanel { Margin = new Thickness(28, 0, 0, 0) };
         into.Children.Add(rows);
         void Show() => rows.Visibility = master.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        master.Click += (_, _) => Show();
+        master.Checked += (_, _) => Show();
+        master.Unchecked += (_, _) => Show();
         Show();
         return rows;
     }

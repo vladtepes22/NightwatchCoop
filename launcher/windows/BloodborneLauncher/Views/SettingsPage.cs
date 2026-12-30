@@ -186,6 +186,7 @@ namespace BloodborneLauncher.Views
                 out _versionHint));
             SetHint(_versionHint, L.F($"You have {Updater.CurrentLabel}"));
             Ws.UpdateStateChanged += UpdateUpdates;
+            OnRetire(() => Ws.UpdateStateChanged -= UpdateUpdates);
             UpdateUpdates();
 
             // Only a copy built from the source checkout can rebuild itself.

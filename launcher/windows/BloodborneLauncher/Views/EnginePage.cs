@@ -159,6 +159,7 @@ namespace BloodborneLauncher.Views
                                    L.T("Free software under the GNU GPL v3 or later with additional terms: see NOTICE in the game's folder."), "Faint"));
             ShowChanged();
             Ws.PortChanged += ShowPort;
+            OnRetire(() => Ws.PortChanged -= ShowPort);
         }
 
         public override void OnShown()
