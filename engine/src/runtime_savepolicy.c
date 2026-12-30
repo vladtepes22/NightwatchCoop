@@ -124,7 +124,7 @@ static int write_all(const char *path,const void *data,size_t size) {
 
 /* ---- the file list of a save folder (relative paths, sorted) ---- */
 typedef struct { char rel[400]; long long size; } Entry;
-typedef struct { Entry *items; int count, cap; } List;
+typedef struct { Entry *items; int count, cap, incomplete; } List; /* incomplete: something in it could not be listed */
 static int skipped(const char *name,int depth) {
     size_t n=strlen(name);
     return name[0]=='.' || (n>6 && !strcmp(name+n-6,".bbtmp")) || (depth==0 && !strcmp(name,INFO_NAME));
@@ -132,19 +132,22 @@ static int skipped(const char *name,int depth) {
 static void walk(const char *root,const char *rel,int depth,List *l) {
     char path[1024]; snprintf(path,sizeof(path),"%s%s%s",root,*rel ? "/" : "",rel);
     DIR *d=opendir(path);
-    if (!d) return;
-    for (struct dirent *e; (e=readdir(d));) {
+    if (!d) { if (errno!=ENOENT) l->incomplete=1; return; }
+    for (;;) {
+        errno=0;
+        struct dirent *e=readdir(d);
+        if (!e) { if (errno && errno!=ENOENT) l->incomplete=1; break; }
         if (skipped(e->d_name,depth)) continue;
         char child_rel[400], child[1100];
         if ((size_t)snprintf(child_rel,sizeof(child_rel),"%s%s%s",rel,*rel ? "/" : "",e->d_name)>=sizeof(child_rel)) continue;
         snprintf(child,sizeof(child),"%s/%s",root,child_rel);
         struct stat s;
-        if (stat(child,&s)) continue;
+        if (stat(child,&s)) { if (errno!=ENOENT) l->incomplete=1; continue; }
         if (S_ISDIR(s.st_mode)) { if (depth<6) walk(root,child_rel,depth+1,l); continue; }
         if (l->count==l->cap) {
             int cap=l->cap ? l->cap*2 : 32;
             Entry *grown=realloc(l->items,(size_t)cap*sizeof(Entry));
-            if (!grown) continue;
+            if (!grown) { l->incomplete=1; continue; }
             l->items=grown; l->cap=cap;
         }
         snprintf(l->items[l->count].rel,sizeof(l->items[0].rel),"%s",child_rel);
@@ -393,6 +396,7 @@ int runtime_savepolicy_backup(const char *user,const char *dir,const char *reaso
         failed=write_all(to,data,size)!=0;
         free(data);
     }
+    const int incomplete=l.incomplete;
     free(l.items);
     runtime_file_save_activity(&gen1,&open1);
     if (failed || gen1!=gen0 || open1) {
@@ -403,6 +407,7 @@ int runtime_savepolicy_backup(const char *user,const char *dir,const char *reaso
     char ref[900]; int have_ref=!runtime_savepolicy_newest_good(user,dir,ref,sizeof(ref));
     SavePolicyCheck c, r;
     runtime_savepolicy_check(partial,have_ref ? ref : NULL,0,&c);
+    if (incomplete) { ++c.errors; printf("Saves: part of %s could not be listed for the backup\n",src); }
     if (!c.errors && have_ref) {
         runtime_savepolicy_check(ref,NULL,0,&r);
         if (r.hash==c.hash) {
@@ -432,7 +437,8 @@ int runtime_savepolicy_backup(const char *user,const char *dir,const char *reaso
 /* Every file of src (relative paths kept) into dst. Files copied, or -1. */
 static int copy_folder(const char *src,const char *dst) {
     List l=list_files(src);
-    int n=0, failed=make_dirs(dst);
+    int n=0, failed=make_dirs(dst) || l.incomplete;
+    if (l.incomplete) printf("Saves: part of %s could not be listed for the session snapshot\n",src);
     for (int i=0;i<l.count && !failed;++i) {
         char from[1100], to[1400];
         snprintf(from,sizeof(from),"%s/%s",src,l.items[i].rel);

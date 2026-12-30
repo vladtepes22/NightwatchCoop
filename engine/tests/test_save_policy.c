@@ -465,6 +465,33 @@ int main(void) {
         puts("PASS: a guest's save written in the host's world keeps the own world's state");
     }
 
+    #ifdef _WIN32
+    /* A folder that cannot be listed for a moment: what is copied without it is no good backup (kept as -suspect, never
+     * counted as one and never pushing one out), and there is no session snapshot without it. */
+    {
+        remove_tree(user); mkdirs(user);
+        put("savedata/1/CUSA00207/SPRJ0005/userdata0000",SLOT,5); put("savedata/1/CUSA00207/SPRJ0005/userdata0010",SYSTEM,5);
+        put("savedata/1/CUSA00207/SPRJ0005.sce_sys/param.bin",1328,5);
+        char good[1024], made[1024], newest[1024], folder[1100], cmd[1400];
+        assert(runtime_savepolicy_backup(user,"savedata","start",1,good,sizeof(good))==1);
+        snprintf(folder,sizeof(folder),"%s/savedata/1/CUSA00207/SPRJ0005",user);
+        for (char *c=folder;*c;++c) if (*c=='/') *c='\\';
+        snprintf(cmd,sizeof(cmd),"icacls \"%s\" /deny *S-1-1-0:(RD) >nul",folder); assert(!system(cmd));
+        const int r=runtime_savepolicy_backup(user,"savedata","timer",1,made,sizeof(made));
+        const int snapshot=runtime_savepolicy_session_snapshot(user,"host",5,NULL,0);
+        snprintf(cmd,sizeof(cmd),"icacls \"%s\" /remove:d *S-1-1-0 >nul",folder); assert(!system(cmd));
+        assert(r!=1 || strstr(made,"-suspect"));
+        assert(!runtime_savepolicy_newest_good(user,"savedata",newest,sizeof(newest)) && !strcmp(newest,good));
+        assert(has(good,"1/CUSA00207/SPRJ0005/userdata0000"));
+        assert(snapshot==-1);
+        put("savedata/1/CUSA00207/SPRJ0005/userdata0000",SLOT,6); /* readable again: a good one as before */
+        assert(runtime_savepolicy_backup(user,"savedata","timer",1,made,sizeof(made))==1 && !strstr(made,"-suspect"));
+        assert(runtime_savepolicy_session_snapshot(user,"host",5,NULL,0)==1);
+        remove_tree(user); mkdirs(user);
+        puts("PASS: a folder that cannot be listed gives no good backup");
+    }
+    #endif
+
     /* Nothing to back up. */
     assert(runtime_savepolicy_backup(user,"savedata_none","start",3,NULL,0)==0);
     remove_tree(user);
