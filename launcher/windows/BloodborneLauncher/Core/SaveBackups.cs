@@ -61,8 +61,9 @@ namespace BloodborneLauncher.Core
         }
 
         /// <summary>Copies the savedata unless the newest backup already holds the same files.
-        /// Returns the new backup's folder, or null when there was nothing new to copy.</summary>
-        public static string? Create(LauncherSettings s, bool beforeRestore = false)
+        /// Returns the new backup's folder, or null when there was nothing new to copy. A backup that holds
+        /// <paramref name="keep"/> (what is about to be put back) stays, however old it is.</summary>
+        public static string? Create(LauncherSettings s, bool beforeRestore = false, string? keep = null)
         {
             var source = SaveData(s);
             if (!Directory.Exists(source) || !Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Any())
@@ -75,7 +76,7 @@ namespace BloodborneLauncher.Core
             if (Directory.Exists(target)) return null; // one a second is plenty
             Copy(source, Path.Combine(target, "savedata"));
             File.WriteAllText(Path.Combine(target, FingerprintFile), print);
-            Prune(s);
+            Prune(s, keep);
             return target;
         }
 
@@ -106,11 +107,13 @@ namespace BloodborneLauncher.Core
             return target;
         }
 
-        private static void Prune(LauncherSettings s)
+        private static void Prune(LauncherSettings s, string? keep = null)
         {
             var all = List(s);
             foreach (var old in all.Where(b => !b.MadeDuringPlay).Skip(Keep).Concat(all.Where(b => b.MadeDuringPlay).Skip(PlayKeep)))
             {
+                if (keep != null && (Path.GetFullPath(keep) + Path.DirectorySeparatorChar)
+                        .StartsWith(Path.GetFullPath(old.Dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
                 try { Directory.Delete(old.Dir, recursive: true); } catch { }
             }
         }
@@ -130,7 +133,7 @@ namespace BloodborneLauncher.Core
             if (!Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories).Any())
                 throw new IOException(L.T("This backup is empty, so your saves were left as they are."));
             Recover(GameEnvironment.UserDir(s));
-            Create(s, beforeRestore: true);
+            Create(s, beforeRestore: true, keep: backup.Dir);
 
             var target = SaveData(s);
             // Copied next to it first, so a failed copy leaves the current saves in place.

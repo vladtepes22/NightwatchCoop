@@ -17,7 +17,7 @@ internal static class SaveBackupsTests
         var root = Path.Combine(Path.GetTempPath(), "nw-savebackups-" + Guid.NewGuid().ToString("N"));
         var tests = new (string Name, Action<string> Test)[]
         {
-            ("old-half", OldBackupWithoutFingerprint), ("held-restore", RestoreWithHeldFile),
+            ("oldest", OldestBackup), ("old-half", OldBackupWithoutFingerprint), ("held-restore", RestoreWithHeldFile),
             ("held-import", ImportWithHeldFile), ("rollback", SwapRollsBack), ("interrupted", InterruptedSwap),
         };
         try
@@ -59,6 +59,21 @@ internal static class SaveBackupsTests
     {
         Check(File.Exists(Path.Combine(dir, Save, "userdata0000")) && File.ReadAllText(Path.Combine(dir, Save, "userdata0000")) == character, message + " (character)");
         Check(File.Exists(Path.Combine(dir, Save, "userdata0010")) && File.ReadAllText(Path.Combine(dir, Save, "userdata0010")) == system, message + " (system file)");
+    }
+
+    // With a full list, the copy made before a restore pushed the oldest backup out: the one being restored.
+    private static void OldestBackup(string dir)
+    {
+        var s = Player(dir);
+        for (var day = 1; day <= SaveBackups.Keep; day++) Backup(s, $"2026-01-{day:00}_12-00-00", "day " + day);
+        var oldest = SaveBackups.List(s).Last();
+        SaveBackups.Restore(s, oldest);
+        Check(File.ReadAllText(Path.Combine(dir, Save, "userdata0000")) == "day 1", "the oldest backup is restored");
+        Check(Directory.Exists(oldest.Dir), "the restored backup is still there");
+        Check(SaveBackups.List(s).Any(b => b.MadeBeforeRestore), "the saves from before the restore are in the list");
+        Put(Path.Combine(dir, Save, "userdata0000"), "played on");
+        SaveBackups.Create(s);
+        Check(SaveBackups.List(s).Count == SaveBackups.Keep, "the next backup brings the list back to its limit");
     }
 
     // A backup without its fingerprint (an earlier launcher's, or one put there by hand) stays in the list and restores.

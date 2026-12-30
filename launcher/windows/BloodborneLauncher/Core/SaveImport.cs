@@ -150,7 +150,7 @@ namespace BloodborneLauncher.Core
             SaveBackups.Recover(GameEnvironment.UserDir(s));
             if (where != Where.Party)
             {
-                SaveBackups.Create(s, beforeRestore: true);
+                SaveBackups.Create(s, beforeRestore: true, keep: from);
                 CopyInto(Target(s), from);
             }
             if (where != Where.Single)
