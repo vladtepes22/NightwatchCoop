@@ -245,11 +245,13 @@ bool WriteBranch(u64 off, u8 opcode, u64 stub, std::size_t pad) {
 //     movie; +0x1cfb0 lets that reference go), the movie's wrapper by the same handle, and
 //     calls the original under the mutex. (The wrapper used to be looked up among the Advance jobs
 //     seen, so a new HUD's first update, once a loading screen, ran without the lock; bbhost e6ec6fa.
-//     The lookup stays for a handle that names none, and with BB_SF_HUD_FIRST_LOCK=0.) A thread that holds it already runs as is; a wait past
+//     The lookup stays for a handle that names none, and with BB_SF_HUD_FIRST_LOCK=0.) A thread that
+//     holds it already runs as is; a wait past
 //     100 ms runs as the game does, counted. Lock order: the game runs the update itself on the main
 //     thread only while holding data_5994200, which NextCapture also takes before +0x38; Advance
-//     never takes it, and neither does anything the update calls. bbhost waits up to ten seconds for
-//     the lock; ours stays at 100 ms, so that an order nobody thought of costs a hitch, not a hang.
+//     never takes it, and no direct call leads from the update to it (its virtual calls not followed).
+//     bbhost waits up to ten seconds for the lock; ours stays at 100 ms, so that an order nobody
+//     thought of costs a hitch, not a hang.
 //  b. A text changed after a capture's propagate pass is published with its layout-changed flag set
 //     and no layout, and the text cache node's transform update (+0x12d5e0) reads +0x1c of the null
 //     layout (fault at +0x12d6c0). BB_SF_TEXT_GUARD=0: off. A text node whose displayed data has no

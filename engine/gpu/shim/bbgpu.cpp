@@ -174,6 +174,7 @@ extern "C" void bbgpu_ll_pacing_gate(void) {
 #include "core/emulator_settings.h"
 #include "core/memory.h"
 #include "core/signals.h"
+#include "bbport_nav_faces.h"
 #include "bbport_pool_guard.h"
 #include "sdl_window.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
@@ -654,6 +655,7 @@ extern "C" void bbgpu_patch_image(unsigned char* image, uint64_t size) {
     BbEffectPace::Install();  // effects that count updates, at 30's pace (BB_SFX_PACE) and counted (BB_SFX_COUNT); both off by default
     BbGxQueryGuard::Install();  // every mode: an occlusion query without a handle is skipped (visy CL-9666e3)
     BbPoolGuard::Install();  // every mode: a release list of the graphics block pool that never ends is set aside (BB_POOL_GUARD=0 off)
+    BbNavFaces::Install();  // every mode: a navigation face table's old block outlives the readers beside its growth (BB_NAV_FACES=0 off)
     BbGameMenu::PatchImage(image, size);
     BbGlyphScreen::Install();  // the community Chalice glyph list as the altar's native item-list screen
     BbNameEntry::Install();    // the Contract screen's name typed in its own row (no text window)

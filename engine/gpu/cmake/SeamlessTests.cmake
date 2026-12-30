@@ -1174,6 +1174,15 @@ set_target_properties(crash-guard-sites-test PROPERTIES INTERPROCEDURAL_OPTIMIZA
 add_test(NAME crash-guard-sites-test COMMAND crash-guard-sites-test)
 set_tests_properties(crash-guard-sites-test PROPERTIES TIMEOUT 60)
 add_dependencies(seamless-tests crash-guard-sites-test)
+# Navigation face tables keep an outgrown block for some frames (shim/bbport_nav_faces.cpp); with BB_TEST_EBOOT also on
+# the game's own code.
+add_executable(nav-faces-test EXCLUDE_FROM_ALL ../tests/test_nav_faces.cpp shim/bbport_nav_faces.cpp shim/party/coop_hooks.cpp)
+target_compile_options(nav-faces-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(nav-faces-test PRIVATE shim)
+set_target_properties(nav-faces-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME nav-faces-test COMMAND nav-faces-test)
+set_tests_properties(nav-faces-test PROPERTIES TIMEOUT 60)
+add_dependencies(seamless-tests nav-faces-test)
 # The sun's far shadow cascades at a set rate (BB_CSM_RATE; shim/engine/csm_cadence_rules.h, shim/bbport_csm_clear.h).
 add_executable(csm-cadence-test EXCLUDE_FROM_ALL ../tests/test_csm_cadence.cpp shim/engine/engine_hooks.cpp)
 target_compile_options(csm-cadence-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
