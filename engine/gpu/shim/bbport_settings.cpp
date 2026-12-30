@@ -1205,7 +1205,6 @@ void Save() {
     };
     const auto flag = [](bool value) { return std::string(value ? "1" : "0"); };
     put("menu_language", MenuLanguageCodes[int(v.menu_language.load())]);
-    put("menu_key", MenuKeyName());
     put("party_toasts", flag(v.party_toasts));
     put("party_hud", flag(v.party_hud));
     put("party_discovery", flag(v.party_discovery));
@@ -1397,11 +1396,11 @@ void Save() {
     put("graphics_hue",fixed(v.graphics_hue,0));
     put("camera_controls", flag(v.camera_controls));
     put("widescreen",flag(v.widescreen));
-    // pc_controls selects the input path at startup. Only the launcher edits it.
+    // Only the launcher edits pc_controls, menu_key and item_keys_use, also while the game runs:
+    // never written here, so its choice for the next start stays in the file.
     put("mouse_camera",flag(v.mouse_camera));
     put("mouse_menu",flag(v.mouse_menu));
     put("menu_move",flag(v.menu_move));
-    put("item_keys_use",flag(v.item_keys_use));
     put("mouse_invert_x",flag(v.mouse_invert_x));
     put("mouse_invert_y",flag(v.mouse_invert_y));
     put("mouse_auto_rotation",flag(v.mouse_auto_rotation));
@@ -1489,7 +1488,18 @@ void Save() {
     bool ok = file && std::fwrite(out.data(), 1, out.size(), file) == out.size();
     ok = file && std::fclose(file) == 0 && ok;
 #ifdef _WIN32
-    const bool replaced = ok && MoveFileExA(temporary.c_str(), Path(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    // The launcher reads the file every 2 s, and Windows refuses to replace a file that is open: try again.
+    bool replaced = false;
+    for (int attempt = 0; ok && !replaced && attempt < 5; ++attempt) {
+        if (attempt != 0) {
+            Sleep(20);
+        }
+        replaced = MoveFileExA(temporary.c_str(), Path(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        if (const DWORD error = GetLastError();
+            !replaced && error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) {
+            break;
+        }
+    }
 #else
     const bool replaced = ok && std::rename(temporary.c_str(), Path()) == 0;
 #endif
