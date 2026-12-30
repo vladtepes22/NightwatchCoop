@@ -132,6 +132,24 @@ void SetImageAllocRelief(ImageAllocRelief relief, void* owner) {
     image_alloc_relief_owner = owner;
 }
 
+void NoteRemadeUse(Image& image, GcSuperseded::FirstUse use) {
+    using GcSuperseded::FirstUse;
+    image.remade_watch = 0;
+    BbStats::gc_remade_uses[size_t(use)].fetch_add(1, std::memory_order_relaxed);
+    static std::atomic<u32> lines{0};
+    if (!GcSuperseded::CouldShow(use) || lines.fetch_add(1, std::memory_order_relaxed) >= 24) {
+        return;
+    }
+    std::printf("Texture cache: an old render target freed earlier is used again before a full "
+                "write: %#llx %s %ux%u (%#x bytes), %s\n",
+                static_cast<unsigned long long>(image.info.guest_address),
+                vk::to_string(image.info.pixel_format).c_str(), image.info.size.width,
+                image.info.size.height, image.info.guest_size,
+                use == FirstUse::Read          ? "read"
+                : use == FirstUse::LoadBlended ? "loaded as a target, blended onto"
+                                               : "loaded as a target, drawn over without blending");
+}
+
 void UniqueImage::Destroy() {
     if (image) {
         BbStats::vk_image_bytes.fetch_sub(size_bytes, std::memory_order_relaxed);

@@ -454,6 +454,20 @@ static void LogRam() {
                     mib(idle_bytes - last_idle_bytes),
                     static_cast<unsigned long long>(remade - last_remade),
                     mib(remade_bytes - last_remade_bytes));
+        const auto uses = [](int use) {
+            return static_cast<unsigned long long>(BbStats::gc_remade_uses[use].load());
+        };
+        // In all since the start. The uses are GcSuperseded::FirstUse's.
+        std::printf("GPU memory: old render targets freed: %llu (%llu MiB); made again: %llu "
+                    "cleared, %llu written, %llu with new game data; used before a full write: "
+                    "%llu read, %llu blended onto, %llu drawn over; %llu checks, %.1f ms, longest "
+                    "%.0f us\n",
+                    static_cast<unsigned long long>(BbStats::gc_superseded_freed.load()),
+                    mib(BbStats::gc_superseded_freed_bytes.load()), uses(0), uses(1), uses(2),
+                    uses(3), uses(4), uses(5),
+                    static_cast<unsigned long long>(BbStats::gc_superseded_checks.load()),
+                    double(BbStats::gc_superseded_ns.load()) / 1e6,
+                    double(BbStats::gc_superseded_max_ns.load()) / 1e3);
         last_remade = remade;
         last_remade_bytes = remade_bytes;
         last_evicted = evicted;

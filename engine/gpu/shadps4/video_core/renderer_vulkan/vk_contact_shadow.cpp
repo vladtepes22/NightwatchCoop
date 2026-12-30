@@ -101,7 +101,13 @@ void ContactShadow::OnShadowDraw(VideoCore::ImageId target, const Inputs& inputs
 
 void ContactShadow::OnBlurDraw(VideoCore::ImageId target, VAddr source) {
     if (!pending || !target) return;
-    if (texture_cache.GetImage(pending).info.guest_address != source) {
+    // bbport: `pending` can be older than a frame, its image freed meanwhile.
+    const auto* image = texture_cache.TryGetImage(pending, 0);
+    if (!image) {
+        pending = {};
+        return;
+    }
+    if (image->info.guest_address != source) {
         std::printf("Directional shadows: unexpected blur resource chain; retaining native result\n");
         pending = {};
         return;

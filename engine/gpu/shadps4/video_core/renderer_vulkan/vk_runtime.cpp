@@ -313,6 +313,25 @@ bool Runtime::Transit(VideoCore::Image* image, vk::ImageLayout dst_layout,
         vk::AccessFlagBits2::eHostWrite;
     if (dst_access & ImageWrites) {
         ++image->write_seq;
+        // bbport (gc_superseded.h): a write to all of the image. No range given: only known to be
+        // all of it with one mip and layer (a storage view of one mip comes without its range).
+        const auto& whole = image->info.resources;
+        const bool all = subres_range ? subres_range->base.level == 0 &&
+                                            subres_range->base.layer == 0 &&
+                                            subres_range->extent.levels >= whole.levels &&
+                                            subres_range->extent.layers >= whole.layers
+                                      : whole.levels == 1 && whole.layers == 1;
+        if (all) {
+            image->tick_written = scheduler.CurrentTick();
+        }
+    }
+    // Attachments are noted where their load is known (Rasterizer::BeginRendering).
+    if (image->remade_watch != 0 && !(dst_access & (vk::AccessFlagBits2::eColorAttachmentWrite |
+                                                   vk::AccessFlagBits2::eColorAttachmentRead)))
+        [[unlikely]] {
+        VideoCore::NoteRemadeUse(*image, dst_access & ImageWrites
+                                             ? VideoCore::GcSuperseded::FirstUse::Write
+                                             : VideoCore::GcSuperseded::FirstUse::Read);
     }
     const size_t prev_num_barriers = static_cast<size_t>(image_barriers.size());
     image->GetBarriers(image_barriers, dst_layout, dst_access, dst_stage, subres_range);
@@ -343,15 +362,29 @@ Runtime::TransferMark::~TransferMark() {
     }
 }
 
+static void NoteUpload(VideoCore::Image& image, u8 watch) {
+    if (watch == 2) {
+        image.remade_watch = 1;
+    } else if (watch == 1) {
+        VideoCore::NoteRemadeUse(image, VideoCore::GcSuperseded::FirstUse::GuestData);
+    }
+}
+
 void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
                           std::span<const vk::BufferImageCopy> upload_copies) {
     SetBackingSamples(dst, dst->info.num_samples, false);
     scheduler.EndRendering();
     const TransferMark mark{*this, "image upload", *dst};
 
+    // bbport (gc_superseded.h): the guest's own data, not a write by the GPU. The first upload of
+    // an image made again is only the memory as it was; a second one is new guest data.
+    const u64 tick_written = dst->tick_written;
+    const u8 watch = std::exchange(dst->remade_watch, u8{0});
     bool needs_flush =
         Transit(dst, vk::ImageLayout::eTransferDstOptimal, vk::PipelineStageFlagBits2::eCopy,
                 vk::AccessFlagBits2::eTransferWrite);
+    dst->tick_written = tick_written;
+    NoteUpload(*dst, watch);
     for (const auto& copy : upload_copies) {
         const auto copy_size = BufferImageCopySize(copy, dst->info.pixel_format);
         needs_flush |= IsBufferAccessed(src, copy.bufferOffset, copy_size);
@@ -388,6 +421,7 @@ void Runtime::UploadImageFront(VideoCore::Image* dst, const VideoCore::Buffer* s
     BeforeImageAccess();
     if (scene_targets) scene_targets->NativeAccess(*dst, vk::AccessFlagBits2::eTransferWrite);
     ++dst->write_seq;
+    NoteUpload(*dst, std::exchange(dst->remade_watch, u8{0}));
     VideoCore::Image::Barriers barriers;
     dst->GetBarriers(barriers, vk::ImageLayout::eTransferDstOptimal,
                      vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eCopy);
