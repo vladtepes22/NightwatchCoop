@@ -921,6 +921,7 @@ SaveBackupsTests.Run();
 PartyCodeTests.Run();
 MapInputTests.Run();
 DamagedFilesTests.Run();
+ShaderProgressTests.Run();
 SaveEditorTests.Run();
 CoopSetupTests.Run();
 CuratedModTests.Run();

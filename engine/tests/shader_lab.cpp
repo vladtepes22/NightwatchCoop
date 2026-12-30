@@ -17,6 +17,7 @@
 #include <sys/wait.h>
 #endif
 
+#include "../start/shader_progress.h"
 #include "shader_recompiler/backend/bindings.h"
 #include "shader_recompiler/backend/spirv/emit_spirv.h"
 #include "shader_recompiler/compile_stats.h"
@@ -435,6 +436,9 @@ int RunOne(const fs::path& file, const fs::path& profile_file) {
     return 0;
 }
 
+/// Gets a child's output piece by piece as it comes.
+using OutputSeen = std::function<void(std::string_view)>;
+
 #ifndef _WIN32
 std::string ShellQuote(const std::string& text) {
     std::string quoted = "'";
@@ -444,7 +448,7 @@ std::string ShellQuote(const std::string& text) {
     return quoted + "'";
 }
 
-std::string RunSelf(const fs::path& self, const std::string& args, int& exit_code) {
+std::string RunSelf(const fs::path& self, const std::string& args, int& exit_code, const OutputSeen& seen = {}) {
     std::string out;
     exit_code = -1;
     const std::string line = ShellQuote(fs::absolute(self).string()) + " " + args;
@@ -452,6 +456,7 @@ std::string RunSelf(const fs::path& self, const std::string& args, int& exit_cod
         char buffer[4096];
         for (size_t got; (got = std::fread(buffer, 1, sizeof buffer, pipe)) > 0;) {
             out.append(buffer, got);
+            if (seen) seen({buffer, got});
         }
         const int status = pclose(pipe);
         exit_code = status != -1 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -461,7 +466,7 @@ std::string RunSelf(const fs::path& self, const std::string& args, int& exit_cod
 #endif
 
 #ifdef _WIN32
-std::string RunSelf(const fs::path& self, const std::wstring& args, DWORD& exit_code) {
+std::string RunSelf(const fs::path& self, const std::wstring& args, DWORD& exit_code, const OutputSeen& seen = {}) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE read = nullptr, write = nullptr;
     CreatePipe(&read, &write, &sa, 0);
@@ -483,6 +488,7 @@ std::string RunSelf(const fs::path& self, const std::wstring& args, DWORD& exit_
         DWORD got = 0;
         while (ReadFile(read, buffer, sizeof buffer, &got, nullptr) && got) {
             out.append(buffer, got);
+            if (seen) seen({buffer, got});
         }
         WaitForSingleObject(pi.hProcess, INFINITE);
         GetExitCodeProcess(pi.hProcess, &exit_code);
@@ -722,8 +728,10 @@ u32 RemoveOrphanKeys(const fs::path& dir) {
     u32 removed = 0;
     std::error_code error;
     std::vector<fs::path> orphans;
+    shaderprogress::Preparing working;
     for (const auto& entry : fs::directory_iterator(dir, error)) {
         if (entry.path().extension() != ".key") continue;
+        working();
         for (const u64 hash : KeyStageHashes(ReadAll(entry.path()))) {
             char name[40];
             std::snprintf(name, sizeof(name), "0x%016llx.meta", (unsigned long long)hash);
@@ -910,6 +918,7 @@ int FixKeys(const fs::path& dir) {
         return made[made_key] = hash;
     };
 
+    shaderprogress::Preparing working;
     std::vector<fs::path> keys;
     for (const auto& entry : fs::directory_iterator(dir, error)) {
         if (entry.path().extension() == ".key") keys.push_back(entry.path());
@@ -917,6 +926,7 @@ int FixKeys(const fs::path& dir) {
     std::sort(keys.begin(), keys.end());
     u32 fixed = 0, failed = 0;
     for (const auto& path : keys) {
+        working();
         const auto bytes = ReadAll(path);
         u32 version = 0, is_compute = 1;
         if (bytes.size() >= 8) {
@@ -999,19 +1009,34 @@ int RecompileCache(const fs::path& self, const fs::path& dir, const fs::path& on
     const char* verbose_env = std::getenv("BB_LAB_VERBOSE");
     const bool verbose = verbose_env && verbose_env[0] == '1';
     std::map<std::string, u32> reasons;
+    // The count for the launcher's splash (start/shader_progress.h), as the batch reports each shader.
+    const auto progress = [&, on = shaderprogress::Wanted() && !names.empty()](size_t done) {
+        if (!on) return;
+        std::printf("@PROGRESS %zu %zu\n", done, names.size());
+        std::fflush(stdout);
+    };
+    progress(0);
     while (next < names.size()) {
+        const OutputSeen seen = [&, lines = shaderprogress::Lines{}](std::string_view piece) mutable {
+            lines.Feed(piece, [&](std::string_view line) {
+                size_t index = 0;
+                const std::string row(line.substr(0, 32));
+                if (std::sscanf(row.c_str(), "@OK %zu", &index) == 1 || std::sscanf(row.c_str(), "@OUT %zu", &index) == 1)
+                    progress(index + 1);
+            });
+        };
 #ifdef _WIN32
         DWORD code = 0;
         const std::string output =
             RunSelf(self, L"--recompile-batch \"" + dir.wstring() + L"\" " + std::to_wstring(next) +
                               (only.empty() ? std::wstring{} : L" \"" + only.wstring() + L"\""),
-                    code);
+                    code, seen);
 #else
         int code = 0;
         const std::string output =
             RunSelf(self, "--recompile-batch " + ShellQuote(dir.string()) + " " + std::to_string(next) +
                               (only.empty() ? std::string{} : " " + ShellQuote(only.string())),
-                    code);
+                    code, seen);
 #endif
         if (output.find("@PROFILE") != std::string::npos) {
             std::printf("Shader cache: written by an engine with another profile; started again\n");
@@ -1057,7 +1082,15 @@ int RecompileCache(const fs::path& self, const fs::path& dir, const fs::path& on
         next = failed + 1;
         (void)code;
     }
+    progress(names.size());
+    shaderprogress::Preparing working;
+    const OutputSeen fix_seen = [&, lines = shaderprogress::Lines{}](std::string_view piece) mutable {
+        lines.Feed(piece, [&](std::string_view line) {
+            if (line == shaderprogress::LabPreparing) working();
+        });
+    };
     for (const size_t index : leave) {
+        working();
         unsigned long long pgm = 0;
         size_t perm = 0;
         std::sscanf(names[index].c_str(), "0x%llx_%zu", &pgm, &perm);
@@ -1073,10 +1106,10 @@ int RecompileCache(const fs::path& self, const fs::path& dir, const fs::path& on
     {
 #ifdef _WIN32
         DWORD fix_code = 0;
-        const std::string fix_out = RunSelf(self, L"--fix-keys \"" + dir.wstring() + L"\"", fix_code);
+        const std::string fix_out = RunSelf(self, L"--fix-keys \"" + dir.wstring() + L"\"", fix_code, fix_seen);
 #else
         int fix_code = 0;
-        const std::string fix_out = RunSelf(self, "--fix-keys " + ShellQuote(dir.string()), fix_code);
+        const std::string fix_out = RunSelf(self, "--fix-keys " + ShellQuote(dir.string()), fix_code, fix_seen);
 #endif
         if (const auto at = fix_out.find("@FIXED "); at != std::string::npos) {
             std::sscanf(fix_out.c_str() + at, "@FIXED %u %u %u", &fixed, &fix_compiled, &fix_failed);
@@ -1708,6 +1741,39 @@ int CheckCatalog(const fs::path& catalog) {
     return ok ? 0 : 4;
 }
 
+/// Whether the cache lacks a permutation of the catalog, from the small specialization records alone: known
+/// before the game's shader files are read, so a seed that adds nothing shows no bar on the splash.
+bool LacksAny(const fs::path& catalog, const fs::path& cache, const std::function<bool(const fs::path&)>& in_catalog) {
+    const Info marker{};
+    const auto each = [&](const fs::path& dir, const auto& take) {
+        std::error_code error;
+        for (const auto& entry : fs::directory_iterator(dir, error)) {
+            unsigned long long pgm = 0;
+            size_t perm = 0, stored = 0;
+            StageSpecialization spec;
+            if (entry.path().extension() != Native::StateExtension ||
+                std::sscanf(entry.path().stem().string().c_str(), "0x%llx_%zu", &pgm, &perm) != 2 ||
+                !Vulkan::ReadShaderMetaSpec(ReadBytes(MetaPath(dir, pgm, perm)), spec, stored)) {
+                continue;
+            }
+            spec.info = &marker;
+            if (!take(entry.path(), u64(pgm), std::move(spec))) return false;
+        }
+        return true;
+    };
+    std::multimap<u64, StageSpecialization> have;
+    each(cache, [&](const fs::path& path, u64 pgm, StageSpecialization&& spec) {
+        std::error_code error;
+        if (fs::exists(fs::path(path).replace_extension(".spv"), error)) have.emplace(pgm, std::move(spec));
+        return true;
+    });
+    return !each(catalog, [&](const fs::path& path, u64 pgm, StageSpecialization&& spec) {
+        if (!in_catalog(path)) return true;
+        const auto [first, last] = have.equal_range(pgm);
+        return std::any_of(first, last, [&](const auto& mine) { return mine.second == spec; });
+    });
+}
+
 int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cache, const fs::path& game,
               const fs::path& eboot) {
     std::error_code error;
@@ -1744,9 +1810,25 @@ int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cac
             if (!line.empty()) own.insert(line);
         }
     }
-    const auto in_catalog = [&](const fs::path& path) { return own.empty() || own.count(path.filename().string()) != 0; };
+    // Asked once per shader state and pipeline key of the catalog, so it also tells the launcher how far the seed is.
+    bool show = false;
+    size_t asked = 0, listed = 0;
+    shaderprogress::Preparing working;
+    const auto in_catalog = [&](const fs::path& path) {
+        if (show) working(std::min(++asked, listed), listed);
+        return own.empty() || own.count(path.filename().string()) != 0;
+    };
+    show = shaderprogress::Wanted() && LacksAny(catalog, cache, in_catalog);
+    if (show) {
+        working();
+        for (const auto& entry : fs::directory_iterator(catalog, error)) {
+            const auto type = entry.path().extension();
+            listed += type == Native::StateExtension || type == ".key";
+        }
+    }
     CodeIndex index;
     for (const auto& entry : fs::directory_iterator(game / "dvdroot_ps4" / "shader", error)) {
+        if (show) working();
         if (entry.path().extension() == ".dcx") index.Add(CodeIndex::Undcx(ReadBytes(entry.path())));
     }
     index.Add(ReadBytes(eboot));
@@ -1785,6 +1867,7 @@ int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cac
         const Info valid_marker{};
         catalog_spec.info = &valid_marker;
         bool have = false;
+        std::string unfinished; // ours, when an earlier start was stopped before it compiled it
         for (const size_t mine : used) {
             StageSpecialization spec;
             size_t mine_perm = 0;
@@ -1794,11 +1877,16 @@ int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cac
                 if (spec == catalog_spec) {
                     have = true;
                     renamed_hashes[HashCombine(u64(pgm), u64(perm))] = HashCombine(u64(pgm), u64(mine));
+                    char mine_name[48];
+                    std::snprintf(mine_name, sizeof(mine_name), "0x%016llx_%zu", pgm, mine);
+                    if (!fs::exists(cache / (std::string(mine_name) + ".spv"), error)) unfinished = mine_name;
                     break;
                 }
             }
         }
         if (have) {
+            if (!unfinished.empty() && std::find(added_names.begin(), added_names.end(), unfinished) == added_names.end())
+                added_names.push_back(unfinished);
             ++present;
             continue;
         }

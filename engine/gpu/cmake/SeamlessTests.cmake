@@ -1514,6 +1514,15 @@ set_target_properties(light-grid-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OF
 add_test(NAME light-grid-test COMMAND light-grid-test)
 add_dependencies(seamless-tests light-grid-test)
 
+# The shader count for the launcher's splash (start/shader_progress.h, header only): lines, counts, how often.
+# ninja -C out/gpu shader-progress-test
+add_executable(shader-progress-test EXCLUDE_FROM_ALL ../tests/test_shader_progress.cpp)
+target_include_directories(shader-progress-test PRIVATE ..)
+target_compile_options(shader-progress-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+set_target_properties(shader-progress-test PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+add_test(NAME shader-progress-test COMMAND shader-progress-test)
+add_dependencies(seamless-tests shader-progress-test)
+
 # The game's depth buffer word copy as one image copy (shadps4/video_core/texture_cache/depth_copy_rules.h, header
 # only): when both images are laid out alike. ninja -C out/gpu depth-copy-rules-test
 add_executable(depth-copy-rules-test EXCLUDE_FROM_ALL ../tests/test_depth_copy_rules.cpp)

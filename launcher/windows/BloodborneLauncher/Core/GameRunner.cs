@@ -112,6 +112,7 @@ namespace BloodborneLauncher.Core
             // code pages cannot write.
             info.Environment["PYTHONUTF8"] = "1";
             info.Environment["PYTHONIOENCODING"] = "utf-8";
+            info.Environment[ShaderProgress.Variable] = "1";  // the shader count for the splash
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
             info.RedirectStandardOutput = true;
@@ -128,7 +129,7 @@ namespace BloodborneLauncher.Core
                 OpenLog();
                 // The first line of every log, the Output page's export included: which build ran.
                 Emit($"Nightwatch Co-op {Updater.CurrentLabel}, engine {Updater.LocalEngine() ?? "unknown"}, {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-                process.OutputDataReceived += (_, e) => { if (e.Data != null && !LiveGame.Take(e.Data)) Emit(e.Data); };
+                process.OutputDataReceived += (_, e) => { if (e.Data != null) ShaderProgress.NoteStep(e.Data, DateTime.UtcNow); if (e.Data != null && !LiveGame.Take(e.Data) && !ShaderProgress.Take(e.Data)) Emit(e.Data); };
                 process.ErrorDataReceived += (_, e) => { if (e.Data != null) Emit(e.Data); };
                 process.Exited += (_, _) =>
                 {
@@ -136,6 +137,7 @@ namespace BloodborneLauncher.Core
                     try { process.WaitForExit(); code = process.ExitCode; } catch { /* gone */ }
                     if (!ReferenceEquals(_process, process)) return;
                     LiveGame.Clear();
+                    ShaderProgress.Clear();
                     if (_partyUserDir is { } user)
                     {
                         // The party save checks after every party session, in the session log.
@@ -155,6 +157,7 @@ namespace BloodborneLauncher.Core
                     _process = null;
                     Exited?.Invoke(code);
                 };
+                ShaderProgress.Clear();
                 process.Start();
                 _process = process;
                 process.BeginOutputReadLine();
@@ -281,13 +284,15 @@ namespace BloodborneLauncher.Core
 
                 // Hard kill whatever is left, off the UI thread (Kill and its wait can take a moment
                 // while Windows frees the game's memory pool).
+                // The start goes first: with only its shader compiler gone it took that run as failed for
+                // good and went on to start the game.
                 await Task.Run(() =>
                 {
+                    try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* already gone */ }
                     foreach (var probe in probes)
                     {
                         try { if (!probe.HasExited) probe.Kill(entireProcessTree: true); } catch { /* already gone */ }
                     }
-                    try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* already gone */ }
                 }).ConfigureAwait(false);
             }
             finally

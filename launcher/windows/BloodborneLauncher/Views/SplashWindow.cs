@@ -6,23 +6,46 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using BloodborneLauncher.Core;
 
 namespace BloodborneLauncher.Views;
 
 /// <summary>The boot splash: the blood moon GIF (moon turns red, a lamp lights) while the game starts.
-/// The launcher is minimized meanwhile; the splash fades out when the game's window shows (or the game ends).</summary>
+/// The launcher is minimized meanwhile; the splash fades out when the game's window shows (or the game ends).
+/// While the start compiles shaders, a bar with their count stands under the name. Before that the
+/// bar shows how far the preparation is, and a piece of it moves to and fro while even that is not known.</summary>
 internal sealed class SplashWindow : Window
 {
     // The GIF plays once (66 frames, 3.3 s) and holds on the lit lamp before the fade.
     private static readonly TimeSpan MinShown = TimeSpan.FromSeconds(3.7);
+    /// <summary>Without the game's window, and without a move of the shader count or a step of the start (ShaderProgress.GiveUp).</summary>
     private static readonly TimeSpan MaxShown = TimeSpan.FromSeconds(90);
+    private const double PictureSize = 316, ProgressHeight = 62;
+    private static readonly TimeSpan CountEvery = TimeSpan.FromMilliseconds(100);
     private static readonly Uri GifUri = new("pack://application:,,,/Assets/red_moon_splash.gif");
 
     private readonly Func<bool> _gameRunning;
     private readonly DateTime _opened = DateTime.UtcNow;
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly ScaleTransform _scale = new(1, 1);
+    private readonly DispatcherTimer _count = new() { Interval = CountEvery };
+    private readonly Border _fill = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Left, Width = 0, CornerRadius = new CornerRadius(1.5),
+        Background = new SolidColorBrush(Color.FromRgb(0xC8, 0x23, 0x1B)),
+    };
+    private readonly TextBlock _countText = new()
+    {
+        FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 9, 0, 1),
+        Foreground = new SolidColorBrush(Color.FromRgb(0xED, 0xE3, 0xCF)),
+    };
+    private readonly FrameworkElement _progress;
+    private enum Bar { None, Waiting, Preparing, Compiling }
+    private readonly TranslateTransform _slide = new();
+    private bool _progressShown;
+    private Bar _bar;
     private bool _closing;
+    private bool _closed;
 
     /// <summary>Raised once when the splash is gone; the argument is true when the game ended first.</summary>
     public event Action<bool>? Finished;
@@ -39,7 +62,9 @@ internal sealed class SplashWindow : Window
         ShowActivated = false;
         SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        var gif = new Image { Width = 316, Height = 316, Stretch = Stretch.Uniform };
+        _fill.RenderTransform = _slide;
+        _progress = BuildProgress();
+        var gif = new Image { Width = PictureSize, Height = PictureSize, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(gif, BitmapScalingMode.HighQuality);
         Content = Build(gif);
         Opacity = 0;
@@ -51,6 +76,10 @@ internal sealed class SplashWindow : Window
         };
         _poll.Tick += (_, _) => Check();
         _poll.Start();
+        _count.Tick += (_, _) => ShowCount(ShaderProgress.Current, animate: true);
+        _count.Start();
+        // Closed by the player (Alt+F4): the poll goes on, so the launcher still comes back when the game ends first.
+        Closed += (_, _) => { _closed = true; _count.Stop(); };
     }
 
     /// <summary>Shows the splash; null when the setting turns it off ("splash_off").</summary>
@@ -60,6 +89,81 @@ internal sealed class SplashWindow : Window
         var splash = new SplashWindow(gameRunning);
         splash.Show();
         return splash;
+    }
+
+    /// <summary>The bar, the count and the line under it; no height until there is something to compile.</summary>
+    private FrameworkElement BuildProgress() => new Grid
+    {
+        Height = 0, Opacity = 0, ClipToBounds = true,
+        Children =
+        {
+            new StackPanel
+            {
+                Height = ProgressHeight, VerticalAlignment = VerticalAlignment.Top,
+                Children =
+                {
+                    new Border
+                    {
+                        Width = PictureSize, Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 14, 0, 0),
+                        Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x14, 0x16)), Child = _fill,
+                    },
+                    _countText,
+                    new TextBlock
+                    {
+                        Text = L.T("Only on the first start and after some updates"), FontSize = 11,
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x8F, 0x7C)), HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                },
+            },
+        },
+    };
+
+    /// <summary>Puts the shader count on the splash, or takes it away when that run is over.</summary>
+    internal void ShowCount(ShaderCount? count, bool animate)
+    {
+        if (count != null && (count.Running || !count.Preparing)) ShowBar(count, animate);
+        var show = count is { Running: true };
+        if (show == _progressShown) return;
+        _progressShown = show;
+        var time = TimeSpan.FromMilliseconds(250);
+        Move(_progress, HeightProperty, show ? ProgressHeight : 0, time, animate);
+        Move(_progress, OpacityProperty, show ? 1 : 0, time, animate);
+    }
+
+    /// <summary>The bar and the text of a count. Preparing without one yet: a quarter of the bar moves to and fro.</summary>
+    private void ShowBar(ShaderCount count, bool animate)
+    {
+        var kind = !count.Preparing ? Bar.Compiling : count.Total > 0 ? Bar.Preparing : Bar.Waiting;
+        if (kind != _bar)
+        {
+            // Each kind starts its own bar: it never runs back from the one before.
+            _bar = kind;
+            _slide.BeginAnimation(TranslateTransform.XProperty, null);
+            _fill.BeginAnimation(WidthProperty, null);
+            _slide.X = 0;
+            _fill.Width = kind == Bar.Waiting ? PictureSize / 4 : 0;
+            if (kind == Bar.Waiting) Slide(animate);
+        }
+        _countText.Text = count.Preparing ? L.T("Preparing shaders") : L.F($"Compiling shaders {count.Done} / {count.Total}");
+        if (count.Total > 0) Move(_fill, WidthProperty, PictureSize * count.Done / count.Total, CountEvery * 1.5, animate);
+    }
+
+    private void Slide(bool animate)
+    {
+        const double room = PictureSize * 3 / 4;
+        if (animate)
+            _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, room, TimeSpan.FromSeconds(1.4))
+            {
+                AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+            });
+        else _slide.X = room / 2;
+    }
+
+    private static void Move(UIElement target, DependencyProperty property, double to, TimeSpan time, bool animate)
+    {
+        if (animate) target.BeginAnimation(property, new DoubleAnimation(to, time));
+        else target.SetValue(property, to);
     }
 
     private UIElement Build(Image gif)
@@ -98,16 +202,22 @@ internal sealed class SplashWindow : Window
                         Text = "C O - O P", FontFamily = new FontFamily("Palatino Linotype, Georgia"), FontSize = 12,
                         Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x8F, 0x7C)), HorizontalAlignment = HorizontalAlignment.Center,
                     },
+                    _progress,
                 },
             },
         };
-        return new Grid
+        var splash = new Grid
         {
             Margin = new Thickness(48),
+            VerticalAlignment = VerticalAlignment.Center,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = _scale,
             Children = { glow, card },
         };
+        // The window has the bar's room from the start (transparent, half above and half below): the card
+        // stands where it stood without a bar, and grows around its centre without moving the window.
+        splash.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return new Grid { Height = Math.Ceiling(splash.DesiredSize.Height) + ProgressHeight, Children = { splash } };
     }
 
     /// <summary>Plays the GIF once and holds its last frame. Every frame of this GIF redraws the
@@ -151,7 +261,7 @@ internal sealed class SplashWindow : Window
         if (_closing) return;
         var elapsed = DateTime.UtcNow - _opened;
         var ended = !_gameRunning();
-        if (!ended && (elapsed < MinShown || (elapsed < MaxShown && !GameWindowShown()))) return;
+        if (!ended && (elapsed < MinShown || (!ShaderProgress.GiveUp(_opened, ShaderProgress.Current, ShaderProgress.StepUtc, DateTime.UtcNow, MaxShown) && !GameWindowShown()))) return;
         Fade(ended);
     }
 
@@ -174,6 +284,12 @@ internal sealed class SplashWindow : Window
         if (_closing) return;
         _closing = true;
         _poll.Stop();
+        _count.Stop();
+        if (_closed)
+        {
+            Finished?.Invoke(gameEnded);
+            return;
+        }
         var time = TimeSpan.FromMilliseconds(600);
         var fade = new DoubleAnimation(0, time);
         fade.Completed += (_, _) =>

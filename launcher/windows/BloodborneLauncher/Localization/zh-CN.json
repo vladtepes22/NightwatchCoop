@@ -3230,5 +3230,8 @@
   "Quick item keys use the item": "快捷物品按键直接使用物品",
   "A key or button for Quick item 1 to 6 selects the slot and uses the item at once. Off: it only selects, and Use item uses it": "快捷物品 1 至 6 的按键会选中栏位并立即使用物品。关闭：只选中，用“使用物品”来使用",
   "A controller button of its own for this slot. It works with PC controls off too. Click, then press a button on the pad.": "此栏位专用的手柄按键。关闭 PC 操作时也有效。点击后，按下手柄上的按键。",
-  "Conflicts: {0}. Not merged: {1}.": "冲突：{0}。未合并：{1}。"
+  "Conflicts: {0}. Not merged: {1}.": "冲突：{0}。未合并：{1}。",
+  "Preparing shaders": "正在准备着色器",
+  "Compiling shaders {0} / {1}": "正在编译着色器 {0} / {1}",
+  "Only on the first start and after some updates": "仅在首次启动和部分更新后进行"
 }

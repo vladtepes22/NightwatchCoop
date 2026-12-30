@@ -272,7 +272,8 @@ std::wstring CommandLine(const fs::path& program, const std::vector<std::wstring
     return line;
 }
 
-int RunProgram(const fs::path& program, const std::vector<std::wstring>& arguments, std::string* output, void* log) {
+int RunProgram(const fs::path& program, const std::vector<std::wstring>& arguments, std::string* output, void* log,
+               const std::function<void(std::string_view)>& seen, std::uint64_t quiet_ms) {
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
     HANDLE read = nullptr, write = nullptr;
     if (output && !CreatePipe(&read, &write, &inherit, 0)) throw Error("cannot start " + Utf8(program));
@@ -285,18 +286,59 @@ int RunProgram(const fs::path& program, const std::vector<std::wstring>& argumen
     startup.hStdError = log ? static_cast<HANDLE>(log) : write ? write : null;
     std::wstring line = CommandLine(program, arguments);
     PROCESS_INFORMATION process{};
-    const BOOL ok = CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
-                                   &startup, &process);
+    // The job holds the program's own children too: ending a stuck shader compile ends all of it.
+    HANDLE job = quiet_ms ? CreateJobObjectW(nullptr, nullptr) : nullptr;
+    if (job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
+    }
+    const BOOL ok = CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW | (job ? CREATE_SUSPENDED : 0), nullptr, nullptr, &startup, &process);
     if (write) CloseHandle(write);
+    if (ok && job) {
+        AssignProcessToJobObject(job, process.hProcess);
+        ResumeThread(process.hThread);
+    }
     if (!ok) {
+        if (job) CloseHandle(job);
         if (read) CloseHandle(read);
         CloseHandle(null);
         throw Error("cannot start " + Utf8(program));
     }
+    bool quiet = false;
     if (read) {
         char buffer[4096];
         DWORD n = 0;
-        while (::ReadFile(read, buffer, sizeof buffer, &n, nullptr) && n) output->append(buffer, n);
+        const auto awake_ms = [] {
+            ULONGLONG now = 0;
+            QueryUnbiasedInterruptTime(&now);
+            return std::uint64_t(now / 10'000);
+        };
+        std::uint64_t heard = awake_ms();
+        while (quiet_ms) {
+            // Seen before the look into the pipe: what it printed last is still read.
+            const bool over = WaitForSingleObject(process.hProcess, 0) == WAIT_OBJECT_0;
+            DWORD waiting = 0;
+            if (!PeekNamedPipe(read, nullptr, 0, nullptr, &waiting, nullptr)) break;
+            if (waiting && ::ReadFile(read, buffer, sizeof buffer, &n, nullptr) && n) {
+                output->append(buffer, n);
+                if (seen) seen({buffer, n});
+                heard = awake_ms();
+            } else if (over) {
+                break;
+            } else if (awake_ms() - heard >= quiet_ms) {
+                quiet = true;
+                if (!job || !TerminateJobObject(job, kQuietExit)) TerminateProcess(process.hProcess, kQuietExit);
+                break;
+            } else {
+                WaitForSingleObject(process.hProcess, 30);
+            }
+        }
+        while (!quiet_ms && ::ReadFile(read, buffer, sizeof buffer, &n, nullptr) && n) {
+            output->append(buffer, n);
+            if (seen) seen({buffer, n});
+        }
         CloseHandle(read);
     }
     WaitForSingleObject(process.hProcess, INFINITE);
@@ -305,7 +347,8 @@ int RunProgram(const fs::path& program, const std::vector<std::wstring>& argumen
     CloseHandle(process.hProcess);
     CloseHandle(process.hThread);
     CloseHandle(null);
-    return int(code);
+    if (job) CloseHandle(job);
+    return quiet ? kQuietExit : int(code);
 }
 
 std::string VerifyExecutable(const fs::path& elf_path) {
