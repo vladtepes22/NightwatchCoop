@@ -3786,23 +3786,27 @@ void runtime_host_cooperators(int cooperators) {
     const int before = prev;
     prev = cooperators;
     if (before < 0 || cooperators >= before) return;
+    PartyLink* link;
     {
         std::lock_guard<std::mutex> lk(R().mu);
         if (R().st.role != RuntimeRole::Host) return;
+        link = R().link;
     }
-    std::vector<std::string> silent;
+    std::set<std::string> silent, in_world;
     {
         std::lock_guard<std::mutex> lk(g_lost_mu);
         for (const auto& [name, why] : g_lost_why)
-            if (silent_loss(why)) silent.push_back(name);
+            if (silent_loss(why)) silent.insert(name);
     }
-    int left = before - cooperators;
-    for (const std::string& name : silent) {
-        if (left-- <= 0) break;
-        if (bbnet::party::PartyHostService::instance().member_timed_out(name))
-            plog("%s: our game dropped it during the outage (cooperators %d -> %d): its room membership ended",
-                 name.c_str(), before, cooperators);
-    }
+    if (silent.empty() || !link) return;
+    // The count falls for a player who leaves too, not only for a silent one: who is still in our world decides.
+    for (const RosterEntry& e : link->roster())
+        if (e.connected && !e.invader && (e.state == MemberState::InHostWorld || e.state == MemberState::Dead))
+            in_world.insert(e.name);
+    for (const std::string& name :
+         bbnet::party::PartyHostService::instance().cooperators_dropped(cooperators, silent, in_world))
+        plog("%s: our game dropped it during the outage (cooperators %d -> %d): its room membership ended", name.c_str(),
+             before, cooperators);
 }
 
 }  // namespace party

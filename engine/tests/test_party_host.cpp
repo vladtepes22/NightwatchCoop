@@ -24,6 +24,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -226,6 +227,44 @@ static void test_service() {
     CHECK(has_event(events(s, "GuestB"), "peer_deactivated"));
     CHECK(int_of(call(s, "Host", "signaling_resolve", obj({{"OnlineId", "GuestC"}})), "ResKind", 0) != 0);
     std::printf("service: ok\n");
+}
+
+// F5: the host game's cooperator count falls while a member's link is in an outage. A silent member's membership ends
+// only when it must be the one that went, not when somebody else left.
+static void test_cooperators_dropped() {
+    using Names = std::set<std::string>;
+    PartyHostService s;
+    long long room = 0;
+    std::string sid;
+    const auto open_room = [&](std::initializer_list<const char*> guests) {
+        json::Value made = call(s, "Host", "create_room", obj({{"OnlineId", "Host"}, {"MaxMembers", 5}}));
+        room = int_of(made, "RoomId", 0);
+        sid = str_of(made, "SessionId");
+        for (const char* g : guests) CHECK(int_of(call(s, g, "join_room", obj({{"RoomId", room}})), "ResKind", -1) == 0);
+    };
+    const auto in_room = [&](const char* who) {
+        PartyHostService::RoomView rv;
+        return s.room_of(who, &rv) && static_cast<long long>(rv.room_id) == room;
+    };
+    // A is silent, B leaves with its own LeaveRoom (the room hears it before the count falls): A stays.
+    open_room({"A", "B"});
+    call(s, "B", "leave_room", obj({{"SessionId", sid}, {"MemberId", 3}}));
+    CHECK(s.cooperators_dropped(1, Names{"A"}, Names{}).empty() && in_room("A"));
+    // Then our game drops A too: nobody is counted any more.
+    CHECK(s.cooperators_dropped(0, Names{"A"}, Names{}) == std::vector<std::string>{"A"} && !in_room("A"));
+    CHECK(has_event(events(s, "Host"), "room_member_left", 2));
+    // A is silent and B's game crashed (still in the room, not known to be in the world): A stays.
+    open_room({"A", "B"});
+    CHECK(s.cooperators_dropped(1, Names{"A"}, Names{}).empty() && in_room("A") && in_room("B"));
+    // Our game dropped A while B plays on: B accounts for the one still counted.
+    CHECK(s.cooperators_dropped(1, Names{"A"}, Names{"B"}) == std::vector<std::string>{"A"});
+    CHECK(!in_room("A") && in_room("B"));
+    // Both silent (the host's own outage): the first drop does not say which, the second ends both.
+    open_room({"A", "B"});
+    CHECK(s.cooperators_dropped(1, Names{"A", "B"}, Names{}).empty() && in_room("A") && in_room("B"));
+    CHECK(s.cooperators_dropped(0, Names{"A", "B"}, Names{}).size() == 2 && !in_room("A") && !in_room("B"));
+    CHECK(in_room("Host"));
+    std::printf("cooperators dropped in an outage: ok\n");
 }
 
 // --- guest callbacks --------------------------------------------------------------------------
@@ -1463,6 +1502,7 @@ int main() {
         test_service_four();  // BB_PARTY_MAX=4 run; the other cases assume the default 3
     } else {
     test_service();
+    test_cooperators_dropped();
     test_remote_guest();
     test_remote_guest_wait();
     test_remote_guest_relay_member();

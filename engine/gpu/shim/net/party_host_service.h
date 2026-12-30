@@ -24,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace bbnet::party {
@@ -81,6 +82,12 @@ public:
     // timeout): its room membership ends now ("timeout"), not at the heartbeat timeout after the
     // network is back, so our game is done with that session before the member is summoned again.
     bool member_timed_out(const std::string& online_id);
+    // The host game's cooperator count fell to `cooperators` while the links of the `silent` members are in an outage.
+    // The count does not say who went. The silent members' memberships end (as member_timed_out) only when the members
+    // of the room known to be in the host's world (`in_world`) account for everyone still counted; otherwise somebody
+    // else left, or it cannot be told yet, and they stay. Returns the names whose membership ended.
+    std::vector<std::string> cooperators_dropped(int cooperators, const std::set<std::string>& silent,
+                                                 const std::set<std::string>& in_world);
     // Applies timeouts now (the service's own reaper thread calls this every second).
     void tick();
     // Starts the reaper thread (idempotent); tests drive tick() themselves instead.

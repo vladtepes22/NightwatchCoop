@@ -695,6 +695,30 @@ bool PartyHostService::member_timed_out(const std::string& online_id) {
     return !rooms.empty();
 }
 
+std::vector<std::string> PartyHostService::cooperators_dropped(int cooperators, const std::set<std::string>& silent,
+                                                               const std::set<std::string>& in_world) {
+    std::vector<std::string> gone;
+    std::lock_guard<std::mutex> lk(d_->mu);
+    int here = 0;
+    for (const auto& [rid, room] : d_->rooms) {
+        (void)rid;
+        for (const auto& [mid, m] : room.members) {
+            if (mid == room.owner) continue;
+            if (silent.count(m.online_id)) gone.push_back(m.online_id);
+            else if (in_world.count(m.online_id)) ++here;
+        }
+    }
+    if (cooperators > here) return {};  // a silent member may be among those still counted
+    for (const std::string& id : gone) {
+        for (const auto& [rid, mid] : d_->memberships_locked(id)) {
+            log("party host: %s dropped by our game during an outage; its membership of room %llu ends now", id.c_str(),
+                static_cast<unsigned long long>(rid));
+            d_->remove_member_locked(rid, mid, "timeout", nullptr);
+        }
+    }
+    return gone;
+}
+
 void PartyHostService::context_gone(const std::string& online_id) {
     std::lock_guard<std::mutex> lk(d_->mu);
     if (!d_->contexts.erase(online_id)) return;
