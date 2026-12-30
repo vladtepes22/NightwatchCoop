@@ -2,6 +2,7 @@
  * Self-contained (C library + Win32 only) so tests/test_save_policy.c can build it alone. */
 #define _GNU_SOURCE
 #include "save_policy.h"
+#include "replace_file.h"
 #include "../gpu/party_env.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -778,6 +779,27 @@ static SlotCharacter slot_character(const unsigned char *d,size_t size) {
     }
     return c;
 }
+static int is_missing(const char *path) {
+#ifdef _WIN32
+    if (GetFileAttributesA(path)!=INVALID_FILE_ATTRIBUTES) return 0;
+    const DWORD e=GetLastError();
+    return e==ERROR_FILE_NOT_FOUND || e==ERROR_PATH_NOT_FOUND;
+#else
+    struct stat s;
+    return stat(path,&s) && errno==ENOENT;
+#endif
+}
+/* One file of a slot. 1: read, *out its character (used 0: an empty slot); 0: not there; -1: there, but not readable now
+ * or not whole. */
+static int read_character(const char *folder,const char *kind,int slot,SlotCharacter *out) {
+    char path[900]; snprintf(path,sizeof(path),"%s/%s%04d",folder,kind,slot);
+    unsigned char *d; size_t n;
+    if (read_all(path,&d,&n)) return is_missing(path) ? 0 : -1;
+    const int whole=n==SLOT_SIZE;
+    if (whole) *out=slot_character(d,n);
+    free(d);
+    return whole ? 1 : -1;
+}
 /* Drops the lines of user/name whose save slot (token `field`, after `lead` when given) is in `gone`. */
 static int drop_slot_lines(const char *user,const char *name,const char *lead,int field,int gone) {
     char path[800]; snprintf(path,sizeof(path),"%s/%s",user,name);
@@ -800,18 +822,18 @@ static int drop_slot_lines(const char *user,const char *name,const char *lead,in
         line+=len;
     }
     if (out && dropped) {
-        if (used) write_all(path,out,used); else remove(path);
+        if (used) bb_replace_file(path,out,used); else remove(path);
     }
     free(out); free(data);
     return dropped;
 }
 int runtime_savepolicy_side_files(const char *user,const char *save_folder) {
-    SlotCharacter now[10], was[10]; int known[10]={0};
+    SlotCharacter now[10]={0}, was[10]; int known[10]={0}, unsure[10]={0};
     for (int s=0;s<10;++s) {
-        char path[900]; snprintf(path,sizeof(path),"%s/userdata%04d",save_folder,s);
-        unsigned char *d; size_t n;
-        memset(&now[s],0,sizeof(now[s]));
-        if (!read_all(path,&d,&n)) { now[s]=slot_character(d,n); free(d); }
+        int r=read_character(save_folder,"userdata",s,&now[s]);
+        /* Without the save the game loads its backup (0x283FF80): the save before a write that failed. */
+        if (r==0) r=read_character(save_folder,"backup",s,&now[s]);
+        unsure[s]=r<0;
     }
     char list[800]; snprintf(list,sizeof(list),"%s/%s",user,CHARACTERS_NAME);
     unsigned char *text; size_t size;
@@ -827,6 +849,11 @@ int runtime_savepolicy_side_files(const char *user,const char *save_folder) {
     }
     int gone=0;
     for (int s=0;s<10;++s) {
+        if (unsure[s]) { /* nothing says that the character left: its records and what is known of it stay */
+            printf("Saves: save slot %d cannot be read now; its party records are kept\n",s);
+            if (known[s]) now[s]=was[s];
+            continue;
+        }
         if (!known[s] || !was[s].used) continue; /* nothing kept for it, or never seen: nothing to drop */
         if (!now[s].used || now[s].name!=was[s].name || now[s].play_ms+60000<was[s].play_ms) gone|=1<<s;
     }
@@ -851,7 +878,7 @@ int runtime_savepolicy_side_files(const char *user,const char *save_folder) {
     for (int s=0;s<10;++s)
         len+=snprintf(out+len,sizeof(out)-(size_t)len,"slot %d used %d play %u name %016llx\n",s,now[s].used,
                       (unsigned)now[s].play_ms,(unsigned long long)now[s].name);
-    write_all(list,out,(size_t)len);
+    bb_replace_file(list,out,(size_t)len);
     fflush(stdout);
     return gone;
 }

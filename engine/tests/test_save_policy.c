@@ -364,6 +364,41 @@ int main(void) {
         f=fopen(p,"rb"); n=fread(text,1,sizeof(text)-1,f); text[n]=0; fclose(f);
         assert(!strcmp(text,"slot 5 kinds 1 0 0 0 0\n"));
         assert(runtime_savepolicy_side_files(user,folder)==0);
+        /* A character file that is there but cannot be read (another program holds it), or that is not whole, says nothing
+         * about the character: its records and what is remembered of it stay. */
+        #define PUT_TEXT(name,text) do { snprintf(p,sizeof(p),"%s/" name,user); f=fopen(p,"wb"); fputs(text,f); fclose(f); } while (0)
+        #define HAS_TEXT(name,want) (snprintf(p,sizeof(p),"%s/" name,user), f=fopen(p,"rb"), n=f ? fread(text,1,sizeof(text)-1,f) : 0, \
+                                     text[n]=0, f ? fclose(f) : 0, !strcmp(text,want))
+        char slot0[1100]; snprintf(slot0,sizeof(slot0),"%s/userdata0000",folder);
+        char backup0[1100]; snprintf(backup0,sizeof(backup0),"%s/backup0000",folder);
+        PUT_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\n"); PUT_TEXT("party_story.json","{}");
+        #ifdef _WIN32
+        { HANDLE held=CreateFileA(slot0,GENERIC_READ,0,NULL,OPEN_EXISTING,0,NULL); assert(held!=INVALID_HANDLE_VALUE);
+          assert(runtime_savepolicy_side_files(user,folder)==0); CloseHandle(held); }
+        assert(HAS_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\n") && has(user,"party_story.json"));
+        assert(runtime_savepolicy_side_files(user,folder)==0 && has(user,"party_story.json")); /* readable again: the same one */
+        #endif
+        f=fopen(slot0,"wb"); fputs("cut short",f); fclose(f);
+        assert(runtime_savepolicy_side_files(user,folder)==0 && has(user,"party_story.json"));
+        /* No save but its backup (the game renames the save to its backup, then writing the new one failed): the game loads
+         * the backup, so the character is that one. */
+        CHARACTER(0,"Djura",1000000); assert(!rename(slot0,backup0));
+        assert(runtime_savepolicy_side_files(user,folder)==0 && has(user,"party_story.json"));
+        CHARACTER(0,"Alfred",2000000); assert(!remove(backup0) && !rename(slot0,backup0)); /* another character's backup */
+        assert(runtime_savepolicy_side_files(user,folder)==1 && !has(user,"party_rot.txt") && !has(user,"party_story.json"));
+        /* deleted in the game: an empty save beside the old one's backup */
+        PUT_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\n");
+        { unsigned char *b=calloc(1,SLOT); f=fopen(slot0,"wb"); fwrite(b,1,SLOT,f); fclose(f); free(b); }
+        assert(runtime_savepolicy_side_files(user,folder)==1 && !has(user,"party_rot.txt"));
+        /* The records cannot be written anew: the other characters' ones are not lost. */
+        CHARACTER(0,"Djura",1000000); CHARACTER(5,"Eileen",1000000); assert(runtime_savepolicy_side_files(user,folder)==0);
+        PUT_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\nslot 5 kinds 1 0 0 0 0\n");
+        { char t[1100]; snprintf(t,sizeof(t),"%s/party_rot.txt.tmp",user); assert(!MKDIR(t));
+          CHARACTER(0,"Alfred",1000000); runtime_savepolicy_side_files(user,folder);
+          assert(HAS_TEXT("party_rot.txt","slot 0 kinds 1 0 0 0 0\nslot 5 kinds 1 0 0 0 0\n")); 
+          remove_tree(t); }
+        #undef PUT_TEXT
+        #undef HAS_TEXT
         #undef CHARACTER
         remove_tree(user); mkdirs(user);
         puts("PASS: party side files of a replaced character");

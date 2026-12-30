@@ -71,7 +71,8 @@ int runtime_savepolicy_adopt(const char *user, const char *dir, int user_id, con
  * queue party_story.json). A save copied over the party save (or a new game in a used slot) put
  * another character in that slot, which then got the old one's rot, bloodstain, prologue reading and
  * owed items. <user>/party_characters.txt remembers each slot's character (its name and play time);
- * a slot whose name changed, whose play time went back, or that was emptied has its entries dropped.
+ * a slot whose name changed, whose play time went back, or that was emptied has its entries dropped. A
+ * save that is there but cannot be read, or is not whole, drops nothing; without the save its backupNNNN counts.
  * save_folder: the folder with userdata0000..0009. Returns a bit per slot that changed. */
 int runtime_savepolicy_side_files(const char *user, const char *save_folder);
 
