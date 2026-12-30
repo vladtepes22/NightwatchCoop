@@ -797,6 +797,15 @@ add_test(NAME save-policy-test COMMAND save-policy-test)
 add_dependencies(seamless-tests save-policy-test)
 target_link_libraries(save-policy-test PRIVATE winpthread)
 
+# The save's description, icon and save memory when a write fails (src/runtime_savedata.c).
+add_executable(save-metadata-test EXCLUDE_FROM_ALL ../tests/test_save_metadata.c ../src/win32_compat.c ../src/runtime_savecommit.c)
+target_include_directories(save-metadata-test PRIVATE ../src ..)
+target_compile_options(save-metadata-test PRIVATE -UNDEBUG)
+target_compile_definitions(save-metadata-test PRIVATE _WIN32_WINNT=0x0A00)
+target_link_libraries(save-metadata-test PRIVATE winpthread ws2_32)
+add_test(NAME save-metadata-test COMMAND save-metadata-test)
+add_dependencies(seamless-tests save-metadata-test)
+
 add_executable(atomic-save-test EXCLUDE_FROM_ALL ../tests/test_atomic_save.c ../src/win32_compat.c ../src/runtime_savecommit.c)
 target_include_directories(atomic-save-test PRIVATE ../src ..)
 target_compile_options(atomic-save-test PRIVATE -UNDEBUG)

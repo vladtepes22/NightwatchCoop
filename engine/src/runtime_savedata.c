@@ -2,6 +2,7 @@
 #include "runtime.h"
 #include "save_policy.h"
 #include "runtime_savecommit.h"
+#include "replace_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,8 +132,9 @@ static int valid_name(const char *name, size_t max) {
 }
 static void write_param(const char *meta, const Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
-    FILE *f=fopen(path,"wb");
-    if (f) { Param copy=*p; copy.mtime=time(NULL); fwrite(&copy,sizeof(copy),1,f); fclose(f); }
+    Param copy=*p; copy.mtime=time(NULL);
+    /* Only the save's title and texts: as before, the game is not told of a failure (the character is saved elsewhere). */
+    if (bb_replace_file(path,&copy,sizeof(copy))) printf("Runtime: %s could not be written; the old one is kept\n",path);
 }
 static int read_param(const char *meta, Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
@@ -247,9 +249,7 @@ static ABI int32_t save_icon(const MountPoint *point, const Icon *icon) {
     int32_t r=ERR_NOT_MOUNTED;
     if (slot>=0) {
         char path[700]; snprintf(path,sizeof(path),"%s/icon0.png",slots[slot].meta);
-        FILE *f=fopen(path,"wb");
-        r=f && fwrite(icon->buffer,1,icon->data_size,f)==icon->data_size ? 0 : ERR_INTERNAL;
-        if (f) fclose(f);
+        r=bb_replace_file(path,icon->buffer,icon->data_size) ? ERR_INTERNAL : 0;
     }
     host_unlock(&lock);
     return r;
@@ -362,7 +362,7 @@ static int32_t memory_io(void *buffer, uint64_t size, int64_t offset, int write)
     int32_t r=ERR_INTERNAL;
     if (f && !fseek(f,offset,SEEK_SET) &&
         (write ? fwrite(buffer,1,size,f) : fread(buffer,1,size,f))==size) r=0;
-    if (f) fclose(f);
+    if (f && fclose(f) && write) r=ERR_INTERNAL;
     if (!r && write) ++memory_writes;
     host_unlock(&lock);
     return r;
