@@ -8,6 +8,7 @@
 #include "patches.h"
 #include "prepare.h"
 #include "restart_cover.h"
+#include "shader_progress.h"
 
 #include <windows.h>
 
@@ -50,6 +51,21 @@ std::optional<std::string> SettingValue(const fs::path& config, const std::strin
     return Setting(ReadSettings(config), key);
 }
 
+/// bb-shader-lab with its count passed on to the launcher as it works (shader_progress.h).
+int RunShaderLab(const fs::path& lab, const std::vector<std::wstring>& arguments, std::string* output) {
+    if (!shaderprogress::Wanted()) return RunProgram(lab, arguments, output);
+    shaderprogress::Lines lines;
+    shaderprogress::Relay relay([](const std::string& line) {
+        std::fwrite(line.data(), 1, line.size(), stdout);
+        std::fflush(stdout);
+    });
+    const int code = RunProgram(lab, arguments, output, nullptr, [&](std::string_view piece) {
+        lines.Feed(piece, [&](std::string_view line) { relay.Take(line, GetTickCount64()); });
+    });
+    relay.End();
+    return code;
+}
+
 bool RecompileGpuCache(const fs::path& cache, const fs::path& recompiler) {
     std::error_code error;
     if (Env("BB_SHADER_STATES", "1") == "0" || !fs::is_regular_file(recompiler, error)) return false;
@@ -59,7 +75,7 @@ bool RecompileGpuCache(const fs::path& cache, const fs::path& recompiler) {
         if (!entry.is_directory(e) || !fs::is_regular_file(entry.path() / "profile.bin", e)) continue;
         std::string output;
         const auto start = std::chrono::steady_clock::now();
-        const int code = RunProgram(recompiler, {L"--recompile-cache", entry.path().native()}, &output);
+        const int code = RunShaderLab(recompiler, {L"--recompile-cache", entry.path().native()}, &output);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const auto line = output.rfind("Shader cache:");
         if (code == 0 && line != std::string::npos) {
@@ -156,8 +172,8 @@ void SeedGpuCache(const fs::path& cache, const fs::path& catalogs, const fs::pat
         if (fs::exists(marker, e)) continue;
         std::string output;
         const auto start = std::chrono::steady_clock::now();
-        const int code = RunProgram(recompiler, {L"--seed-cache", catalog.native(), target.native(),
-                                                 game.native(), eboot.native()}, &output);
+        const int code = RunShaderLab(recompiler, {L"--seed-cache", catalog.native(), target.native(),
+                                                   game.native(), eboot.native()}, &output);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const auto first = output.find("Shader catalog:");
         const auto last = output.rfind("Shader cache:");

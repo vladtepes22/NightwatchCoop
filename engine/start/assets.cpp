@@ -272,7 +272,8 @@ std::wstring CommandLine(const fs::path& program, const std::vector<std::wstring
     return line;
 }
 
-int RunProgram(const fs::path& program, const std::vector<std::wstring>& arguments, std::string* output, void* log) {
+int RunProgram(const fs::path& program, const std::vector<std::wstring>& arguments, std::string* output, void* log,
+               const std::function<void(std::string_view)>& seen) {
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
     HANDLE read = nullptr, write = nullptr;
     if (output && !CreatePipe(&read, &write, &inherit, 0)) throw Error("cannot start " + Utf8(program));
@@ -296,7 +297,10 @@ int RunProgram(const fs::path& program, const std::vector<std::wstring>& argumen
     if (read) {
         char buffer[4096];
         DWORD n = 0;
-        while (::ReadFile(read, buffer, sizeof buffer, &n, nullptr) && n) output->append(buffer, n);
+        while (::ReadFile(read, buffer, sizeof buffer, &n, nullptr) && n) {
+            output->append(buffer, n);
+            if (seen) seen({buffer, n});
+        }
         CloseHandle(read);
     }
     WaitForSingleObject(process.hProcess, INFINITE);

@@ -2,6 +2,8 @@
 #pragma once
 #include "common.h"
 
+#include <functional>
+
 namespace start {
 
 std::string VerifyExecutable(const fs::path& elf);
@@ -12,8 +14,9 @@ fs::path PrepareMenuAssets(const fs::path& game, const fs::path& elf, const fs::
 std::vector<std::pair<std::string, fs::path>> PrepareEffectFixes(const fs::path& game, const fs::path& cache,
                                                                  std::vector<std::string>& notes);
 
+/// `seen` gets the output piece by piece as it comes (only with `output`).
 int RunProgram(const fs::path& program, const std::vector<std::wstring>& arguments, std::string* output = nullptr,
-               void* log = nullptr);
+               void* log = nullptr, const std::function<void(std::string_view)>& seen = {});
 std::wstring CommandLine(const fs::path& program, const std::vector<std::wstring>& arguments);
 
 }

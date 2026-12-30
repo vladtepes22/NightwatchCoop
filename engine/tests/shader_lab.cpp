@@ -17,6 +17,7 @@
 #include <sys/wait.h>
 #endif
 
+#include "../start/shader_progress.h"
 #include "shader_recompiler/backend/bindings.h"
 #include "shader_recompiler/backend/spirv/emit_spirv.h"
 #include "shader_recompiler/compile_stats.h"
@@ -435,6 +436,9 @@ int RunOne(const fs::path& file, const fs::path& profile_file) {
     return 0;
 }
 
+/// Gets a child's output piece by piece as it comes.
+using OutputSeen = std::function<void(std::string_view)>;
+
 #ifndef _WIN32
 std::string ShellQuote(const std::string& text) {
     std::string quoted = "'";
@@ -444,7 +448,7 @@ std::string ShellQuote(const std::string& text) {
     return quoted + "'";
 }
 
-std::string RunSelf(const fs::path& self, const std::string& args, int& exit_code) {
+std::string RunSelf(const fs::path& self, const std::string& args, int& exit_code, const OutputSeen& seen = {}) {
     std::string out;
     exit_code = -1;
     const std::string line = ShellQuote(fs::absolute(self).string()) + " " + args;
@@ -452,6 +456,7 @@ std::string RunSelf(const fs::path& self, const std::string& args, int& exit_cod
         char buffer[4096];
         for (size_t got; (got = std::fread(buffer, 1, sizeof buffer, pipe)) > 0;) {
             out.append(buffer, got);
+            if (seen) seen({buffer, got});
         }
         const int status = pclose(pipe);
         exit_code = status != -1 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -461,7 +466,7 @@ std::string RunSelf(const fs::path& self, const std::string& args, int& exit_cod
 #endif
 
 #ifdef _WIN32
-std::string RunSelf(const fs::path& self, const std::wstring& args, DWORD& exit_code) {
+std::string RunSelf(const fs::path& self, const std::wstring& args, DWORD& exit_code, const OutputSeen& seen = {}) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE read = nullptr, write = nullptr;
     CreatePipe(&read, &write, &sa, 0);
@@ -483,6 +488,7 @@ std::string RunSelf(const fs::path& self, const std::wstring& args, DWORD& exit_
         DWORD got = 0;
         while (ReadFile(read, buffer, sizeof buffer, &got, nullptr) && got) {
             out.append(buffer, got);
+            if (seen) seen({buffer, got});
         }
         WaitForSingleObject(pi.hProcess, INFINITE);
         GetExitCodeProcess(pi.hProcess, &exit_code);
@@ -999,19 +1005,34 @@ int RecompileCache(const fs::path& self, const fs::path& dir, const fs::path& on
     const char* verbose_env = std::getenv("BB_LAB_VERBOSE");
     const bool verbose = verbose_env && verbose_env[0] == '1';
     std::map<std::string, u32> reasons;
+    // The count for the launcher's splash (start/shader_progress.h), as the batch reports each shader.
+    const auto progress = [&, on = shaderprogress::Wanted() && !names.empty()](size_t done) {
+        if (!on) return;
+        std::printf("@PROGRESS %zu %zu\n", done, names.size());
+        std::fflush(stdout);
+    };
+    progress(0);
     while (next < names.size()) {
+        const OutputSeen seen = [&, lines = shaderprogress::Lines{}](std::string_view piece) mutable {
+            lines.Feed(piece, [&](std::string_view line) {
+                size_t index = 0;
+                const std::string row(line.substr(0, 32));
+                if (std::sscanf(row.c_str(), "@OK %zu", &index) == 1 || std::sscanf(row.c_str(), "@OUT %zu", &index) == 1)
+                    progress(index + 1);
+            });
+        };
 #ifdef _WIN32
         DWORD code = 0;
         const std::string output =
             RunSelf(self, L"--recompile-batch \"" + dir.wstring() + L"\" " + std::to_wstring(next) +
                               (only.empty() ? std::wstring{} : L" \"" + only.wstring() + L"\""),
-                    code);
+                    code, seen);
 #else
         int code = 0;
         const std::string output =
             RunSelf(self, "--recompile-batch " + ShellQuote(dir.string()) + " " + std::to_string(next) +
                               (only.empty() ? std::string{} : " " + ShellQuote(only.string())),
-                    code);
+                    code, seen);
 #endif
         if (output.find("@PROFILE") != std::string::npos) {
             std::printf("Shader cache: written by an engine with another profile; started again\n");
@@ -1057,6 +1078,7 @@ int RecompileCache(const fs::path& self, const fs::path& dir, const fs::path& on
         next = failed + 1;
         (void)code;
     }
+    progress(names.size());
     for (const size_t index : leave) {
         unsigned long long pgm = 0;
         size_t perm = 0;
