@@ -521,6 +521,7 @@ static int copy_contents(int from,int to) {
  * file it is writing, which may not exist yet: it renames the old one to its backup first). */
 static int current_copy(char *path,size_t size,int write) { /* the copy's descriptor, or -1 */
     int fd=-1;
+    runtime_savecommit_wait_file(path); /* closed a moment ago and still being committed in the background */
     host_lock(&lock);
     for (int i=3;i<MAX_FILES;++i)
         if (files[i].used && files[i].commit && !strcmp(files[i].commit,path)) { snprintf(path,size,"%s",files[i].temp); files[i].dirty|=write; fd=i; break; }
@@ -1195,6 +1196,7 @@ static int64_t path_op(const char *guest,int op,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
+    if (save_path(guest)) runtime_savecommit_wait_dir(path);
     int r= op==0 ? mkdir(path,mode ? mode : 0755) : op==1 ? rmdir(path) : unlink(path);
     if (!r && save_path(guest)) save_changed();
     return r ? -errno : 0;
@@ -1205,6 +1207,8 @@ static int64_t do_rename(const char *from,const char *to) {
     int e=translate(from,a,sizeof(a));
     if (!e) e=translate(to,b,sizeof(b));
     if (e) return -e;
+    if (save_path(from)) runtime_savecommit_wait_dir(a);
+    if (save_path(to)) runtime_savecommit_wait_dir(b);
     uint64_t t0=host_monotonic_ns();
     int result=rename(a,b) ? -errno : 0;
     if (save_path(from) || save_path(to)) slow_io_note("rename",a,t0,host_monotonic_ns());

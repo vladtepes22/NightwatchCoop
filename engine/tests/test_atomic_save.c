@@ -140,8 +140,30 @@ static void world_fix_results(const char *root) {
     fix_result=0; unlink(save);
     puts("PASS: a world fix that broke the copy keeps the old save");
 }
+/* save_commit_async=1: a file closed a moment ago is still on its way to its name. Whatever comes next by path sees it. */
+static int async_child(const char *root) {
+    _putenv("BB_SAVE_COMMIT_ASYNC=1"); _putenv("BB_SAVE_IO_DELAY_MS=300");
+    runtime_file_configure(root,root);
+    assert(!runtime_file_mount("/savedata0",root));
+    char save[600],backup[600]; snprintf(save,sizeof(save),"%s/pair",root); snprintf(backup,sizeof(backup),"%s/pair-old",root);
+    put_file(save,"AB");
+    int fd=(int)do_open("/savedata0/pair",2,0); assert(fd>=3 && do_pwrite(fd,"X",1,0)==1 && !do_close(fd));
+    fd=(int)do_open("/savedata0/pair",2,0); assert(fd>=3 && do_pwrite(fd,"Y",1,1)==1 && !do_close(fd));
+    char got[8]={0};
+    fd=(int)do_open("/savedata0/pair",0,0); assert(fd>=3 && do_read(fd,got,2)==2 && !do_close(fd));
+    if (strcmp(got,"XY")) { printf("FAIL: two saves in a row in the background gave %s\n",got); return 1; }
+    fd=(int)do_open("/savedata0/pair",2|0x400,0); assert(fd>=3 && do_write(fd,"new",3)==3 && !do_close(fd));
+    assert(!do_rename("/savedata0/pair","/savedata0/pair-old")); expect_file(backup,"new");
+    runtime_savecommit_flush();
+    assert(access(save,0)); /* nothing comes back under the old name */
+    fd=(int)do_open("/savedata0/pair",2|0x200,0644); assert(fd>=3 && do_write(fd,"n",1)==1 && !do_close(fd));
+    assert(!path_op("/savedata0/pair",2,0)); runtime_savecommit_flush(); assert(access(save,0));
+    unlink(backup);
+    return 0;
+}
 int main(int argc,char **argv) {
     char root[512],save[600];
+    if (argc==3) return async_child(argv[2]);
     if (argc==2) {
         runtime_file_configure(argv[1],argv[1]);
         assert(!runtime_file_mount("/savedata0",argv[1]));
@@ -192,6 +214,13 @@ int main(int argc,char **argv) {
     char created[600]; snprintf(created,sizeof(created),"%s/new-empty",root); expect_file(created,"");
     failed_writes(root);
     world_fix_results(root);
+    snprintf(command,sizeof(command),"\"%s\" --async \"%s\"",exe,root);
+    startup.dwFlags=STARTF_USESTDHANDLES; startup.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE); startup.hStdError=GetStdHandle(STD_ERROR_HANDLE);
+    fflush(stdout);
+    assert(CreateProcessA(NULL,command,NULL,NULL,TRUE,CREATE_NO_WINDOW,NULL,NULL,&startup,&child));
+    assert(WaitForSingleObject(child.hProcess,20000)==WAIT_OBJECT_0);
+    assert(GetExitCodeProcess(child.hProcess,&status) && !status);
+    CloseHandle(child.hThread); CloseHandle(child.hProcess);
     assert(!runtime_win_remove_tree(root));
     puts("PASS: atomic save commit, existing reader, interrupted write, stale cleanup and backup activity");
 }
