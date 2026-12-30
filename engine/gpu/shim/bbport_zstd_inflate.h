@@ -12,6 +12,7 @@
 #pragma once
 
 #include <zstd.h>
+#include <zstd_errors.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +35,7 @@ inline bool IsZstd(const std::uint8_t* p, std::uint32_t n) {
 }
 
 // zlib return codes (zlib.h), spelled here so the header does not need it.
-constexpr int kOk = 0, kStreamEnd = 1, kDataError = -3, kBufError = -5;
+constexpr int kOk = 0, kStreamEnd = 1, kDataError = -3, kMemError = -4, kBufError = -5;
 
 struct Stats {
     std::uint64_t streams = 0, in_bytes = 0, out_bytes = 0;
@@ -45,6 +46,7 @@ struct State {
     ZSTD_DCtx* ctx = nullptr;
     bool done = false;        // the frame ended (Z_STREAM_END is returned from now on)
     bool failed = false;
+    int code = kDataError;    // what a failed stream answers from then on
     const char* msg = nullptr;
     // The zlib-ng stream the engine's z_stream had before this stream turned out to be zstd (kept: a reset may bring
     // a zlib stream next). Owned by the caller's pool; opaque here.
@@ -95,13 +97,21 @@ inline void Reset(State* s) {
 ///   Z_STREAM_END  the frame ended and everything it produced was delivered,
 ///   Z_OK          progress was made,
 ///   Z_BUF_ERROR   no progress possible (no input left or no room), or Z_FINISH could not finish,
-///   Z_DATA_ERROR  corrupt data (msg set).
+///   Z_DATA_ERROR  corrupt data (msg set),
+///   Z_MEM_ERROR   out of memory; before anything was taken (total_in 0) the same call may be made again.
 inline int Step(BbFastInflate::GuestZ* z, State* s, int flush) {
-    if (s->failed) return kDataError;
+    if (s->failed) return s->code;
     if (s->done) return kStreamEnd;
+    const bool fresh = z->total_in == 0;
     ZSTD_inBuffer in{z->next_in, z->avail_in, 0};
     ZSTD_outBuffer out{z->next_out, z->avail_out, 0};
     const std::size_t r = ZSTD_decompressStream(s->ctx, &out, &in);
+    const bool no_memory = ZSTD_getErrorCode(r) == ZSTD_error_memory_allocation;
+    if (no_memory && fresh && in.pos == 0 && out.pos == 0) {
+        ZSTD_DCtx_reset(s->ctx, ZSTD_reset_session_only);
+        z->msg = ZSTD_getErrorName(r);
+        return kMemError;
+    }
     z->next_in += in.pos;
     z->avail_in -= static_cast<std::uint32_t>(in.pos);
     z->total_in += in.pos;
@@ -110,9 +120,10 @@ inline int Step(BbFastInflate::GuestZ* z, State* s, int flush) {
     z->total_out += out.pos;
     if (ZSTD_isError(r)) {
         s->failed = true;
+        s->code = no_memory ? kMemError : kDataError;
         s->msg = ZSTD_getErrorName(r);
         z->msg = s->msg;
-        return kDataError;
+        return s->code;
     }
     if (r == 0) {
         s->done = true;

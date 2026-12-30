@@ -545,6 +545,11 @@ bool ZstdInflate(Z* z, std::int32_t flush, std::int64_t* rc) {
     BbZstdInflate::Stats st;
     const auto t0 = std::chrono::steady_clock::now();
     if (!BbZstdInflate::Route(z, flush, g_zstd_pool, rc, &st)) return false;
+    // Out of memory at a stream's start: nothing was taken yet, so it is asked again for two seconds.
+    for (int i = 0; i < 100 && *rc == Z_MEM_ERROR && z->total_in == 0; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        BbZstdInflate::Route(z, flush, g_zstd_pool, rc, &st);
+    }
     g_zstd_ns.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count(),
                         std::memory_order_relaxed);
     g_zstd_streams.fetch_add(st.streams, std::memory_order_relaxed);
@@ -619,6 +624,7 @@ struct StreamState {
     bbport::damaged::Stream flow;
     char original[256] = "";  // Plan::kOriginal: the game file to unpack instead
 };
+thread_local bool t_no_memory = false;  // an inflate step of this unpack call ran out of memory
 thread_local StreamState t_streams[kUnitsPerPp];
 
 BB_COOP_SYSV u64 UnpackItem(u64 item, u64) {
@@ -721,10 +727,13 @@ BB_COOP_SYSV int UnpackHook(u64 reader, int once) {
     const Step step = stream.flow.Take(*reinterpret_cast<const u64*>(t_item + kItemBytes));
     if (step != Step::kUnpack) return AnswerDamaged(stream, reader, step);
     t_bad = {};
+    t_no_memory = false;
     t_size = __builtin_bswap32(*reinterpret_cast<const u32*>(reader + 0x24));
     const int r = reinterpret_cast<UnpackFn>(coop::Guest(kUnpack))(reader, once);
     const u64 full = t_size;
     t_size = 0;
+    // Not the file's fault, so nobody is told that it is damaged; but half of it is never used: the load waits.
+    if (t_no_memory) return AnswerDamaged(stream, reader, stream.flow.Damaged(Plan::kHold));
     const bool ran_out = r == 0 && stream.flow.RanOut();
     u64 result = 0;
     if ((!t_bad.bad && !ran_out) || !coop::SafeGet(t_item + kItemResult, &result) || !result) return r;
@@ -766,11 +775,24 @@ void NoteDamaged(const Z* z, std::int64_t rc) {
     if (!t_bad.bad) t_bad = {true, rc, z->total_in, z->msg};
 }
 using bbport::damaged::DamagedCode;
+/// Out of memory is not the file's fault: said once in the log, and the file is not called damaged.
+bool NoMemory(std::int64_t rc) {
+    if (rc != Z_MEM_ERROR) return false;
+    t_no_memory = true;
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true)) {
+        std::printf("Load speed: out of memory while a game file unpacks: this load does not finish (close other programs, or give "
+                    "Windows a larger page file)\n");
+        std::fflush(stdout);
+    }
+    return true;
+}
 
 /// What an inflate step (`step` runs it) says about the file. Damaged data can also unpack to nonsense without an error: then the
 /// file's full size is reached before the stream's end, or the end comes too early.
 template <typename Step>
 void CheckStep(Z* z, std::int64_t rc, Step&& step) {
+    if (NoMemory(rc)) return;
     if (DamagedCode(rc)) return NoteDamaged(z, rc);
     if (t_size == 0) return;
     if (rc == Z_STREAM_END) {
@@ -779,6 +801,7 @@ void CheckStep(Z* z, std::int64_t rc, Step&& step) {
     }
     if (z->total_out != t_size || z->avail_in == 0 || z->avail_out != 0) return;
     const std::int64_t last = step();  // no room left: only the end of the stream can still be read
+    if (NoMemory(last)) return;
     if (last != Z_STREAM_END && (DamagedCode(last) || z->avail_in > 0)) NoteDamaged(z, Z_DATA_ERROR);
 }
 
