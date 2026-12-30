@@ -3,7 +3,7 @@
 The game plays itself (visy's world warper, BB_WORLD_WARPER: every lamp and respawn point, camera, weapons, one of each
 enemy kind, cutscenes, times of day), without a window but with its draws recorded (BB_HEADLESS_DRAWS=1), on a copy of a
 save, from an empty cache. This script starts it, ends it when it hangs, starts it again where it stopped (the
-warper's progress file) and at the end compares the cache with the shipped catalog (catalog_intake.py). Nothing outside
+warper's progress file) and at the end joins the cache with the shipped catalog and counts what is new. Nothing outside
 --work is written.
 
   python -I tools/shader_tour.py --package <NightwatchCoop folder> --save <...\\user\\savedata> --work <folder>
@@ -188,21 +188,48 @@ def one_run(a, root, number):
 
 
 def compare(a, root):
-    """The cache against the shipped catalog, merged into a copy of it in --work\\catalog."""
-    lab = root / 'engine' / 'out' / 'bb-shader-lab.exe'
-    shipped, merged = a.package / 'engine' / 'shader-catalog', a.work / 'catalog'
-    shutil.rmtree(merged, ignore_errors=True)
-    shutil.copytree(shipped, merged)
-    before = {p.relative_to(merged) for p in merged.rglob('*') if p.is_file()}
-    argv, sys.argv = sys.argv, ['catalog_intake.py', '--lab', str(lab), '--catalog', str(merged), str(root / 'user' / 'cache')]
-    try:
-        status = catalog_intake.main()
-    finally:
-        sys.argv = argv
-    new = [p for p in merged.rglob('*') if p.is_file() and p.relative_to(merged) not in before]
-    kinds = [p.suffix for p in new]
-    print(f'New against the shipped catalog: {kinds.count(".key")} pipelines, {kinds.count(".meta")} shaders')
-    return status
+    """The cache against the shipped catalog of its GPU vendor, joined with it in --work\\catalog. Joined by the shader lab
+    (--seed-cache), not by file name: a permutation's number is only its order in one cache, so the same name is another
+    shader in another cache, and the pipeline keys have to follow the new numbers."""
+    lab = a.lab or root / 'engine' / 'out' / 'bb-shader-lab.exe'
+    cache, tour, joined = root / 'user' / 'cache' / catalog_intake.GAME, a.work / 'tour-catalog', a.work / 'catalog'
+    base = a.work / 'joined-cache' / catalog_intake.GAME
+    for folder in (tour, joined, base.parent):
+        shutil.rmtree(folder, ignore_errors=True)
+    ok, line = catalog_intake.export(lab, cache, tour)
+    print(f'Tour: {line}')
+    vendor = catalog_intake.vendor_of(tour)
+    if not ok or not vendor:
+        print('Nothing to compare: the cache was not exported' if not ok else 'GPU vendor unknown (no .vkcache)')
+        return 1
+    shutil.copytree(a.package / 'engine' / 'shader-catalog', joined)
+    target = catalog_intake.shipped_catalogs(joined).get(vendor)
+    if target is None:
+        print(f'No shipped catalog for vendor {vendor:04X}: the tour stands alone in {tour}')
+        return 0
+    base.mkdir(parents=True)
+    shutil.copyfile(cache / 'profile.bin', base / 'profile.bin')
+    shutil.copyfile(cache.with_suffix('.vkcache'), base.with_suffix('.vkcache'))  # tells the lab the GPU's vendor
+    for name, source in (('Shipped', target), ('Tour into shipped', tour)):
+        done = subprocess.run([str(lab), '--seed-cache', str(source), str(base), a.game,
+                               str(root / 'engine' / 'out' / 'eboot.elf')], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors='replace')
+        lines = [l for l in done.stdout.splitlines() if l.startswith(('Shader catalog:', 'Shader cache:'))]
+        print('\n'.join(f'{name}: {l}' for l in lines) or f'{name}: exit {done.returncode}', flush=True)
+        if done.returncode:
+            print(f'{name}: seeding failed, exit {done.returncode}')
+            return 1
+    gpu = (target / 'gpu.txt').read_bytes()
+    shutil.rmtree(target)
+    ok, line = catalog_intake.export(lab, base, target)
+    print(f'Joined: {line}')
+    if not ok:
+        return 1
+    (target / 'gpu.txt').write_bytes(gpu)
+    catalog_intake.write_files_list(target)
+    ok, line = catalog_intake.check(lab, target)
+    print(f'{target}: {line}')
+    return 0 if ok else 1
 
 
 def main():
@@ -222,6 +249,7 @@ def main():
     p.add_argument('--min-free-gb', type=float, default=12, help='Stop when the disk has less.')
     p.add_argument('--wait', action='store_true', help='Wait for a program in the way and go on by itself.')
     p.add_argument('--again', action='store_true', help='A new tour into the cache of the last one.')
+    p.add_argument('--lab', type=Path, help='Another bb-shader-lab.exe for the comparison (default: the package\'s).')
     p.add_argument('--count-only', action='store_true')
     a = p.parse_args()
     a.work = a.work.resolve()

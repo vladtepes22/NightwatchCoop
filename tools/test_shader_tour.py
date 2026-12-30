@@ -52,6 +52,40 @@ class ShaderTour(unittest.TestCase):
             a.min_free_gb, a.max_gb = 0, 0
             self.assertIn('--max-gb', st.disk_trouble(a))
 
+    def test_the_tour_is_joined_by_the_lab(self):
+        """The shipped catalog and then the tour are seeded into one cache, and its export replaces the shipped folder of
+        this vendor only."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            game = st.catalog_intake.GAME
+            shipped, cache = tmp / 'pkg' / 'engine' / 'shader-catalog', tmp / 'root' / 'user' / 'cache' / game
+            for folder, vendor in ((shipped / game, '10DE'), (shipped / 'amd' / game, '1002'), (cache, '')):
+                folder.mkdir(parents=True)
+                (folder / 'profile.bin').write_text('p')
+                (folder / 'a_0.bbs').write_text('shipped')
+                (folder / 'gpu.txt').write_text(f'vendor {vendor} device 1')
+            cache.with_suffix('.vkcache').write_text('v')
+
+            def export(lab, source, out):
+                out.mkdir()
+                (out / 'gpu.txt').write_text('vendor 10DE device 2')
+                (out / 'a_0.bbs').write_text('joined')
+                (out / 'profile.bin').write_text('p')
+                return True, ''
+            seed = mock.Mock(return_value=types.SimpleNamespace(stdout='', returncode=0))
+            a = types.SimpleNamespace(work=tmp / 'work', package=tmp / 'pkg', game='G', lab=Path('lab.exe'))
+            a.work.mkdir()
+            with mock.patch.object(st.catalog_intake, 'export', export), mock.patch('builtins.print'), \
+                    mock.patch.object(st.catalog_intake, 'check', return_value=(True, '')), \
+                    mock.patch.object(st.subprocess, 'run', seed):
+                self.assertEqual(st.compare(a, tmp / 'root'), 0)
+            joined = a.work / 'catalog'
+            self.assertEqual([c.args[0][2] for c in seed.call_args_list],
+                             [str(joined / game), str(a.work / 'tour-catalog')])
+            self.assertEqual((joined / game / 'a_0.bbs').read_text(), 'joined')
+            self.assertEqual((joined / game / 'gpu.txt').read_text(), 'vendor 10DE device 1')
+            self.assertEqual((joined / 'amd' / game / 'a_0.bbs').read_text(), 'shipped')
+
     def test_runs_go_on_and_stop(self):
         """main() with the game replaced: resumes after a crash, stops after three starts lost at one place, at another
         game, and starts nothing for a finished tour."""
