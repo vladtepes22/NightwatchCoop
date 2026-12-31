@@ -26,7 +26,8 @@ public sealed partial class PlayPage
     private readonly Dictionary<string, (string Text, bool Bad)> _publicStates = new(StringComparer.Ordinal);
     private bool _publicJoining;
     private IReadOnlyList<LobbyRow>? _patchRows;
-    private bool _gameplayPatches;
+    private bool _gameplayPatches, _gameplayMods;
+    private string _rowsMode = "";
     private TextBlock? _lobbyHostLine;
 
     /// <summary>The lobby's status line and count: loading or unreachable, and what the filters hide. An empty list says
@@ -105,16 +106,17 @@ public sealed partial class PlayPage
         var cleanJoin = default(JoinOverrides);
         if (result.Rows.Any(r => r.StandardGame && !r.Full && LobbyList.SameVersion(r.Build, prefix)))
         {
-            // Read XML once per lobby fetch, not on every timer tick and search keystroke.
-            if (force || !ReferenceEquals(_patchRows, _publicBrowser.Rows))
+            // Patches and mods are read once per lobby fetch, not on every timer tick and search keystroke.
+            var mode = CuratedMods.Mode(S);
+            if (force || mode != _rowsMode || !ReferenceEquals(_patchRows, _publicBrowser.Rows))
             {
                 var profile = Patches.LoadProfile();
                 _gameplayPatches = Patches.Discover(GameEnvironment.PatchesDir(S)).Any(p => !p.Cosmetic && Patches.IsOn(p, profile));
+                _gameplayMods = mode == "my" && CuratedMods.MyGameplayMods(S, GameEnvironment.ModsDir(S), PartyHashes.ModsOfLastStart());
+                _rowsMode = mode;
                 _patchRows = _publicBrowser.Rows;
             }
-            var mode = CuratedMods.Mode(S);
-            cleanJoin = new(mode is "nocturne" or "world" ||
-                (mode == "my" && CuratedMods.MyModsCount(S, GameEnvironment.ModsDir(S)) > 0), _gameplayPatches);
+            cleanJoin = new(mode is "nocturne" or "world" || _gameplayMods, _gameplayPatches);
         }
         var signature = cleanJoin + "|" + result.Total + "|" + result.Hidden + "|" + _publicBrowser.Answered + "|" + _publicBrowser.Failed + "|" + _searchBox.Text + "|" +
                         _publicJoining + "|" + local + "|" + (offered == null ? "-" : string.Join(",", offered)) + "|" +

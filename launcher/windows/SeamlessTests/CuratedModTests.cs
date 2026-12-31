@@ -181,6 +181,10 @@ internal static class CuratedModTests
             Check(back["ModA"] && !back["ModB"] && !back["Nocturne"], "My mods list was not restored");
             Check(back["ModC"], "A folder added meanwhile should join My mods enabled, as Mods.Load treats new folders");
             Check(CuratedMods.MyModsCount(s, applyMods) == 2, "My mods count wrong");
+            // Joining a standard party: only a mod that changes gameplay is turned off for it.
+            Check(CuratedMods.MyGameplayMods(s, applyMods, null), "Mods no start has looked at count as gameplay mods");
+            Check(CuratedMods.MyGameplayMods(s, applyMods, "hash 0\n# cosmetic ModA\n"), "One of two mods is cosmetic: the other still counts");
+            Check(!CuratedMods.MyGameplayMods(s, applyMods, "hash 0\r\n# cosmetic ModA\r\n# cosmetic ModC\r\n"), "Cosmetic mods only: nothing to turn off");
             Directory.Delete(applyMods, true);
             Check(CuratedMods.Apply(new LauncherSettings(), applyMods) == false, "Apply must do nothing without a mods folder");
 

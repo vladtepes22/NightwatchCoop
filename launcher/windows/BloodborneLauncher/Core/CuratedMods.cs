@@ -753,15 +753,26 @@ namespace BloodborneLauncher.Core
         }
 
         /// <summary>The "My mods" count the Seamless page shows: the saved list's enabled mods while another mode is on, else mods.json's.</summary>
-        public static int MyModsCount(LauncherSettings s, string modsDir)
+        public static int MyModsCount(LauncherSettings s, string modsDir) => MyModsEnabled(s, modsDir).Count;
+
+        /// <summary>"My mods" has an enabled mod that the last start did not find to be cosmetic only (the text of its
+        /// party_mods.txt, null: no start yet). A mod it doesn't name counts as gameplay.</summary>
+        public static bool MyGameplayMods(LauncherSettings s, string modsDir, string? partyMods)
+        {
+            const string mark = "# cosmetic ";
+            var cosmetic = (partyMods ?? "").Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith(mark, StringComparison.Ordinal))
+                .Select(l => l[mark.Length..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return MyModsEnabled(s, modsDir).Any(n => !cosmetic.Contains(n));
+        }
+
+        private static List<string> MyModsEnabled(LauncherSettings s, string modsDir)
         {
             var written = s.Str(WrittenKey) is { Length: > 0 } w ? w : "my";
             if (written != "my" && ReadSaved(s.Str(SavedKey)) is { } saved)
             {
-                var available = Mods.Discover(modsDir);
-                return available.Count(n => !saved.Disabled.Contains(n));
+                return Mods.Discover(modsDir).Where(n => !saved.Disabled.Contains(n)).ToList();
             }
-            return Mods.Load(modsDir).Count(m => m.Enabled);
+            return Mods.Load(modsDir).Where(m => m.Enabled).Select(m => m.Name).ToList();
         }
 
         // ---------------------------------------------------------------- joining

@@ -81,6 +81,9 @@ namespace BloodborneLauncher.Core
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { text.Append(file).Append("|?\n"); }
         }
 
+        /// <summary>What the last start wrote about the enabled mods (party_mods.txt), null before the first one.</summary>
+        internal static string? ModsOfLastStart() => Read(Path.Combine(Paths.BinariesDir, "party_mods.txt"));
+
         public static Hashes FromGame() => new(HashOf(Read(Path.Combine(Paths.BinariesDir, "party_mods.txt"))),
                                                HashOf(Read(Path.Combine(Paths.BinariesDir, "party_patch_hash.txt"))));
 
