@@ -59,6 +59,13 @@ bool GetMemory(Memory& out) {
 }
 
 bool GetMemoryBreakdown(MemoryBreakdown& out) {
+    // What kind of memory a page belongs to, by its whole allocation. Not VirtualQuery: it walks every page of a mapped
+    // region under the address space lock, and the game's threads wait on it for their page protections (0.2 s for 10 GiB
+    // mapped, a 25-37 ms frame at the first report). Windows 10 1607 on.
+    using QueryFn = BOOL(WINAPI*)(HANDLE, const VOID*, WIN32_MEMORY_INFORMATION_CLASS, PVOID, SIZE_T, PSIZE_T);
+    static const auto query = reinterpret_cast<QueryFn>(reinterpret_cast<void*>(
+        GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "QueryVirtualMemoryInformation")));
+    if (!query) return false;
     std::vector<ULONG_PTR> buffer(1 << 20);
     for (int attempt = 0; attempt < 4; ++attempt) {
         if (QueryWorkingSet(GetCurrentProcess(), buffer.data(), DWORD(buffer.size() * sizeof(ULONG_PTR)))) break;
@@ -77,15 +84,16 @@ bool GetMemoryBreakdown(MemoryBreakdown& out) {
     }
     std::sort(pages.begin(), pages.end());
     constexpr std::uint64_t kGameMin = 0x1000000000ull, kGameMax = 0x1000000000ull * 16;
-    MEMORY_BASIC_INFORMATION region{};
+    WIN32_MEMORY_REGION_INFORMATION region{};
     std::uint64_t region_end = 0;
     for (const std::uint64_t page : pages) {
         if (page >= region_end) {
-            if (!VirtualQuery(reinterpret_cast<void*>(page), &region, sizeof region)) continue;
-            region_end = std::uint64_t(region.BaseAddress) + region.RegionSize;
+            if (!query(GetCurrentProcess(), reinterpret_cast<void*>(page), MemoryRegionInfo, &region, sizeof region, nullptr))
+                continue; // freed since the list was made
+            region_end = std::uint64_t(region.AllocationBase) + region.RegionSize;
         }
-        if (region.Type == MEM_IMAGE) out.images += 4096;
-        else if (region.Type == MEM_MAPPED) (page >= kGameMin && page < kGameMax ? out.game_pool : out.mapped) += 4096;
+        if (region.MappedImage) out.images += 4096;
+        else if (!region.Private) (page >= kGameMin && page < kGameMax ? out.game_pool : out.mapped) += 4096;
         else out.priv += 4096;
     }
     out.shared = shared;
