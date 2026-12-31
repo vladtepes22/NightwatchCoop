@@ -361,6 +361,17 @@ int main(void) {
     PRESS(SDL_GAMEPAD_BUTTON_DPAD_DOWN,true);
     assert(data.buttons&BTN_DOWN);
     PRESS(SDL_GAMEPAD_BUTTON_DPAD_DOWN,false);
+    /* A normal button on Sprint has only its default use in a menu (no Circle with it), a paddle is still Circle. */
+    const Binding sprint_before=bindings[IN_SPRINT];
+    bindings[IN_SPRINT].pad_count=1; bindings[IN_SPRINT].pad[0]=SDL_GAMEPAD_BUTTON_SOUTH;
+    PRESS(SDL_GAMEPAD_BUTTON_SOUTH,true);
+    assert((data.buttons&(BTN_CROSS|BTN_CIRCLE))==BTN_CROSS && pad_actions==0);
+    PRESS(SDL_GAMEPAD_BUTTON_SOUTH,false);
+    bindings[IN_SPRINT].pad[0]=SDL_GAMEPAD_BUTTON_LEFT_PADDLE1;
+    PRESS(SDL_GAMEPAD_BUTTON_LEFT_PADDLE1,true);
+    assert((data.buttons&(BTN_CROSS|BTN_CIRCLE))==BTN_CIRCLE && pad_actions==4);
+    PRESS(SDL_GAMEPAD_BUTTON_LEFT_PADDLE1,false);
+    bindings[IN_SPRINT]=sprint_before;
     menu=0;
     assert(runtime_pad_default_button(BTN_CROSS,0)==SDL_GAMEPAD_BUTTON_SOUTH);
     assert(runtime_pad_default_button(BTN_OPTIONS,0)==SDL_GAMEPAD_BUTTON_START);

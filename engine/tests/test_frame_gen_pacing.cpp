@@ -50,6 +50,10 @@ void TestCap() {
     }
     Check(C::Limit(0, true, 2, 144, true) == 72, "uncapped 2x on 144 Hz with the cap: 72");
     Check(C::Limit(0, true, 2, 144, false) == 0, "uncapped without the cap: no limit");
+    Check(C::Limit(45, true, 2, 120, true, 30) == 30, "custom 45 with 2x: the game at 30, not 22 in slow motion");
+    Check(C::Limit(120, true, 2, 120, true, 30) == 60, "custom 120 with 2x: 60 as before");
+    Check(C::Limit(0, true, 3, 60, true, 30) == 30, "uncapped 3x on 60 Hz: 30, not 20");
+    Check(C::Limit(24, true, 2, 120, true, 30) == 24, "a custom rate under the floor is not raised");
     Check(C::FixedRateLimit(60, true, 2, 60, 30) == 30, "60 on 60 Hz with FSR 3: the game at 30, 60 shown");
     Check(C::FixedRateLimit(90, true, 2, 90, 30) == 45, "90 on 90 Hz: 45");
     Check(C::FixedRateLimit(120, true, 2, 144, 30) == 72, "120 on 144 Hz: 72");

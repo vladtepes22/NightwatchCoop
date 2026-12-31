@@ -633,6 +633,9 @@ static void sample_host(PadData *d, int captured) {
             if (menu_down&1) d->buttons|=menu_confirm;
             if (menu_down&2) d->buttons|=menu_back;
         }
+        /* In a menu a button with a default use has only that one: without this, A on Sprint confirms and goes back
+         * (Circle). A paddle's Dodge stays Circle (back). */
+        if (menus && (d->buttons || d->l2>30 || d->r2>30)) pad_actions=0;
         d->left_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
         d->right_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
         if (pad_deadzone) {

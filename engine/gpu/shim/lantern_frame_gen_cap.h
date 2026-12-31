@@ -24,7 +24,9 @@ inline std::uint32_t RefreshShare(int delivered, std::uint32_t refresh, std::uin
 
 /// The uncapped (variable timestep) preset: the limit caps the frames shown, generated ones included, so the game
 /// gets base / delivered; with the cap setting, at most the refresh share. 0 (no limit) stays 0 without the cap.
-inline std::uint32_t Limit(std::uint32_t base, bool active, int delivered, std::uint32_t refresh, bool cap_to_refresh) {
+/// Nightwatch: never under `lowest`, the slowest game rate that keeps game speed (as FixedRateLimit), unless `base` is.
+inline std::uint32_t Limit(std::uint32_t base, bool active, int delivered, std::uint32_t refresh, bool cap_to_refresh,
+                           std::uint32_t lowest = 0) {
     if (!active || delivered <= 1) {
         return base;
     }
@@ -32,7 +34,10 @@ inline std::uint32_t Limit(std::uint32_t base, bool active, int delivered, std::
     if (const std::uint32_t share = RefreshShare(delivered, refresh); share && cap_to_refresh) {
         limit = limit == 0 ? share : std::min(limit, share);
     }
-    return limit == 0 ? base : limit;
+    if (limit == 0) {
+        return base;
+    }
+    return std::max(limit, base ? std::min(base, lowest) : lowest);
 }
 
 /// A fixed-rate preset: the game at min(base, refresh / delivered), so every generated frame has a refresh to be

@@ -1280,18 +1280,20 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         if (!s.frame_gen_active.load(std::memory_order_relaxed)) {
             return base_limit;
         }
+        // The Live clock's longest step: a slower game rate runs in slow motion.
+        const int max_dt_hz = s.max_dt_hz.load(std::memory_order_relaxed);
+        const u32 lowest = max_dt_hz > 0 ? u32(max_dt_hz) : 30u;
         if (!variable_timestep) {
-            if (!fixed_rate_cap || !BbSettings::BuiltInFsr3FrameGen(s) || !BbEngine::LiveClock::Active()) {
+            if (!fixed_rate_cap || !s.frame_gen_cap.load(std::memory_order_relaxed) ||
+                !BbSettings::BuiltInFsr3FrameGen(s) || !BbEngine::LiveClock::Active()) {
                 return base_limit;
             }
-            const int max_dt_hz = s.max_dt_hz.load(std::memory_order_relaxed);
-            return LanternFrameGenCap::FixedRateLimit(base_limit, true, 2, Frontend::DisplayRefreshHz(),
-                                                      max_dt_hz > 0 ? u32(max_dt_hz) : 30u);
+            return LanternFrameGenCap::FixedRateLimit(base_limit, true, 2, Frontend::DisplayRefreshHz(), lowest);
         }
         const int shown = std::clamp(s.frame_gen_multiplier.load(std::memory_order_relaxed), 2,
                                      BbSettings::FrameGenFramesMax + 1);
         return LanternFrameGenCap::Limit(base_limit, true, shown, Frontend::DisplayRefreshHz(),
-                                         s.frame_gen_cap.load(std::memory_order_relaxed));
+                                         s.frame_gen_cap.load(std::memory_order_relaxed), lowest);
     };
     auto next_flip = std::chrono::steady_clock::now();
     std::printf("VideoOut: vblank %u Hz, frame limit %u FPS, precise pacing %s\n",
