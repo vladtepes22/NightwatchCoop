@@ -66,6 +66,20 @@ static bool GcKeepGpuWritten() {
     return enabled;
 }
 
+// bbport: render targets of a layout the game has left are freed once unused for a minute, with
+// room in video memory too (gc_superseded.h). BB_GC_SUPERSEDED=0: they stay, as before.
+static bool GcDropSuperseded() {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_GC_SUPERSEDED");
+        const bool on = !(env && env[0] == '0');
+        std::printf("Texture cache: old render targets the game has drawn others over since %s\n",
+                    on ? "are freed after 60 s unused (BB_GC_SUPERSEDED=0: they stay)"
+                       : "stay (BB_GC_SUPERSEDED=0)");
+        return on;
+    }();
+    return enabled;
+}
+
 // Counts of the verification's decisions, printed with the collector's pressure report.
 static struct GcVerifyStats {
     std::atomic<u64> gated{0};        // write-back refused: CanBeDownloaded false
@@ -1995,6 +2009,7 @@ void TextureCache::RegisterImage(ImageId image_id) {
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered),
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
+    WatchIfRemade(image);
     ++registry_generation;
     if (!gc_freed_at.empty()) {
         const auto it =
@@ -2030,6 +2045,7 @@ void TextureCache::UnregisterImage(ImageId image_id) {
     ImageTrace(image, "unregistered");
     ASSERT_MSG(True(image.flags & ImageFlagBits::Registered),
                "Trying to unregister an already unregistered image");
+    NoteOverwritesOf(image_id);
     image.flags &= ~ImageFlagBits::Registered;
     ++registry_generation;
     lru_cache.Free(image.lru_id);
@@ -2202,6 +2218,127 @@ void TextureCache::MarkDirtyIfEdgesModified(Image& image) {
             image.flags |= ImageFlagBits::CpuDirty;
             g_vfy.edge_dirty.fetch_add(1, std::memory_order_relaxed);
         }
+    }
+}
+
+GcSuperseded::Target TextureCache::SupersededView(const Image& image) const {
+    const ImageInfo& info = image.info;
+    u64 texels = 0;
+    for (u32 level = 0; level < info.resources.levels; ++level) {
+        texels += u64{std::max(info.size.width >> level, 1u)} *
+                  std::max(info.size.height >> level, 1u) * std::max(info.size.depth >> level, 1u);
+    }
+    // Of a block-compressed image nothing is known here: all padding (the GPU does not draw them).
+    const u64 used =
+        info.props.is_block ? 0 : texels * info.resources.layers * info.num_bits / 8;
+    return {
+        .memory = {info.guest_address, info.guest_address + info.guest_size},
+        .padding = info.guest_size > used ? info.guest_size - used : 0,
+        .written = image.tick_written,
+        .last_used = std::max(image.tick_accessed_last, image.tick_written),
+        .gpu_written = True(image.flags & ImageFlagBits::GpuModified),
+        .depth = info.props.is_depth != 0,
+        .multisampled = info.num_samples != 1,
+        .tiled = info.props.is_tiled != 0,
+        .guest_wrote = True(image.flags & (ImageFlagBits::CpuDirty | ImageFlagBits::MaybeCpuDirty)) ||
+                       image.track_addr != info.guest_address ||
+                       image.track_addr_end != info.guest_address + info.guest_size,
+        .referenced = image.binding.is_bound || image.binding.is_target || image.usage.vo_surface ||
+                      image.scene_proxy,
+    };
+}
+
+bool TextureCache::IsSuperseded(ImageId image_id) {
+    const Image& image = slot_images[image_id];
+    GcSuperseded::Target target = SupersededView(image);
+    if (!GcSuperseded::Candidate(target)) {
+        return false;
+    }
+    {
+        std::unique_lock lk{download_images_mutex};
+        target.referenced = download_images.contains(image_id);
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    boost::container::small_vector<GcSuperseded::Overwrite, 32> writes(image.lost.begin(),
+                                                                       image.lost.end());
+    ForEachImageInRegion(image.info.guest_address, image.info.guest_size,
+                         [&](ImageId other_id, Image& other) {
+                             const auto view = SupersededView(other);
+                             if (other_id != image_id &&
+                                 GcSuperseded::Overwrites(view, target.last_used)) {
+                                 writes.push_back({view.memory, view.written, view.padding});
+                             }
+                         });
+    const bool superseded = GcSuperseded::Superseded(target, {writes.data(), writes.size()});
+    const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                           std::chrono::steady_clock::now() - t0)
+                           .count());
+    BbStats::gc_superseded_checks.fetch_add(1, std::memory_order_relaxed);
+    BbStats::gc_superseded_ns.fetch_add(ns, std::memory_order_relaxed);
+    if (ns > BbStats::gc_superseded_max_ns.load(std::memory_order_relaxed)) {
+        BbStats::gc_superseded_max_ns.store(ns, std::memory_order_relaxed);
+    }
+    return superseded;
+}
+
+void TextureCache::NoteOverwritesOf(ImageId image_id) {
+    const auto freed = SupersededView(slot_images[image_id]);
+    if (!GcSuperseded::Overwrites(freed, 0)) {
+        return;
+    }
+    ForEachImageInRegion(
+        freed.memory.begin, freed.memory.end - freed.memory.begin, [&](ImageId id, Image& image) {
+            const auto view = SupersededView(image);
+            if (id == image_id || !view.gpu_written || view.depth ||
+                !GcSuperseded::Overwrites(freed, view.last_used)) {
+                return;
+            }
+            std::erase_if(image.lost, [&](const auto& o) { return o.written <= view.last_used; });
+            // Past the cap nothing is noted: the image is only kept longer.
+            if (image.lost.size() < 32) {
+                image.lost.push_back({freed.memory, freed.written, freed.padding});
+            }
+        });
+}
+
+/// bbport: a hash of 64 samples across a range of guest memory: whether the guest wrote new data
+/// there (cheap enough for each image freed, unlike a hash of its 8-16 MiB).
+static u64 SampleGuest(VAddr address, u64 size) {
+    std::array<u8, 64 * 64> samples{};
+    const u64 step = std::max<u64>(size / 64, 64);
+    auto* memory = Core::Memory::Instance();
+    for (u64 i = 0; i < 64 && i * step + 64 <= size; ++i) {
+        memory->ReadBacking(address + i * step, samples.data() + i * 64, 64);
+    }
+    return XXH3_64bits(samples.data(), samples.size());
+}
+
+void TextureCache::RememberSuperseded(const Image& image) {
+    superseded_ring[superseded_next++ % superseded_ring.size()] = {
+        .address = image.info.guest_address,
+        .guest_hash = SampleGuest(image.info.guest_address, image.info.guest_size),
+        .size = image.info.guest_size,
+        .format = image.info.pixel_format,
+    };
+}
+
+void TextureCache::WatchIfRemade(Image& image) {
+    if (superseded_next == 0) {
+        return;
+    }
+    for (auto& freed : superseded_ring) {
+        if (freed.address != image.info.guest_address || freed.size != image.info.guest_size ||
+            freed.format != image.info.pixel_format) {
+            continue;
+        }
+        const bool new_data = freed.guest_hash != SampleGuest(freed.address, freed.size);
+        freed = {};
+        if (new_data) {
+            NoteRemadeUse(image, GcSuperseded::FirstUse::GuestData);
+        } else {
+            image.remade_watch = 2;
+        }
+        return;
     }
 }
 
@@ -2380,6 +2517,7 @@ void TextureCache::GarbageCollectImages() {
     constexpr u32 StaleSeconds = 60;
     const u64 idle_long_tick = gc_tick_at_second.TickSecondsAgo(second, StaleSeconds);
     u32 visited = 0;
+    u32 superseded_checks = 0;
     lru_cache.ForEachItemBelow(below_tick, [&](ImageId image_id) {
         // Images that cannot go now (bound, in use, GPU-written) are passed over but still count
         // here.
@@ -2407,18 +2545,30 @@ void TextureCache::GarbageCollectImages() {
         }
         // bbport: the background rule frees only what the GPU never wrote (render and depth
         // targets, compute outputs stay), before anything below can touch the image's flags.
-        if (background &&
+        // A render target of a layout the game has left goes at every level and is never written
+        // back: its memory is other images' now. After 16 checks the pass ends, the next one (tens
+        // a frame) goes on from here: passed over instead, the rest would wait for the rule's idle
+        // time again.
+        bool superseded = false;
+        if (GcDropSuperseded() && idle_long_tick != 0 && image.lru_touched_tick < idle_long_tick &&
+            True(image.flags & ImageFlagBits::GpuModified)) {
+            if (superseded_checks++ == 16) {
+                return true;
+            }
+            superseded = IsSuperseded(image_id);
+        }
+        if (background && !superseded &&
             !GcPolicy::BackgroundMayFree(True(image.flags & ImageFlagBits::GpuModified))) {
             return keep();
         }
         // bbport (visy 080567ecc): an edge write means the guest reused the memory since: nothing
         // of the GPU's to keep there.
-        if (GcVerify()) {
+        if (!superseded && GcVerify()) {
             MarkDirtyIfEdgesModified(image);
         }
         // bbport: GPU-written but not clean (the guest wrote into its memory): freeing it would
         // restore stale guest bytes over what only the GPU held (GcEvict::Decide).
-        if (GcKeepGpuWritten()) {
+        if (!superseded && GcKeepGpuWritten()) {
             const bool gpu_written = True(image.flags & ImageFlagBits::GpuModified);
             const GcEvict::Verdict verdict = GcEvict::Decide(
                 {.gpu_modified = gpu_written,
@@ -2438,7 +2588,7 @@ void TextureCache::GarbageCollectImages() {
         }
         // Depth/stencil targets and shadow maps are GPU-only and never read back by the CPU: they
         // go without a write-back (from Mrsuss60/bloodborne_pc_windows_port PR #89 by ALuaNegra).
-        if (image.SafeToDownload() && !image.info.props.is_depth) {
+        if (!superseded && image.SafeToDownload() && !image.info.props.is_depth) {
             // GPU-written: their contents exist only here, and a write-back waits for the GPU
             // (the frame stalls). They stay until the usage is past the budget itself; then one a
             // frame is written back and goes.
@@ -2534,6 +2684,14 @@ void TextureCache::GarbageCollectImages() {
         }
         const u64 bytes = image.backing ? image.GetHostImageSize() : 0;
         gc_quota.Take(bytes);
+        if (superseded) {
+            RememberSuperseded(image);
+            // The metadata records stay (DeleteImage takes them out): a newer target may use the
+            // same surface, and a clear of it by the game would be missed.
+            image.info.meta_info = {};
+            BbStats::gc_superseded_freed.fetch_add(1, std::memory_order_relaxed);
+            BbStats::gc_superseded_freed_bytes.fetch_add(bytes, std::memory_order_relaxed);
+        }
         if (background) {
             // Not the pressure report's: the per-minute "GPU memory:" line's.
             BbStats::gc_background_freed.fetch_add(1, std::memory_order_relaxed);

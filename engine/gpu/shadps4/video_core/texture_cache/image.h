@@ -7,6 +7,7 @@
 #include "common/incremental_id.h"
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
+#include "video_core/texture_cache/gc_superseded.h"
 #include "video_core/texture_cache/host_compatibility.h"
 #include "video_core/texture_cache/image_info.h"
 #include "video_core/texture_cache/image_view.h"
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <deque>
 #include <optional>
+#include <vector>
 #include <boost/container/small_vector.hpp>
 #include <boost/container/static_vector.hpp>
 
@@ -186,6 +188,15 @@ public:
     /// bbport: counts accesses that may write the image (Runtime::Transit with a write access,
     /// backing swaps): unchanged, the image holds what it held (BB_IMAGE_TILE_MEMO).
     u64 write_seq = 0;
+    /// bbport (gc_superseded.h): the submission tick of the last GPU access that may write all of
+    /// the image (Runtime::Transit; not uploads of guest data).
+    u64 tick_written = 0;
+    /// bbport: made again where the superseded rule freed an image: 2 until its first upload, 1
+    /// until its first use (NoteRemadeUse), 0 any other.
+    u8 remade_watch = 0;
+    /// bbport: writes over this image by images freed since, so that a freed one does not leave
+    /// this one the last owner of its memory again (UnregisterImage).
+    std::vector<GcSuperseded::Overwrite> lost;
     /// Lantern Engine (StoreTiledImage): the collector does not try storing this image again
     /// before this tick; each failure doubles the wait (store_failures).
     u64 store_retry_tick = 0;
@@ -237,6 +248,10 @@ public:
 private:
     static Common::IncrementalIdProvider<u64> global_image_uid;
 };
+
+/// bbport: the first use of an image made again where the superseded rule freed one
+/// (Image::remade_watch): counted, the first ones that could show stale contents logged.
+void NoteRemadeUse(Image& image, GcSuperseded::FirstUse use);
 
 /// bbport BB_IMAGE_TRACE_ADDR=0x... (diagnostics): what happens to images at that guest address
 /// (created, freed, CPU / GPU writes that mark or skip them, refreshes, GPU writes), one line each,

@@ -985,6 +985,13 @@ target_compile_options(gc-evict-rules-test PRIVATE -UNDEBUG -Wall -Wextra -Werro
 add_test(NAME gc-evict-rules-test COMMAND gc-evict-rules-test)
 add_dependencies(seamless-tests gc-evict-rules-test)
 
+# Render targets of a layout the game has left (texture_cache/gc_superseded.h).
+add_executable(gc-superseded-test EXCLUDE_FROM_ALL ../tests/test_gc_superseded.cpp)
+target_include_directories(gc-superseded-test PRIVATE ..)
+target_compile_options(gc-superseded-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+add_test(NAME gc-superseded-test COMMAND gc-superseded-test)
+add_dependencies(seamless-tests gc-superseded-test)
+
 # The WAIT_REG_MEM can-never-pass rule (video_core/amdgpu/wait_reg_mem_logic.h; visy 5d7918142).
 add_executable(wait-reg-mem-test EXCLUDE_FROM_ALL ../tests/test_wait_reg_mem.cpp)
 target_include_directories(wait-reg-mem-test PRIVATE ..)

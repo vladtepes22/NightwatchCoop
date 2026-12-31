@@ -5609,6 +5609,13 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
         const auto& col_buf = regs.color_buffers[cb];
         const bool is_clear = texture_cache.IsMetaCleared(col_buf.CmaskAddress(), slice);
         texture_cache.TouchMeta(col_buf.CmaskAddress(), slice, false);
+        if (image->remade_watch != 0) [[unlikely]] { // bbport (gc_superseded.h)
+            using VideoCore::GcSuperseded::FirstUse;
+            VideoCore::NoteRemadeUse(*image, is_clear ? FirstUse::Clear
+                                             : regs.blend_control[cb].enable
+                                                 ? FirstUse::LoadBlended
+                                                 : FirstUse::LoadDrawn);
+        }
 
         if (reduced) {
             // The native image is resolved lazily when a shader/copy actually reads it.
