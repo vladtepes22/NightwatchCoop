@@ -10,13 +10,16 @@ Nothing that is there is changed; --out is written whole, --shipped only read.
 
 What an --add gives (a folder with 0x*.bbs, 0x*.meta, *.key, profile.bin; a cache has CUSA03173.vkcache beside it):
   * its pipelines and the shaders they name. Shaders without a pipeline are left out (each costs at every start).
-  * both vendors get them: the game asks for the same pipelines on every GPU. Only the clip distance flag of a pixel
+  * both vendors get them: the game asks for the same pipelines on every GPU (a pipeline of the lighter scene colour
+    format only its own vendor). Only the clip distance flag of a pixel
     shader is NVIDIA's own; pipelines with shaders the engine generates stay with the vendor they come from.
   * "Lighter scene colour format" (effect_scene_r11g11b10f, off by default) draws the scene's pipelines with other
     target formats. Such a pipeline is written with the format the option replaces, so an area seen only with
     the option on counts for everyone, and one that is there already is not kept twice. Which targets
     are the option's: the game's own R11G11B10F targets are known from the shipped catalogs and the recipes.
-Of the recipes, pipelines this engine never asks for are left out (drawn_here).
+Of the recipes, pipelines this engine never asks for are left out (drawn_here). The rest goes to NVIDIA only (--recipe-pipelines):
+a driver can crash on a pipeline it never saw, so build the result there before it ships (bb-shader-lab --build-pipelines).
+A vendor nobody tests here gets the recipes' shaders, and pipelines only from real caches.
 Every shader is compiled from the game's files by the lab and kept only if it gives the recorded specialization, so
 programs of mods are left out there ("not in this game's files").
 """
@@ -69,6 +72,13 @@ class Catalog:
         mask, = struct.unpack_from('<I', key, MASK_AT)
         return {i: key[COLORS_AT + 8 * i:COLORS_AT + 8 * i + 8] for i in range(rc.MOTION_TARGET) if mask >> i & 1}
 
+    def textures(self, key):
+        """((program, texture), (kind, bound)) of each texture of the pipeline's shaders."""
+        for value in self.stages(key).values():
+            program, _, _, _, spec = self.shaders[value]
+            for i, image in enumerate(spec.images):
+                yield (program, i), (image[0], spec.bound(len(spec.buffers) + i))
+
     def slots(self, key):
         """((pixel shader, number of targets, target), format) of each of the game's targets."""
         stages = None if is_compute(key) else self.stages(key)
@@ -95,14 +105,23 @@ def target_formats(catalogs):
 def drawn_here(catalog, ours):
     """Takes the pipelines out of the recipes that this engine never asks for: BB Vulkan has passes and target formats of
     its own (an HDR scene, a depth pass before the G-buffer). `ours`: catalogs of real draws of this engine. A pipeline stays
-    if one of ours has its targets' formats, and its pixel shader is not known here with other formats only."""
+    if one of ours has its targets' formats, its pixel shader is not known here with other formats only, and every texture of
+    its shaders is of a kind (2D, array, multisampled; bound or not) that one of ours has in that place. A record with
+    another kind was made from the wrong descriptors: 17 of those pipelines ended NVIDIA's compiler (621.24, RTX 5060,
+    0xC0000409) at every start, none of the others did."""
     formats, layouts, counts = target_formats(ours), set(), collections.Counter()
+    textures = collections.defaultdict(set)
     for own in ours:
+        for key in own.keys.values():
+            for place, kind in own.textures(key) if own.stages(key) else ():
+                textures[place].add(kind)
         layouts.update(tuple(sorted(own.targets(k).items())) for k in own.keys.values() if not is_compute(k))
     for name, key in list(catalog.keys.items()):
-        if is_compute(key):
+        if any(kind not in textures.get(place, ()) for place, kind in catalog.textures(key)):
+            why = 'a kind of texture this engine never draws the shader with, or a shader it never drew'
+        elif is_compute(key):
             continue
-        if tuple(sorted(catalog.targets(key).items())) not in layouts:
+        elif tuple(sorted(catalog.targets(key).items())) not in layouts:
             why = 'targets no draw of this engine has'
         elif any(slot in formats and color not in formats[slot] for slot, color in catalog.slots(key)):
             why = 'a target format this engine never draws the shader with'
@@ -121,6 +140,24 @@ def used_files(catalog):
             program, perm, path, record, _ = catalog.shaders[value]
             files[path.name], files[f'0x{value:016x}.meta'] = path.read_bytes(), record
     return files
+
+
+def never_built(folder):
+    """Takes out the pipelines every start reads and leaves out again (LoadGraphicsPipeline): an object motion vertex shader
+    under a key without object motion, a pixel shader reading object motion from a vertex shader without it."""
+    catalog, count = Catalog(folder), 0
+    for name, key in catalog.keys.items():
+        stages = None if is_compute(key) else catalog.stages(key)
+        if not stages:
+            continue
+        spec = {sw: catalog.shaders[h][4].runtime for sw, h in stages.items()}
+        vertex = spec.get(rc.SW_VERTEX)
+        writes = bool(vertex and struct.unpack_from('<I', vertex, 4)[0] == rc.VERTEX and vertex[rc.VS_MOTION])
+        reads = bool(rc.SW_FRAGMENT in spec and spec[rc.SW_FRAGMENT][rc.FS_MOTION])
+        if (reads and not writes) or (writes and not struct.unpack_from('<I', key, KEY_AT + 336)[0]):
+            (folder / name).unlink()
+            count += 1
+    return count
 
 
 def one_motion_format(folder):
@@ -195,6 +232,9 @@ class Rewriter:
                 _, perm, *_, spec = self.source.shaders[stages[rc.SW_FRAGMENT]]
                 runtime = spec.runtime
                 light = self.light_targets(key)
+                if light and not self.same_vendor:
+                    self.counts['pipelines left out: the lighter scene colour format on the other vendor'] += 1
+                    continue
                 for i in light:
                     key = key[:COLORS_AT + 8 * i] + FULL + key[COLORS_AT + 8 * i + 8:]
                     runtime = runtime[:rc.FS_COLORS + 8 * i] + FULL + runtime[rc.FS_COLORS + 8 * i + 8:]
@@ -329,14 +369,19 @@ class Build:
                 catalog = Catalog(recipes[vendor])
                 counts = drawn_here(catalog, ours)
                 raw = work / f'recipes-drawn-{vendor}'
-                self.write(raw, used_files(catalog), folder)
-                print(f'-- {o.recipes.name}: {len(catalog.keys)} pipelines', dict(counts))
+                files = used_files(catalog)
+                if vendor not in o.recipe_pipelines:
+                    files = {n: b for n, b in files.items() if not n.endswith('.key')}
+                self.write(raw, files, folder)
+                print(f'-- {o.recipes.name}: {len(catalog.keys)} pipelines' +
+                      ('' if vendor in o.recipe_pipelines else ', only their shaders taken'), dict(counts))
                 self.seed(raw, cache, fit=True)
             target = o.out / place
             target.mkdir(parents=True)
             print(f'-- {target}')
             self.lab('--export-catalog', cache, target)
             shutil.copyfile(folder / 'gpu.txt', target / 'gpu.txt')
+            print(f'    {never_built(target)} pipelines no start builds taken out')
             twice, files = one_motion_format(target)
             print(f"    {twice} pipelines stored with both object motion formats kept once; {files['bbs']} shaders, {files['key']} pipelines")
             check_no_code(target)
@@ -351,6 +396,8 @@ def main():
     p.add_argument('--eboot', type=Path, required=True)
     p.add_argument('--shipped', type=Path, required=True, help=f'a shader-catalog folder ({GAME}, amd\\{GAME})')
     p.add_argument('--recipes', type=Path, help="BB Vulkan's shader_recipes.bbrc")
+    p.add_argument('--recipe-pipelines', nargs='*', choices=VENDORS, default=['nvidia'],
+                   help="the vendors that get the recipes' pipelines, not only their shaders: those whose driver built them here")
     p.add_argument('--add', type=Path, action='append', default=[], help='a GPU cache or a catalog; may be given again')
     p.add_argument('--reference', type=Path, action='append', default=[],
                    help='a catalog only asked for target formats of the game without the lighter scene colour format')
