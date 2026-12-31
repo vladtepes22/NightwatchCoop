@@ -81,6 +81,22 @@ class CatalogBuildTest(unittest.TestCase):
             self.assertEqual(len(recipes.keys), kept, (color, program))
             self.assertEqual(len(cb.used_files(recipes)), 5 * kept)
 
+    def test_recipes_with_a_kind_of_texture_never_drawn(self):
+        def one(kind, bound=1):
+            catalog = self.catalog(draws())
+            (value,) = (h for h, s in catalog.shaders.items() if s[0] == PS)
+            spec = catalog.shaders[value][4]
+            spec.images, spec.buffers, spec.bits = [bytes([kind]) + bytes(23)], [], (b'0' * 127) + (b'1' if bound else b'0')
+            return catalog
+        ours = [one(9)]
+        for recipes, kept in ((one(9), 1), (one(13), 0), (one(9, bound=0), 0)):
+            cb.drawn_here(recipes, ours)
+            self.assertEqual(len(recipes.keys), kept)
+
+    def test_an_option_pipeline_stays_with_its_vendor(self):
+        out, _ = self.rewrite(self.catalog(draws(cb.LIGHT)), self.catalog(draws()), same_vendor=False, nvidia=False)
+        self.assertEqual(len(out.keys), 0)
+
     def test_one_object_motion_format(self):
         files = draws(motion=1)
         (name,) = (n for n in files if n.endswith('.key'))
