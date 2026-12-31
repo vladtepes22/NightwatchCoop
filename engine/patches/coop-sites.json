@@ -55,6 +55,7 @@
     {"name": "A7 packet queue push lock (0x178D510)", "feature": "4 players", "kind": "call", "off": 24696268, "len": 5, "required": true, "bytes": "", "target": 24710176},
     {"name": "A7 packet queue pop lock (0x1789200)", "feature": "4 players", "kind": "tail_jump", "off": 24679268, "len": 5, "required": true, "bytes": "", "target": 24711408},
     {"name": "A7 remote chr packet read trace (0x1A6D390)", "feature": "4 players", "kind": "call", "off": 27710537, "len": 5, "required": false, "bytes": "", "target": 24678912},
+    {"name": "A7 chr packet 0xD while no world is up (0x1783160)", "feature": "4 players", "kind": "call", "off": 24655365, "len": 5, "required": true, "bytes": "", "target": 24678912},
     {"name": "4p H1 cooperator slots (SessionSlotSummary)", "feature": "4 players", "kind": "replace", "off": 25624128, "len": 13, "required": true, "bytes": "554889e5415741564155415453", "target": 0},
     {"name": "4p SOS filter probe (0x1874710)", "feature": "4 players", "kind": "replace", "off": 25642768, "len": 13, "required": false, "bytes": "554889e5415741564155415453", "target": 0},
     {"name": "4p H2 boss scaling count (EMEVD 1003[109])", "feature": "4 players", "kind": "call", "off": 24899975, "len": 5, "required": true, "bytes": "", "target": 22797344},
