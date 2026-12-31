@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PipelineCache::FillPermutations decisions (permutation_fill_rules.h).
+// PipelineCache::FillPermutations decisions (permutation_fill_rules.h) and the warm-up after a crash (warmup_guard_rules.h).
 #include <cassert>
 #include <cstdio>
 #include <vector>
 #include "gpu/shadps4/video_core/renderer_vulkan/permutation_fill_rules.h"
+#include "gpu/shadps4/video_core/renderer_vulkan/warmup_guard_rules.h"
 
 using namespace Vulkan::PermutationFill;
 
@@ -64,6 +65,21 @@ int main() {
     assert(Keep(true, false, true, false));
     assert(!Keep(true, true, true, false));
     assert(Keep(true, true, true, true));
+
+    // After a start that ended in the warm-up: one thread, then off; another driver or build starts over.
+    using Vulkan::WarmupGuard::Next;
+    using Vulkan::WarmupGuard::Text;
+    const std::string id = "driver 1, engine built today", other = "driver 2, engine built today";
+    assert(!Next("", id, false).OneThread() && !Next("", id, false).Off());
+    const auto once = Next("", id, true);
+    assert(once.OneThread() && !once.Off());
+    assert(Next(Text(once, id), id, false).ended == 1); // the starts after it stay on one thread
+    assert(Next(Text(once, id), id, true).Off());
+    assert(Next(Text(Next(Text(once, id), id, true), id), id, false).Off());
+    assert(!Next(Text(once, id), other, false).OneThread());
+    assert(Next(Text(Next(Text(once, id), id, true), id), other, true).ended == 1);
+    assert(Next(id + "\r\n1 \r\n", id, false).ended == 1);
+    assert(Next(id + "\n", id, false).Off()); // no count
 
     std::puts("permutation-fill-test: ok");
     return 0;

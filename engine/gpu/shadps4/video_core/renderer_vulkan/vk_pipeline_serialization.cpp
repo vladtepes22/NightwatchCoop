@@ -27,6 +27,7 @@
 #include "video_core/renderer_vulkan/vk_hdr_channel.h"
 #include "video_core/renderer_vulkan/permutation_fill_rules.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
+#include "video_core/renderer_vulkan/warmup_guard_rules.h"
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
@@ -760,35 +761,38 @@ void PipelineCache::WarmUp() {
     }
     // bbport: a driver that crashes in the warm-up may do so on many cached pipelines: on an
     // RX 9070 XT (0.9.37 beta 6, the first engine to read every record) each start ended in it,
-    // eight more pipelines left out each time. After one crash the warm-up stays off with this
-    // driver and engine build; the pipelines compile in play, as before beta 6. Another driver or
-    // engine build tries it again.
+    // eight more pipelines left out each time. After the first crash the warm-up runs on one thread
+    // without the pipelines of the crash, after the second it stays off (warmup_guard_rules.h), both
+    // with this driver and engine build; the pipelines compile in play, as before beta 6. Another
+    // driver or engine build starts over.
+    WarmupGuard::State ended;
     if (!guard_path.empty()) {
         const auto off_path = guard_path.parent_path() / "warmup.off";
-        bool off = !crashed.empty();
-        if (off) {
-            std::ofstream{off_path, std::ios::trunc} << off_id << '\n';
-        } else if (std::ifstream last{off_path}; last) {
-            std::string line;
-            std::getline(last, line);
-            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
-                line.pop_back();
-            }
-            off = line == off_id;
-            last.close();
-            if (!off) {
-                std::error_code ignored;
-                std::filesystem::remove(off_path, ignored);
-            }
+        std::string text;
+        if (std::ifstream last{off_path, std::ios::binary}; last) {
+            text.assign(std::istreambuf_iterator<char>{last}, {});
         }
-        if (off) {
+        ended = WarmupGuard::Next(text, off_id, !crashed.empty());
+        if (!crashed.empty()) {
+            std::ofstream{off_path, std::ios::binary | std::ios::trunc} << WarmupGuard::Text(ended, off_id);
+        } else if (!ended.ended && !text.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove(off_path, ignored);
+        }
+        if (ended.OneThread() && !ended.Off()) {
+            std::printf("GPU cache: built on one thread: the GPU driver crashed in an earlier start's "
+                        "warm-up (%s; delete warmup.off in the cache folder for all threads)\n",
+                        off_id.c_str());
+            std::fflush(stdout);
+        }
+        if (ended.Off()) {
             std::error_code ignored;
             std::filesystem::remove(guard_path, ignored);
             {
                 std::scoped_lock lock{progress_mutex};
                 precache_progress.rejected = precache_progress.total;
             }
-            std::printf("GPU cache: not built at the start: the GPU driver crashed in the start's "
+            std::printf("GPU cache: not built at the start: the GPU driver crashed twice in the start's "
                         "warm-up (%s); pipelines compile in play until the driver or the engine "
                         "changes (delete warmup.off in the cache folder to try again)\n",
                         off_id.c_str());
@@ -871,6 +875,9 @@ void PipelineCache::WarmUp() {
     u32 threads = std::clamp<u32>(BbThreads::Available() > 1 ? BbThreads::Available() - 1 : 1, 1, 8);
     if (const char* env = std::getenv("BB_WARMUP_THREADS"); env && env[0]) {
         threads = std::clamp(std::atoi(env), 1, 32);
+    }
+    if (ended.OneThread()) {
+        threads = 1;
     }
     threads = u32(std::min<size_t>(threads, std::max<size_t>(batch.jobs.size(), 1)));
     std::atomic<size_t> next_job{0};
