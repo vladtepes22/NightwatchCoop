@@ -232,6 +232,11 @@ the same hashes and fields. `tools/recipe_catalog.py` writes them as this engine
   has the program's first draw's flattened user data instead of its own; its descriptors are set to what the specialization says.
 - **Left out**: shaders no pipeline names, pipelines with shaders the engine generates (rectangle lists), hull and domain shaders not
   in our own catalog (the place of their constants is not in his records).
+- **Left out when the catalog is made** (`catalog_build.py`, `drawn_here`): targets, target formats and kinds of texture none
+  of this engine's own draws has for that shader. The last rule matters most: some records say 2D array or unbound where the
+  game's material has a plain 2D texture. 17 pipelines of 8 such pixel shaders ended NVIDIA's compiler (driver 621.24, RTX 5060,
+  0xC0000409) at the start, on one thread as well; valid SPIR-V, no other pipeline did. AMD gets the recipes' shaders only,
+  no pipelines: nobody could build them on such a card here.
 - **Not usable**: on a driver without dynamic vertex input (RX 400/500, Vega) no key is built at the start: the vertex
   input is part of the pipeline there and is not in the record (`LoadGraphicsPipeline` leaves such keys out). HDR
   Native+ and the lighter scene colour format draw with other target formats: his list has neither.

@@ -142,6 +142,24 @@ def used_files(catalog):
     return files
 
 
+def never_built(folder):
+    """Takes out the pipelines every start reads and leaves out again (LoadGraphicsPipeline): an object motion vertex shader
+    under a key without object motion, a pixel shader reading object motion from a vertex shader without it."""
+    catalog, count = Catalog(folder), 0
+    for name, key in catalog.keys.items():
+        stages = None if is_compute(key) else catalog.stages(key)
+        if not stages:
+            continue
+        spec = {sw: catalog.shaders[h][4].runtime for sw, h in stages.items()}
+        vertex = spec.get(rc.SW_VERTEX)
+        writes = bool(vertex and struct.unpack_from('<I', vertex, 4)[0] == rc.VERTEX and vertex[rc.VS_MOTION])
+        reads = bool(rc.SW_FRAGMENT in spec and spec[rc.SW_FRAGMENT][rc.FS_MOTION])
+        if (reads and not writes) or (writes and not struct.unpack_from('<I', key, KEY_AT + 336)[0]):
+            (folder / name).unlink()
+            count += 1
+    return count
+
+
 def one_motion_format(folder):
     """Pipelines stored with the older object motion target are today's; one stored both ways is kept once."""
     kept, twice = set(), 0
@@ -363,6 +381,7 @@ class Build:
             print(f'-- {target}')
             self.lab('--export-catalog', cache, target)
             shutil.copyfile(folder / 'gpu.txt', target / 'gpu.txt')
+            print(f'    {never_built(target)} pipelines no start builds taken out')
             twice, files = one_motion_format(target)
             print(f"    {twice} pipelines stored with both object motion formats kept once; {files['bbs']} shaders, {files['key']} pipelines")
             check_no_code(target)

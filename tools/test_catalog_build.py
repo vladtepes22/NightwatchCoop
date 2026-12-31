@@ -97,6 +97,15 @@ class CatalogBuildTest(unittest.TestCase):
         out, _ = self.rewrite(self.catalog(draws(cb.LIGHT)), self.catalog(draws()), same_vendor=False, nvidia=False)
         self.assertEqual(len(out.keys), 0)
 
+    def test_pipelines_no_start_builds(self):
+        self.assertEqual([cb.never_built(self.catalog(draws(motion=m)).folder) for m in (0, 1)], [0, 0])
+        files = draws(motion=1)
+        (name,) = (n for n in files if n.endswith('.key'))
+        key = bytearray(files[name])
+        key[8 + 336] = 0
+        folder = self.catalog({**files, name: bytes(key)}).folder
+        self.assertEqual((cb.never_built(folder), len(list(folder.glob('*.key')))), (1, 0))
+
     def test_one_object_motion_format(self):
         files = draws(motion=1)
         (name,) = (n for n in files if n.endswith('.key'))
