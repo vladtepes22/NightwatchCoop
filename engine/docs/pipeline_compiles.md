@@ -217,7 +217,7 @@ To grow the shipped catalog from players' files: seed each into a copy of the de
 ## Records from BB Vulkan (tools/recipe_catalog.py)
 
 lapothecary's [BB Vulkan](https://github.com/lapothecary/bloodborne-pc-vulkan) (GPL-3.0) ships
-`data/shader_recipes.bbrc`, taken here at commit c180f4679: specializations and pipeline keys its players' games
+`data/shader_recipes.bbrc`, taken here at commit cfb805186: specializations and pipeline keys its players' games
 drew with, no shader code. His compiler comes from the same base as ours, so programs, specializations and keys have
 the same hashes and fields. `tools/recipe_catalog.py` writes them as this engine's states, specializations and keys.
 
@@ -259,19 +259,30 @@ specialization a real draw has, each to that draw's own shader.
 A pipeline the driver refuses at the start is now removed alone; it emptied the whole cache before, and the next start
 seeded and emptied it again.
 
+A start that ends in the warm-up (a driver crash; also the game closed by force) leaves out the pipelines that were being built;
+the next starts build on one thread, and only a second such start turns the warm-up off for this driver and engine build
+(`warmup.off`, `warmup_guard_rules.h`).
+
 ## Making the shipped catalog
 
-Per vendor, `<shipped>` being that vendor's catalog so far and `<cache>` a new folder named `CUSA03173` with its `profile.bin`:
+One command for both vendors, from the shipped catalogs, the recipes and any number of GPU caches or catalogs (`--add`, a
+player's cache or `tools/shader_tour.py`'s catalog):
 
-    bb-shader-lab --seed-cache <shipped> <cache> <game folder> <eboot.elf>
-    python -I tools/recipe_catalog.py --vendor nvidia --profile <shipped> --out <raw> shader_recipes.bbrc
-    BB_LAB_FIT=1 bb-shader-lab --seed-cache <raw> <cache> <game folder> <eboot.elf>
-    bb-shader-lab --export-catalog <cache> <new catalog>      (and the shipped gpu.txt beside it)
+    python -I tools/catalog_build.py --lab <bb-shader-lab.exe> --game <game folder without mods> --eboot <eboot.elf>
+        --shipped <shader-catalog> --recipes <shader_recipes.bbrc> --add <cache> --out <new shader-catalog> --work <scratch>
+
+**One more catalog later**: the last result as `--shipped`, the new catalog as `--add`, no `--recipes`. What the script decides
+is in its head comment: the pipelines of the lighter scene colour format are written with the usual format, both vendors get
+every source, recipes this engine never draws are left out. A catalog's shader numbers are its own, so sources are joined by
+the lab's seed, which compares specializations (the older `catalog_intake.py` joined by file name and could point a pipeline at
+another shader; removed).
+
     bb-shader-lab --build-pipelines <copy of the cache>       (this PC's driver builds every pipeline, no game, no window)
 
-The game folder must be free of mods: a program that is not in the game's files is left out by the seed. Players' caches
-are added with `tools/catalog_intake.py`. `tools/package-seamless.ps1 -ShaderCatalog <folder>` ships the result
-instead of the base's.
+`tools/package-seamless.ps1 -ShaderCatalog <folder>` ships the result instead of the base's.
+
+The lab finds the game's shaders in the shader bundles and the executable. About a hundred of the executable's own (the user
+interface, video, fades) do not lie on dword addresses and were not found until 0.3.5 ("not in this game's files").
 
 ## Players' CPU and GPU under-used (0.9.37 beta 3 logs, fixed in the launcher for beta 4)
 

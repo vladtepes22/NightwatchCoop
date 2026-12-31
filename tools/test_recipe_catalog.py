@@ -57,6 +57,7 @@ def pipeline(pixel_hash, vertex_hash, mask=1, motion=0, prim=4, formats=0):
     key[184:192] = HDR + RGBA + b'\0'
     key[320] = key[321] = 1
     struct.pack_into('<II', key, 332, mask | (motion << 7), motion)
+    key[316] = rc.LOGIC_COPY
     key[344] = prim
     return 2, bytes(8) + bytes(key) + bytes(100)
 

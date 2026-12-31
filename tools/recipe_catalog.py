@@ -21,7 +21,8 @@ What is copied and what is worked out:
     vertex shader's outputs for the vendor asked for.
   * a G-buffer vertex shader with object motion is his ordinary one with the motion flag set (he leaves those out).
 Left out: shaders no pipeline names (the start loads a shader only with a pipeline of its program), hull and domain shaders whose constants' place is not known from our own catalog, pipelines with shaders
-the engine generates (rectangle lists, a clip distance discard without a pixel shader), keys naming a shader without a record.
+the engine generates (rectangle lists, a clip distance discard without a pixel shader), keys naming a shader without a record,
+keys with the logic operation 0 (his own tools made them: none of 2,288 real pipelines of ours has it).
 
   python -I tools/recipe_catalog.py --vendor nvidia|amd --profile <catalog of that vendor> --out <empty folder> <shader_recipes.bbrc>
 
@@ -48,6 +49,8 @@ VS_OUTPUTS, VS_CLIP_PLANES, VS_MOTION = HW + 4, HW + 20, HW + 24
 CLIP_DISTANCES = range(15, 23)     # Output::ClipDist0..7
 MOTION_TARGET = 7
 RECT_LIST, QUAD_LIST = 17, 19
+LOGIC_COPY = 0xCC                  # ColorControl::LogicOp of every draw of the game
+MOTION_COLOR = bytes.fromhex('0b01000004050607')  # MotionTarget::SetAttachment, the default (packed) format
 NO_FETCH = 0xFFFFFFFF
 FETCH_DATA = 40                    # sizeof(FetchShaderData)
 MOST_GUESSES = 3
@@ -331,6 +334,17 @@ def writes_clip_distances(stages):
     return bool(distances or planes)
 
 
+def with_motion_target(key):
+    """A GraphicsPipelineKey with the object motion target's format of today: the start gives it to every key it reads
+    (LoadGraphicsPipeline), so a key with the older one would be the same pipeline a second time."""
+    if not struct.unpack_from('<I', key, 336)[0] & 1:
+        return key
+    at = 184 + 8 * MOTION_TARGET
+    key = key[:at] + MOTION_COLOR + key[at + 8:]
+    at = 280 + 4 * MOTION_TARGET
+    return key[:at] + struct.pack('<I', 3) + key[at + 4:]
+
+
 def key_support(fragment):
     """GraphicsPipeline::SerializationSupport of a pipeline without generated shaders and with dynamic vertex input:
     one sample, sample shading as the pixel shader's address flags ask."""
@@ -437,6 +451,10 @@ class Converter:
             if key[320] != 1:
                 self.counts['pipelines left out: multisampled'] += 1
                 continue
+            if struct.unpack_from('<I', key, 316)[0] != LOGIC_COPY:
+                self.counts['pipelines left out: a logic operation no draw of the game has'] += 1
+                continue
+            key = with_motion_target(key)
             combinations = self.combinations(key, by_hash, programs)
             for found in combinations:
                 self.pipeline(key, found)
