@@ -1643,7 +1643,8 @@ struct CodeIndex {
             if (at + 28 > blob.size()) break;
             u64 hash;
             std::memcpy(&hash, blob.data() + at + 16, 8);
-            for (size_t p = at & ~size_t(3); p >= 8 && at - p < 0x40000; p -= 4) {
+            // Whole dwords before the footer: the executable's own shaders do not lie on dword addresses.
+            for (size_t p = at; p >= 8 && at - p < 0x40000; p -= 4) {
                 u32 token, imm;
                 std::memcpy(&token, blob.data() + p, 4);
                 std::memcpy(&imm, blob.data() + p + 4, 4);
