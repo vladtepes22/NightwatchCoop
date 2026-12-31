@@ -5656,6 +5656,11 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
             const auto target = scene_targets->Attachment(image_id, desc.view_info);
             attachment.image_view = target.view;
             attachment.image_layout = target.layout;
+            // bbport (gc_superseded.h): drawn into the proxy, the native image is not transitioned.
+            if (VideoCore::GcSuperseded::WritesAll(nullptr, image->info.resources.levels,
+                                                   image->info.resources.layers)) {
+                image->tick_written = scheduler.CurrentTick();
+            }
         }
         image->usage.render_target = 1u;
         if (cb == 0 && upscaler->Enabled()) {

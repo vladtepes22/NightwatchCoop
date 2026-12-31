@@ -97,6 +97,28 @@ int main() {
     t.multisampled = true;
     assert(!Overwrites(t, 100));
 
+    // A write to all of an image: every mip and layer, or an unknown part of one that has one of
+    // each (a pass into a scene proxy, a storage view without its range).
+    {
+        const Subresources first{0, 0, 1, 1}, second_mip{1, 0, 1, 1}, second_layer{0, 1, 1, 1},
+            cube{0, 0, 1, 6}, mips{0, 0, 4, 1};
+        static_assert(WritesAll(nullptr, 1, 1));
+        static_assert(!WritesAll(nullptr, 2, 1) && !WritesAll(nullptr, 1, 6));
+        assert(WritesAll(&first, 1, 1));
+        assert(!WritesAll(&first, 4, 1) && !WritesAll(&first, 1, 6));
+        assert(!WritesAll(&second_mip, 4, 1) && !WritesAll(&second_layer, 1, 6));
+        assert(WritesAll(&cube, 1, 6) && !WritesAll(&cube, 4, 6));
+        assert(WritesAll(&mips, 4, 1));
+    }
+    // A target in use through its proxy alone: its last use moves on (bindings mark the image,
+    // whichever of the two they read), so writes before that say nothing.
+    {
+        Target proxied = old;
+        proxied.last_used = 400;
+        assert(!Gone(proxied, {By(over)}));
+        assert(Gone(proxied, {By(Make(0x100000, 0x400000, 401))}));
+    }
+
     // Images the rule never frees, written over or not.
     const auto kept = [&](auto change) {
         Target image = old;
@@ -108,7 +130,7 @@ int main() {
     assert(kept([](Target& i) { i.multisampled = true; }));
     assert(kept([](Target& i) { i.tiled = false; }));       // the CPU may read it
     assert(kept([](Target& i) { i.guest_wrote = true; }));  // GcEvict::Decide's, as before
-    assert(kept([](Target& i) { i.referenced = true; }));   // bound, presented, proxy, readback
+    assert(kept([](Target& i) { i.referenced = true; }));   // bound, presented, readback
     assert(kept([](Target& i) { i.memory.end = i.memory.begin; }));
 
     // Padding: a small image inside a big one's could lie where no texel does.
