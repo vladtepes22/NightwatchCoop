@@ -310,11 +310,13 @@ bool ParallelFollowOn() {
     return PartyProcess() && BbSettings::Get().party_parallel_follow.load(std::memory_order_relaxed);
 }
 bool SettledDropOn() {
-    // hitch082b: outside a party too. The first frames after InGameStart are the same in a solo game (the world's
-    // first draw: 150-180 texture registrations, 90-180 MB of buffer uploads, the game thread's write faults behind
-    // them: 80-190 ms, then 0.5-0.9 s of 25-45 ms frames; research/hitch082.md 10), and the vanilla drop showed
-    // them. BB_SETTLED_DROP_SOLO=0: party processes only, as before.
-    static const bool solo = !EnvOff("BB_SETTLED_DROP_SOLO");
+    // Party processes only: outside a party the wait cost 1.0-1.7 s at every load (measured on 0.3.5), so a solo game
+    // drops the loading screen at InGameStart as vanilla does and shows the arrival frames (80-190 ms, then 0.5-0.9 s
+    // of 25-45 ms ones; research/hitch082.md 10). hitch082b had it on there too: BB_SETTLED_DROP_SOLO=1.
+    static const bool solo = [] {
+        const char* v = std::getenv("BB_SETTLED_DROP_SOLO");
+        return v && v[0] == '1';
+    }();
     return (PartyProcess() || solo) && BbSettings::Get().party_settled_drop.load(std::memory_order_relaxed);
 }
 bool HoldHookIn() { return g_hook.load(); }
