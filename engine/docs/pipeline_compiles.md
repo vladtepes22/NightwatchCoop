@@ -214,6 +214,76 @@ To grow the shipped catalog from players' files: seed each into a copy of the de
 (`--seed-cache`), then `--export-catalog` the result into
 `package-template\engine\shader-catalog\CUSA03173` (replace the folder whole).
 
+## Records from BB Vulkan (tools/recipe_catalog.py)
+
+lapothecary's [BB Vulkan](https://github.com/lapothecary/bloodborne-pc-vulkan) (GPL-3.0) ships
+`data/shader_recipes.bbrc`, taken here at commit cfb805186: specializations and pipeline keys its players' games
+drew with, no shader code. His compiler comes from the same base as ours, so programs, specializations and keys have
+the same hashes and fields. `tools/recipe_catalog.py` writes them as this engine's states, specializations and keys.
+
+- **Copied**: RuntimeInfo, resources, the fetch shader's layout, the flattened user data. His `PsColorBuffer` has the
+  swizzle at byte 3 (Linux bit field packing), ours at byte 4.
+- **Worked out**: the vertex buffers' V#s (not in his records; the specialization has all the compile reads of them),
+  the pixel shader's clip distance flag (NVIDIA only: from the vertex shader's outputs), the object motion variant of
+  a G-buffer vertex shader (he leaves it out), which record a stage number means (the file joins many
+  sessions; bindings, colour targets and output mask decide, several fits give several keys). One session's
+  shaders carry one more engine buffer than ours make: dropped where another record of the program is without it.
+- **Fitted by the lab** (`BB_LAB_FIT=1`, `tests/shader_lab_fit.h`, only when the catalog is made): about one record in ten
+  has the program's first draw's flattened user data instead of its own; its descriptors are set to what the specialization says.
+- **Left out**: shaders no pipeline names, pipelines with shaders the engine generates (rectangle lists), hull and domain shaders not
+  in our own catalog (the place of their constants is not in his records).
+- **Not usable**: on a driver without dynamic vertex input (RX 400/500, Vega) no key is built at the start: the vertex
+  input is part of the pipeline there and is not in the record (`LoadGraphicsPipeline` leaves such keys out). HDR
+  Native+ and the lighter scene colour format draw with other target formats: his list has neither.
+
+**A wrong record is not drawn with.** The seed takes only a state's inputs from the catalog, compiles the player's own
+game code and keeps the result only if the specialization it computes equals the recorded one; the stored record is
+the computed one (`RecompileBatch`). A draw computes its own specialization from the game's registers and tables and takes a
+module only where they are equal (`PipelineCache::GetProgram`, `StageSpecialization::operator==`), and a pipeline
+only where the whole key is (`GraphicsPipelineKey::operator==`, a byte compare). So a wrong record is one nobody looks up.
+
+What a module or pipeline holds beyond what is compared:
+
+- A vertex buffer format that converts integers: now compared (`VsAttribSpecialization::num_conversion`,
+  `shader-records-test`); it was not, for the game's own draws either.
+- A key record's support data (sample shading, generated shaders): never taken from the file, the converter writes it.
+- The shared memory size of a compute shader and the ring sizes of a geometry shader: registers the game sets
+  per program. All 28 such programs of the file are in our own records too, with the same values.
+- A few descriptor bits (coherent memory, thread id addressing, an atomic image's format). The
+  engine itself draws with the first module it made whatever they are; the file's come from a real draw.
+
+Checked on samples: every converted shader whose specialization our own catalog has too compiled to the same SPIR-V,
+byte for byte (324 of 324 kept, both vendors); of 700 records damaged on purpose 313 still compiled, 203 of them under a
+specialization a real draw has, each to that draw's own shader.
+
+A pipeline the driver refuses at the start is now removed alone; it emptied the whole cache before, and the next start
+seeded and emptied it again.
+
+A start that ends in the warm-up (a driver crash; also the game closed by force) leaves out the pipelines that were being built;
+the next starts build on one thread, and only a second such start turns the warm-up off for this driver and engine build
+(`warmup.off`, `warmup_guard_rules.h`).
+
+## Making the shipped catalog
+
+One command for both vendors, from the shipped catalogs, the recipes and any number of GPU caches or catalogs (`--add`, a
+player's cache or `tools/shader_tour.py`'s catalog):
+
+    python -I tools/catalog_build.py --lab <bb-shader-lab.exe> --game <game folder without mods> --eboot <eboot.elf>
+        --shipped <shader-catalog> --recipes <shader_recipes.bbrc> --add <cache> --out <new shader-catalog> --work <scratch>
+
+**One more catalog later**: the last result as `--shipped`, the new catalog as `--add`, no `--recipes`. What the script decides
+is in its head comment: the pipelines of the lighter scene colour format are written with the usual format, both vendors get
+every source, recipes this engine never draws are left out. A catalog's shader numbers are its own, so sources are joined by
+the lab's seed, which compares specializations (the older `catalog_intake.py` joined by file name and could point a pipeline at
+another shader; removed).
+
+    bb-shader-lab --build-pipelines <copy of the cache>       (this PC's driver builds every pipeline, no game, no window)
+
+`tools/package-seamless.ps1 -ShaderCatalog <folder>` ships the result instead of the base's.
+
+The lab finds the game's shaders in the shader bundles and the executable. About a hundred of the executable's own (the user
+interface, video, fades) do not lie on dword addresses and were not found until 0.3.5 ("not in this game's files").
+
 ## Players' CPU and GPU under-used (0.9.37 beta 3 logs, fixed in the launcher for beta 4)
 
 An i7-10700F with an RTX 4060 Ti held 46-69 FPS with the CPU at 32% and the GPU at 30%: one thread

@@ -58,9 +58,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Area check and catalog intake
+      - name: Area check and catalog build
         run: |
           python -I -B -m unittest discover -s tools -p "test_area_check.py"
-          python -I -B -m unittest discover -s tools -p "test_catalog_intake.py"
+          python -I -B -m unittest discover -s tools -p "test_catalog_build.py"
       - name: Merger
         run: python -I -B -m unittest discover -s tools/merger/tests

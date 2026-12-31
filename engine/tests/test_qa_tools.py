@@ -74,7 +74,7 @@ class LayerChoice(unittest.TestCase):
     def test_tool_suites_by_path(self):
         self.assertEqual(qa.layers_for(['tools/online-worker/src/index.js']), ['worker'])
         self.assertEqual(qa.layers_for(['tools/relay-server/relay.js']), ['relay'])
-        for name in ('tools/area_check.py', 'tools/test_area_check.py', 'tools/catalog_intake.py',
+        for name in ('tools/area_check.py', 'tools/test_area_check.py', 'tools/catalog_build.py',
                      'tools/merger/merge_param.py', 'tools/merger/tests/test_merger.py'):
             self.assertEqual(qa.layers_for([name]), ['tools'], name)
         self.assertEqual(qa.layers_for(['engine/gpu/shim/area_check_rules.h']), ['native', 'tools', 'smoke'])

@@ -38,12 +38,19 @@
 #include "shader_recompiler/runtime_info.h"
 #include "shader_recompiler/frontend/fetch_shader.h"
 #include <miniz.h>
+#include "shader_lab_keys.h"
 #include <set>
 #include "shader_recompiler/specialization.h"
 #include "common/hash.h"
 #include "common/serdes.h"
+#include "common/elf_info.h"
+#include "common/path_util.h"
+#include "video_core/amdgpu/liverpool.h"
 #include "video_core/renderer_vulkan/vk_graphics_pipeline.h"
+#include "video_core/renderer_vulkan/vk_instance.h"
+#include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
+#include "video_core/renderer_vulkan/vk_scheduler.h"
 
 namespace fs = std::filesystem;
 using namespace Shader;
@@ -752,6 +759,23 @@ void Leave(const fs::path& dir, const std::string& name, u64 pgm, size_t perm) {
     fs::remove(MetaPath(dir, pgm, perm), error);
 }
 
+#include "shader_lab_fit.h"
+
+/// The specialization of a compile, with the RuntimeInfo the record `old` was written with: the clip
+/// distance emulation counts its own input while it compiles (InjectClipDistanceAttributes), so the
+/// first permutation of a program is stored with `after` and every later one, the one draws find,
+/// with `before`. The module is the same.
+StageSpecialization SpecAsStored(const Info& info, const RuntimeInfo& before, const RuntimeInfo& after,
+                                 const Profile& profile, const Backend::Bindings& start,
+                                 const StageSpecialization& old) {
+    StageSpecialization spec(info, after, profile, start);
+    if (!(spec.runtime_info == old.runtime_info)) {
+        StageSpecialization drawn(info, before, profile, start);
+        if (drawn.runtime_info == old.runtime_info) return drawn;
+    }
+    return spec;
+}
+
 int RecompileBatch(const fs::path& dir, size_t start, const fs::path& only) {
     const auto profile_bytes = ReadAll(dir / "profile.bin");
     Profile profile{};
@@ -761,6 +785,8 @@ int RecompileBatch(const fs::path& dir, size_t start, const fs::path& only) {
     }
     std::memcpy(&profile, profile_bytes.data(), sizeof(Profile));
     const auto names = BatchNames(dir, only);
+    const char* fit_env = std::getenv("BB_LAB_FIT");
+    const bool fit = fit_env && fit_env[0] == '1'; // only when a catalog is made
     Pools pools;
     for (size_t i = start; i < names.size(); ++i) {
         const auto& name = names[i];
@@ -794,13 +820,14 @@ int RecompileBatch(const fs::path& dir, size_t start, const fs::path& only) {
         Gcn::fetch_override = cap.fetch.empty() && cap.header.fetch_sgpr != ~0u && old_spec.fetch_shader_data
                                   ? &*old_spec.fetch_shader_data
                                   : nullptr;
+        if (fit) LabFit::Fit(dir / (name + Native::StateExtension), cap, old_spec, profile, pools);
         ShaderParams params = cap.Params();
         Info info(HwStage(cap.header.hw_stage), SwStage(cap.header.sw_stage), params);
         RuntimeInfo runtime_info = cap.Runtime();
         const auto program = TranslateProgram(cap.code, pools, info, runtime_info, profile);
         Backend::Bindings bindings = old_spec.start;
         auto spv = Backend::SPIRV::EmitSPIRV(profile, runtime_info, program, bindings);
-        const StageSpecialization new_spec(info, runtime_info, profile, old_spec.start);
+        const auto new_spec = SpecAsStored(info, cap.Runtime(), runtime_info, profile, old_spec.start, old_spec);
         old_spec.info = &info;
         if (!(new_spec == old_spec)) {
             std::string why = "specialization changed:";
@@ -900,7 +927,7 @@ int FixKeys(const fs::path& dir) {
         const auto program = TranslateProgram(cap.code, pools, info, runtime_info, profile);
         Backend::Bindings bindings = start;
         const auto spv = Backend::SPIRV::EmitSPIRV(profile, runtime_info, program, bindings);
-        StageSpecialization spec(info, runtime_info, profile, start);
+        const auto spec = SpecAsStored(info, cap.Runtime(), runtime_info, profile, start, wanted);
         if (!(spec == wanted)) return made[made_key] = 0;
         size_t perm = used.empty() ? 0 : *used.rbegin() + 1;
         if (perm >= 4096) return made[made_key] = 0;
@@ -1649,7 +1676,8 @@ struct CodeIndex {
             if (at + 28 > blob.size()) break;
             u64 hash;
             std::memcpy(&hash, blob.data() + at + 16, 8);
-            for (size_t p = at & ~size_t(3); p >= 8 && at - p < 0x40000; p -= 4) {
+            // Whole dwords before the footer: the executable's own shaders do not lie on dword addresses.
+            for (size_t p = at; p >= 8 && at - p < 0x40000; p -= 4) {
                 u32 token, imm;
                 std::memcpy(&token, blob.data() + p, 4);
                 std::memcpy(&imm, blob.data() + p + 4, 4);
@@ -1695,6 +1723,40 @@ std::set<size_t> UsedPerms(const fs::path& cache, u64 pgm) {
         if (name.rfind(prefix, 0) == 0) used.insert(std::strtoull(name.c_str() + std::strlen(prefix), nullptr, 10));
     }
     return used;
+}
+
+/// Every program's permutations in a cache folder, read once (UsedPerms lists the folder each time).
+std::map<u64, std::set<size_t>> AllUsedPerms(const fs::path& cache) {
+    std::map<u64, std::set<size_t>> used;
+    std::error_code error;
+    for (const auto& entry : fs::directory_iterator(cache, error)) {
+        unsigned long long pgm = 0;
+        size_t perm = 0;
+        if (std::sscanf(entry.path().stem().string().c_str(), "0x%llx_%zu", &pgm, &perm) == 2) used[pgm].insert(perm);
+    }
+    return used;
+}
+
+/// Points a stored pipeline key at the permutations' numbers in this cache and returns its record's name
+/// (empty: a key of another engine).
+std::string RenameKeyStages(std::vector<u8>& key, const std::map<u64, u64>& renamed) {
+    auto hashes = KeyStageHashes({key.begin(), key.end()});
+    if (hashes.empty()) return {};
+    LabKeys::RenameStages(hashes, renamed);
+    std::memcpy(key.data() + 8, hashes.data(), hashes.size() * 8);
+    char name[48];
+    if (hashes.size() == 1) {
+        u64 hash;
+        std::memcpy(&hash, key.data() + 8, 8);
+        std::snprintf(name, sizeof(name), "c_0x%016llx.key", (unsigned long long)hash);
+        return name;
+    }
+    if (key.size() < 8 + sizeof(Vulkan::GraphicsPipelineKey)) return {};
+    Vulkan::GraphicsPipelineKey graphics;
+    std::memcpy(static_cast<void*>(&graphics), key.data() + 8, sizeof(graphics));
+    std::snprintf(name, sizeof(name), "g_0x%016llx.key",
+                  (unsigned long long)std::hash<Vulkan::GraphicsPipelineKey>{}(graphics));
+    return name;
 }
 
 /// Whether this engine can read a shader catalog (--check-catalog; tools/package-seamless.ps1): its GPU
@@ -1833,6 +1895,7 @@ int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cac
     }
     index.Add(ReadBytes(eboot));
     std::map<u64, u64> renamed_hashes;
+    auto all_used = AllUsedPerms(cache);
     std::vector<std::string> added_names;
     u32 added = 0, missing = 0, present = 0, renumbered = 0, unreadable = 0;
     for (const auto& entry : fs::directory_iterator(catalog, error)) {
@@ -1857,7 +1920,7 @@ int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cac
             ++missing;
             continue;
         }
-        const auto used = UsedPerms(cache, pgm);
+        auto& used = all_used[pgm];
         StageSpecialization catalog_spec;
         size_t catalog_perm = 0;
         if (!Vulkan::ReadShaderMetaSpec(std::vector<u8>(meta), catalog_spec, catalog_perm)) {
@@ -1929,25 +1992,17 @@ int SeedCache(const fs::path& self, const fs::path& catalog, const fs::path& cac
         if (WriteBytes(cache / (std::string(target_name) + Native::StateExtension), full) &&
             WriteBytes(MetaPath(cache, pgm, target), meta)) {
             ++added;
+            used.insert(target);
             added_names.push_back(target_name);
         }
     }
     u32 keys = 0;
     for (const auto& entry : fs::directory_iterator(catalog, error)) {
-        if (entry.path().extension() != ".key" || !in_catalog(entry.path()) ||
-            fs::exists(cache / entry.path().filename(), error)) {
-            continue;
-        }
+        if (entry.path().extension() != ".key" || !in_catalog(entry.path())) continue;
         auto key = ReadBytes(entry.path());
-        for (const auto& [from, to] : renamed_hashes) {
-            if (from == to) continue;
-            for (size_t at = 0; at + 8 <= key.size(); at += 1) {
-                u64 v;
-                std::memcpy(&v, key.data() + at, 8);
-                if (v == from) std::memcpy(key.data() + at, &to, 8);
-            }
-        }
-        if (WriteBytes(cache / entry.path().filename(), key)) ++keys;
+        const auto name = RenameKeyStages(key, renamed_hashes);
+        if (name.empty() || fs::exists(cache / name, error)) continue;
+        if (WriteBytes(cache / name, key)) ++keys;
     }
     std::printf("Shader catalog: %u permutations added (%u renumbered), %u here already, %u not in this "
                 "game's files, %u records of another engine, %u pipeline keys; compiling them%s\n",
@@ -2857,6 +2912,30 @@ int RunCurves(const fs::path& self, const fs::path& dir, const fs::path& report)
 
 }
 
+/// --build-pipelines <user folder>/cache/<game>: what the game's start does with a cache folder, without
+/// the game or a window: every cached pipeline built by this PC's driver (PipelineCache::WarmUp prints
+/// how many, how many it left out and the time). Give it a copy: a cache of another GPU is emptied.
+int BuildPipelines(const fs::path& cache) {
+    std::error_code error;
+    const auto full = fs::absolute(cache, error);
+    if (!fs::is_regular_file(full / "profile.bin", error)) {
+        std::printf("No cache folder with a profile.bin: %s\n", full.string().c_str());
+        return 2;
+    }
+    Common::FS::SetUserPath(Common::FS::PathType::CacheDir, full.parent_path());
+    Common::ElfInfo::Instance().SetSerial(full.filename().string());
+    Vulkan::Instance instance(-1, false);
+    Vulkan::Scheduler scheduler(instance);
+    AmdGpu::Liverpool liverpool;
+    Vulkan::PipelineCache pipelines(instance, scheduler, &liverpool, 16);
+    const auto progress = Vulkan::PipelineCache::GetPrecacheProgress();
+    std::printf("Pipelines: %u of %u built, %u left out\n", progress.loaded, progress.total, progress.rejected);
+    std::fflush(stdout);
+    pipelines.Sync();
+    std::fflush(stdout);
+    std::_Exit(progress.total && progress.loaded ? 0 : 1); // as the game closes: no teardown
+}
+
 int main(int argc, char** argv) {
     std::vector<char*> args;
     for (int i = 0; i < argc; ++i) {
@@ -2895,6 +2974,9 @@ int main(int argc, char** argv) {
     }
     if (argc >= 3 && std::strcmp(argv[1], "--check-catalog") == 0) {
         return CheckCatalog(argv[2]);
+    }
+    if (argc >= 3 && std::strcmp(argv[1], "--build-pipelines") == 0) {
+        return BuildPipelines(argv[2]);
     }
     if (argc >= 6 && std::strcmp(argv[1], "--seed-cache") == 0) {
 #ifdef _WIN32
