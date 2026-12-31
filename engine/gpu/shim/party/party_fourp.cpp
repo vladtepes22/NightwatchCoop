@@ -623,6 +623,23 @@ BB_COOP_SYSV void FromStageEntry(u64, u64, u64, u64, u64, u64) {
     if (left.fetch_sub(1) > 0) Log("C6 trace: %s on %s", kNames[K], ThisName());
 }
 
+/// Packet 0xD {i16, i16 chr handle, ...}, read by the net update 0x1783160 for every peer. It looks the handle up in
+/// WorldChrMan, and panics while there is none: a guest that joins from the title is in the session before its world
+/// is up, and another guest who is already in the world sends these. Not there means "no such chr" to the game, which
+/// it ignores: the same here (0: nothing received; the packet is popped).
+BB_COOP_SYSV u64 ChrPacketNoWorld(u64 man, u64 peer, u64 type, u64 buf, u64 size) {
+    using Fn = u64(BB_COOP_SYSV*)(u64, u64, u64, u64, u64);
+    const u64 r = reinterpret_cast<Fn>(Guest(kPacketRead))(man, peer, type, buf, size);
+    if (!u32(r)) return r;
+    u64 world = 0;
+    std::int16_t handle = -1;
+    if (SafeGet(Guest(kWorldChrMan), &world) && world) return r;
+    if (!SafeGet(buf + 2, &handle) || handle == -1) return r;  // no chr in it: the game doesn't look
+    static std::atomic<int> logs{0};
+    if (logs.fetch_add(1) < 4) Log("A7: packet %#x for chr %d ignored: no world here yet", u32(type), int(handle));
+    return 0;
+}
+
 void InstallQueueGuard() {
     if (const char* v = std::getenv("BB_PARTY_TRACE_FROM_UPDATE"); v && std::atoi(v) > 0) {
         HookPrologue(coop::sites::kC6TraceSsInfoStage, &FromStageEntry<0>);
@@ -638,6 +655,7 @@ void InstallQueueGuard() {
     }
     const bool push = HookCallSite(coop::sites::kA7PacketQueuePushLock, reinterpret_cast<const void*>(&QueuePush));
     const bool pop = push && HookTailJump(coop::sites::kA7PacketQueuePopLock, reinterpret_cast<const void*>(&QueuePop));
+    HookCallSite(coop::sites::kA7ChrPacketWithoutAWorld, reinterpret_cast<const void*>(&ChrPacketNoWorld));
     HookCallSite(coop::sites::kA7RemoteChrPacketReadTrace, reinterpret_cast<const void*>(&ChrPacketRead));
     g_q_on = push && pop;
     Log("A7: packet queue lock %s (push %s, pop %s)", g_q_on ? "on" : "NOT installed", push ? "ok" : "no",

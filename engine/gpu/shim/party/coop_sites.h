@@ -208,6 +208,8 @@ inline constexpr Site kA7PacketQueuePopLock{"A7 packet queue pop lock (0x1789200
     "4 players", Kind::TailJump, 0x1789364, {}, 0x17910f0, true};
 inline constexpr Site kA7RemoteChrPacketReadTrace{"A7 remote chr packet read trace (0x1A6D390)",
     "4 players", Kind::Call, 0x1a6d449, {}, 0x1789200, false};
+inline constexpr Site kA7ChrPacketWithoutAWorld{"A7 chr packet 0xD while no world is up (0x1783160)",
+    "4 players", Kind::Call, 0x1783605, {}, 0x1789200, true};
 inline constexpr Site k4pH1CooperatorSlotsSessionSlotSummary{"4p H1 cooperator slots (SessionSlotSummary)",
     "4 players", Kind::Replace, 0x186fe40, {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53}, 0, true};
 inline constexpr Site k4pSOSFilterProbe{"4p SOS filter probe (0x1874710)",
@@ -383,7 +385,7 @@ inline constexpr const Site* kAll[] = {
     &kSsInfoParseLog, &kMainThreadTickSprjFlipperUpdate, &kLuaEventLogLuaEventDispatchByName,
     &kC6TraceSsInfoStage, &kC6TraceLoginStage, &kC6TraceLoginAnswer,
     &kC6TraceSsInfoAnswer, &kC6TraceFROMClientUpdate, &kA7PacketQueuePushLock,
-    &kA7PacketQueuePopLock, &kA7RemoteChrPacketReadTrace, &k4pH1CooperatorSlotsSessionSlotSummary,
+    &kA7PacketQueuePopLock, &kA7RemoteChrPacketReadTrace, &kA7ChrPacketWithoutAWorld, &k4pH1CooperatorSlotsSessionSlotSummary,
     &k4pSOSFilterProbe, &k4pH2BossScalingCountEMEVD1003109, &k4pH3MultiDopingCount2,
     &k4pH4BossDopingChrApplySpEffect75017502OneDopingR, &k4pH6SOSFilterGuests66Players, &k4pH6SOSFilterGuests55Players,
     &k4pP5RecruitNum23, &kBathMessengersPerPlayerAnimationEventEMEVDSyncPa, &kTalkIsMultiplayerInProgressPartyHeadstones,
