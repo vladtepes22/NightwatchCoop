@@ -2243,8 +2243,8 @@ GcSuperseded::Target TextureCache::SupersededView(const Image& image) const {
         .guest_wrote = True(image.flags & (ImageFlagBits::CpuDirty | ImageFlagBits::MaybeCpuDirty)) ||
                        image.track_addr != info.guest_address ||
                        image.track_addr_end != info.guest_address + info.guest_size,
-        .referenced = image.binding.is_bound || image.binding.is_target || image.usage.vo_surface ||
-                      image.scene_proxy,
+        // Not its scene proxies: they are the image's own and go with it (DeleteImage).
+        .referenced = image.binding.is_bound || image.binding.is_target || image.usage.vo_surface,
     };
 }
 

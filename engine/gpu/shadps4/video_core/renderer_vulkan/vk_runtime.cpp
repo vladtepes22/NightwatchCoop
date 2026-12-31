@@ -313,15 +313,14 @@ bool Runtime::Transit(VideoCore::Image* image, vk::ImageLayout dst_layout,
         vk::AccessFlagBits2::eHostWrite;
     if (dst_access & ImageWrites) {
         ++image->write_seq;
-        // bbport (gc_superseded.h): a write to all of the image. No range given: only known to be
-        // all of it with one mip and layer (a storage view of one mip comes without its range).
-        const auto& whole = image->info.resources;
-        const bool all = subres_range ? subres_range->base.level == 0 &&
-                                            subres_range->base.layer == 0 &&
-                                            subres_range->extent.levels >= whole.levels &&
-                                            subres_range->extent.layers >= whole.layers
-                                      : whole.levels == 1 && whole.layers == 1;
-        if (all) {
+        VideoCore::GcSuperseded::Subresources part;
+        if (subres_range) {
+            part = {subres_range->base.level, subres_range->base.layer,
+                    subres_range->extent.levels, subres_range->extent.layers};
+        }
+        if (VideoCore::GcSuperseded::WritesAll(subres_range ? &part : nullptr,
+                                               image->info.resources.levels,
+                                               image->info.resources.layers)) {
             image->tick_written = scheduler.CurrentTick();
         }
     }

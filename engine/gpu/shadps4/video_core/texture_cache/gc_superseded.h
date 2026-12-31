@@ -19,9 +19,10 @@ namespace VideoCore::GcSuperseded {
 ///
 /// One goes when the GPU has written other images over all of its memory since it was last used:
 /// on the console those bytes are the other images' then. A write is an access that may write the
-/// whole of a single-sample colour image, in a later submission. Which pixels a draw reached is
-/// not known; making or finding an image, uploads of the guest's own data, single mips or layers,
-/// multisampled and depth images and the metadata surfaces (CMASK, FMASK, HTILE) are not writes.
+/// whole of a single-sample colour image or its scene proxy, in a later submission. Which pixels a
+/// draw reached is not known; making or finding an image, uploads of the guest's own data, single
+/// mips or layers, multisampled and depth images and the metadata surfaces (CMASK, FMASK, HTILE)
+/// are not writes.
 
 using u64 = std::uint64_t;
 
@@ -29,6 +30,22 @@ struct Range {
     u64 begin = 0;
     u64 end = 0; ///< past the last byte
 };
+
+/// Mips and layers, from the first of each.
+struct Subresources {
+    std::uint32_t level = 0, layer = 0, levels = 1, layers = 1;
+};
+
+/// Whether a write access to `written` (null: the caller does not know which part) is one to all
+/// of an image of `levels` mips and `layers` layers. Unknown is all only where there is one of
+/// each: a storage view of one mip comes without its range, and a scene proxy stands for one mip.
+constexpr bool WritesAll(const Subresources* written, std::uint32_t levels, std::uint32_t layers) {
+    if (!written) {
+        return levels == 1 && layers == 1;
+    }
+    return written->level == 0 && written->layer == 0 && written->levels >= levels &&
+           written->layers >= layers;
+}
 
 /// What the rule reads of an image.
 struct Target {
@@ -41,7 +58,7 @@ struct Target {
     bool multisampled = false;
     bool tiled = true;
     bool guest_wrote = false; ///< CpuDirty / MaybeCpuDirty, or its pages are not watched
-    bool referenced = false;  ///< bound, presented, has a proxy, or a readback of it waits
+    bool referenced = false;  ///< bound, presented, or a readback of it waits
 };
 
 /// A later write over part of a target, by an image still there or one freed since.
